@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -265,7 +266,10 @@ fun PlayerSheet(
 
     val density = LocalDensity.current
     val statusTop = WindowInsets.statusBars.getTop(density).toFloat()
-    val heroHeightPx = with(density) { (LocalConfiguration.current.screenHeightDp * 0.47f).coerceIn(300f, 440f).dp.toPx() }
+    // Classic: the cover is a full-width hero. Card: an inset rounded square (see CoverLayout).
+    val playerSettings by vm.settings.collectAsStateWithLifecycle()
+    val card = playerSettings.look.layout == com.skarif.kairos.data.PlayerLayout.CARD
+    val screenCfg = LocalConfiguration.current
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
 
@@ -324,17 +328,23 @@ fun PlayerSheet(
     // after it was committed, and calling a handler that was already disabled crashes
     // ("This input is not added to any dispatcher").
     val backEnabled = remember { androidx.compose.runtime.mutableStateOf(false) }
+    // Android gives back to the handler that was registered last. This one is registered when the app
+    // starts, so a screen opened later (a Settings page has its own back handler) would otherwise take
+    // back from the player opened on top of it. Registering again each time the player opens puts it first.
+    var backOrder by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     LaunchedEffect(ctrl.isOpen) {
-        if (ctrl.isOpen) backEnabled.value = true else { kotlinx.coroutines.delay(600); backEnabled.value = false }
+        if (ctrl.isOpen) { backEnabled.value = true; backOrder++ } else { kotlinx.coroutines.delay(600); backEnabled.value = false }
     }
-    androidx.activity.compose.PredictiveBackHandler(enabled = backEnabled.value) { events ->
-        val onMain = ctrl.page == PlayerPage.MAIN
-        try {
-            events.collect { e -> if (onMain) ctrl.backProgress(e.progress) }
-            if (onMain) ctrl.collapse() else ctrl.page = PlayerPage.MAIN
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            if (onMain) ctrl.backCancel()
-            throw e
+    androidx.compose.runtime.key(backOrder) {
+        androidx.activity.compose.PredictiveBackHandler(enabled = backEnabled.value) { events ->
+            val onMain = ctrl.page == PlayerPage.MAIN
+            try {
+                events.collect { e -> if (onMain) ctrl.backProgress(e.progress) }
+                if (onMain) ctrl.collapse() else ctrl.page = PlayerPage.MAIN
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                if (onMain) ctrl.backCancel()
+                throw e
+            }
         }
     }
 
@@ -353,7 +363,21 @@ fun PlayerSheet(
         val w = constraints.maxWidth.toFloat()
         val h = constraints.maxHeight.toFloat()
         val px = { d: Float -> with(density) { d.dp.toPx() } }
-        ctrl.coverWidth = w
+        // One "slot" is how far a swipe moves the cover: the whole width for the hero, the card plus a gap for the card.
+        // The cover's size comes from how much room the page has once everything under it fits (see CoverLayout.fit).
+        val fit = com.skarif.kairos.ui.player.CoverLayout.fit(
+            windowDp = h / density.density, widthDp = w / density.density,
+            statusDp = statusTop / density.density, navDp = WindowInsets.navigationBars.getBottom(density) / density.density,
+            card = card, seekSettingDp = playerSettings.look.seekHeightDp.toFloat(),
+            barsStyle = playerSettings.seekStyle == com.skarif.kairos.data.SeekStyle.BARS,
+            controlsDp = com.skarif.kairos.ui.player.CoverLayout.controlsDp(playerSettings.look.controls),
+            visualizer = playerSettings.look.visualizer != com.skarif.kairos.data.VisualizerStyle.OFF,
+            fontScale = density.fontScale,
+        )
+        val heroHeightPx = px(fit.heroDp)
+        val cardSidePx = px(fit.cardSideDp)
+        val slotPx = if (card) cardSidePx + px(com.skarif.kairos.ui.player.CoverLayout.CARD_GAP_DP) else w
+        ctrl.coverWidth = slotPx
         val miniH = px(76f)
         val inset = px(14f)
         val miniTop = h - miniBottomPx - miniH
@@ -364,18 +388,24 @@ fun PlayerSheet(
 
         // Where the cover sits on each page of the full player; animated when the page changes.
         fun pageTarget(page: PlayerPage) = when (page) {
-            PlayerPage.MAIN -> Rect(0f, 0f, w, heroHeightPx)
+            PlayerPage.MAIN ->
+                if (card) {
+                    val left = (w - cardSidePx) / 2f
+                    val top = statusTop + px(com.skarif.kairos.ui.player.CoverLayout.CARD_BAR_DP)
+                    Rect(left, top, left + cardSidePx, top + cardSidePx)
+                } else Rect(0f, 0f, w, heroHeightPx)
             PlayerPage.LYRICS -> Rect(px(74f), statusTop + px(14f), px(74f + 40f), statusTop + px(54f))
             PlayerPage.QUEUE -> Rect(px(30f), statusTop + px(82f), px(30f + 56f), statusTop + px(138f))
         }
         fun pageCorners(page: PlayerPage) = when (page) {
-            PlayerPage.MAIN -> Offset(0f, px(46f)) // (top, bottom)
+            PlayerPage.MAIN -> if (card) Offset(px(com.skarif.kairos.ui.player.CoverLayout.CARD_RADIUS_DP), px(com.skarif.kairos.ui.player.CoverLayout.CARD_RADIUS_DP))
+                else Offset(0f, px(46f)) // (top, bottom)
             PlayerPage.LYRICS -> Offset(px(12f), px(12f))
             PlayerPage.QUEUE -> Offset(px(18f), px(18f))
         }
         val pageRect = remember { Animatable(pageTarget(ctrl.page), Rect.VectorConverter) }
         val pageRadius = remember { Animatable(pageCorners(ctrl.page), Offset.VectorConverter) }
-        LaunchedEffect(ctrl.page, w, h) {
+        LaunchedEffect(ctrl.page, w, h, card) {
             launch { pageRect.animateTo(pageTarget(ctrl.page), Motion.sheet()) }
             launch { pageRadius.animateTo(pageCorners(ctrl.page), Motion.sheet()) }
         }
@@ -534,7 +564,7 @@ fun PlayerSheet(
                         val bottom = mix(miniR, corners.y, p).coerceAtLeast(0f)
                         shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
                         clip = true
-                        translationX = if (offset == 0) ctrl.skipX.value else ctrl.skipX.value + offset * size.width
+                        translationX = if (offset == 0) ctrl.skipX.value else ctrl.skipX.value + offset * ctrl.coverWidth
                         val vt = if (offset == 0 && ctrl.page == PlayerPage.MAIN) vinylT * p.coerceIn(0f, 1f) else 0f
                         if (vt > 0.001f) {
                             // Morph the cover into a disc in the middle of the hero, then spin it.
@@ -553,6 +583,8 @@ fun PlayerSheet(
                             val t = mix(top, bottom, k).coerceAtLeast(0f)
                             shape = RoundedCornerShape(topStart = t, topEnd = t, bottomStart = bottom, bottomEnd = bottom)
                         }
+                        // The card floats a little above the page.
+                        if (card && ctrl.page == PlayerPage.MAIN) shadowElevation = maxOf(shadowElevation, 16.dp.toPx() * p.coerceIn(0f, 1f))
                         // Neighbours belong to the open player only: gone as soon as it's dragged down.
                         if (offset != 0) alpha = (0.55f + 0.45f * (1f - abs(translationX) / size.width)).coerceIn(0f, 1f) *
                             ((p - 0.97f) / 0.03f).coerceIn(0f, 1f)
@@ -624,7 +656,7 @@ fun PlayerSheet(
                 ) { page ->
                     when (page) {
                         PlayerPage.MAIN -> NowPlayingPane(
-                            vm, ctrl,
+                            vm, ctrl, fit,
                             onLyrics = { ctrl.page = PlayerPage.LYRICS },
                             onQueue = { ctrl.page = PlayerPage.QUEUE },
                             onEqualizer = onEqualizer, onSleep = onSleep,
@@ -639,7 +671,7 @@ fun PlayerSheet(
                                         // Change song now, as the buttons do; the slide carries on meanwhile.
                                         ctrl.pendingSkip = dir
                                         if (dir < 0) vm.next() else vm.previousTrack()
-                                        ctrl.skipX.animateTo(dir * w, Motion.sheet(), initialVelocity = vx)
+                                        ctrl.skipX.animateTo(dir * slotPx, Motion.sheet(), initialVelocity = vx)
                                         // Slide done before the song arrived: the neighbour is centred,
                                         // so the plain snap back on arrival is right.
                                         ctrl.pendingSkip = 0
@@ -743,10 +775,10 @@ private fun MiniContent(vm: MainViewModel, ctrl: PlayerController, songId: Long,
                 if (liked) Ic.HeartFilled else Ic.Heart,
                 if (liked) "Remove from favourites" else "Add to favourites",
                 { vm.toggleFavorite(songId) },
-                size = 42.dp, container = Color.Transparent, content = if (liked) c.accent else c.text,
+                size = 48.dp, container = Color.Transparent, content = if (liked) c.accent else c.text,
             )
-            CircleButton(if (playing) Ic.Pause else Ic.Play, if (playing) "Pause" else "Play", vm::toggle, size = 46.dp, container = c.ink, content = c.inkFg)
-            CircleButton(Ic.Next, "Next song", vm::next, size = 42.dp, container = Color.Transparent)
+            CircleButton(if (playing) Ic.Pause else Ic.Play, if (playing) "Pause" else "Play", vm::toggle, size = 48.dp, container = c.ink, content = c.inkFg)
+            CircleButton(Ic.Next, "Next song", vm::next, size = 48.dp, container = Color.Transparent)
         }
     }
 }

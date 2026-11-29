@@ -368,7 +368,7 @@ fun rememberLivePosition(vm: MainViewModel): androidx.compose.runtime.State<Long
 
 /** Seek bar that reads the playback position itself, so only it redraws 5 times a second. Which look it has is Settings > Seekbar. */
 @Composable
-fun LiveWaveformSeek(vm: MainViewModel, durationMs: Long, seed: Long, modifier: Modifier = Modifier, barsHeight: Dp = 66.dp, bars: Int = 26) {
+fun LiveWaveformSeek(vm: MainViewModel, durationMs: Long, seed: Long, modifier: Modifier = Modifier, barsHeight: Dp = 66.dp, bars: Int = 26, seekCap: Dp = Dp.Unspecified) {
     val pos = rememberLivePosition(vm)
     val now by vm.now.collectAsStateWithLifecycle()
     // The bars move only while playing *and* on screen; otherwise their frame clock stops.
@@ -382,6 +382,11 @@ fun LiveWaveformSeek(vm: MainViewModel, durationMs: Long, seed: Long, modifier: 
             pos, durationMs, seed, vm::seekTo, settings.seekStyle, settings.seekMotion, modifier,
             playing = now.isPlaying && visible, compact = barsHeight < 40.dp,
             halfRate = now.videoActive,
+            // A short screen may ask for a slimmer bar than Settings > Seekbar so the page still fits.
+            height = settings.look.seekHeightDp.dp.let { if (seekCap == Dp.Unspecified) it else minOf(it, seekCap) },
+            knob = settings.look.knob,
+            edgeDp = settings.look.edgeDp,
+            sync = settings.look.seekSync,
         )
     }
 }
@@ -612,7 +617,11 @@ fun CollectionActionsSheet(
                     }
                 }
             }
-            val manage = if (pid == null) emptyList() else listOf(
+            // A smart mix changes every day: this keeps today's as a playlist of your own.
+            val isMix = pid == null && listOf("album:", "artist:", "genre:", "online:", "favourites", "playlist:").none { key.startsWith(it) } && songs.isNotEmpty()
+            val manage = if (isMix) listOf(
+                SheetAction("Save as playlist", Ic.PlaylistAdd) { vm.createPlaylist(col.title, songs.map { it.id }) },
+            ) else if (pid == null) emptyList() else listOf(
                 SheetAction("Rename", Ic.Edit, keepOpen = true) { renaming = true },
                 SheetAction("Sort by", Ic.Sort, submenu = com.skarif.kairos.ui.PlaylistSort.entries.map { o -> SheetAction(o.label) { vm.sortPlaylist(pid, o) } }),
                 SheetAction("Duplicate playlist", Ic.PlaylistAdd) { vm.duplicatePlaylist(pid) },

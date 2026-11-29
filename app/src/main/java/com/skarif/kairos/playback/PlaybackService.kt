@@ -2,6 +2,7 @@ package com.skarif.kairos.playback
 
 import android.app.PendingIntent
 import android.content.ContentUris
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -69,7 +70,11 @@ class PlaybackService : MediaSessionService() {
         // Renderers: decoder fallback (a phone whose first VP9/AV1 decoder fails to start tries the next one
         // instead of dropping to audio) and asynchronous codec queueing, which keeps frames flowing when
         // the playback thread is busy (fewer dropped video frames).
-        val renderers = DefaultRenderersFactory(this)
+        // The audio sink is wrapped so the Reactive seek bar and the visualizer can hear the music (see TapAudioSink).
+        val renderers = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink? =
+                super.buildAudioSink(context, enableFloatOutput, enableAudioOutputPlaybackParams)?.let { TapAudioSink(it) }
+        }
             .setEnableAudioFloatOutput(builtWithFloat)
             .setEnableDecoderFallback(true)
             .forceEnableMediaCodecAsynchronousQueueing()

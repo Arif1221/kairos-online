@@ -83,6 +83,8 @@ import com.skarif.kairos.ui.theme.T
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 
+private fun plural(n: Int, one: String) = "$n $one" + if (n == 1) "" else "s"
+
 private class LetterRun(val letter: Char?, val start: Int, val songs: List<SongEntity>)
 
 private enum class LibTab(val label: String) { SONGS("Songs"), ALBUMS("Albums"), ARTISTS("Artists"), GENRES("Genres") }
@@ -135,6 +137,9 @@ fun LibraryScreen(
     val fmt = remember { NumberFormat.getIntegerInstance() }
 
     var filter by rememberSaveable { mutableStateOf("") }
+    // Search and the colour picker stay out of sight until asked for: the top of the page is for your music.
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var showColours by rememberSaveable { mutableStateOf(false) }
     val allAlbums by vm.albums.collectAsStateWithLifecycle()
     val allArtists by vm.artists.collectAsStateWithLifecycle()
     val allGenres by vm.genres.collectAsStateWithLifecycle()
@@ -156,6 +161,8 @@ fun LibraryScreen(
         val mins = songs.sumOf { it.durationMs } / 60_000
         "${mins / 60} hours of music, " + String.format("%.1f", gb) + " GB on this phone"
     }
+    val hasLocal = allSongs.isNotEmpty()
+    androidx.compose.runtime.LaunchedEffect(hasLocal) { if (!hasLocal) tab = LibTab.SONGS }
     val collapsed by remember { derivedStateOf { grid.firstVisibleItemIndex > 0 } }
     val letterSorted = settings.songSort in setOf(SongSort.TITLE, SongSort.ARTIST, SongSort.ALBUM)
     // Songs sorted by title/artist/album are shown in runs under a letter header ("A", "B", ...).
@@ -207,11 +214,21 @@ fun LibraryScreen(
         ) {
             item(span = { GridItemSpan(2) }, key = "header") {
                 TabHeader(
-                    "Library",
-                    left = { chipCol -> CircleButton(Ic.Folder, "Music folders", onFolders, container = chipCol, content = fg) },
+                    "",
+                    left = { chipCol ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CircleButton(Ic.Folder, "Music folders", onFolders, container = chipCol, content = fg)
+                            CircleButton(Ic.Refresh, "Scan again", vm::scanNow, container = chipCol, content = fg)
+                        }
+                    },
                     right = { chipCol ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            CircleButton(Ic.Refresh, "Scan again", vm::scanNow, container = chipCol, content = fg)
+                            CircleButton(
+                                if (searching || filter.isNotBlank()) Ic.Close else Ic.Search,
+                                if (searching || filter.isNotBlank()) "Close search" else "Search ${tab.label.lowercase()}",
+                                { if (searching || filter.isNotBlank()) { filter = ""; searching = false } else searching = true },
+                                container = chipCol, content = fg,
+                            )
                             CircleButton(Ic.Settings, "Settings", onSettings, container = chipCol, content = fg)
                         }
                     },
@@ -221,11 +238,12 @@ fun LibraryScreen(
                         Text(
                             mixedHeadline("Your " to false, "library" to true),
                             Modifier.stretchTitle { band.pull },
-                            style = T.h1.copy(fontSize = 36.sp, lineHeight = 40.sp),
+                            style = T.h1,
                             color = fg,
                         )
                         Text(
                             if (scan == ScanState.Scanning) "Scanning your music folders…"
+                            else if (allSongs.isEmpty() && filter.isBlank()) (if (vm.onlineName != null) "Your collections and streamed music" else "No songs on this phone yet")
                             else "${fmt.format(count)} $noun · $summary",
                             color = soft,
                             style = T.small.copy(fontFeatureSettings = "tnum"),
@@ -233,28 +251,8 @@ fun LibraryScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    SearchField(filter, { filter = it }, "Filter ${tab.label.lowercase()}", container = chipCol, height = 48.dp)
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.item))
-                            .background(chipCol)
-                            .border(1.dp, c.hairlineSoft, RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.item))
-                            .padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        LibTab.entries.forEach { t ->
-                            val on = t == tab
-                            Box(
-                                Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(20.dp))
-                                    .background(if (on) c.ink else Color.Transparent)
-                                    .selectable(on, role = Role.Tab) {
-                                        tab = t
-                                        scope.launch { grid.scrollToItem(0) }
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(t.label, style = T.label.copy(fontSize = 13.sp), maxLines = 1, color = if (on) c.inkFg else fg)
-                            }
-                        }
+                    AnimatedVisibility(searching || filter.isNotBlank(), enter = fadeIn(tween(160)), exit = fadeOut(tween(120))) {
+                        SearchField(filter, { filter = it }, "Filter this list", container = chipCol, height = 48.dp)
                     }
                 }
             }
@@ -275,49 +273,68 @@ fun LibraryScreen(
                     )
                     YoursTiles(vm, onOpenCollection, onPlaylists, onDownloads)
                 }
+                // "On this phone": the files you own. Tabs and the Shuffle / Sort row belong to this list only.
+                if (hasLocal && vm.onlineName != null) Row(
+                    Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 26.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("On this phone", style = T.title.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold), color = c.text)
+                    Spacer(Modifier.weight(1f))
+                    Text("${fmt.format(count)} $noun", style = T.small.copy(fontFeatureSettings = "tnum"), color = c.muted)
+                }
+                if (hasLocal) Box(Modifier.padding(horizontal = 18.dp, vertical = if (vm.onlineName != null) 0.dp else 18.dp)) {
                 Row(
-                    Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 8.dp),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.item))
+                        .background(chip)
+                        .border(1.dp, c.hairlineSoft, RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.item))
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    LibTab.entries.forEach { t ->
+                        val on = t == tab
+                        Box(
+                            Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(21.dp))
+                                .background(if (on) c.ink else Color.Transparent)
+                                .selectable(on, role = Role.Tab) {
+                                    tab = t
+                                    scope.launch { grid.scrollToItem(0) }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(t.label, style = T.label.copy(fontSize = 13.sp), maxLines = 1, color = if (on) c.inkFg else fg)
+                        }
+                    }
+                }
+
+                }
+                if (hasLocal) Row(
+                    Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Pill("Shuffle", { vm.shuffleAll(shownSongs); onOpenNowPlaying() }, accent = true, icon = Ic.Shuffle)
                     if (tab == LibTab.SONGS) {
                         Pill(settings.songSort.label, onSort, icon = Ic.Sort)
+                        Pill("By colour", { showColours = !showColours }, selected = showColours, icon = Ic.Palette)
                     }
                     Spacer(Modifier.weight(1f))
                 }
-                }
-            }
-            // Mood by colour: shuffle songs whose cover is mostly this colour.
-            if (tab == LibTab.SONGS) item(span = { GridItemSpan(2) }, key = "colours") {
-                val hairline = c.hairline
-                Column(
-                    Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 8.dp)
-                        .clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.item))
-                        .background(c.card.copy(alpha = if (c.dark) 0.80f else 0.90f))
-                        .border(1.dp, hairline, RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.item))
-                        .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text("PLAY BY COLOUR", style = T.kicker, color = c.muted)
-                    // Seven equal slots: each is a full-height tap target, the dot inside stays small.
-                    Row(Modifier.fillMaxWidth()) {
+                // Mood by colour: shuffle songs whose cover is mostly this colour. A slim strip, no card around it.
+                AnimatedVisibility(showColours && tab == LibTab.SONGS, enter = fadeIn(tween(160)), exit = fadeOut(tween(120))) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 6.dp)) {
                         com.skarif.kairos.data.CoverColour.entries.forEach { col ->
                             Box(
                                 Modifier.weight(1f).height(44.dp)
-                                    .clickable(role = Role.Button, onClickLabel = "Shuffle ${col.label.lowercase()} covers") {
-                                        // The player stays closed: it may take a moment, or there may be too few.
-                                        vm.playByColour(col)
-                                    },
+                                    .clickable(role = Role.Button, onClickLabel = "Shuffle ${col.label.lowercase()} covers") { vm.playByColour(col) },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Box(Modifier.size(28.dp).clip(CircleShape).background(Color(col.swatch)).border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape))
+                                Box(Modifier.size(30.dp).clip(CircleShape).background(Color(col.swatch)).border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape))
                             }
                         }
                     }
                 }
+                }
             }
-
             when (tab) {
                 LibTab.SONGS -> {
                     if (shownSongs.isEmpty() && filter.isNotBlank()) {
@@ -326,18 +343,30 @@ fun LibraryScreen(
                         }
                     } else if (shownSongs.isEmpty()) {
                         item(span = { GridItemSpan(2) }) {
-                            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Column(
+                                Modifier.padding(horizontal = 18.dp, vertical = 14.dp)
+                                    .cardSurface(com.skarif.kairos.ui.theme.Radius.item).padding(18.dp).fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
                                 val ctx = androidx.compose.ui.platform.LocalContext.current
-                                val canRead = hasAudioPermission(ctx)
+                                var askedNo by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
+                                var allowed by remember { mutableStateOf(hasAudioPermission(ctx)) }
+                                val canRead = allowed || hasAudioPermission(ctx)
+                                // Ask again from here. After two refusals Android stops showing its dialog: then open Settings.
+                                val reask = androidx.activity.compose.rememberLauncherForActivityResult(
+                                    androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+                                ) { ok -> if (ok) { allowed = true; vm.scanNow() } else askedNo++ }
                                 Text(
                                     when {
                                         scan == ScanState.Scanning -> "Looking for songs…"
-                                        !canRead -> "Kairos can't see the music on this phone yet. Allow access in Android settings to play your own songs here too."
+                                        !canRead -> if (vm.onlineName != null) "Local music is off \u2014 your streamed music still works."
+                                            else "Local music is off. Turn on access to play the songs on this phone."
                                         else -> "No songs found. Check which folders are included, or copy music to this phone and scan again."
                                     },
                                     style = T.body, color = c.muted,
                                 )
-                                if (!canRead) Pill("Open settings", {
+                                if (!canRead && askedNo < 2) Pill("Turn on local access", { reask.launch(audioPermission) }, selected = true, icon = Ic.Music)
+                                else if (!canRead) Pill("Open settings", {
                                     runCatching {
                                         ctx.startActivity(
                                             android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
@@ -390,7 +419,7 @@ fun LibraryScreen(
                             SongArt(vm, list.first(), 52.dp, corner = 26.dp)
                             Column(Modifier.weight(1f)) {
                                 Text(name, style = T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("${list.size} songs, ${a.albums} albums", style = T.small, color = c.muted)
+                                Text("${plural(list.size, "song")}, ${plural(a.albums, "album")}", style = T.small, color = c.muted)
                             }
                             CircleButton(Ic.Play, "Play $name", { vm.play(list, 0, name); onOpenNowPlaying() }, size = 44.dp, container = c.card)
                         }
@@ -468,8 +497,8 @@ private fun FastScroller(letters: List<Char>, onPick: (Int) -> Unit, modifier: M
     Box(modifier) {
         Column(
             Modifier
-                .width(22.dp)
-                .clip(RoundedCornerShape(11.dp))
+                .width(30.dp)
+                .clip(RoundedCornerShape(15.dp))
                 .background(if (active >= 0) c.card.copy(alpha = 0.9f) else Color.Transparent)
                 .onSizeChanged { heightPx = it.height.coerceAtLeast(1) }
                 .pointerInput(letters) {
@@ -486,7 +515,7 @@ private fun FastScroller(letters: List<Char>, onPick: (Int) -> Unit, modifier: M
         ) {
             letters.forEachIndexed { i, l ->
                 Text(
-                    "$l", style = T.small.copy(fontSize = 10.sp, fontWeight = if (i == active) FontWeight.ExtraBold else FontWeight.SemiBold, lineHeight = 13.sp),
+                    "$l", style = T.small.copy(fontSize = 11.sp, fontWeight = if (i == active) FontWeight.ExtraBold else FontWeight.SemiBold, lineHeight = 14.sp),
                     color = if (i == active) c.accent else c.muted,
                 )
             }
@@ -515,12 +544,12 @@ private fun YoursTiles(vm: MainViewModel, onOpenCollection: (String) -> Unit, on
     val artists by vm.onlineUi.likedArtists.collectAsStateWithLifecycle()
     val albums by vm.onlineUi.likedCollections.collectAsStateWithLifecycle()
     val tiles = listOf(
-        Triple(Ic.HeartFilled, "Favourites", "${favs.size} songs") to { onOpenCollection("favourites") },
-        Triple(Ic.Queue, "Playlists", "${playlists.size}") to onPlaylists,
-        Triple(Ic.Person, "Artists", "${artists.size} liked") to { onOpenCollection("online:artists") },
-        Triple(Ic.Disc, "Albums", "${albums.size} liked") to { onOpenCollection("online:albums") },
-        Triple(Ic.DownArrow, "Downloads", "${downloads.size} songs") to onDownloads,
-        Triple(Ic.Clock, "Recently played", "$recent songs") to { onOpenCollection("lastplayed") },
+        Triple(Ic.HeartFilled, "Favourites", plural(favs.size, "song")) to { onOpenCollection("favourites") },
+        Triple(Ic.Queue, "Playlists", plural(playlists.size, "playlist")) to onPlaylists,
+        Triple(Ic.Person, "Liked artists", plural(artists.size, "artist")) to { onOpenCollection("online:artists") },
+        Triple(Ic.Disc, "Liked albums", plural(albums.size, "album")) to { onOpenCollection("online:albums") },
+        Triple(Ic.DownArrow, "Downloads", plural(downloads.size, "song")) to onDownloads,
+        Triple(Ic.Clock, "Recently played", plural(recent, "song")) to { onOpenCollection("lastplayed") },
     )
     val hairline = c.hairline
     Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -594,13 +594,13 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
 
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().background(Color(0x6B000000)).clickable(onClickLabel = "Close menu", onClick = onClose))
-        // Built like every page: the living cover backdrop, a rounded header panel, then cards.
+        // A rounded header panel, then cards, on a plain theme-coloured background (no moving cover backdrop).
         Column(
             Modifier
                 .fillMaxSize()
                 .padding(end = 64.dp)
                 .clip(RoundedCornerShape(topEnd = 38.dp, bottomEnd = 38.dp))
-                .backdrop(),
+                .background(c.bg),
         ) {
             Column(Modifier.headerPanel(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -609,6 +609,9 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
                         Text(mixedHeadline("Kairos " to false, if (vm.onlineName != null) "Online" to true else "Music" to true), style = T.h1.copy(fontSize = 24.sp), color = c.text)
                     }
                 }
+                if (vm.onlineAvailable) com.skarif.kairos.ui.components.Segmented(
+                    listOf("Online", "Offline"), if (settings.offlineMode) 1 else 0, { i -> vm.setOfflineMode(i == 1) },
+                )
                 cur?.let { song ->
                     val src = if (song.volume == com.skarif.kairos.data.db.ONLINE_VOLUME) "Online" else "Offline"
                     val media = if (videoActive) "Video" else "Audio"

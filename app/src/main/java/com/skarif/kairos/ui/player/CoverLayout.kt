@@ -1,0 +1,84 @@
+package com.skarif.kairos.ui.player
+
+/**
+ * Geometry of the cover on the full player's main page, shared by PlayerSheet (which moves the cover
+ * and animates it from the mini player) and NowPlayingPane (which reserves the room for it). Both must
+ * agree, or the cover and the page would not line up. The Classic layout is a full-width hero and is
+ * sized in those two places as before; this holds the numbers for the Card layout.
+ */
+object CoverLayout {
+    /** Space left and right of the card. */
+    const val CARD_MARGIN_DP = 28f
+    /** The button row between the status bar and the card. */
+    const val CARD_BAR_DP = 68f
+    /** Gap between the card and the neighbouring songs' covers while swiping. */
+    const val CARD_GAP_DP = 16f
+    const val CARD_RADIUS_DP = 30f
+
+    /** Side of the square card: as wide as fits, but never taller than 42% of the screen. */
+    fun cardSideDp(screenWidthDp: Float, screenHeightDp: Float): Float =
+        minOf(screenWidthDp - 2f * CARD_MARGIN_DP, screenHeightDp * 0.42f).coerceAtLeast(160f)
+
+    /**
+     * What the first page of the player works out for the screen it is on. The first page must always
+     * hold the cover, title, seek bar, controls and tools without scrolling; scrolling only brings the
+     * cards below into view. Nothing here is a fixed share of the screen and nothing jumps between
+     * sizes: one [scale] factor, worked out smoothly from the screen's height and width, sizes the gaps,
+     * title, heart, seek bar, transport buttons and dock together, and the cover takes what is left.
+     * PlayerSheet (which moves the cover) and NowPlayingPane (which reserves its room) both read this,
+     * so they always agree.
+     */
+    class Fit(
+        /** Classic: height of the full-width hero, from the top of the screen. */
+        val heroDp: Float,
+        /** Card: side of the square cover. */
+        val cardSideDp: Float,
+        /** 1 = the designed size; smaller on short or narrow screens, a little larger on big ones. */
+        val scale: Float,
+        /** Height of the first page: the whole screen height. The tools bar and the details line sit at its bottom. */
+        val pageDp: Float,
+    )
+
+    /** Height of the transport row for each control look (the play button is the tallest part). */
+    fun controlsDp(style: com.skarif.kairos.data.ControlStyle): Float = when (style) {
+        com.skarif.kairos.data.ControlStyle.CIRCLE, com.skarif.kairos.data.ControlStyle.GLYPH -> 104f
+        com.skarif.kairos.data.ControlStyle.OUTLINE -> 100f
+        else -> 78f
+    }
+
+    const val SCALE_MIN = 0.70f
+    const val SCALE_MAX = 1.15f
+    private const val HERO_MIN_DP = 200f
+
+    fun fit(
+        windowDp: Float, widthDp: Float, statusDp: Float, navDp: Float,
+        card: Boolean, seekSettingDp: Float, barsStyle: Boolean, controlsDp: Float,
+        visualizer: Boolean, fontScale: Float,
+    ): Fit {
+        val text = (fontScale - 1f).coerceIn(0f, 1f) // big system fonts make the text rows taller
+        // The part of the page under the cover that scales (gaps, title, seek bar, buttons, tools),
+        // at scale 1. The chips row (track details) comes after the tools and may sit below the fold.
+        val gap = 14f
+        val info = if (card) 92f else 64f
+        val seekBlock = if (barsStyle) 66f + 56f else seekSettingDp + 26f
+        val dock = 68f + 12f + 3f * gap // the tools bar, plus the 12 dp spacer and the two flexible spacers (one above the buttons, one above the bar), each spaced by the column
+        val chips = 18f // the track-details line under the dock: it is part of the first page too
+        val viz = if (visualizer) 56f + gap else 0f
+        val scalable = info + gap + viz + seekBlock + gap + controlsDp + gap + dock + gap + chips
+        // Fixed: the 16 dp under the cover, the nav bar, and the extra a big font adds to text rows.
+        // The page now runs to the very bottom of the screen (the Lyrics card starts at the screen edge, not
+        // above the gesture area). The details line keeps 10 dp plus the nav inset (at least 16 dp) clear.
+        val fixed = 16f + 4f + 10f + maxOf(navDp, 16f) + (30f + 22f) * text
+        val avail = windowDp - fixed             // the cover plus the scalable part
+        // The cover aims for a bit under half the screen; the page scales so that it fits.
+        val coverAim = (windowDp * 0.46f).coerceIn(HERO_MIN_DP, 460f)
+        val byHeight = (avail - coverAim) / scalable
+        val byWidth = widthDp / 392f
+        val scale = minOf(byHeight, byWidth.coerceIn(0.78f, SCALE_MAX)).coerceIn(SCALE_MIN, SCALE_MAX)
+        val region = avail - scalable * scale    // what the cover (and, in Card, its button bar) gets
+        val hero = region.coerceIn(HERO_MIN_DP, maxOf(HERO_MIN_DP, minOf(520f, windowDp * 0.55f)))
+        val side = (region - statusDp - CARD_BAR_DP)
+            .coerceIn(150f, maxOf(150f, minOf(widthDp - 2f * CARD_MARGIN_DP, windowDp * 0.5f)))
+        return Fit(hero, side, scale, windowDp)
+    }
+}

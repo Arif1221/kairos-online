@@ -7,6 +7,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,7 +51,15 @@ import com.skarif.kairos.data.LyricsPreference
 import com.skarif.kairos.data.DownloadMode
 import com.skarif.kairos.data.HomeCardStyle
 import com.skarif.kairos.data.OutputMode
+import com.skarif.kairos.data.AppFont
+import com.skarif.kairos.data.BackgroundMode
+import com.skarif.kairos.data.ControlStyle
+import com.skarif.kairos.data.KnobStyle
+import com.skarif.kairos.data.Look
+import com.skarif.kairos.data.LookPreset
 import com.skarif.kairos.data.SeekMotion
+import com.skarif.kairos.data.PlayerLayout
+import com.skarif.kairos.data.VisualizerStyle
 import com.skarif.kairos.data.SeekStyle
 import com.skarif.kairos.data.ReplayGainMode
 import com.skarif.kairos.data.ThemeMode
@@ -70,6 +81,7 @@ import com.skarif.kairos.ui.theme.mixedHeadline
 private val SWATCHES = listOf(
     0xFFBD3657.toInt() to "Raspberry", 0xFF288278.toInt() to "Teal", 0xFF5B85B4.toInt() to "Blue",
     0xFFEF75AD.toInt() to "Pink", 0xFFF8C630.toInt() to "Yellow",
+    0xFF7C5CE0.toInt() to "Violet", 0xFFF07C2E.toInt() to "Orange", 0xFF3FA46A.toInt() to "Green", 0xFF2CB5C8.toInt() to "Cyan",
 )
 
 @Composable
@@ -77,33 +89,83 @@ private fun Header(title: String, onBack: () -> Unit) {
     com.skarif.kairos.ui.components.ScreenHeader(title, onBack)
 }
 
-/** A small heading that groups the cards below it (Appearance, Music, Library and data, About). */
+/** One tappable category on the Settings hub: an icon in an accent circle, a title, a one-line summary of the current choices. */
 @Composable
-private fun SectionLabel(text: String) {
+private fun HubRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, summary: String, onClick: () -> Unit) {
     val c = P.colors
-    Row(Modifier.padding(top = 10.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.size(7.dp).clip(CircleShape).background(c.accent))
-        Text(text.uppercase(), style = T.kicker, color = c.muted)
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.art)).clickable(role = Role.Button, onClick = onClick).padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(Modifier.size(40.dp).clip(CircleShape).background(c.tint), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = c.accent, modifier = Modifier.size(22.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = T.label, color = c.text, maxLines = 1)
+            Text(summary, style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(Ic.Chevron, null, tint = c.muted, modifier = Modifier.size(20.dp))
     }
 }
 
-/** One choice in the seekbar style picker: a live miniature, the name, and what it does. Only the chosen one moves. */
+/** A rounded card holding a few hub rows. */
 @Composable
-private fun SeekStyleTile(style: SeekStyle, selected: Boolean, motion: SeekMotion, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun HubGroup(content: @Composable ColumnScope.() -> Unit) {
+    Card(Modifier, content = { content() })
+}
+
+/** The seekbar style picker: a pinned live preview of the current choice over a scrolling list; tapping a row applies it at once. */
+@Composable
+private fun SeekStyleSheet(s: com.skarif.kairos.data.Settings, onPick: (SeekStyle) -> Unit, onDismiss: () -> Unit) {
     val c = P.colors
-    val shape = RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.item)
-    Column(
-        modifier
-            .clip(shape)
-            .background(if (selected) c.tint else c.chip)
-            .border(if (selected) 2.dp else 1.dp, if (selected) c.accent else c.hairline, shape)
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        SeekPreview(style, motion, Modifier.fillMaxWidth(), height = 34.dp, animate = selected)
-        Text(style.label, style = T.label.copy(fontSize = 14.sp), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(style.blurb, style = T.small.copy(fontSize = 12.sp, lineHeight = 15.sp), color = c.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    com.skarif.kairos.ui.components.KairosSheet(onDismiss) { close ->
+        val list = androidx.compose.foundation.lazy.rememberLazyListState(
+            initialFirstVisibleItemIndex = (SeekStyle.entries.indexOf(s.seekStyle) - 1).coerceAtLeast(0),
+        )
+        Column(Modifier.fillMaxWidth().fillMaxHeight(0.88f).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Seekbar style", style = T.h2, color = c.text)
+                    Text("${s.seekStyle.label}${if (s.seekStyle.tag.isNotEmpty()) " \u00B7 ${s.seekStyle.tag}" else ""}", style = T.small, color = c.muted)
+                }
+                Pill("Done", close, accent = true)
+            }
+            if (s.seekStyle != SeekStyle.BARS) {
+                SeekPreview(s.seekStyle, s.seekMotion, Modifier.fillMaxWidth(), height = 64.dp, knob = s.look.knob, edgeDp = s.look.edgeDp, sync = s.look.seekSync)
+            }
+            androidx.compose.foundation.lazy.LazyColumn(
+                Modifier.weight(1f), state = list, verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
+            ) {
+                items(SeekStyle.entries.size) { i ->
+                    val st = SeekStyle.entries[i]
+                    val sel = st == s.seekStyle
+                    val shape = RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.item)
+                    Column(
+                        Modifier.fillMaxWidth().clip(shape)
+                            .background(if (sel) c.tint else c.chip)
+                            .border(if (sel) 2.dp else 1.dp, if (sel) c.accent else c.hairline, shape)
+                            .selectable(selected = sel, role = Role.RadioButton, onClick = { onPick(st) })
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SeekPreview(st, s.seekMotion, Modifier.fillMaxWidth(), height = 44.dp, animate = false, knob = s.look.knob, edgeDp = s.look.edgeDp, sync = s.look.seekSync)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(Modifier.weight(1f)) {
+                                Text(st.label, style = T.label.copy(fontSize = 15.sp), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(st.blurb, style = T.small.copy(fontSize = 12.sp), color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (st.tag.isNotEmpty()) {
+                                Text(
+                                    st.tag, style = T.small.copy(fontSize = 11.sp), color = c.muted, maxLines = 1,
+                                    modifier = Modifier.clip(RoundedCornerShape(50)).background(c.card).padding(horizontal = 10.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -123,6 +185,22 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
     val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) vm.restoreFrom(uri)
     }
+    val pickBackground = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) vm.setBackgroundImage(uri)
+    }
+    // The custom colour picker: hue, saturation and brightness, seeded from the colour now in use.
+    val picking = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var page by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    var pickingSeek by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    if (pickingSeek) SeekStyleSheet(s, { st -> vm.updateSettings { it.copy(seekStyle = st) } }, { pickingSeek = false })
+    val seedHsv = androidx.compose.runtime.remember { FloatArray(3).also { android.graphics.Color.colorToHSV(s.fixedColor, it) } }
+    val hue = androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(seedHsv[0]) }
+    val sat = androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(seedHsv[1]) }
+    val bri = androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(seedHsv[2].coerceAtLeast(0.2f)) }
+    fun applyCustomColour() {
+        val argb = android.graphics.Color.HSVToColor(floatArrayOf(hue.floatValue, sat.floatValue, bri.floatValue))
+        vm.updateSettings { it.copy(colorFromArt = false, fixedColor = argb) }
+    }
     val songs by vm.songs.collectAsStateWithLifecycle()
     val playlists by vm.playlists.collectAsStateWithLifecycle()
     val favs by vm.favorites.collectAsStateWithLifecycle()
@@ -136,11 +214,63 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
         onConfirm = { vm.clearHistory(); confirmClear = false }, onDismiss = { confirmClear = false },
     )
 
-    PageColumn {
-            Header("Settings", onBack)
-            Text(mixedHeadline("Make it " to false, "yours" to true), style = T.h1, color = c.text)
+    val pending by vm.pendingRestore.collectAsStateWithLifecycle()
+    pending?.let { pr ->
+        val p = pr.preview
+        val made = if (p.createdAt > 0) java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(p.createdAt)) else "an unknown date"
+        ConfirmDialog(
+            "Restore this backup?",
+            "Made $made${if (p.appVersion.isNotBlank()) " with Kairos ${p.appVersion}" else ""}.\n" +
+                "${p.favourites} favourites, ${p.playlists} playlists (${p.covers} with covers), ${p.plays} plays, ${p.songs} songs, and settings.\n\n" +
+                "Restoring only adds: nothing you have now is deleted. Playlists you already have are not added twice.",
+            confirm = "Restore", dismiss = "Cancel",
+            onConfirm = { vm.confirmRestore() }, onDismiss = { vm.cancelRestore() },
+        )
+    }
+    val autoFolder by vm.autoBackupFolder.collectAsStateWithLifecycle()
+    val autoLast by vm.autoBackupLast.collectAsStateWithLifecycle()
+    val pickAutoFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
+        if (uri != null) vm.setAutoBackupFolder(uri)
+    }
 
-            SectionLabel("Appearance")
+    PageColumn {
+            if (page == null) {
+                Header("Settings", onBack)
+                Text(mixedHeadline("Make it " to false, "yours" to true), style = T.h1, color = c.text)
+                if (vm.onlineAvailable) HubGroup {
+                    ToggleRow(
+                        "Offline mode", s.offlineMode, { v -> vm.setOfflineMode(v) },
+                        if (s.offlineMode) "On: only the music on this phone and your downloads. No streaming, no online search, no lyrics or update lookups."
+                        else "Off: streaming and online search are available alongside the music on this phone.",
+                    )
+                }
+                val kind = if (s.colorFromArt) "album colours" else "fixed colour"
+                HubGroup {
+                    HubRow(Ic.Palette, "Appearance", "${s.themeMode.name.lowercase().replaceFirstChar { it.uppercase() }} theme, $kind") { page = "appearance" }
+                    HubRow(Ic.Wave, "Seekbar and player", "${s.seekStyle.label}, ${s.look.knob.label.lowercase()} knob, ${s.look.controls.label.lowercase()} buttons") { page = "player" }
+                }
+                HubGroup {
+                    HubRow(Ic.Lyrics, "Lyrics", if (s.readEmbeddedLyrics) "Embedded and .lrc files" else "Lyrics sources") { page = "lyrics" }
+                    HubRow(Ic.Speed, "Audio and playback", "Quality, shuffle and suggestions") { page = "audio" }
+                    HubRow(Ic.Sliders, "Equalizer", "Bands and presets", onClick = onEqualizer)
+                }
+                HubGroup {
+                    HubRow(Ic.Library, "Library", "${songs.size} songs, ${playlists.size} playlists") { page = "library" }
+                    HubRow(Ic.Folder, "Backup and data", "Backup, restore, history, performance log") { page = "backup" }
+                }
+                HubGroup {
+                    HubRow(Ic.Info, "About", "Kairos, credits and privacy") { page = "about" }
+                }
+            } else {
+                val title = when (page) {
+                    "appearance" -> "Appearance"; "player" -> "Seekbar and player"; "lyrics" -> "Lyrics"
+                    "audio" -> "Audio and playback"; "library" -> "Library"; "backup" -> "Backup and data"; else -> "About"
+                }
+                Header(title, { page = null })
+                androidx.activity.compose.BackHandler { page = null }
+            }
+
+            if (page == "appearance") {
             Card(Modifier) {
                 Text("Theme", style = T.h2, color = c.text)
                 Segmented(listOf("Light", "Dark", "System"), s.themeMode.ordinal, { i ->
@@ -165,9 +295,71 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                                 .semantics { contentDescription = "Use $name everywhere" },
                         )
                     }
+                    Pill(
+                        "Custom", { picking.value = !picking.value },
+                        selected = !s.colorFromArt && SWATCHES.none { it.first == s.fixedColor }, icon = Ic.Palette,
+                    )
                 }
-                ToggleRow("Blurred album background", s.blurBackground, { v -> vm.updateSettings { it.copy(blurBackground = v) } })
+                if (picking.value) {
+                    val pickColors = androidx.compose.material3.SliderDefaults.colors(
+                        thumbColor = c.accent, activeTrackColor = c.accent, inactiveTrackColor = c.muted.copy(alpha = 0.25f),
+                    )
+                    Text("Hue", style = T.small, color = c.muted)
+                    androidx.compose.material3.Slider(
+                        value = hue.floatValue, onValueChange = { hue.floatValue = it; applyCustomColour() },
+                        valueRange = 0f..360f, colors = pickColors,
+                    )
+                    Text("Saturation", style = T.small, color = c.muted)
+                    androidx.compose.material3.Slider(
+                        value = sat.floatValue, onValueChange = { sat.floatValue = it; applyCustomColour() },
+                        valueRange = 0f..1f, colors = pickColors,
+                    )
+                    Text("Brightness", style = T.small, color = c.muted)
+                    androidx.compose.material3.Slider(
+                        value = bri.floatValue, onValueChange = { bri.floatValue = it; applyCustomColour() },
+                        valueRange = 0.2f..1f, colors = pickColors,
+                    )
+                    Text("The app tunes this colour a little so it stays readable in the light and dark theme.", style = T.small, color = c.muted)
+                }
+                ToggleRow("Pure black in dark mode", s.pureBlack, { v -> vm.updateSettings { it.copy(pureBlack = v) } }, "Saves battery on AMOLED screens")
+            }
+
+            Card(Modifier) {
+                Text("Background", style = T.h2, color = c.text)
+                ToggleRow("Album background", s.blurBackground, { v -> vm.updateSettings { it.copy(blurBackground = v) } }, "Behind every page")
                 if (s.blurBackground) {
+                    Text("Style", style = T.small, color = c.muted)
+                    val hasPicture = androidx.compose.runtime.remember(s.look.bgImageVersion) {
+                        java.io.File(ctx.filesDir, com.skarif.kairos.data.BACKGROUND_IMAGE_FILE).exists()
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BackgroundMode.entries.forEach { m ->
+                            Pill(
+                                m.label,
+                                {
+                                    // Image with no picture yet goes straight to the picker.
+                                    if (m == BackgroundMode.IMAGE && !hasPicture) pickBackground.launch("image/*")
+                                    else vm.updateSettings { it.copy(look = it.look.copy(background = m)) }
+                                },
+                                selected = s.look.background == m,
+                            )
+                        }
+                    }
+                    Text(
+                        when (s.look.background) {
+                            BackgroundMode.BLUR -> "The cover, softened and drifting slowly while music plays."
+                            BackgroundMode.GRADIENT -> "Just the cover's colours as a still gradient. The lightest on battery."
+                            BackgroundMode.ARTWORK -> "The cover itself, lightly softened and still."
+                            BackgroundMode.IMAGE -> "Your own picture, still. A copy is kept inside the app and isn't part of backups."
+                        },
+                        style = T.small, color = c.muted,
+                    )
+                    if (s.look.background == BackgroundMode.IMAGE) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Pill("Change picture", { pickBackground.launch("image/*") }, icon = Ic.Plus)
+                            Pill("Remove picture", vm::removeBackgroundImage, icon = Ic.Close)
+                        }
+                    }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("Background glow", style = T.title, color = c.text)
                         Text("${(s.backgroundGlow * 100).toInt()}%", style = T.num, color = c.accent)
@@ -184,38 +376,152 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     )
                     Text("More glow lets the cover's colour show through; less keeps text on a darker, calmer background.", style = T.small, color = c.muted)
                 }
-                ToggleRow("Pure black in dark mode", s.pureBlack, { v -> vm.updateSettings { it.copy(pureBlack = v) } }, "Saves battery on AMOLED screens")
+            }
+
+            }
+
+            if (page == "player") {
+            Card(Modifier) {
+                Text("Player look", style = T.h2, color = c.text)
+                Text("Presets set the seekbar, knob and buttons together. Your theme, colours and switches stay as they are.", style = T.small, color = c.muted)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LookPreset.entries.forEach { pr ->
+                        Pill(pr.label, { vm.updateSettings { pr.applyTo(it) } }, selected = pr.matches(s))
+                    }
+                }
+                Pill("Reset player look", { vm.updateSettings { it.copy(look = Look()) } }, icon = Ic.Close)
             }
 
             Card(Modifier) {
                 Text("Seekbar", style = T.h2, color = c.text)
-                Text("How the song's progress looks in the player. Colours follow the album art.", style = T.small, color = c.muted)
-                SeekPreview(s.seekStyle, s.seekMotion, Modifier.fillMaxWidth(), height = 72.dp)
+                Text("How the song's progress looks in the player. Eighteen animated scenes, coloured by the album (see Seekbar colours below).", style = T.small, color = c.muted)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(s.seekStyle.label, style = T.label, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (s.seekStyle.tag.isNotEmpty()) {
+                        Text(
+                            s.seekStyle.tag, style = T.small.copy(fontSize = 11.sp), color = c.muted, maxLines = 1,
+                            modifier = Modifier.clip(RoundedCornerShape(50)).background(c.chip).padding(horizontal = 10.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+                SeekPreview(s.seekStyle, s.seekMotion, Modifier.fillMaxWidth(), height = 72.dp, knob = s.look.knob, edgeDp = s.look.edgeDp, sync = s.look.seekSync)
                 Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("1:12", style = T.num, color = c.text)
                     Text("\u22122:41", style = T.num, color = c.muted)
                 }
-                SeekStyle.entries.chunked(2).forEach { pair ->
-                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        pair.forEach { st ->
-                            SeekStyleTile(
-                                st, st == s.seekStyle, s.seekMotion,
-                                { vm.updateSettings { it.copy(seekStyle = st) } },
-                                Modifier.weight(1f).fillMaxHeight(),
-                            )
-                        }
+                Pill("Browse all ${SeekStyle.entries.size} styles", { pickingSeek = true }, accent = true, big = true, modifier = Modifier.fillMaxWidth())
+                Text("Animation", style = T.small, color = c.muted)
+                // Five options no longer fit one segmented row on a phone.
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SeekMotion.entries.forEach { m ->
+                        Pill(m.label, { vm.updateSettings { it.copy(seekMotion = m) } }, selected = s.seekMotion == m)
                     }
                 }
-                Text("Animation", style = T.small, color = c.muted)
-                Segmented(SeekMotion.entries.map { it.label }, s.seekMotion.ordinal, { i ->
-                    vm.updateSettings { it.copy(seekMotion = SeekMotion.entries[i]) }
-                })
                 Text(
-                    if (s.seekMotion == SeekMotion.STILL) "Scenes are drawn but don't move. Easiest on the battery."
-                    else "The scenes move while a song plays, and the Home card moves while you look at it.",
+                    when (s.seekMotion) {
+                        SeekMotion.STILL -> "Scenes are drawn but don't move. Easiest on the battery."
+                        SeekMotion.REACTIVE -> "Normal speed, and the player's scene pulses with the real music. It reads the audio only while the full player is moving, and keeps a steady pulse if the audio can't be read."
+                        else -> "The scenes move while a song plays, and the Home card moves while you look at it."
+                    },
                     style = T.small, color = c.muted,
                 )
-                Text("Home card", style = T.small, color = c.muted)
+                Text("Seekbar colours", style = T.small, color = c.muted)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.skarif.kairos.data.SeekSync.entries.forEach { sy ->
+                        Pill(sy.label, { vm.updateSettings { it.copy(look = it.look.copy(seekSync = sy)) } }, selected = s.look.seekSync == sy)
+                    }
+                }
+                Text("Album colour recolours the whole scene to match the cover, and changes with each song.", style = T.small, color = c.muted)
+                Text("Seekbar knob", style = T.small, color = c.muted)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KnobStyle.entries.forEach { k ->
+                        Pill(k.label, { vm.updateSettings { it.copy(look = it.look.copy(knob = k)) } }, selected = s.look.knob == k)
+                    }
+                }
+                // Still: the bar above already moves, and two running scenes cost battery for no reason.
+                SeekPreview(
+                    s.seekStyle, s.seekMotion, Modifier.fillMaxWidth(), height = s.look.seekHeightDp.dp, animate = false,
+                    knob = s.look.knob, edgeDp = s.look.edgeDp, sync = s.look.seekSync,
+                )
+                val sliderColors = androidx.compose.material3.SliderDefaults.colors(
+                    thumbColor = c.accent, activeTrackColor = c.accent, inactiveTrackColor = c.muted.copy(alpha = 0.25f),
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Height in the player", style = T.title, color = c.text)
+                    Text("${s.look.seekHeightDp} dp", style = T.num, color = c.accent)
+                }
+                androidx.compose.material3.Slider(
+                    value = s.look.seekHeightDp.toFloat(),
+                    onValueChange = { v -> vm.updateSettings { it.copy(look = it.look.copy(seekHeightDp = v.toInt())) } },
+                    valueRange = Look.MIN_SEEK_HEIGHT.toFloat()..Look.MAX_SEEK_HEIGHT.toFloat(),
+                    colors = sliderColors,
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Edge line", style = T.title, color = c.text)
+                    Text("${"%.1f".format(s.look.edgeDp)} dp", style = T.num, color = c.accent)
+                }
+                androidx.compose.material3.Slider(
+                    value = s.look.edgeDp,
+                    onValueChange = { v -> vm.updateSettings { it.copy(look = it.look.copy(edgeDp = (Math.round(v * 10f) / 10f))) } },
+                    valueRange = Look.MIN_EDGE_DP..Look.MAX_EDGE_DP,
+                    colors = sliderColors,
+                )
+                Text("The line along the played part and its glow.", style = T.small, color = c.muted)
+            }
+
+            Card(Modifier) {
+                Text("Buttons and layout", style = T.h2, color = c.text)
+                Text("Playback buttons", style = T.small, color = c.muted)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ControlStyle.entries.forEach { cs ->
+                        Pill(cs.label, { vm.updateSettings { it.copy(look = it.look.copy(controls = cs)) } }, selected = s.look.controls == cs)
+                    }
+                }
+                Text("Now Playing layout", style = T.small, color = c.muted)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PlayerLayout.entries.forEach { l ->
+                        Pill(l.label, { vm.updateSettings { it.copy(look = it.look.copy(layout = l)) } }, selected = s.look.layout == l)
+                    }
+                }
+                Text(
+                    if (s.look.layout == PlayerLayout.CARD) "The cover is an inset rounded card and the album is under the title. Vinyl mode, video and swiping to change song work the same."
+                    else "The cover fills the top of the player with the album over it.",
+                    style = T.small, color = c.muted,
+                )
+                Text("Visualizer", style = T.small, color = c.muted)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    VisualizerStyle.entries.forEach { v ->
+                        Pill(v.label, { vm.updateSettings { it.copy(look = it.look.copy(visualizer = v)) } }, selected = s.look.visualizer == v)
+                    }
+                }
+                Text(
+                    "Moves with the real music above the seek bar in the full player. It reads the audio as it plays, only while it is on screen. " +
+                        "Songs played as compressed pass-through or offload can't be read, and the bars stay flat.",
+                    style = T.small, color = c.muted,
+                )
+            }
+
+            Card(Modifier) {
+                Text("Text and effects", style = T.h2, color = c.text)
+                Text("Font", style = T.small, color = c.muted)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AppFont.entries.forEach { f ->
+                        Pill(f.label, { vm.updateSettings { it.copy(look = it.look.copy(font = f)) } }, selected = s.look.font == f)
+                    }
+                }
+                Text("Letters outside Latin (Hindi, Bengali, Japanese...) always use your phone's own font.", style = T.small, color = c.muted)
+                ToggleRow(
+                    "Edge lighting", s.look.edgeLighting, { v -> vm.updateSettings { it.copy(look = it.look.copy(edgeLighting = v)) } },
+                    "A soft glow of the album's colour around the screen when a song starts and at the chorus",
+                )
+                ToggleRow(
+                    "Frosted glass", s.look.frostedGlass, { v -> vm.updateSettings { it.copy(look = it.look.copy(frostedGlass = v)) } },
+                    if (Build.VERSION.SDK_INT >= 31) "Blurred glass behind the dock and mini player" else "Needs Android 12 or newer",
+                )
+            }
+
+            Card(Modifier) {
+                Text("Home card", style = T.h2, color = c.text)
                 Segmented(HomeCardStyle.entries.map { it.label }, s.homeCardStyle.ordinal, { i ->
                     vm.updateSettings { it.copy(homeCardStyle = HomeCardStyle.entries[i]) }
                 })
@@ -226,7 +532,9 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 )
             }
 
-            SectionLabel("Music")
+            }
+
+            if (page == "lyrics") {
             Card(Modifier) {
                 Text("Lyrics", style = T.h2, color = c.text)
                 ToggleRow(
@@ -272,6 +580,9 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 }
             }
 
+            }
+
+            if (page == "audio") {
             Card(Modifier) {
                 Text("Audio quality", style = T.h2, color = c.text)
                 now.output?.let { Text("Output now: $it", style = T.title, color = c.text) }
@@ -301,7 +612,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
             }
 
             Card(Modifier) {
-                Text("Playback and suggestions", style = T.h2, color = c.text)
+                Text("Playback", style = T.h2, color = c.text)
                 ToggleRow(
                     "Resume where you left off", s.resumeQueue, { v -> vm.updateSettings { it.copy(resumeQueue = v) } },
                     "Opening the app brings back your last queue, song and position",
@@ -318,6 +629,10 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     "Smart Shuffle", s.smartShuffle, { v -> vm.updateSettings { it.copy(smartShuffle = v) } },
                     "Shuffling a playlist or album adds a similar song after every three",
                 )
+            }
+
+            Card(Modifier) {
+                Text("Hidden songs and your taste", style = T.h2, color = c.text)
                 val hiddenCount = s.hiddenSongs.size + s.snoozedSongs.size
                 Text(
                     if (hiddenCount == 0) "No hidden or snoozed songs. Hold a song to hide or snooze it."
@@ -338,7 +653,9 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 DownloadsCard(vm)
             }
 
-            SectionLabel("Library and data")
+            }
+
+            if (page == "library") {
             Card(Modifier) {
                 Text("Library", style = T.h2, color = c.text)
                 Text(
@@ -359,6 +676,9 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 }
             }
 
+            }
+
+            if (page == "backup") {
             Card(Modifier) {
                 Text("Backup and restore", style = T.h2, color = c.text)
                 Text(
@@ -375,6 +695,34 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Pill("Back up now", { backupLauncher.launch("kairos-backup-${java.time.LocalDate.now()}.json") }, icon = Ic.DownArrow, selected = true)
                     Pill("Restore…", { restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }, icon = Ic.Up)
+                }
+                val staleDays = if (lastBackupMs > 0L) (System.currentTimeMillis() - lastBackupMs) / 86_400_000L else Long.MAX_VALUE
+                if (staleDays > 30 && (favs.isNotEmpty() || playlists.isNotEmpty())) {
+                    Text(
+                        if (lastBackupMs == 0L) "You haven't backed up yet. Your playlists and favourites live only on this phone." else "Your last backup is $staleDays days old.",
+                        style = T.small, color = c.accent,
+                    )
+                }
+                Text("Automatic backup", style = T.small, color = c.muted)
+                Text(
+                    "Saves a dated backup to a folder you choose about once a week and keeps the newest five. Pick a folder that syncs (Drive, Syncthing) and it survives losing this phone.",
+                    style = T.small, color = c.muted,
+                )
+                if (autoFolder == null) {
+                    Pill("Choose folder…", { pickAutoFolder.launch(null) }, icon = Ic.Folder)
+                } else {
+                    Text(readableTree(autoFolder!!), style = T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (autoLast > 0L) {
+                        Text(
+                            "Last automatic backup: " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(autoLast)),
+                            style = T.kicker.copy(fontSize = 11.sp), color = c.accent,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Pill("Back up now", { vm.backupToFolderNow() }, icon = Ic.DownArrow, selected = true)
+                        Pill("Change", { pickAutoFolder.launch(null) }, icon = Ic.Folder)
+                        Pill("Turn off", { vm.disableAutoBackup() }, icon = Ic.Close)
+                    }
                 }
                 Text("Clear listening history", style = T.small, color = c.muted)
                 Pill("Clear history…", { confirmClear = true }, icon = Ic.Trash)
@@ -404,7 +752,9 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 }
             }
 
-            SectionLabel("About")
+            }
+
+            if (page == "about") {
             if (vm.onlineName != null) OnlineAboutCard(vm) else Card(Modifier) {
                 Text("About", style = T.h2, color = c.text)
                 val version = androidx.compose.runtime.remember {
@@ -425,7 +775,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
             com.skarif.kairos.ui.components.DeveloperCard()
             com.skarif.kairos.ui.components.CreditsCard(online = vm.onlineName != null)
 
-            Pill("Equalizer", onEqualizer, icon = Ic.Sliders, big = true, modifier = Modifier.fillMaxWidth())
+            }
     }
 }
 

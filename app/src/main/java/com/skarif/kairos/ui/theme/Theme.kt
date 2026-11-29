@@ -13,6 +13,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
@@ -31,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import com.skarif.kairos.R
 import com.skarif.kairos.data.AlbumColors
+import com.skarif.kairos.data.AppFont
 import com.skarif.kairos.data.ArtworkRepository
 import com.skarif.kairos.data.Settings
 import com.skarif.kairos.data.ThemeMode
@@ -76,28 +79,71 @@ object P {
         @Composable @ReadOnlyComposable get() = LocalPlayerColors.current
 }
 
-/** Urbanist, the design's typeface: one variable font file, one instance per weight. */
+/** One variable font file, one instance per weight. */
 @OptIn(ExperimentalTextApi::class)
-val Urbanist = FontFamily(
+private fun variable(res: Int): FontFamily = FontFamily(
     listOf(300, 400, 500, 600, 700, 800).map { w ->
-        Font(R.font.urbanist, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
+        Font(res, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
     },
 )
 
-/** Type scale from the design. */
+/** Urbanist, the design's typeface. */
+val Urbanist = variable(R.font.urbanist)
+private val inter by lazy { variable(R.font.inter) }
+private val outfit by lazy { variable(R.font.outfit) }
+private val manrope by lazy { variable(R.font.manrope) }
+private val rubik by lazy { variable(R.font.rubik) }
+private val jakarta by lazy { variable(R.font.plus_jakarta) }
+
+fun fontFamilyFor(font: AppFont): FontFamily = when (font) {
+    AppFont.URBANIST -> Urbanist
+    AppFont.INTER -> inter
+    AppFont.OUTFIT -> outfit
+    AppFont.MANROPE -> manrope
+    AppFont.RUBIK -> rubik
+    AppFont.JAKARTA -> jakarta
+}
+
+/**
+ * Type scale from the design. The typeface is a setting: [family] is snapshot state, so every text that
+ * reads a style from here is redrawn when it changes. The styles are built once per family, not per read.
+ */
 object T {
-    private val base = TextStyle(fontFamily = Urbanist)
-    val h1 = base.copy(fontSize = 38.sp, lineHeight = 41.sp, letterSpacing = (-0.8).sp, fontWeight = FontWeight.Normal)
-    val h2 = base.copy(fontSize = 22.sp, lineHeight = 26.sp, letterSpacing = (-0.3).sp, fontWeight = FontWeight.Bold)
-    val big = base.copy(fontSize = 46.sp, lineHeight = 48.sp, letterSpacing = (-1.2).sp, fontWeight = FontWeight.Bold)
-    val title = base.copy(fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
-    val body = base.copy(fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium)
-    val small = base.copy(fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium)
-    val label = base.copy(fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
+    /** Set by [PlayerTheme] from Settings > Player look > Font. */
+    var family: FontFamily by mutableStateOf(Urbanist)
+
+    private class Styles(f: FontFamily) {
+        val base = TextStyle(fontFamily = f)
+        val h1 = base.copy(fontSize = 38.sp, lineHeight = 41.sp, letterSpacing = (-0.8).sp, fontWeight = FontWeight.Normal)
+        val h2 = base.copy(fontSize = 22.sp, lineHeight = 26.sp, letterSpacing = (-0.3).sp, fontWeight = FontWeight.Bold)
+        val big = base.copy(fontSize = 46.sp, lineHeight = 48.sp, letterSpacing = (-1.2).sp, fontWeight = FontWeight.Bold)
+        val title = base.copy(fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
+        val body = base.copy(fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium)
+        val small = base.copy(fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium)
+        val label = base.copy(fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
+        val kicker = base.copy(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        val num = small.copy(fontFeatureSettings = "tnum", fontWeight = FontWeight.SemiBold)
+    }
+
+    private var cached: Pair<FontFamily, Styles>? = null
+    private val styles: Styles
+        get() {
+            val f = family
+            cached?.let { if (it.first === f) return it.second }
+            return Styles(f).also { cached = f to it }
+        }
+
+    val h1: TextStyle get() = styles.h1
+    val h2: TextStyle get() = styles.h2
+    val big: TextStyle get() = styles.big
+    val title: TextStyle get() = styles.title
+    val body: TextStyle get() = styles.body
+    val small: TextStyle get() = styles.small
+    val label: TextStyle get() = styles.label
     /** Small caps-style labels above titles ("PLAYING FROM", tile kickers). */
-    val kicker = base.copy(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+    val kicker: TextStyle get() = styles.kicker
     /** Times and counts: tabular digits, so "1:11" and "8:58" are the same width and don't jitter. */
-    val num = small.copy(fontFeatureSettings = "tnum", fontWeight = FontWeight.SemiBold)
+    val num: TextStyle get() = styles.num
 }
 
 /** Corner radii, so cards, tiles and rows match across screens. */
@@ -124,6 +170,8 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
         ThemeMode.DARK -> true
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
+    // Before any child composes, so the first frame already uses the chosen font.
+    fontFamilyFor(settings.look.font).let { if (T.family !== it) T.family = it }
     val useArt = settings.colorFromArt && album != null
     // Album colours are tuned per theme so the accent never disappears into the background.
     val tuned = remember(useArt, album, settings.fixedColor, dark) {

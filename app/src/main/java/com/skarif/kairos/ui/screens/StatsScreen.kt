@@ -101,7 +101,7 @@ fun StatsScreen(vm: MainViewModel, onMenu: () -> Unit, onSettings: () -> Unit) {
                     Text(
                         mixedHeadline(hoursText(st.totalMs) to false, " listened" to true),
                         Modifier.stretchTitle { band.pull },
-                        style = T.h1.copy(fontSize = 36.sp, lineHeight = 40.sp),
+                        style = T.h1,
                         color = c.text,
                     )
                     Text(st.change, style = T.small.copy(fontFeatureSettings = "tnum"), color = c.muted)
@@ -122,12 +122,17 @@ fun StatsScreen(vm: MainViewModel, onMenu: () -> Unit, onSettings: () -> Unit) {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         StatsRange.entries.forEach { r ->
                             val on = r == range
+                            // 48 dp to tap, drawn as the 34 dp pill.
                             Box(
-                                Modifier.height(34.dp).clip(RoundedCornerShape(17.dp)).background(if (on) Color.White else Color.Transparent)
-                                    .selectable(on, role = Role.Tab) { vm.setStatsRange(r) }.padding(horizontal = 12.dp),
+                                Modifier.height(48.dp).selectable(on, role = Role.Tab) { vm.setStatsRange(r) },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text(r.label, style = T.label.copy(fontSize = 13.sp), color = if (on) Color(0xFF151515) else c.onAccent)
+                                Box(
+                                    Modifier.height(34.dp).clip(RoundedCornerShape(17.dp)).background(if (on) Color.White else Color.Transparent).padding(horizontal = 12.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(r.label, style = T.label.copy(fontSize = 13.sp), color = if (on) Color(0xFF151515) else c.onAccent)
+                                }
                             }
                         }
                     }

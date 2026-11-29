@@ -15,16 +15,24 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.background
+import com.skarif.kairos.ui.components.glassBar
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -89,6 +97,7 @@ import com.skarif.kairos.ui.theme.T
 fun NowPlayingPane(
     vm: MainViewModel,
     ctrl: com.skarif.kairos.ui.player.PlayerController,
+    fit: com.skarif.kairos.ui.player.CoverLayout.Fit,
     onLyrics: () -> Unit,
     onQueue: () -> Unit,
     onEqualizer: () -> Unit,
@@ -123,14 +132,27 @@ fun NowPlayingPane(
     val hasSyncedLyrics = (lyricsState as? com.skarif.kairos.ui.LyricsState.Ready)?.lyrics?.let { it.synced && !it.isEmpty() } == true
     val s = song ?: return
     val showToggle = vm.onlineName != null && s.volume == com.skarif.kairos.data.db.ONLINE_VOLUME
-    // Must match the cover rectangle in PlayerSheet.
-    val heroHeight = (LocalConfiguration.current.screenHeightDp * 0.47f).coerceIn(300f, 440f).dp
+    // Must match the cover rectangle in PlayerSheet: both take it from CoverLayout.fit.
+    val heroHeight = fit.heroDp.dp
+    val k = fit.scale // everything under the cover is sized by this (see CoverLayout.fit)
     val scope = rememberCoroutineScope()
     val tracker = remember { androidx.compose.ui.input.pointer.util.VelocityTracker() }
     var axis by remember { mutableIntStateOf(0) } // 0 undecided, 1 sideways, 2 down
     val liked = s.id in favs
     val from by vm.playingFrom.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
+    // Layout: Classic = full-width hero; Card = inset rounded cover with the info below. Must match PlayerSheet (see CoverLayout).
+    val card = settings.look.layout == com.skarif.kairos.data.PlayerLayout.CARD
+    val screenCfg = LocalConfiguration.current
+    val statusDp: androidx.compose.ui.unit.Dp = with(androidx.compose.ui.platform.LocalDensity.current) {
+        WindowInsets.statusBars.getTop(this).toDp()
+    }
+    val sideDp: androidx.compose.ui.unit.Dp = fit.cardSideDp.dp
+    val insetDp: androidx.compose.ui.unit.Dp = ((screenCfg.screenWidthDp.dp - sideDp) / 2f).coerceAtLeast(0.dp)
+    val coverBottom: androidx.compose.ui.unit.Dp = if (card) statusDp + com.skarif.kairos.ui.player.CoverLayout.CARD_BAR_DP.dp + sideDp else heroHeight
+    // Buttons sit on the cover in Classic (dark glass, white), and on the page in Card.
+    val barContainer = if (card) c.card else Color(0x59000000)
+    val barContent = if (card) c.text else Color.White
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var menu by remember { androidx.compose.runtime.mutableStateOf(false) }
     var speedDialog by remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -210,11 +232,11 @@ fun NowPlayingPane(
         }
     }
     Column(Modifier.fillMaxSize().nestedScroll(pullToClose).verticalScroll(ctrl.mainScroll, flingBehavior = com.skarif.kairos.ui.motion.rememberIosFling()).navigationBarsPadding()) {
-        Box(Modifier.fillMaxWidth().height(heroHeight + 38.dp)) {
-            Box(Modifier.fillMaxWidth().height(heroHeight).clip(RoundedCornerShape(bottomStart = 46.dp, bottomEnd = 46.dp))) {
+        Box(Modifier.fillMaxWidth().height(coverBottom + 16.dp)) {
+            Box(Modifier.fillMaxWidth().height(coverBottom).then(if (card) Modifier else Modifier.clip(RoundedCornerShape(bottomStart = 46.dp, bottomEnd = 46.dp)))) {
                 Box(
-                    Modifier
-                        .fillMaxSize()
+                    // Card: only the card itself takes the cover's gestures.
+                    (if (card) Modifier.align(Alignment.TopCenter).padding(top = statusDp + com.skarif.kairos.ui.player.CoverLayout.CARD_BAR_DP.dp).size(sideDp) else Modifier.fillMaxSize())
                         // Long-press the cover: vinyl mode on or off (not over a video).
                         // Double-tap a video: fill the cover, or fit it whole.
                         .pointerInput(Unit) {
@@ -277,11 +299,11 @@ fun NowPlayingPane(
                         },
                 )
                 // Scrims keep the buttons and the title readable on any cover, light or dark.
-                Box(
+                if (!card) Box(
                     Modifier.fillMaxWidth().height(150.dp).align(Alignment.TopCenter)
                         .background(Brush.verticalGradient(listOf(Color(0x99000000), Color.Transparent))),
                 )
-                if (!wantsVideo) Box(
+                if (!wantsVideo && !card) Box(
                     Modifier.fillMaxWidth().height(240.dp).align(Alignment.BottomCenter)
                         .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x66000000), Color(0xC7000000)))),
                 )
@@ -290,7 +312,7 @@ fun NowPlayingPane(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CircleButton(Ic.Down, "Close player", { ctrl.collapse() }, container = Color(0x59000000), content = Color.White)
+                    CircleButton(Ic.Down, "Close player", { ctrl.collapse() }, container = barContainer, content = barContent)
                     if (showToggle) {
                         // Online songs: Song | Video, like YouTube Music. ("Playing from" moves to the cover's caption.)
                         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -307,19 +329,18 @@ fun NowPlayingPane(
                     } else {
                         // "Playing from": where this queue came from, like Spotify's header.
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("PLAYING FROM", style = T.kicker, color = Color.White.copy(alpha = 0.8f))
-                            Text(from ?: s.album, style = T.small.copy(fontWeight = FontWeight.SemiBold), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("PLAYING FROM", style = T.kicker, color = barContent.copy(alpha = 0.8f))
+                            Text(from ?: s.album, style = T.small.copy(fontWeight = FontWeight.SemiBold), color = barContent, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    CircleButton(Ic.Lyrics, "Lyrics", onLyrics, container = Color(0x59000000), content = Color.White)
-                    CircleButton(Ic.More, "More options", { menu = true }, container = Color(0x59000000), content = Color.White)
+                    CircleButton(Ic.More, "More options", { menu = true }, container = barContainer, content = barContent)
                 }
                 // Video is on but this song has none (or the lookup failed): the cover keeps the artwork,
                 // and a card on it says so and offers the way out. It stays until the song changes, a video
                 // turns up, or the listener goes back to Audio (it used to be a 6 s toast that was easy to miss).
                 androidx.compose.animation.AnimatedVisibility(
                     visible = videoFellBack && showToggle,
-                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 28.dp),
+                    modifier = (if (card) Modifier.align(Alignment.BottomCenter).padding(bottom = (sideDp / 2 - 60.dp).coerceAtLeast(8.dp)) else Modifier.align(Alignment.Center)).padding(horizontal = 28.dp),
                     enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) +
                         androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(260), initialScale = 0.92f),
                     exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200)),
@@ -355,7 +376,7 @@ fun NowPlayingPane(
                 // Video controls. They are drawn here, after the gesture layer, so they get the touches;
                 // the video itself is drawn by the player layer underneath this page.
                 if (wantsVideo) Column(
-                    Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 12.dp),
+                    Modifier.align(Alignment.BottomStart).padding(start = 12.dp + (if (card) insetDp else 0.dp), bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (hasSyncedLyrics) CircleButton(
@@ -377,59 +398,51 @@ fun NowPlayingPane(
                         iconSize = 19.dp,
                     )
                 }
-                if (!wantsVideo) Column(
+                if (!wantsVideo && !card) Column(
                     Modifier.align(Alignment.BottomStart).padding(start = 22.dp, bottom = 34.dp, end = 110.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    if (showToggle) Text(
-                        "Playing from ${from ?: s.album}", style = T.small, color = Color.White.copy(alpha = 0.8f),
+                    // Online songs have no real album ("YouTube" is just the source): show only where it is playing
+                    // from, and skip the album label, big title and "Open album".
+                    val realAlbum = s.album.isNotBlank() && s.album != "YouTube" && s.album != "YouTube Music"
+                    val shownFrom = from ?: s.album.takeIf { realAlbum }
+                    if (showToggle && shownFrom != null) Text(
+                        "Playing from $shownFrom", style = T.small, color = Color.White.copy(alpha = 0.8f),
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (realAlbum) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Icon(Ic.Music, null, tint = Color.White, modifier = Modifier.size(16.dp))
                         Text(if (s.year > 0) "${s.year}" else "Album", color = Color.White, style = T.small.copy(fontWeight = FontWeight.SemiBold))
                     }
-                    Text(
+                    if (realAlbum) Text(
                         s.album, color = Color.White, style = T.big.copy(fontSize = 26.sp, lineHeight = 30.sp), maxLines = 2, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.clickable(role = Role.Button, onClickLabel = "Open album") { onAlbum(s.albumId) },
                     )
-                    Text(
+                    if (realAlbum) Text(
                         "Open album", color = Color.White, style = T.small.copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline),
                         modifier = Modifier.clickable(role = Role.Button) { onAlbum(s.albumId) },
                     )
                 }
             }
-            // Online songs: download next to the heart, where it's seen.
-            if (s.volume == com.skarif.kairos.data.db.ONLINE_VOLUME && vm.onlineName != null) {
-                Box(Modifier.align(Alignment.BottomEnd).padding(end = 108.dp, bottom = 10.dp)) {
-                    DownloadButton(vm, s, 56.dp, container = c.card, content = c.text)
-                }
-            }
-            CircleButton(
-                if (liked) Ic.HeartFilled else Ic.Heart,
-                if (liked) "Remove from favourites" else "Add to favourites",
-                { vm.toggleFavorite(s.id) },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 22.dp)
-                    .border(2.dp, c.bg, androidx.compose.foundation.shape.CircleShape),
-                size = 76.dp, container = c.accent, content = c.onAccent, iconSize = 28.dp,
-            )
         }
 
             Column(
-                Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+                // At least as tall as the rest of the first page, so the weighted spacer below can push the tools to the bottom.
+                Modifier.fillMaxWidth().heightIn(min = (fit.pageDp.dp - (coverBottom + 16.dp)).coerceAtLeast(0.dp)).padding(horizontal = 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp * k),
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.Start, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        s.artist.uppercase(), color = c.text, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        s.artist.uppercase(), color = c.text, textAlign = TextAlign.Start, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = T.small.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp),
                         modifier = Modifier.clip(RoundedCornerShape(12.dp))
                             .clickable(role = Role.Button, onClickLabel = "Open artist") {
                                 // One artist: straight there. Several ("A, B & C"): pick which one.
                                 val all = com.skarif.kairos.data.splitArtists(s.artist)
                                 if (all.size == 1) onOpenCollection("artist:${all.first()}") else artistPick = all
-                            }.padding(horizontal = 8.dp, vertical = 4.dp),
+                            }.padding(end = 8.dp, top = 4.dp, bottom = 4.dp),
                     )
                     artistPick?.let { names ->
                         com.skarif.kairos.ui.components.ActionSheet(
@@ -440,72 +453,113 @@ fun NowPlayingPane(
                         )
                     }
                     Text(
-                        s.title, color = c.text, style = T.h2.copy(fontSize = 30.sp, lineHeight = 34.sp), textAlign = TextAlign.Center, maxLines = 1,
+                        s.title, color = c.text, style = T.h2.copy(fontSize = (30f * k.coerceIn(0.82f, 1f)).sp, lineHeight = (34f * k.coerceIn(0.82f, 1f)).sp), textAlign = TextAlign.Start, maxLines = 1,
                         modifier = Modifier.liveMarquee(),
                     )
+                    // Card layout: the cover has no caption on it, so the album goes under the title.
+                    if (card && s.album.isNotBlank() && s.album != "YouTube" && s.album != "YouTube Music") Text(
+                        s.album, color = c.muted, style = T.small, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Start,
+                        modifier = Modifier.clip(RoundedCornerShape(12.dp))
+                            .clickable(role = Role.Button, onClickLabel = "Open album") { onAlbum(s.albumId) }
+                            .padding(end = 8.dp, top = 2.dp, bottom = 2.dp),
+                    )
                 }
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val sourceKind = if (s.volume == com.skarif.kairos.data.db.ONLINE_VOLUME) "Online" else "Offline"
-                    val mediaKind = if (now.videoActive) "Video" else "Audio"
-                    // No video was found for this online song: say so here and offer to look again or search by hand.
-                    if (showToggle && (videoState is VideoState.Unavailable || videoState is VideoState.Error)) {
-                        InfoChip(Ic.Video, "Find video") { videoHelp = videoState }
-                    }
-                    InfoChip(Ic.Wave, "$mediaKind · $sourceKind")
-                    InfoChip(Ic.Wave, now.output?.let { "${s.formatLabel()} $it" } ?: s.formatLabel())
-                    InfoChip(Ic.Clock, formatTime(s.durationMs))
-                    if (now.shownSize > 0) InfoChip(Ic.Queue, "${now.shownPosition + 1} of ${now.shownSize}", onQueue)
-                    if (sleep.active) InfoChip(Ic.Clock, "Sleep timer on", onSleep)
-                    if (kotlin.math.abs(now.speed - 1f) > 0.01f) InfoChip(Ic.Wave, speedLabel(now.speed)) { speedDialog = true }
+                // Heart (and, for online songs, download) sit beside the title: where the thumb is.
+                if (s.volume == com.skarif.kairos.data.db.ONLINE_VOLUME && vm.onlineName != null) {
+                    DownloadButton(vm, s, 52.dp * k, container = c.card, content = c.text)
+                }
+                CircleButton(
+                    if (liked) Ic.HeartFilled else Ic.Heart,
+                    if (liked) "Remove from favourites" else "Add to favourites",
+                    { vm.toggleFavorite(s.id) },
+                    size = 52.dp * k, container = if (liked) c.accent else c.card, content = if (liked) c.onAccent else c.text, iconSize = 24.dp * k,
+                )
                 }
                 // WaveformSeek already renders elapsed and remaining time below the bars.
                 // Keep a single timestamp row to avoid the duplicated labels in the player.
-                LiveWaveformSeek(vm, now.durationMs.takeIf { it > 0 } ?: s.durationMs, s.id)
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CircleButton(Ic.Prev, "Previous song", vm::previous, size = 64.dp, iconSize = 22.dp)
-                    val playPress = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                    Row(
-                        Modifier
-                            .weight(1f)
-                            .height(64.dp)
-                            .then(com.skarif.kairos.ui.components.PressScaleHolder.modifier(playPress, 0.95f))
-                            .clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.card))
-                            .background(c.ink)
-                            .clickable(interactionSource = playPress, indication = androidx.compose.material3.ripple(), role = Role.Button, onClick = vm::toggle),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                    ) {
-                        AnimatedContent(
-                            now.isPlaying,
-                            transitionSpec = { (fadeIn(tween(160)) + scaleIn(tween(200), 0.7f)) togetherWith fadeOut(tween(120)) },
-                            label = "playPause",
-                        ) { playing ->
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Icon(if (playing) Ic.Pause else Ic.Play, null, tint = c.inkFg, modifier = Modifier.size(20.dp))
-                                Text(if (playing) "Pause" else "Play", color = c.inkFg, style = T.title.copy(fontSize = 17.sp))
-                            }
+                if (settings.look.visualizer != com.skarif.kairos.data.VisualizerStyle.OFF) {
+                    com.skarif.kairos.ui.components.AudioVisualizer(
+                        settings.look.visualizer, playing = now.isPlaying && LocalPlayerVisible.current.value,
+                        height = 56.dp * k,
+                    )
+                }
+                LiveWaveformSeek(vm, now.durationMs.takeIf { it > 0 } ?: s.durationMs, s.id, barsHeight = 66.dp * k, seekCap = (settings.look.seekHeightDp * k).dp)
+                // Spare room is shared: a smaller part here (seek bar to buttons), the larger part above the tools bar.
+                Spacer(Modifier.weight(0.4f))
+                val repeatMode = now.repeatMode
+                com.skarif.kairos.ui.components.PlayerControls(
+                    settings.look.controls, now.isPlaying, vm::previous, vm::toggle, vm::next,
+                    // Shuffle and repeat flank the transport. Tap Shuffle: Smart shuffle (with a dot), then
+                    // normal shuffle, then off.
+                    leading = {
+                        ModeButton(
+                            Ic.Shuffle,
+                            when {
+                                settings.smartShuffle -> "Smart shuffle on. Tap for normal shuffle"
+                                now.shuffle -> "Shuffle on. Tap to turn off"
+                                else -> "Shuffle off. Tap for Smart shuffle"
+                            },
+                            now.shuffle || settings.smartShuffle, vm::cycleShuffle,
+                            badge = settings.smartShuffle, scale = k,
+                        )
+                    },
+                    scale = k,
+                    trailing = {
+                        ModeButton(
+                            if (repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE) Ic.RepeatOne else Ic.Repeat,
+                            when (repeatMode) {
+                                androidx.media3.common.Player.REPEAT_MODE_ONE -> "Repeat one song"
+                                androidx.media3.common.Player.REPEAT_MODE_ALL -> "Repeat all"
+                                else -> "Repeat off"
+                            },
+                            repeatMode != androidx.media3.common.Player.REPEAT_MODE_OFF, vm::cycleRepeat,
+                            scale = k,
+                        )
+                    },
+                )
+                // Whatever room the first page has left over goes here, so the tools bar (and the details line
+                // under it) always sit at the bottom of the screen, whatever its height. At least 12 dp stays.
+                Spacer(Modifier.weight(0.6f))
+                Spacer(Modifier.height(12.dp * k))
+                // The tools, together in one bar where the thumb rests.
+                Row(
+                    Modifier.fillMaxWidth()
+                        .glassBar(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.item))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    DockItem(Ic.Lyrics, "Lyrics", false, k, onLyrics)
+                    DockItem(Ic.Queue, "Queue", false, k, onQueue)
+                    DockItem(Ic.Radio, "Radio", false, k) { vm.startRadio(s) }
+                    DockItem(Ic.Clock, "Timer", sleep.active, k, onSleep)
+                    DockItem(Ic.Share, "Share", false, k) { shareSong(ctx, s) }
+                }
+                // Track details: plain centred text, no chips. Find video, Smart shuffle and the speed show
+                // on a second line only when they apply, and can still be tapped.
+                run {
+                    val sourceKind = if (s.volume == com.skarif.kairos.data.db.ONLINE_VOLUME) "Online" else "Offline"
+                    val mediaKind = if (now.videoActive) "Video" else "Audio"
+                    Text(
+                        listOf(
+                            "$mediaKind · $sourceKind",
+                            now.output?.let { "${s.formatLabel()} $it" } ?: s.formatLabel(),
+                            formatTime(s.durationMs),
+                        ).joinToString("  ·  "),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp + maxOf(
+                            androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), 16.dp,
+                        )),
+                        textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = T.small.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"), color = c.muted,
+                    )
+                    val noVideo = showToggle && (videoState is VideoState.Unavailable || videoState is VideoState.Error)
+                    val sped = kotlin.math.abs(now.speed - 1f) > 0.01f
+                    if (noVideo || settings.smartShuffle || sped) {
+                        Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally)) {
+                            val link = T.small.copy(fontWeight = FontWeight.SemiBold)
+                            if (noVideo) Text("Find video", style = link, color = c.accent, modifier = Modifier.clickable(role = Role.Button) { videoHelp = videoState })
+                            if (settings.smartShuffle) Text("Smart shuffle on", style = link, color = c.accent, modifier = Modifier.clickable(role = Role.Button) { vm.updateSettings { it.copy(smartShuffle = !it.smartShuffle) } })
+                            if (sped) Text(speedLabel(now.speed), style = link, color = c.accent, modifier = Modifier.clickable(role = Role.Button) { speedDialog = true })
                         }
                     }
-                    CircleButton(Ic.Next, "Next song", vm::next, size = 64.dp, iconSize = 22.dp)
-                }
-                Row(
-                    Modifier.fillMaxWidth().padding(bottom = 24.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    PlayerActionTile(Ic.Shuffle, "Shuffle", active = now.shuffle, onClick = vm::toggleShuffle)
-                    PlayerActionTile(
-                        Ic.Wave, "Smart", active = settings.smartShuffle,
-                        onClick = { vm.updateSettings { it.copy(smartShuffle = !it.smartShuffle) } },
-                    )
-                    PlayerActionTile(
-                        if (now.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE) Ic.RepeatOne else Ic.Repeat,
-                        if (now.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE) "Repeat 1" else "Repeat",
-                        active = now.repeatMode != androidx.media3.common.Player.REPEAT_MODE_OFF,
-                        onClick = vm::cycleRepeat,
-                    )
-                    PlayerActionTile(Ic.Queue, "Queue", active = false, onClick = onQueue)
-                    PlayerActionTile(Ic.Radio, "Radio", active = false, onClick = { vm.startRadio(s) })
-                    PlayerActionTile(Ic.Share, "Share", active = false, onClick = { shareSong(ctx, s) })
                 }
             }
             // The cards below the fold are composed after the player has finished opening, so the
@@ -526,54 +580,74 @@ fun NowPlayingPane(
     }
 }
 
+/**
+ * Shuffle or repeat beside the transport buttons. [badge] is a small dot (Smart shuffle is on);
+ * long-press runs [onLongClick].
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PlayerActionTile(
+private fun ModeButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    badge: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+    longClickLabel: String? = null,
+    scale: Float = 1f,
+) {
+    val c = P.colors
+    val haptic = LocalHapticFeedback.current
+    Box(
+        Modifier.size(48.dp * scale)
+            .clip(androidx.compose.foundation.shape.CircleShape)
+            .background(if (active) c.ink else Color.Transparent)
+            .combinedClickable(
+                role = Role.Button,
+                onLongClickLabel = longClickLabel,
+                onLongClick = onLongClick?.let { lc ->
+                    {
+                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                        lc()
+                    }
+                },
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, description, tint = if (active) c.inkFg else c.text, modifier = Modifier.size(26.dp * scale))
+        if (badge) Box(
+            Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 8.dp).size(10.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape).background(c.accent)
+                .border(1.5.dp, if (active) c.ink else c.bg, androidx.compose.foundation.shape.CircleShape),
+        )
+    }
+}
+
+/** One tool in the bar under the transport buttons; they share the width equally. */
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.DockItem(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     active: Boolean,
+    scale: Float = 1f,
     onClick: () -> Unit,
 ) {
     val c = P.colors
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        CircleButton(
-            icon = icon,
-            contentDescription = label,
-            onClick = onClick,
-            size = 46.dp,
-            container = if (active) c.ink else c.card,
-            content = if (active) c.inkFg else c.text,
-            iconSize = 19.dp,
-        )
-        Text(
-            label,
-            style = T.small.copy(fontSize = 10.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold),
-            color = c.text.copy(alpha = if (active) 1f else 0.80f),
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
-private fun InfoChip(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, onClick: (() -> Unit)? = null) {
-    val c = P.colors
     val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    Row(
-        Modifier.height(44.dp)
-            .then(if (onClick != null) com.skarif.kairos.ui.components.PressScaleHolder.modifier(press, 0.94f) else Modifier)
-            .clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.item)).background(c.card)
-            .then(if (onClick != null) Modifier.clickable(interactionSource = press, indication = androidx.compose.material3.ripple(), role = Role.Button, onClick = onClick) else Modifier)
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    Column(
+        Modifier.weight(1f)
+            .then(com.skarif.kairos.ui.components.PressScaleHolder.modifier(press, 0.94f))
+            .clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.art))
+            .clickable(interactionSource = press, indication = androidx.compose.material3.ripple(), role = Role.Button, onClick = onClick)
+            .padding(vertical = 9.dp * scale),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp * scale),
     ) {
-        Icon(icon, null, tint = c.text, modifier = Modifier.size(16.dp))
-        Text(text, style = T.small.copy(fontWeight = FontWeight.SemiBold), color = c.text, maxLines = 1)
+        Icon(icon, null, tint = if (active) c.accent else c.text, modifier = Modifier.size(25.dp * scale))
+        Text(label, style = T.small, color = if (active) c.accent else c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
-
 
 /**
  * Song | Video, at the top of the cover. Video is greyed out (with a spinner while the video is

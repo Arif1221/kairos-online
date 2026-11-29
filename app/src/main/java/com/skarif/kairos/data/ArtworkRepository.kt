@@ -49,7 +49,7 @@ class ArtworkRepository(private val context: Context) {
                 MediaMetadataRetriever().run {
                     try {
                         setDataSource(context, song.contentUri())
-                        embeddedPicture?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                        embeddedPicture?.let { decodeForSize(it, sizePx) }
                     } finally {
                         release()
                     }

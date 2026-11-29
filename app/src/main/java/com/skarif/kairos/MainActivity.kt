@@ -180,7 +180,8 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
         val askStorage = androidx.activity.compose.rememberLauncherForActivityResult(
             androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
         ) { granted -> if (!granted) vm.notify("Saving to the phone needs storage access") }
-        if (vm.onlineName != null) com.skarif.kairos.ui.screens.UpdateDialog(vm)
+        // Never over first-run setup: the update prompt waits until onboarding is finished.
+        if (vm.onlineName != null && settings.onboarded) com.skarif.kairos.ui.screens.UpdateDialog(vm)
         LaunchedEffect(Unit) { vm.onlineUi.askStorage.collect { askStorage.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) } }
         fun openCollection(key: String) =
             // Online build: liked artists / albums are online pages, not library collections.
@@ -270,11 +271,16 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
         var collectionMenu by remember { mutableStateOf<String?>(null) }
         val backArt by vm.artwork.collectAsStateWithLifecycle()
         val backPlaying by vm.isPlaying.collectAsStateWithLifecycle()
-        val backdrop = com.skarif.kairos.ui.components.rememberBackdrop(backArt, settings.blurBackground, backPlaying, settings.backgroundGlow)
+        val bgContext = androidx.compose.ui.platform.LocalContext.current
+        val bgFile = remember { java.io.File(bgContext.filesDir, com.skarif.kairos.data.BACKGROUND_IMAGE_FILE) }
+        val backdrop = com.skarif.kairos.ui.components.rememberBackdrop(
+            backArt, settings.blurBackground, backPlaying, settings.backgroundGlow,
+            settings.look.background, bgFile, settings.look.bgImageVersion,
+        )
         // The app, recorded once so floating bars (dock, mini player) can blur what is under them.
         // Only while something floats over it, and only where real blur exists (Android 12+).
         val appLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
-        val appBlur = android.os.Build.VERSION.SDK_INT >= 31 && (playerShown || route in TABS)
+        val appBlur = android.os.Build.VERSION.SDK_INT >= 31 && settings.look.frostedGlass && (playerShown || route in TABS)
         val onlineNav = remember(nav) {
                 com.skarif.kairos.ui.screens.OnlineNav(
                     search = { q, kind ->
@@ -529,7 +535,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
             var seenFirst by remember { mutableStateOf(false) }
             LaunchedEffect(glowSong) {
                 if (glowSong == null) return@LaunchedEffect
-                if (seenFirst) glow.flash(1f) else seenFirst = true // not on app start
+                if (seenFirst) { if (settings.look.edgeLighting) glow.flash(1f) } else seenFirst = true // not on app start
             }
             val chorus by vm.chorusMs.collectAsStateWithLifecycle()
             val momentHaptics = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -540,7 +546,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                 vm.position.first { p -> vm.isPlaying.value && p in at..(at + 1_500) }
                 // Only when you can see it: no glow queued up or buzz in a pocket.
                 if (momentLifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
-                    glow.moment()
+                    if (settings.look.edgeLighting) glow.moment()
                     momentHaptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                 }
             }

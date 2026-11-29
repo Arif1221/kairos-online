@@ -52,6 +52,6 @@ fun HintCard(key: String, title: String, lines: List<String>, modifier: Modifier
             Text(title, style = T.title.copy(fontSize = 15.sp), color = c.text)
             lines.forEach { Text(it, style = T.small, color = c.muted) }
         }
-        CircleButton(Ic.Close, "Got it, hide this tip", { Hints.dismiss(ctx, key); shown = false }, size = 36.dp, container = c.chip, content = c.text, iconSize = 16.dp)
+        CircleButton(Ic.Close, "Got it, hide this tip", { Hints.dismiss(ctx, key); shown = false }, size = 48.dp, container = c.chip, content = c.text, iconSize = 18.dp)
     }
 }

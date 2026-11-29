@@ -126,11 +126,13 @@ class OnlineFeatures(
     private val notify: (String) -> Unit = {},
     /** A file was saved to Music/Kairos: rescan so it shows in the Library. */
     private val onSavedToPhone: () -> Unit = {},
+    /** Offline mode: while true the app uses no network at all (see [networkUp]). */
+    private val offline: StateFlow<Boolean> = MutableStateFlow(false),
 ) {
     private val source = Flavor.online
 
     /** True while the phone has a working connection. Always false in the play build. */
-    val networkUp: StateFlow<Boolean> = (if (source == null) flowOf(false) else networkFlow())
+    val networkUp: StateFlow<Boolean> = (if (source == null) flowOf(false) else combine(networkFlow(), offline) { net, off -> net && !off })
         .stateIn(scope, SharingStarted.Eagerly, source != null)
 
     private fun networkFlow() = callbackFlow {
@@ -861,7 +863,7 @@ class OnlineFeatures(
 
     /** Looks for the newest `v<version>-online` release on GitHub. */
     fun checkForUpdate() {
-        if (source == null || _update.value == UpdateState.Checking) return
+        if (source == null || offline.value || _update.value == UpdateState.Checking) return
         scope.launch(Dispatchers.IO) {
             _update.value = UpdateState.Checking
             _update.value = try {

@@ -39,19 +39,37 @@ enum class SongSort(val label: String) {
     TITLE("Title"), ARTIST("Artist"), ALBUM("Album"), DATE_ADDED("Date added"), LENGTH("Length"), MOST_PLAYED("Most played")
 }
 
-/** How the song's progress bar looks. Every style except [BARS] is a small animated scene tinted by the album. */
-enum class SeekStyle(val label: String, val blurb: String) {
-    WAVE("Minimal Wave+", "Fluid wave with beat response"),
-    SAKURA("Sakura Flow", "Falling petals on flowing waves"),
-    STARRY("Starry Horizon", "Moving stars and a parallax sky"),
-    AURORA("Aurora Drift", "Aurora lights with soft motion"),
-    COSMIC("Cosmic Orbit", "Orbiting particles and cosmic dust"),
+/**
+ * How the song's progress bar looks. Every style except [BARS] is a small animated scene (the
+ * "Seekbar Collection": 18 styles, numbered as in the design sheet). [tag] is the category chip.
+ */
+enum class SeekStyle(val label: String, val blurb: String, val tag: String = "") {
+    SAKURA("Sakura Flow", "Falling petals with flowing waves", "Japanese"),
+    AURORA("Aurora Drift", "Aurora lights across the horizon", "Arctic"),
+    STARRY("Starry Horizon", "Moving stars with parallax sky", "Space"),
+    COSMIC("Cosmic Orbit", "Orbiting particles and cosmic dust", "Space"),
+    WAVE("Minimal Wave+", "Fluid waves with gentle motion", "Minimal"),
+    MOUNTAIN("Mountain Dawn", "Moving clouds over mountain peaks", "Himalayan"),
+    RIVERSIDE("Riverside", "Flowing river with ripples and reflections", "Nature"),
+    FIREFLY("Firefly Grove", "Floating fireflies in a quiet forest", "Forest"),
+    LANTERN("Lantern Festival", "Drifting lanterns with warm glow", "East Asian"),
+    COASTAL("Coastal Tide", "Rolling waves with sunset reflections", "Ocean"),
+    DESERT("Desert Dunes", "Shifting dunes under a night sky", "Desert"),
+    RUINS("Ancient Ruins", "Serene ruins with drifting clouds", "Classical"),
+    HIGHWAY("Neon Highway", "Driving lights with speed lines", "Automotive"),
+    RAINY("Rainy Window", "Raindrops with ambient city glow", "Lo-Fi"),
+    WINTER("Winter Snow", "Gentle snowfall in a calm night", "Winter"),
+    AUTUMN("Autumn Leaves", "Falling leaves with soft breeze", "Seasonal"),
+    FIREWORKS("Festival Fireworks", "Fireworks blooming over the river", "Celebration"),
+    DREAM("Dreamscape", "A surreal, dreamlike journey", "Fantasy"),
     BARS("Classic Bars", "The original bar waveform"),
 }
 
 /** How lively the animated seekbar and the Home card are. [speed] scales time, [amp] scales wave height. */
 enum class SeekMotion(val label: String, val speed: Float, val amp: Float) {
     STILL("Still", 0f, 0.85f), CALM("Calm", 0.55f, 0.75f), NORMAL("Normal", 1f, 1f), LIVELY("Lively", 1.7f, 1.3f),
+    /** Normal speed, but the pulse follows the real music (see AudioLevels). Falls back to the steady pulse when the audio can't be read. */
+    REACTIVE("Reactive", 1f, 1f),
 }
 
 /** What the big card at the top of Home animates. */
@@ -71,6 +89,10 @@ data class Settings(
     val seekStyle: SeekStyle = SeekStyle.WAVE,
     val seekMotion: SeekMotion = SeekMotion.NORMAL,
     val homeCardStyle: HomeCardStyle = HomeCardStyle.TIME_OF_DAY,
+    /** Knob, buttons, seek bar height and the effects toggles. One json value; see [Look]. */
+    val look: Look = Look(),
+    /** Online build: no network use at all. Streaming, online search, lyrics fetching and update checks stop; the phone's music and downloads stay. */
+    val offlineMode: Boolean = false,
     val readEmbeddedLyrics: Boolean = true,
     val readLrcFiles: Boolean = true,
     val lyricsPreference: LyricsPreference = LyricsPreference.EMBEDDED,
@@ -144,7 +166,9 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         val seekStyle = stringPreferencesKey("seek_style")
         val seekMotion = stringPreferencesKey("seek_motion")
         val homeCardStyle = stringPreferencesKey("home_card_style")
+        val look = stringPreferencesKey("look")
         val embedded = booleanPreferencesKey("lyrics_embedded")
+        val offline = booleanPreferencesKey("offline_mode")
         val lrc = booleanPreferencesKey("lyrics_lrc")
         val lyricsPref = stringPreferencesKey("lyrics_pref")
         val lrcFolders = stringSetPreferencesKey("lrc_folders")
@@ -204,6 +228,8 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             seekStyle = enumOr(p[K.seekStyle], d.seekStyle),
             seekMotion = enumOr(p[K.seekMotion], d.seekMotion),
             homeCardStyle = enumOr(p[K.homeCardStyle], d.homeCardStyle),
+            look = Look.fromJson(p[K.look]),
+            offlineMode = p[K.offline] ?: d.offlineMode,
             readEmbeddedLyrics = p[K.embedded] ?: d.readEmbeddedLyrics,
             readLrcFiles = p[K.lrc] ?: d.readLrcFiles,
             lyricsPreference = enumOr(p[K.lyricsPref], d.lyricsPreference),
@@ -252,6 +278,8 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         p[K.seekStyle] = s.seekStyle.name
         p[K.seekMotion] = s.seekMotion.name
         p[K.homeCardStyle] = s.homeCardStyle.name
+        p[K.look] = s.look.toJson()
+        p[K.offline] = s.offlineMode
         p[K.embedded] = s.readEmbeddedLyrics
         p[K.lrc] = s.readLrcFiles
         p[K.lyricsPref] = s.lyricsPreference.name

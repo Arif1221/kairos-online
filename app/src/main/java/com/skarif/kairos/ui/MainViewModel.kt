@@ -28,6 +28,7 @@ import android.app.Application
 import com.skarif.kairos.data.CoverColour
 import com.skarif.kairos.data.coverHue
 import android.content.Intent
+import android.provider.DocumentsContract
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
@@ -364,18 +365,38 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val songs: List<SongEntity>, val events: List<PlayEventEntity>, val history: History, val byId: Map<Long, SongEntity>, val genres: List<GenreUi>,
     )
 
+    /**
+     * The play log is rewritten every 15 s while a song plays, which changes only [PlayEventEntity.listenedMs].
+     * "Played together" sorts and pairs every play, and depends only on which plays there are and when they
+     * started, so it is kept until that changes instead of being rebuilt on every tick.
+     */
+    @Volatile private var togetherMemo: Pair<Long, Map<Long, Map<Long, Float>>>? = null
+
+    private fun togetherFor(plays: List<PlayEventEntity>): Map<Long, Map<Long, Float>> {
+        var key = plays.size.toLong()
+        for (e in plays) key = key * 1_000_003L + (e.songId * 31L + e.startedAt)
+        togetherMemo?.let { if (it.first == key) return it.second }
+        return com.skarif.kairos.data.playedTogether(plays.map { it.songId to it.startedAt }).also { togetherMemo = key to it }
+    }
+
     private fun history(ev: List<PlayEventEntity>, byId: Map<Long, SongEntity>, favs: Set<Long>, excluded: Set<Long>): History {
         val (plays, skips) = ev.filter { it.songId !in excluded }.partition { e ->
             val d = byId[e.songId]?.durationMs ?: 0L
             e.listenedMs >= minOf(30_000L, if (d > 0) d / 2 else 30_000L)
         }
         val artistMs = HashMap<String, Long>()
-        plays.forEach { e -> byId[e.songId]?.let { s -> splitArtists(s.artist).forEach { a -> artistMs.merge(normalize(a), e.listenedMs, Long::plus) } } }
+        // A song is usually played many times: split and normalise its artists once, not once per play.
+        val artistsOf = HashMap<Long, List<String>>()
+        for (e in plays) {
+            val song = byId[e.songId] ?: continue
+            val names = artistsOf.getOrPut(e.songId) { splitArtists(song.artist).map(::normalize) }
+            for (a in names) artistMs.merge(a, e.listenedMs, Long::plus)
+        }
         val lastAt = HashMap<Long, Long>()
         plays.forEach { e -> lastAt.merge(e.songId, e.startedAt, ::maxOf) }
         return History(plays, skips, Taste(
             plays.groupingBy { it.songId }.eachCount(), skips.groupingBy { it.songId }.eachCount(), favs, artistMs,
-            together = com.skarif.kairos.data.playedTogether(plays.map { it.songId to it.startedAt }),
+            together = togetherFor(plays),
             lastPlayedAt = lastAt,
         ))
     }
@@ -501,8 +522,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val coverDir = java.io.File(app.filesDir, "playlist-covers").apply { mkdirs() }
     private val _covers = MutableStateFlow(readCovers())
     val playlistCovers: StateFlow<Map<Long, java.io.File>> = _covers.asStateFlow()
+    /** The newest file per playlist: if an old one was left behind, it must not win. */
     private fun readCovers(): Map<Long, java.io.File> =
-        coverDir.listFiles().orEmpty().mapNotNull { f -> f.nameWithoutExtension.substringBefore('-').toLongOrNull()?.let { it to f } }.toMap()
+        coverDir.listFiles().orEmpty().mapNotNull { f ->
+            val id = f.nameWithoutExtension.substringBefore('-').toLongOrNull() ?: return@mapNotNull null
+            val stamp = f.nameWithoutExtension.substringAfter('-', "").toLongOrNull() ?: f.lastModified()
+            Triple(id, stamp, f)
+        }.groupBy { it.first }.mapValues { (_, v) -> v.maxByOrNull { it.second }!!.third }
+
+    /** Saves [bytes] (a JPEG) as playlist [id]'s cover, then drops its older files. Call off the main thread. */
+    private fun writeCover(id: Long, bytes: ByteArray) {
+        val fresh = java.io.File(coverDir, "$id-${System.currentTimeMillis()}.jpg")
+        fresh.writeBytes(bytes)
+        coverDir.listFiles().orEmpty().filter { it.name.startsWith("$id-") && it != fresh }.forEach { it.delete() }
+        _covers.value = readCovers()
+    }
+
+    private fun clearCover(id: Long) {
+        coverDir.listFiles().orEmpty().filter { it.name.startsWith("$id-") }.forEach { it.delete() }
+        _covers.value = readCovers()
+    }
 
     private val _statsRange = MutableStateFlow(StatsRange.WEEK)
     val statsRange: StateFlow<StatsRange> = _statsRange.asStateFlow()
@@ -561,27 +600,117 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun backupTo(uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
-                val json = backup.export(ct.db.songs().observeAll().first(), playlistCovers.value)
+                val json = backup.export(ct.db.songs().observeAll().first(), playlistCovers.value, appVersionName())
+                // Check it reads back before it replaces anything: a half-made file is worse than none.
+                backup.preview(json)
                 getApplication<Application>().contentResolver.openOutputStream(uri, "wt")!!.use { it.write(json.toByteArray()) }
-                getApplication<Application>().getSharedPreferences("backup", android.content.Context.MODE_PRIVATE)
-                    .edit().putLong("last_backup_at", System.currentTimeMillis()).apply()
+                backupPrefs.edit().putLong("last_backup_at", System.currentTimeMillis()).apply()
             }.onSuccess { toast("Backup saved") }.onFailure { toast("Couldn't save the backup: ${it.message}") }
         }
     }
 
+    private val backupPrefs get() = getApplication<Application>().getSharedPreferences("backup", android.content.Context.MODE_PRIVATE)
+
+    private fun appVersionName(): String = runCatching {
+        val a = getApplication<Application>()
+        a.packageManager.getPackageInfo(a.packageName, 0).versionName
+    }.getOrNull() ?: ""
+
+    /** A backup file the person picked, read and checked, waiting for them to confirm the restore. */
+    class PendingRestore(val json: String, val preview: com.skarif.kairos.data.Backup.Preview)
+
+    private val _pendingRestore = MutableStateFlow<PendingRestore?>(null)
+    val pendingRestore: StateFlow<PendingRestore?> = _pendingRestore.asStateFlow()
+
+    /** Step one of a restore: read the file and say what is in it. Nothing changes until [confirmRestore]. */
     fun restoreFrom(uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 val json = getApplication<Application>().contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) }
-                backup.restore(json, ct.db.songs().observeAll().first()) { id, bytes ->
-                    java.io.File(coverDir, "$id-${System.currentTimeMillis()}.jpg").writeBytes(bytes)
+                PendingRestore(json, backup.preview(json))
+            }.onSuccess { _pendingRestore.value = it }
+                .onFailure { toast("Couldn't restore: ${it.message ?: "not a Kairos backup"}") }
+        }
+    }
+
+    fun cancelRestore() { _pendingRestore.value = null }
+
+    fun confirmRestore() {
+        val pending = _pendingRestore.value ?: return
+        _pendingRestore.value = null
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                backup.restore(pending.json, ct.db.songs().observeAll().first(), hasCover = { _covers.value.containsKey(it) }) { id, bytes ->
+                    writeCover(id, bytes)
                 }.also { _covers.value = readCovers() }
             }.onSuccess { r ->
                 toast(
-                    "Restored ${r.favourites} favourites, ${r.playlists} playlists, ${r.plays} plays" +
-                        if (r.missingSongs > 0) ". ${r.missingSongs} songs aren't on this phone" else "",
+                    buildString {
+                        append("Restored ${r.favourites} favourites, ${r.playlists} playlists")
+                        if (r.covers > 0) append(" (${r.covers} covers)")
+                        append(", ${r.plays} plays")
+                        if (r.skippedPlaylists > 0) append(". ${r.skippedPlaylists} playlists were already here")
+                        if (r.missingSongs > 0) append(". ${r.missingSongs} songs aren't on this phone")
+                    },
                 )
             }.onFailure { toast("Couldn't restore: ${it.message ?: "not a Kairos backup"}") }
+        }
+    }
+
+    // ---- Automatic backup: a dated file in a folder the person picked, about once a week, newest five kept.
+
+    private val _autoFolder = MutableStateFlow(backupPrefs.getString("auto_tree", null))
+    /** The folder automatic backups go to, or null when they are off. */
+    val autoBackupFolder: StateFlow<String?> = _autoFolder.asStateFlow()
+    private val _autoLast = MutableStateFlow(backupPrefs.getLong("auto_last", 0L))
+    val autoBackupLast: StateFlow<Long> = _autoLast.asStateFlow()
+
+    fun setAutoBackupFolder(uri: Uri) {
+        val resolver = getApplication<Application>().contentResolver
+        val ok = runCatching {
+            resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        }.isSuccess
+        if (!ok) { notify("That folder can't be written to. Pick another"); return }
+        backupPrefs.edit().putString("auto_tree", uri.toString()).apply()
+        _autoFolder.value = uri.toString()
+        runAutoBackup(force = true)
+    }
+
+    fun disableAutoBackup() {
+        backupPrefs.edit().remove("auto_tree").apply()
+        _autoFolder.value = null
+    }
+
+    fun backupToFolderNow() = runAutoBackup(force = true)
+
+    private fun runAutoBackup(force: Boolean) {
+        val tree = _autoFolder.value ?: return
+        if (!force && System.currentTimeMillis() - _autoLast.value < 7L * 24 * 3600 * 1000) return
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val json = backup.export(ct.db.songs().observeAll().first(), playlistCovers.value, appVersionName())
+                backup.preview(json)
+                val resolver = getApplication<Application>().contentResolver
+                val treeUri = Uri.parse(tree)
+                val treeId = DocumentsContract.getTreeDocumentId(treeUri)
+                val parent = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeId)
+                val kids = ArrayList<Pair<String, String>>()
+                resolver.query(
+                    DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeId),
+                    arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null,
+                )?.use { c -> while (c.moveToNext()) kids += c.getString(0) to c.getString(1) }
+                fun delete(docId: String) = runCatching { DocumentsContract.deleteDocument(resolver, DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)) }
+                val name = "kairos-auto-${java.time.LocalDate.now()}.json"
+                kids.filter { it.second == name }.forEach { delete(it.first) }
+                val doc = DocumentsContract.createDocument(resolver, parent, "application/json", name) ?: error("couldn't create the file")
+                resolver.openOutputStream(doc, "wt")!!.use { it.write(json.toByteArray()) }
+                kids.filter { it.second.startsWith("kairos-auto-") && it.second.endsWith(".json") && it.second != name }
+                    .sortedByDescending { it.second }.drop(4).forEach { delete(it.first) }
+                val at = System.currentTimeMillis()
+                backupPrefs.edit().putLong("auto_last", at).putLong("last_backup_at", at).apply()
+                _autoLast.value = at
+            }.onSuccess { if (force) toast("Backed up to your folder") }
+                .onFailure { if (force) toast("Couldn't back up to that folder: ${it.message}") }
         }
     }
 
@@ -598,10 +727,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val n = now.value
         if (n.queue.isEmpty() || !settings.value.resumeQueue || ct.player.filling.value) return
         // Play order, so a shuffled queue comes back in the order you were hearing it.
-        val ids = n.queue.map { it.songId }
-        val text = "${n.queuePosition}\n${position.value}\n${playingFrom.value.orEmpty()}\n${ids.joinToString(",")}"
-        viewModelScope.launch(Dispatchers.IO) { runCatching { queueFile.writeText(text) } }
+        // Only the cheap values are read here; the (possibly thousands of ids) text is built off the main thread.
+        val queue = n.queue
+        val index = n.queuePosition
+        val at = position.value
+        val from = playingFrom.value.orEmpty()
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                // The ids only change when the queue does, not on every 10 s save.
+                val ids = queueIdsMemo?.takeIf { it.first === queue }?.second
+                    ?: queue.joinToString(",") { it.songId.toString() }.also { queueIdsMemo = queue to it }
+                queueFile.writeText("$index\n$at\n$from\n$ids")
+            }
+        }
     }
+
+    @Volatile private var queueIdsMemo: Pair<List<*>, String>? = null
 
     private suspend fun restoreQueue() {
         if (!ct.settings.load().resumeQueue) return
@@ -742,14 +883,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------------------------------------------------------- online (online flavor)
 
-    /** The streaming source's name, or null in the Play Store build. */
-    val onlineName: String? = Flavor.online?.name
+    /** True in the build that can stream at all (the GitHub build), whether or not Offline mode is on. */
+    val onlineAvailable: Boolean = Flavor.online != null
+
+    // Offline mode as snapshot state, so every screen that reads [onlineName] recomposes when it flips.
+    private val offlineState = androidx.compose.runtime.mutableStateOf(settings.value.offlineMode)
+    val offline: Boolean get() = offlineState.value
+
+    /** The streaming source's name, or null in the Play Store build and while Offline mode is on. */
+    val onlineName: String? get() = if (offlineState.value) null else Flavor.online?.name
+
+    private val activeOnline: com.skarif.kairos.online.OnlineMusic? get() = if (offlineState.value) null else Flavor.online
+
+    fun setOfflineMode(on: Boolean) {
+        updateSettings { it.copy(offlineMode = on) }
+        offlineState.value = on
+        if (on) {
+            onlineUi.setSearchOnline(false)
+            notify("Offline mode on. Kairos won't use the network")
+        } else notify("Back online")
+    }
 
     /** Online songs seen this session, so they can be saved when favourited or added to a playlist. */
     private val seenOnline = java.util.concurrent.ConcurrentHashMap<Long, SongEntity>()
 
     /** Explore, online search, network state and the stream cache; inert in the play build. */
+    private val offlineFlow: StateFlow<Boolean> = settings.map { it.offlineMode }.distinctUntilChanged()
+        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, settings.value.offlineMode)
+
     val onlineUi = OnlineFeatures(app, ct, viewModelScope, seen = { l -> l.forEach { seenOnline[it.id] = it } },
+        offline = offlineFlow,
         notify = { notify(it) },
         onSavedToPhone = {
             // Android reads a new file's length a moment after it's written; scanning at once found
@@ -760,6 +923,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         },
     )
+
+    // Keeps the screens in step when the setting changes some other way (a restored backup).
+    private val offlineSync = viewModelScope.launch { offlineFlow.collect { offlineState.value = it } }
 
     /** Online songs only exist in Room once kept; do that before they are played or referenced. */
     private fun keepOnline(songs: List<SongEntity>) {
@@ -818,7 +984,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Videos that came up when searching for [song], for picking one by hand. Throws on network errors. */
     suspend fun videoChoices(song: SongEntity): List<SongEntity> {
-        val online = Flavor.online ?: return emptyList()
+        val online = activeOnline ?: return emptyList()
         val query = "${song.title} ${song.artist.split(',', '&').first().trim()}".trim()
         return online.search(query, com.skarif.kairos.online.OnlineKind.VIDEOS).items
             .filterIsInstance<com.skarif.kairos.online.OnlineItem.Track>()
@@ -827,7 +993,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The listener picked [videoId] as [song]'s video: remember it, look again, and switch to Video once it is ready. */
     fun chooseVideo(song: SongEntity, videoId: String) {
-        val online = Flavor.online ?: return
+        val online = activeOnline ?: return
         online.chooseVideo(song, videoId)
         retryVideoCheck()
         viewModelScope.launch {
@@ -849,7 +1015,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     ) { s, active, tick -> Triple(s, active, tick) }
         .distinctUntilChanged()
         .flatMapLatest { (s, open, _) ->
-            val online = Flavor.online
+            val online = activeOnline
             if (s == null || online == null || !s.isOnline || !open) flowOf<VideoState>(VideoState.None)
             else flow<VideoState> {
                 emit(VideoState.Checking)
@@ -937,7 +1103,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         ct.player.onVideoError = { why ->
             val ready = videoState.value as? VideoState.Available
             val sid = now.value.songId
-            val online = Flavor.online
+            val online = activeOnline
             if (videoWanted.value && ready != null && online != null && sid != null && videoRetriedFor != sid) {
                 // One quiet retry with a fresh stream address (the address may simply have expired,
                 // or the network switched), going back to the song's sound in between.
@@ -977,7 +1143,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             combine(videoWanted, videoState, now.map { it.videoActive }.distinctUntilChanged()) { wanted, st, active -> Triple(wanted, st, active) }
                 .collectLatest { (wanted, st, active) ->
-                    val online = Flavor.online ?: return@collectLatest
+                    val online = activeOnline ?: return@collectLatest
                     val song = currentSong.value ?: return@collectLatest
                     // An answer for the song before this one must not turn this one into its video.
                     if (wanted && active && st is VideoState.Checking) return@collectLatest
@@ -1013,7 +1179,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             now.map { n -> n.queue.getOrNull(n.queuePosition + 1)?.songId }
                 .distinctUntilChanged()
                 .collectLatest { nextId ->
-                    val online = Flavor.online ?: return@collectLatest
+                    val online = activeOnline ?: return@collectLatest
                     val id = nextId ?: return@collectLatest
                     val song = anySong(id) ?: songById.first { it.containsKey(id) }[id] ?: return@collectLatest
                     if (!song.isOnline) return@collectLatest
@@ -1162,7 +1328,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun duplicatePlaylist(id: Long) {
         val p = playlists.value.firstOrNull { it.id == id } ?: return
-        viewModelScope.launch { ct.db.playlists().create("${p.name} copy", p.songs.map { it.id }) }
+        viewModelScope.launch {
+            val newId = ct.db.playlists().create("${p.name} copy", p.songs.map { it.id })
+            // The copy keeps the cover too.
+            _covers.value[id]?.let { f -> kotlinx.coroutines.withContext(Dispatchers.IO) { runCatching { writeCover(newId, f.readBytes()) } } }
+        }
         notify("Duplicated ${p.name}")
     }
 
@@ -1178,22 +1348,42 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             val ctx = getApplication<Application>()
             runCatching {
-                val src = ctx.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) } ?: return@runCatching
+                // Decode at a sensible size (a 50 MP photo would run out of memory) and turn it the way the camera held it.
+                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                ctx.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
+                var sample = 1
+                while (minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 1440) sample *= 2
+                val raw = ctx.contentResolver.openInputStream(uri)?.use {
+                    android.graphics.BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+                } ?: error("unreadable image")
+                val orientation = ctx.contentResolver.openInputStream(uri)?.use {
+                    android.media.ExifInterface(it).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL)
+                } ?: android.media.ExifInterface.ORIENTATION_NORMAL
+                val m = android.graphics.Matrix()
+                when (orientation) {
+                    android.media.ExifInterface.ORIENTATION_ROTATE_90 -> m.postRotate(90f)
+                    android.media.ExifInterface.ORIENTATION_ROTATE_180 -> m.postRotate(180f)
+                    android.media.ExifInterface.ORIENTATION_ROTATE_270 -> m.postRotate(270f)
+                    android.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> m.postScale(-1f, 1f)
+                    android.media.ExifInterface.ORIENTATION_FLIP_VERTICAL -> m.postScale(1f, -1f)
+                    android.media.ExifInterface.ORIENTATION_TRANSPOSE -> { m.postRotate(90f); m.postScale(-1f, 1f) }
+                    android.media.ExifInterface.ORIENTATION_TRANSVERSE -> { m.postRotate(270f); m.postScale(-1f, 1f) }
+                }
+                val src = if (m.isIdentity) raw else Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
                 val side = minOf(src.width, src.height)
                 val square = Bitmap.createBitmap(src, (src.width - side) / 2, (src.height - side) / 2, side, side)
-                val scaled = Bitmap.createScaledBitmap(square, 720.coerceAtMost(side), 720.coerceAtMost(side), true)
-                coverDir.listFiles().orEmpty().filter { it.name.startsWith("$id-") }.forEach { it.delete() }
-                // A new file name each time, so screens that cached the old image reload it.
-                java.io.File(coverDir, "$id-${System.currentTimeMillis()}.jpg").outputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+                val out = 720.coerceAtMost(side)
+                val scaled = Bitmap.createScaledBitmap(square, out, out, true)
+                val bytes = java.io.ByteArrayOutputStream().also { scaled.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
+                // The new file is written before the old ones go, under a new name so screens that cached the old image reload it.
+                writeCover(id, bytes)
             }.onFailure { toast("Couldn't use that image") }
-            _covers.value = readCovers()
         }
     }
 
     fun removePlaylistCover(id: Long) {
         viewModelScope.launch(Dispatchers.IO) {
-            coverDir.listFiles().orEmpty().filter { it.name.startsWith("$id-") }.forEach { it.delete() }
-            _covers.value = readCovers()
+            clearCover(id)
         }
     }
 
@@ -1272,6 +1462,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun clearPlayed() { ct.player.clearPlayed() }
     fun toggleShuffle() { ct.player.toggleShuffle() }
+    /**
+     * The player's Shuffle button, one tap at a time: Smart shuffle, then normal shuffle, then off.
+     * Smart shuffle re-orders what is coming up (artists spread out, your taste mixed in) and keeps the
+     * player's own shuffle off, like Shake does; normal shuffle is the player's own random order.
+     */
+    fun cycleShuffle() {
+        val n = now.value
+        when {
+            settings.value.smartShuffle -> { // smart -> normal
+                updateSettings { it.copy(smartShuffle = false) }
+                if (!n.shuffle) ct.player.toggleShuffle()
+                notify("Shuffle")
+            }
+            n.shuffle -> { // normal -> off
+                ct.player.toggleShuffle()
+                notify("Shuffle off")
+            }
+            else -> { // off -> smart
+                updateSettings { it.copy(smartShuffle = true) }
+                val rest = n.queue.drop(n.queuePosition + 1)
+                val upcoming = rest.mapNotNull { songById.value[it.songId] }
+                if (upcoming.size >= 3 && upcoming.size == rest.size) {
+                    ct.player.replaceUpcoming(smartShuffle(upcoming, songs.value, historyFlow.value.taste, kotlin.random.Random.Default, blocked.value))
+                }
+                notify("Smart shuffle")
+            }
+        }
+    }
     fun reshuffle() {
         val n = now.value
         val upcoming = n.queue.drop(n.queuePosition + 1).mapNotNull { songById.value[it.songId] }
@@ -1319,8 +1537,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deletePlaylist(playlistId: Long) {
         val p = playlists.value.firstOrNull { it.id == playlistId }
-        viewModelScope.launch { ct.db.playlists().delete(playlistId) }
-        if (p != null) notify("Deleted ${p.name}") { createPlaylist(p.name, p.songs.map { it.id }) }
+        // Its cover is kept in memory until the Undo window passes, so Undo brings it back too.
+        val coverBytes = _covers.value[playlistId]?.let { f -> runCatching { f.readBytes() }.getOrNull() }
+        viewModelScope.launch {
+            ct.db.playlists().delete(playlistId)
+            kotlinx.coroutines.withContext(Dispatchers.IO) { clearCover(playlistId) }
+        }
+        if (p != null) notify("Deleted ${p.name}") {
+            viewModelScope.launch {
+                val ids = p.songs.map { it.id }
+                keepOnlineIds(ids)
+                val newId = ct.db.playlists().create(p.name, ids)
+                if (coverBytes != null) kotlinx.coroutines.withContext(Dispatchers.IO) { writeCover(newId, coverBytes) }
+                notify("Restored \"${p.name}\"")
+            }
+        }
     }
 
     /** Positive = lyrics appear later. */
@@ -1331,6 +1562,58 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updateSettings(change: (Settings) -> Settings) {
         viewModelScope.launch { ct.settings.update(change) }
+    }
+
+    /**
+     * Saves the picture the user picked as the app background: a copy, scaled so its longer side is at most
+     * 1080 px and turned upright, kept in the app's own files (so deleting the original changes nothing).
+     */
+    fun setBackgroundImage(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val app = getApplication<Application>()
+            val saved = try {
+                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                app.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
+                val longest = maxOf(bounds.outWidth, bounds.outHeight)
+                if (longest <= 0) return@launch toast("Couldn't use that picture")
+                var sample = 1
+                while (longest / (sample * 2) >= 1080) sample *= 2
+                val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+                val decoded = app.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, opts) }
+                    ?: return@launch toast("Couldn't use that picture")
+                val turn = try {
+                    app.contentResolver.openInputStream(uri)?.use {
+                        when (android.media.ExifInterface(it).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)) {
+                            android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                            android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                            android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                            else -> 0f
+                        }
+                    } ?: 0f
+                } catch (e: Exception) { 0f }
+                val k = (1080f / maxOf(decoded.width, decoded.height)).coerceAtMost(1f)
+                val m = android.graphics.Matrix().apply { postScale(k, k); postRotate(turn) }
+                val fitted = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, m, true)
+                val tmp = java.io.File(app.filesDir, "background.tmp")
+                tmp.outputStream().use { fitted.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+                tmp.renameTo(java.io.File(app.filesDir, com.skarif.kairos.data.BACKGROUND_IMAGE_FILE))
+            } catch (e: Exception) { false }
+            if (!saved) return@launch toast("Couldn't use that picture")
+            ct.settings.update { s ->
+                s.copy(look = s.look.copy(background = com.skarif.kairos.data.BackgroundMode.IMAGE, bgImageVersion = s.look.bgImageVersion + 1))
+            }
+        }
+    }
+
+    /** Deletes the saved background picture; if it was in use, the background goes back to Blur. */
+    fun removeBackgroundImage() {
+        viewModelScope.launch(Dispatchers.IO) {
+            java.io.File(getApplication<Application>().filesDir, com.skarif.kairos.data.BACKGROUND_IMAGE_FILE).delete()
+            ct.settings.update { s ->
+                val back = if (s.look.background == com.skarif.kairos.data.BackgroundMode.IMAGE) com.skarif.kairos.data.BackgroundMode.BLUR else s.look.background
+                s.copy(look = s.look.copy(background = back, bgImageVersion = s.look.bgImageVersion + 1))
+            }
+        }
     }
 
     fun addLrcFolder(uri: Uri) {
@@ -1476,6 +1759,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         viewModelScope.launch { restoreQueue() }
+        // Weekly automatic backup, a little after start so it never competes with the app opening.
+        viewModelScope.launch { kotlinx.coroutines.delay(20_000); runAutoBackup(force = false) }
         // Save the queue when it, the song, or play/pause changes, and every 10 s while playing.
         viewModelScope.launch {
             now.map { Triple(it.queue, it.queuePosition, it.isPlaying) }.distinctUntilChanged().collect { saveQueue() }

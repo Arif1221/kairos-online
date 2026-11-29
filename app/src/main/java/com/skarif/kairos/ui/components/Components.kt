@@ -26,6 +26,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -508,7 +509,7 @@ fun HatchedBars(
                         val top = size.height - h
                         val r = CornerRadius(10.dp.toPx())
                         if (on) {
-                            drawRoundRect(Color(0xFF151515), Offset(0f, top), Size(size.width, h), r)
+                            drawRoundRect(c.onAccent, Offset(0f, top), Size(size.width, h), r)
                         } else {
                             val path = Path().apply { addRoundRect(RoundRect(0f, top, size.width, size.height, r)) }
                             clipPath(path) {
@@ -725,7 +726,7 @@ fun KairosDialog(
                     scaleX = s; scaleY = s
                     alpha = v.coerceIn(0f, 1f)
                 }
-                .heightIn(max = 620.dp)
+                .heightIn(max = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp - 72).coerceIn(260, 620).dp)
                 .clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.card)).background(containerColor)
                 // The same hairline the cards and buttons have, so a popup reads as part of the app (more so in dark mode).
                 .border(1.dp, P.colors.hairlineSoft, RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.card))
@@ -733,7 +734,8 @@ fun KairosDialog(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             title?.invoke()
-            if (text != null) Box(Modifier.weight(1f, fill = false)) { text() }
+            // Long text scrolls inside the dialog; the buttons stay in view.
+            if (text != null) Box(Modifier.weight(1f, fill = false).verticalScroll(androidx.compose.foundation.rememberScrollState())) { text() }
             Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 dismissButton?.invoke()
                 confirmButton()

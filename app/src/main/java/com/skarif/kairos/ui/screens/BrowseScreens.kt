@@ -36,6 +36,7 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -130,9 +131,9 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
     var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
     var actionsFor by remember { mutableStateOf<SongEntity?>(null) }
     val albumGroups by vm.albums.collectAsStateWithLifecycle()
-    val albums = remember(albumGroups) { albumGroups.sortedByDescending { it.songs.size }.take(60) }
+    val albums = remember(albumGroups) { albumGroups.sortedByDescending { it.songs.size } }
     val artistList by vm.artists.collectAsStateWithLifecycle()
-    val artists = remember(artistList) { artistList.sortedByDescending { it.songs.size }.take(60) }
+    val artists = remember(artistList) { artistList.sortedByDescending { it.songs.size } }
     val genres by vm.genres.collectAsStateWithLifecycle()
     // Online flavor: search YouTube Music or your library.
     val onlineName = vm.onlineName
@@ -141,7 +142,10 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
     val suggestions by vm.onlineUi.suggestions.collectAsStateWithLifecycle()
     val onlineKind by vm.onlineUi.kind.collectAsStateWithLifecycle()
     val onlineNav = LocalOnlineNav.current
-    val showOnline = onlineName != null && searchOnline && q.isNotEmpty()
+    // Online build: one search with a scope, All (this phone first, then streaming), Online or On this phone.
+    var scopeSel by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
+    LaunchedEffect(scopeSel, onlineName) { if (onlineName != null) vm.onlineUi.setSearchOnline(scopeSel != 2) }
+    val showOnline = onlineName != null && scopeSel != 2 && q.isNotEmpty()
 
     actionsFor?.let { s -> SongActionsDialog(vm, s, { onOpenCollection("album:$it") }) { actionsFor = null } }
 
@@ -151,104 +155,11 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
     com.skarif.kairos.ui.components.OnTabReselected(vm, "search") { searchGrid.animateScrollToItem(0) }
     val pastTitle by remember { androidx.compose.runtime.derivedStateOf { searchGrid.firstVisibleItemIndex > 0 } }
 
-    ScreenBackground {
-        LazyVerticalGrid(
-            GridCells.Fixed(2),
-            Modifier.fillMaxSize(),
-            state = searchGrid,
-            flingBehavior = com.skarif.kairos.ui.motion.rememberIosFling(),
-            overscrollEffect = band,
-            contentPadding = PaddingValues(bottom = 230.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            item(span = { GridItemSpan(2) }) {
-                // Same header as Home, Library and Statistics.
-                com.skarif.kairos.ui.components.TabHeader(
-                    "Search",
-                    left = { chip -> CircleButton(Ic.Menu, "Menu", onMenu, container = chip, content = c.text) },
-                    right = { chip -> Box(Modifier.size(52.dp)) },
-                    pull = { band.pull },
-                ) { chip ->
-                    Text(mixedHeadline("Explore " to false, "your music" to true), Modifier.stretchTitle { band.pull }, style = T.h1.copy(fontSize = 34.sp, lineHeight = 38.sp), color = c.text)
-                    SearchField(
-                        q, vm::setQuery,
-                        if (onlineName != null) "Songs, artists, albums, playlists" else "Songs, artists, albums, genres",
-                        container = chip, height = 52.dp,
-                    )
-                    // Online build: separate Online (Audio/Video/etc.) from Offline (On this phone) clearly.
-                    if (onlineName != null && q.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Pill("Online · $onlineName", { vm.onlineUi.setSearchOnline(true) }, selected = searchOnline)
-                                Pill("Offline · On this phone", { vm.onlineUi.setSearchOnline(false) }, selected = !searchOnline, icon = Ic.Music)
-                            }
-                            if (searchOnline) {
-                                Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    com.skarif.kairos.online.OnlineKind.entries.forEach { k ->
-                                        val label = when (k) {
-                                            com.skarif.kairos.online.OnlineKind.SONGS -> "Audio (Songs)"
-                                            com.skarif.kairos.online.OnlineKind.VIDEOS -> "Video"
-                                            else -> k.label
-                                        }
-                                        Pill(label, { vm.onlineUi.setKind(k) }, selected = onlineKind == k)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if (q.isEmpty() && onlineName != null) {
-                        com.skarif.kairos.ui.components.HintCard(
-                            "search", "One search for everything",
-                            listOf(
-                                "Type to search $onlineName and this phone together; matches on this phone come first.",
-                                "Chips under the box filter: Songs, Videos, Artists, Albums & playlists, or only On this phone.",
-                                "Tap a song to play it with a radio after it. Hold it for more.",
-                            ),
-                            inset = 0.dp,
-                        )
-                    }
-                    if (q.isEmpty()) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Pill("Albums", { tab = 0 }, selected = tab == 0, icon = Ic.Music)
-                            Pill("Artists", { tab = 1 }, selected = tab == 1, icon = Ic.Home)
-                            Pill("Genres", { tab = 2 }, selected = tab == 2, icon = Ic.Wave)
-                        }
-                    }
-                }
-            }
-            if (showOnline) {
-                // Matches on this phone come first, briefly; the chip shows them all.
-                if (results.isNotEmpty() || hits.artists.isNotEmpty() || hits.albums.isNotEmpty()) {
-                    item(span = { GridItemSpan(2) }, key = "phone-h") {
-                        Row(Modifier.fillMaxWidth().padding(end = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.weight(1f)) { SearchSection("On this phone") }
-                            Pill("See all", { vm.onlineUi.setSearchOnline(false) })
-                        }
-                    }
-                    val top = results.take(3)
-                    gridItemsIndexed(top, key = { _, s -> "p" + s.id }, span = { _, _ -> GridItemSpan(2) }, contentType = { _, _ -> "song" }) { i, s ->
-                        SongRow(s, s.id == now.songId, vm, favourite = s.id in favs, onLongClick = { actionsFor = s }) {
-                            vm.play(results, i, "Search"); onOpenNowPlaying()
-                        }
-                    }
-                    item(span = { GridItemSpan(2) }, key = "online-h") { SearchSection(onlineName ?: "Online") }
-                }
-                onlineSearchItems(
-                    vm, onlineResults, suggestions, q, now.songId, favs,
-                    onSuggestion = { vm.setQuery(it) },
-                    onSong = { actionsFor = it },
-                    onOpen = { item ->
-                        when (item) {
-                            is com.skarif.kairos.online.OnlineItem.Track -> { vm.startRadio(item.song); onOpenNowPlaying() }
-                            is com.skarif.kairos.online.OnlineItem.Artist -> onlineNav.artist(item.id, item.name)
-                            is com.skarif.kairos.online.OnlineItem.Collection -> onlineNav.collection(item.id)
-                        }
-                    },
-                )
-            } else if (q.isNotEmpty()) {
+    // Everything matching on this phone: artists, albums, genres, then every song. Shared by the
+    // phone-only scope and the top of the combined "All" scope.
+    val localResults: androidx.compose.foundation.lazy.grid.LazyGridScope.(Boolean) -> Unit = { showEmpty ->
                 val nothing = results.isEmpty() && hits.artists.isEmpty() && hits.albums.isEmpty() && hits.genres.isEmpty()
-                if (nothing) {
+                if (nothing && showEmpty) {
                     item(span = { GridItemSpan(2) }) {
                         EmptyState(Ic.Search, "No results for \"$q\"", "Check the spelling, or try an artist, album or genre instead.")
                     }
@@ -303,6 +214,96 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
                         }
                     }
                 }
+    }
+
+    ScreenBackground {
+        LazyVerticalGrid(
+            GridCells.Fixed(2),
+            Modifier.fillMaxSize(),
+            state = searchGrid,
+            flingBehavior = com.skarif.kairos.ui.motion.rememberIosFling(),
+            overscrollEffect = band,
+            contentPadding = PaddingValues(bottom = 230.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item(span = { GridItemSpan(2) }) {
+                // Same header as Home, Library and Statistics.
+                com.skarif.kairos.ui.components.TabHeader(
+                    "Search",
+                    left = { chip -> CircleButton(Ic.Menu, "Menu", onMenu, container = chip, content = c.text) },
+                    right = { chip -> Box(Modifier.size(52.dp)) },
+                    pull = { band.pull },
+                ) { chip ->
+                    Text(mixedHeadline("Explore " to false, "your music" to true), Modifier.stretchTitle { band.pull }, style = T.h1.copy(fontSize = 34.sp, lineHeight = 38.sp), color = c.text)
+                    SearchField(
+                        q, vm::setQuery,
+                        if (onlineName != null) "Songs, artists, albums, playlists" else "Songs, artists, albums, genres",
+                        container = chip, height = 52.dp,
+                    )
+                    // Online build: separate Online (Audio/Video/etc.) from Offline (On this phone) clearly.
+                    if (onlineName != null && q.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Pill("All", { scopeSel = 0 }, selected = scopeSel == 0)
+                                Pill("Online", { scopeSel = 1 }, selected = scopeSel == 1, icon = Ic.Discover)
+                                Pill("On this phone", { scopeSel = 2 }, selected = scopeSel == 2, icon = Ic.Music)
+                            }
+                            if (scopeSel != 2) {
+                                Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    com.skarif.kairos.online.OnlineKind.entries.forEach { k ->
+                                        val label = when (k) {
+                                            com.skarif.kairos.online.OnlineKind.SONGS -> "Audio (Songs)"
+                                            com.skarif.kairos.online.OnlineKind.VIDEOS -> "Video"
+                                            else -> k.label
+                                        }
+                                        Pill(label, { vm.onlineUi.setKind(k) }, selected = onlineKind == k)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (q.isEmpty() && onlineName != null) {
+                        com.skarif.kairos.ui.components.HintCard(
+                            "search", "One search for everything",
+                            listOf(
+                                "Type to search $onlineName and this phone together; matches on this phone come first.",
+                                "Pills under the box pick the scope: All, Online or On this phone.",
+                                "Tap a song to play it with a radio after it. Hold it for more.",
+                            ),
+                            inset = 0.dp,
+                        )
+                    }
+                    if (q.isEmpty()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Pill("Albums", { tab = 0 }, selected = tab == 0, icon = Ic.Music)
+                            Pill("Artists", { tab = 1 }, selected = tab == 1, icon = Ic.Home)
+                            Pill("Genres", { tab = 2 }, selected = tab == 2, icon = Ic.Wave)
+                        }
+                    }
+                }
+            }
+            if (showOnline) {
+                // All: every match on this phone first, then streaming. Online: streaming only.
+                if (scopeSel == 0 && (results.isNotEmpty() || hits.artists.isNotEmpty() || hits.albums.isNotEmpty() || hits.genres.isNotEmpty())) {
+                    item(span = { GridItemSpan(2) }, key = "phone-h") { SearchSection("On this phone") }
+                    localResults(this, false)
+                }
+                item(span = { GridItemSpan(2) }, key = "online-h") { SearchSection(onlineName ?: "Online") }
+                onlineSearchItems(
+                    vm, onlineResults, suggestions, q, now.songId, favs,
+                    onSuggestion = { vm.setQuery(it) },
+                    onSong = { actionsFor = it },
+                    onOpen = { item ->
+                        when (item) {
+                            is com.skarif.kairos.online.OnlineItem.Track -> { vm.startRadio(item.song); onOpenNowPlaying() }
+                            is com.skarif.kairos.online.OnlineItem.Artist -> onlineNav.artist(item.id, item.name)
+                            is com.skarif.kairos.online.OnlineItem.Collection -> onlineNav.collection(item.id)
+                        }
+                    },
+                )
+            } else if (q.isNotEmpty()) {
+                localResults(this, true)
             } else {
                 // (cover song, collection key, kicker, title)
                 val list = when (tab) {
@@ -369,7 +370,9 @@ fun PlaylistsScreen(vm: MainViewModel, onBack: () -> Unit, onNew: () -> Unit, on
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
     ) { uri -> if (uri != null) vm.importPlaylist(uri) }
     data class Tile(val key: String, val name: String, val sub: String, val songs: List<SongEntity>)
-    val tiles = if (smart) mixes.map { Tile(it.key, it.title, "Smart, ${it.songs.size} songs", it.songs) }
+    // Smart lists that have nothing in them yet (Forgotten gems before you have any, On repeat...) are left out, as on Home.
+    val smartMixes = remember(mixes) { mixes.filter { it.songs.isNotEmpty() } }
+    val tiles = if (smart) smartMixes.map { Tile(it.key, it.title, "${it.songs.size} songs", it.songs) }
     else {
         // Favourites always comes first among your own playlists.
         val favs = mixes.firstOrNull { it.key == "favourites" }
@@ -402,9 +405,11 @@ fun PlaylistsScreen(vm: MainViewModel, onBack: () -> Unit, onNew: () -> Unit, on
                     Text(mixedHeadline("Your " to false, "playlists" to true, ", made " to false, "your way" to true), Modifier.stretchTitle { band.pull }, style = T.h1, color = c.text)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Pill("Made by you  ${tiles.size.takeIf { !smart } ?: (playlists.size + 1)}", { smart = false }, selected = !smart)
-                        Pill("Smart  ${mixes.size}", { smart = true }, selected = smart)
+                        Pill("Smart  ${smartMixes.size}", { smart = true }, selected = smart)
                     }
-                    if (tiles.isEmpty()) EmptyState(Ic.PlaylistAdd, "No playlists yet", "Tap New to make one, or import an .m3u file.", inset = 0.dp, action = "New playlist", onAction = onNew)
+                    if (smart) Text("Made from what you play. They change every day: open one and use Save as playlist to keep it.", style = T.small, color = c.muted)
+                    if (tiles.isEmpty() && smart) EmptyState(Ic.Wave, "Nothing here yet", "Play a few songs and mixes made for you will show up.", inset = 0.dp)
+                    else if (tiles.isEmpty()) EmptyState(Ic.PlaylistAdd, "No playlists yet", "Tap New to make one, or import an .m3u file.", inset = 0.dp, action = "New playlist", onAction = onNew)
                 }
             }
             items(tiles, key = { it.key }, contentType = { "playlist" }) { t ->
@@ -437,15 +442,34 @@ fun PlaylistArt(vm: MainViewModel, key: String, songs: List<SongEntity>, modifie
         }
     }
     val i = img
-    if (file != null && i != null) Image(i, null, modifier.clip(RoundedCornerShape(corner)), contentScale = ContentScale.Crop)
-    else Mosaic(vm, songs, modifier)
+    if (file != null) {
+        // While the picture loads, a plain tile: showing the album mosaic first made the cover flash.
+        if (i != null) Image(i, null, modifier.clip(RoundedCornerShape(corner)), contentScale = ContentScale.Crop)
+        else Box(modifier.clip(RoundedCornerShape(corner)).background(P.colors.tint))
+    } else Mosaic(vm, songs, modifier, corner)
 }
 
 @Composable
-fun Mosaic(vm: MainViewModel, songs: List<SongEntity>, modifier: Modifier) {
+fun Mosaic(vm: MainViewModel, songs: List<SongEntity>, modifier: Modifier, corner: androidx.compose.ui.unit.Dp = 22.dp) {
     val c = P.colors
     val four = songs.distinctBy { it.albumId }.take(4)
-    Column(modifier.clip(RoundedCornerShape(22.dp)).background(c.tint), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    // One or two albums: a single cover or a pair, not a grid with empty squares.
+    if (four.size == 1) {
+        Box(modifier.clip(RoundedCornerShape(corner)).background(c.tint)) {
+            rememberCover(vm, four[0])?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        }
+        return
+    }
+    if (four.size == 2) {
+        Row(modifier.clip(RoundedCornerShape(corner)).background(c.tint), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            four.forEach { s ->
+                Box(Modifier.weight(1f).fillMaxSize()) { rememberCover(vm, s)?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } }
+            }
+        }
+        return
+    }
+    // [corner] is honoured: the full-bleed playlist header asks for 0 and used to get rounded corners anyway.
+    Column(modifier.clip(RoundedCornerShape(corner)).background(c.tint), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         for (row in 0..1) {
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 for (col in 0..1) {
@@ -473,7 +497,7 @@ fun NewPlaylistScreen(vm: MainViewModel, onDone: () -> Unit, initialSongs: List<
     val picked = remember { mutableStateListOf<Long>().apply { addAll(initialSongs) } }
     val shown = remember(songs, find) {
         val t = find.trim().lowercase()
-        if (t.isEmpty()) songs.take(300) else songs.filter { it.title.lowercase().contains(t) || it.artist.lowercase().contains(t) }.take(300)
+        if (t.isEmpty()) songs else songs.filter { it.title.contains(t, ignoreCase = true) || it.artist.contains(t, ignoreCase = true) }
     }
     val songMap by vm.songMap.collectAsStateWithLifecycle()
     // Online build: songs from YouTube Music too, searched as you type (after a short pause).

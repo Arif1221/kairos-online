@@ -176,7 +176,7 @@ fun ActionSheet(
                         Text(title, style = T.title.copy(fontWeight = FontWeight.Bold), color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         if (subtitle != null) Text(subtitle, style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    CircleButton(Ic.Close, "Close menu", { close() }, size = 36.dp, container = rowBg, content = c.text)
+                    CircleButton(Ic.Close, "Close menu", { close() }, size = 48.dp, container = rowBg, content = c.text)
                 }
 
                 AnimatedContent(

@@ -58,6 +58,9 @@ import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.T
 import com.skarif.kairos.ui.theme.mixedHeadline
 
+/** Mixes that already have their own shelf on Home, so "Made for you" skips them. */
+private val SHELVED_ELSEWHERE = setOf("favourites", "lastplayed", "recent", "most")
+
 /**
  * Home uses the same building blocks as Library and Search: the frosted header panel with round
  * chip buttons, neutral cards, and cover tiles. It used to tint every card with album-art colours
@@ -87,7 +90,9 @@ fun HomeScreen(
     val playlists by vm.playlists.collectAsStateWithLifecycle()
 
     val byKey = remember(mixes) { mixes.associateBy { it.key } }
-    val hour = remember { java.time.LocalTime.now().hour }
+    // Re-read when the app comes back, so the greeting can't go stale overnight.
+    var hour by remember { androidx.compose.runtime.mutableIntStateOf(java.time.LocalTime.now().hour) }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { hour = java.time.LocalTime.now().hour }
     val part = when (hour) { in 5..11 -> "morning"; in 12..16 -> "afternoon"; in 17..21 -> "evening"; else -> "night" }
     // Same chip colour as the Library header.
     val chip = c.chip
@@ -121,7 +126,7 @@ fun HomeScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         mixedHeadline("Good " to false, part to true), Modifier.stretchTitle { band.pull },
-                        style = T.h1.copy(fontSize = 40.sp, lineHeight = 44.sp), color = c.text,
+                        style = T.h1, color = c.text,
                     )
                     Text(
                         "${java.text.NumberFormat.getIntegerInstance().format(songs.size)} songs, ${playlists.size} playlists",
@@ -250,7 +255,7 @@ fun HomeScreen(
             }
 
             // Your mixes, made from what you play.
-            val more = mixes.filter { it.songs.isNotEmpty() && it.key !in setOf("favourites", "lastplayed", "recent", "most") }
+            val more = mixes.filter { it.songs.isNotEmpty() && it.key !in SHELVED_ELSEWHERE }
             if (more.isNotEmpty()) {
                 Section("Made for you", "All", 5) { onPlaylists() }
                 androidx.compose.foundation.lazy.LazyRow(

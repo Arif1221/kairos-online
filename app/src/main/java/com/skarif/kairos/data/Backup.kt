@@ -30,10 +30,30 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
         const val VERSION = 2
     }
 
-    data class Result(val favourites: Int, val playlists: Int, val plays: Int, val missingSongs: Int)
+    data class Result(
+        val favourites: Int, val playlists: Int, val plays: Int, val missingSongs: Int,
+        /** Playlist covers brought back, and playlists that were already here (not added twice). */
+        val covers: Int = 0, val skippedPlaylists: Int = 0,
+    )
+
+    /** What a backup file holds, read without changing anything: shown before the person confirms a restore. */
+    data class Preview(val createdAt: Long, val appVersion: String, val songs: Int, val favourites: Int, val playlists: Int, val plays: Int, val covers: Int)
+
+    /** Checks that [json] is a Kairos backup this version can read and counts what is in it. Throws with a plain message if not. */
+    fun preview(json: String): Preview {
+        val root = try { JSONObject(json) } catch (e: Exception) { throw IllegalArgumentException("Not a Kairos backup") }
+        require(root.optString("app") == "Kairos") { "Not a Kairos backup" }
+        require(root.optInt("version", 1) <= VERSION) { "This backup was made by a newer Kairos. Update the app first" }
+        val lists = root.optJSONArray("playlists")
+        val covers = (0 until (lists?.length() ?: 0)).count { lists!!.getJSONObject(it).optString("cover").isNotEmpty() }
+        return Preview(
+            root.optLong("createdAt"), root.optString("appVersion"), root.optJSONArray("songs")?.length() ?: 0,
+            root.optJSONArray("favourites")?.length() ?: 0, lists?.length() ?: 0, root.optJSONArray("plays")?.length() ?: 0, covers,
+        )
+    }
 
     /** [covers]: playlist id -> its custom cover image, saved inside the backup so they come back too. */
-    suspend fun export(songs: List<SongEntity>, covers: Map<Long, java.io.File> = emptyMap()): String {
+    suspend fun export(songs: List<SongEntity>, covers: Map<Long, java.io.File> = emptyMap(), appVersion: String = ""): String {
         val byId = songs.associateBy { it.id }
         // Each song once; everything else points at its index.
         val index = LinkedHashMap<Long, Int>()
@@ -70,7 +90,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
             s.snoozedSongs.forEach { e -> val (id, until) = e.split(':').let { it[0] to it.getOrNull(1) }; id.toLongOrNull()?.let(::ref)?.let { put(JSONArray().put(it).put(until)) } }
         }
         val prefs = JSONObject()
-            .put("theme", s.themeMode.name).put("colorFromArt", s.colorFromArt).put("fixedColor", s.fixedColor)
+            .put("offlineMode", s.offlineMode).put("theme", s.themeMode.name).put("colorFromArt", s.colorFromArt).put("fixedColor", s.fixedColor)
             .put("blur", s.blurBackground).put("pureBlack", s.pureBlack).put("autoplay", s.autoplay).put("smartShuffle", s.smartShuffle)
             .put("replayGain", s.replayGain.name).put("songSort", s.songSort.name).put("sortDescending", s.sortDescending)
             .put("eqEnabled", s.eqEnabled).put("eqGains", JSONArray(s.eqGains.map { it.toDouble() })).put("bassBoost", s.bassBoost)
@@ -88,15 +108,20 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
             .put("videoSubtitles", s.videoSubtitles).put("miniLyrics", s.miniLyrics)
             .put("searchVideosFirst", s.searchVideosFirst)
             .put("seekStyle", s.seekStyle.name).put("seekMotion", s.seekMotion.name).put("homeCardStyle", s.homeCardStyle.name)
+            .put("look", s.look.toJson())
         return JSONObject()
-            .put("app", "Kairos").put("version", VERSION).put("createdAt", System.currentTimeMillis())
+            .put("app", "Kairos").put("version", VERSION).put("appVersion", appVersion).put("createdAt", System.currentTimeMillis())
             .put("songs", songArr).put("favourites", favs).put("playlists", lists).put("plays", plays).put("lyricsOffsets", offsets)
             .put("hidden", refs(s.hiddenSongs)).put("snoozed", snoozed).put("tasteExcluded", refs(s.tasteExcluded)).put("settings", prefs)
             .toString()
     }
 
     /** [saveCover] stores a playlist's cover image (playlist id, JPEG bytes) for a playlist this restore created. */
-    suspend fun restore(json: String, songs: List<SongEntity>, saveCover: (Long, ByteArray) -> Unit = { _, _ -> }): Result {
+    suspend fun restore(
+        json: String, songs: List<SongEntity>,
+        hasCover: (Long) -> Boolean = { true },
+        saveCover: (Long, ByteArray) -> Unit = { _, _ -> },
+    ): Result {
         val root = JSONObject(json)
         require(root.optString("app") == "Kairos") { "Not a Kairos backup" }
         require(root.optInt("version", 1) <= VERSION) { "This backup was made by a newer Kairos. Update the app first" }
@@ -139,18 +164,28 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
         // Playlists: a playlist with the same name and songs is already here, so it is skipped.
         val existing = db.playlists().allLists()
         val existingItems = db.playlists().allItems().groupBy { it.playlistId }
-        val have = existing.map { p -> p.name to existingItems[p.id].orEmpty().sortedBy { it.position }.map { it.songId } }.toSet()
+        val have = existing.associate { p -> (p.name to existingItems[p.id].orEmpty().sortedBy { it.position }.map { it.songId }) to p.id }
         var listCount = 0
+        var coverCount = 0
+        var skippedLists = 0
         root.optJSONArray("playlists")?.let { l ->
             for (i in 0 until l.length()) {
                 val p = l.getJSONObject(i)
                 val ids = p.getJSONArray("songs").let { s -> (0 until s.length()).mapNotNull { song(s.getInt(it))?.id } }
                 val name = p.getString("name")
-                if ((name to ids) in have) continue
+                val dupId = have[name to ids]
+                if (dupId != null) {
+                    // Already here: not added twice, but a cover it is missing still comes back.
+                    skippedLists++
+                    if (!hasCover(dupId)) p.optString("cover").takeIf { it.isNotEmpty() }?.let { enc ->
+                        runCatching { saveCover(dupId, android.util.Base64.decode(enc, android.util.Base64.DEFAULT)) }.onSuccess { coverCount++ }
+                    }
+                    continue
+                }
                 val finalName = if (existing.any { it.name == name }) "$name (restored)" else name
                 val newId = db.playlists().create(finalName, ids)
                 p.optString("cover").takeIf { it.isNotEmpty() }?.let { enc ->
-                    runCatching { saveCover(newId, android.util.Base64.decode(enc, android.util.Base64.DEFAULT)) }
+                    runCatching { saveCover(newId, android.util.Base64.decode(enc, android.util.Base64.DEFAULT)) }.onSuccess { coverCount++ }
                 }
                 listCount++
             }
@@ -193,6 +228,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
             if (p != null) {
                 fun <E : Enum<E>> enum(key: String, values: Array<E>, d: E) = p.optString(key).let { k -> values.firstOrNull { it.name == k } } ?: d
                 n = n.copy(
+                    offlineMode = p.optBoolean("offlineMode", n.offlineMode),
                     themeMode = enum("theme", ThemeMode.entries.toTypedArray(), n.themeMode),
                     colorFromArt = p.optBoolean("colorFromArt", n.colorFromArt),
                     fixedColor = p.optInt("fixedColor", n.fixedColor),
@@ -230,10 +266,12 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
                     seekStyle = enum("seekStyle", SeekStyle.entries.toTypedArray(), n.seekStyle),
                     seekMotion = enum("seekMotion", SeekMotion.entries.toTypedArray(), n.seekMotion),
                     homeCardStyle = enum("homeCardStyle", HomeCardStyle.entries.toTypedArray(), n.homeCardStyle),
+                    // A backup from before the Look existed has no "look": keep what is set now.
+                    look = p.optString("look").takeIf { it.isNotBlank() }?.let { Look.fromJson(it) } ?: n.look,
                 )
             }
             n
         }
-        return Result(favCount, listCount, newPlays.size, missing)
+        return Result(favCount, listCount, newPlays.size, missing, coverCount, skippedLists)
     }
 }

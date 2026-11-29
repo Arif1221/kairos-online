@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.skarif.kairos.data.BackgroundMode
 import com.skarif.kairos.data.DEFAULT_BACKGROUND_GLOW
 import com.skarif.kairos.ui.theme.P
 import kotlinx.coroutines.Dispatchers
@@ -73,6 +74,9 @@ class BackdropState {
     /** 0 → 1 while the new cover fades in over the old one. Read only while drawing. */
     internal val fade = Animatable(1f)
     var enabled by mutableStateOf(true)
+        internal set
+    /** What [current] holds and how it is drawn. Changes together with [current], never alone. */
+    var mode by mutableStateOf(BackgroundMode.BLUR)
         internal set
     /** Settings > Background glow, 0..1. Read only while drawing. */
     var glow by mutableFloatStateOf(DEFAULT_BACKGROUND_GLOW)
@@ -126,17 +130,31 @@ private const val SCROLL_IDLE_NANOS = 250_000_000L
 
 val LocalBackdrop = staticCompositionLocalOf { BackdropState() }
 
+/** The decoded custom background picture, kept while its file and version stay the same. */
+private class DecodedPicture {
+    var key: Pair<String, Int>? = null
+    var bitmap: Bitmap? = null
+}
+
 /** Keeps [BackdropState] in step with the playing song's artwork. Call once, at the app root. */
 @Composable
-fun rememberBackdrop(art: Bitmap?, enabled: Boolean, playing: Boolean = false, glow: Float = DEFAULT_BACKGROUND_GLOW): BackdropState {
+fun rememberBackdrop(
+    art: Bitmap?, enabled: Boolean, playing: Boolean = false, glow: Float = DEFAULT_BACKGROUND_GLOW,
+    mode: BackgroundMode = BackgroundMode.BLUR,
+    /** The saved background picture for [BackgroundMode.IMAGE]; [imageVersion] changes when it is replaced. */
+    imageFile: java.io.File? = null, imageVersion: Int = 0,
+): BackdropState {
     val state = remember { BackdropState() }
+    val pictureCache = remember { DecodedPicture() }
+    if (mode != BackgroundMode.IMAGE) { pictureCache.key = null; pictureCache.bitmap = null } // don't hold it for other looks
     state.enabled = enabled
     state.glow = glow.coerceIn(0f, 1f)
     val dark = P.colors.dark
     // The living background: runs at frame rate while music plays, and the frame clock stops when
     // the app isn't visible, so this costs nothing in the background.
-    LaunchedEffect(playing, enabled, art) {
-        if (!playing || !enabled || art == null) return@LaunchedEffect
+    LaunchedEffect(playing, enabled, art, mode) {
+        // Only the Blur look drifts; the others are still, so they cost no frames at all.
+        if (!playing || !enabled || art == null || mode != BackgroundMode.BLUR) return@LaunchedEffect
         var last = withFrameNanos { it }
         while (true) {
             val now = withFrameNanos { it }
@@ -151,25 +169,49 @@ fun rememberBackdrop(art: Bitmap?, enabled: Boolean, playing: Boolean = false, g
             }
         }
     }
-    LaunchedEffect(art, enabled, dark) {
+    LaunchedEffect(art, enabled, dark, mode, imageFile, imageVersion) {
         // Tints are read from the plain blur; the colour boost is then baked into the bitmap once,
         // so drawing never runs a saturation filter over a full-screen texture again.
-        val built = if (art == null || !enabled) null else withContext(Dispatchers.Default) {
-            val tiny = blurredTiny(art)
+        val built = if (!enabled || (art == null && mode != BackgroundMode.IMAGE)) null else withContext(Dispatchers.Default) {
             // Light theme: lift the cover's brightness (keeping hue and saturation), so a dark cover
             // becomes a bright pastel instead of a muddy grey-purple under the pale veil.
             // Dark theme, the mirror image: a bright cover is brought down to a deep, rich tone (no neon),
             // so both themes read as the same soft, tinted page.
-            val shown = if (dark) dimmed(tiny, DARK_CEILING) else lifted(tiny, LIGHT_FLOOR)
-            Triple(saturated(shown, if (dark) 1.25f else 1.25f), coverTints(tiny), lumaOf(shown))
+            fun tone(img: ImageBitmap) = if (dark) dimmed(img, DARK_CEILING) else lifted(img, LIGHT_FLOOR)
+            fun blurred(src: Bitmap, shownAs: BackgroundMode): Built {
+                val tiny = blurredTiny(src)
+                val shown = tone(tiny)
+                return Built(saturated(shown, 1.25f), coverTints(tiny), lumaOf(shown), shownAs)
+            }
+            when (mode) {
+                BackgroundMode.IMAGE -> {
+                    // The picture doesn't change with the song, so decode it once per file and version.
+                    val pic = imageFile?.takeIf { it.exists() }?.let { f ->
+                        val key = f.path to imageVersion
+                        if (pictureCache.key == key) pictureCache.bitmap
+                        else android.graphics.BitmapFactory.decodeFile(f.path).also { pictureCache.key = key; pictureCache.bitmap = it }
+                    }
+                    if (pic != null) {
+                        val shown = tone(pic.asImageBitmap())
+                        val tiny = blurredTiny(pic)
+                        Built(shown, coverTints(tiny), lumaOf(shown), BackgroundMode.IMAGE)
+                    } else art?.let { blurred(it, BackgroundMode.BLUR) } // no picture (yet, or the file is gone): the usual look
+                }
+                BackgroundMode.ARTWORK -> {
+                    val soft = tone(blurredTiny(art!!, side = 192, radius = 2))
+                    Built(saturated(soft, 1.1f), coverTints(blurredTiny(art)), lumaOf(soft), BackgroundMode.ARTWORK)
+                }
+                else -> blurred(art!!, mode)
+            }
         }
-        val next = built?.first
-        if (next === state.current) return@LaunchedEffect
+        val next = built?.image
+        if (next === state.current && (built == null || built.mode == state.mode)) return@LaunchedEffect
         state.previous = state.current
         state.previousTints = state.tints
         state.current = next
-        state.tints = built?.second
-        state.luma = built?.third ?: 0.5f
+        state.mode = built?.mode ?: mode
+        state.tints = built?.tints
+        state.luma = built?.luma ?: 0.5f
         state.fade.snapTo(0f)
         state.fade.animateTo(1f, tween(600, easing = LinearEasing))
         state.previous = null
@@ -235,13 +277,26 @@ fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
                 val f = state.fade.value
                 val t = state.phase
                 if (hasCover) {
-                    // The first cover fades in over the idle glow instead of the glow vanishing first.
-                    if (state.previous == null && !pure) drawTints(ambient, a * (1f - f), t, c.dark, state.glow, 0.75f)
-                    state.previous?.let { drawCover(it, a * (1f - f), t) }
-                    cur?.let { drawCover(it, a * f, t) }
-                    // Soft colour glows from the cover, drifting slowly, under the veil so text stays readable.
-                    state.previousTints?.let { drawTints(it, a * (1f - f), t, c.dark, state.glow) }
-                    state.tints?.let { drawTints(it, a * f, t, c.dark, state.glow) }
+                    when (state.mode) {
+                        // Still looks: the cover (or the chosen picture) as it is, or just its colours as a gradient.
+                        BackgroundMode.ARTWORK, BackgroundMode.IMAGE -> {
+                            state.previous?.let { drawStill(it, a * (1f - f)) }
+                            cur?.let { drawStill(it, a * f) }
+                        }
+                        BackgroundMode.GRADIENT -> {
+                            state.previousTints?.let { drawTintGradient(it, a * (1f - f), c.dark) }
+                            state.tints?.let { drawTintGradient(it, a * f, c.dark) }
+                        }
+                        BackgroundMode.BLUR -> {
+                            // The first cover fades in over the idle glow instead of the glow vanishing first.
+                            if (state.previous == null && !pure) drawTints(ambient, a * (1f - f), t, c.dark, state.glow, 0.75f)
+                            state.previous?.let { drawCover(it, a * (1f - f), t) }
+                            cur?.let { drawCover(it, a * f, t) }
+                            // Soft colour glows from the cover, drifting slowly, under the veil so text stays readable.
+                            state.previousTints?.let { drawTints(it, a * (1f - f), t, c.dark, state.glow) }
+                            state.tints?.let { drawTints(it, a * f, t, c.dark, state.glow) }
+                        }
+                    }
                 } else {
                     drawTints(ambient, a, t, c.dark, state.glow, 0.75f)
                 }
@@ -301,6 +356,35 @@ private fun DrawScope.drawCover(img: ImageBitmap, alpha: Float, t: Float = 0f, f
             drawImage(img, dstOffset = off2, dstSize = dst2, alpha = alpha * 0.55f, colorFilter = filter, filterQuality = FilterQuality.Low)
         }
     }
+}
+
+/** A finished background look: the bitmap to draw, the glow colours, how bright it is, and which look it is for. */
+private class Built(val image: ImageBitmap, val tints: CoverTints, val luma: Float, val mode: BackgroundMode)
+
+/** The picture filling the screen, centred and cropped (not stretched), without any drift. */
+private fun DrawScope.drawStill(img: ImageBitmap, alpha: Float) {
+    if (alpha <= 0f) return
+    val k = maxOf(size.width / img.width, size.height / img.height)
+    val w = (img.width * k).toInt()
+    val h = (img.height * k).toInt()
+    clipRect {
+        drawImage(
+            img, dstOffset = IntOffset(((size.width - w) / 2f).toInt(), ((size.height - h) / 2f).toInt()),
+            dstSize = IntSize(w, h), alpha = alpha, filterQuality = FilterQuality.Medium,
+        )
+    }
+}
+
+/** The cover's colours as one still diagonal gradient. */
+private fun DrawScope.drawTintGradient(t: CoverTints, alpha: Float, dark: Boolean) {
+    if (alpha <= 0f) return
+    val k = (if (dark) 0.6f else 0.7f) * alpha
+    drawRect(
+        Brush.linearGradient(
+            listOf(t.a.copy(alpha = k), t.b.copy(alpha = k), t.c.copy(alpha = k)),
+            start = Offset.Zero, end = Offset(size.width, size.height),
+        ),
+    )
 }
 
 /** Three glow colours: the cover's main hue, a second and a third. */

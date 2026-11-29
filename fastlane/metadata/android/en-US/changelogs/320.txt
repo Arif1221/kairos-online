@@ -1,0 +1,4 @@
+• Player: dock pinned to the bottom, bigger play button, Circle buttons by default, Shuffle cycles Smart / normal / off
+• Fix: back gesture now closes the player first
+• 18 animated seek bar scenes, fonts, visualizer and player presets
+• Cleaner Settings and a better first-run setup

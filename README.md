@@ -62,7 +62,7 @@ Kairos Online plays the music already on your phone (MP3, FLAC, M4A/AAC, OGG, Op
 - Vinyl mode for the player, an edge glow with each new song, and a "Kairos moment" when the chorus hits
 - Light, dark and pure-black themes
 - Frosted-glass dock, mini player and title bar that blur the page under them (real blur on Android 12+; older versions get a plain, more opaque bar)
-- Animated seek bars tinted by the cover: Minimal Wave+, Sakura Flow, Starry Horizon, Aurora Drift, Cosmic Orbit, or the original Classic Bars, with an Animation setting (Still, Calm, Normal, Lively)
+- The Seekbar Collection: 18 animated, hand-drawn seek bar scenes (Sakura Flow, Aurora Drift, Starry Horizon, Cosmic Orbit, Minimal Wave+, Mountain Dawn, Riverside, Firefly Grove, Lantern Festival, Coastal Tide, Desert Dunes, Ancient Ruins, Neon Highway, Rainy Window, Winter Snow, Autumn Leaves, Festival Fireworks, Dreamscape) with a hint of the album's colour in the glow, plus the original Classic Bars, and an Animation setting (Still, Calm, Normal, Lively)
 - A Home card that follows the time of day or matches your seek bar
 
 ## Download

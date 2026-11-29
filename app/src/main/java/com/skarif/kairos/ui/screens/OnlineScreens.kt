@@ -405,7 +405,8 @@ fun ExploreScreen(
                 )
             }
             // Streamed songs still in the cache also play offline.
-            val cachedOnly = offline.filter { s -> downloads.none { it.id == s.id } }
+            val downloadedIds = downloads.mapTo(HashSet()) { it.id }
+            val cachedOnly = offline.filter { s -> s.id !in downloadedIds }
             if (!up && cachedOnly.isNotEmpty()) item(key = "saved") {
                 CardShelf(vm, "Also saved on this phone", null, cachedOnly.map(OnlineItem::Track), { actionsFor = it }) { item ->
                     (item as? OnlineItem.Track)?.let { t -> play(cachedOnly, cachedOnly.indexOf(t.song), "Saved on this phone") }

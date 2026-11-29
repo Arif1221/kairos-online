@@ -218,8 +218,8 @@ private fun VideoSubtitle(vm: MainViewModel, lyrics: com.skarif.kairos.lyrics.Ly
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             maxLines = 3,
             modifier = modifier
-                // Bottom 46 dp clears the download and heart buttons that overlap the cover's lower edge.
-                .padding(start = 64.dp, end = 64.dp, bottom = 46.dp)
+                // Side margins clear the fit / subtitles buttons at the cover's lower left.
+                .padding(start = 64.dp, end = 64.dp, bottom = 16.dp)
                 .background(Color.Black.copy(alpha = 0.55f), androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
                 .padding(horizontal = 10.dp, vertical = 5.dp),
         )

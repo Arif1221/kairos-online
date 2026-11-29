@@ -58,8 +58,11 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.skarif.kairos.data.KnobStyle
+import com.skarif.kairos.data.Look
 import com.skarif.kairos.data.SeekMotion
 import com.skarif.kairos.data.SeekStyle
+import com.skarif.kairos.data.SeekSync
 import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.T
 import kotlin.math.abs
@@ -85,16 +88,16 @@ import kotlin.random.Random
  * would mean decoding the file), the same trade-off the old bar waveform made.
  */
 
-private const val TAU = 6.2831855f
-private const val PI_F = 3.1415927f
+internal const val TAU = 6.2831855f
+internal const val PI_F = 3.1415927f
 
 /** Scales every scene's time, so "Normal" is a gentle drift rather than a busy one. */
 private const val BASE_SPEED = 0.6f
 
-private fun fract(v: Float): Float = v - floor(v)
+internal fun fract(v: Float): Float = v - floor(v)
 
 /** A colour from hue (degrees, wraps), saturation and value. */
-private fun hsv(h: Float, s: Float, v: Float): Color {
+internal fun hsv(h: Float, s: Float, v: Float): Color {
     val hh = ((h % 360f) + 360f) % 360f
     return Color(android.graphics.Color.HSVToColor(floatArrayOf(hh, s.coerceIn(0f, 1f), v.coerceIn(0f, 1f))))
 }
@@ -246,7 +249,7 @@ internal fun waveY(x: Float, h: Float, t: Float, amp: Float, beat: Float, layer:
 }
 
 /** Fills [path] with wave [layer] from the left edge to [toX]; [close] adds the bottom edge so it can be filled. */
-private fun DrawScope.buildWave(path: Path, layer: Int, toX: Float, t: Float, amp: Float, beat: Float, wide: Boolean, close: Boolean) {
+internal fun DrawScope.buildWave(path: Path, layer: Int, toX: Float, t: Float, amp: Float, beat: Float, wide: Boolean, close: Boolean) {
     path.reset()
     val h = size.height
     val step = 3.dp.toPx()
@@ -304,7 +307,7 @@ internal fun DrawScope.drawSeekScene(
 }
 
 /** A four-point twinkle. */
-private fun DrawScope.drawTwinkle(c: Offset, r: Float, color: Color) {
+internal fun DrawScope.drawTwinkle(c: Offset, r: Float, color: Color) {
     val sw = (r * 0.20f).coerceAtLeast(1f)
     drawLine(color, Offset(c.x - r, c.y), Offset(c.x + r, c.y), strokeWidth = sw, cap = StrokeCap.Round)
     drawLine(color, Offset(c.x, c.y - r), Offset(c.x, c.y + r), strokeWidth = sw, cap = StrokeCap.Round)
@@ -312,7 +315,7 @@ private fun DrawScope.drawTwinkle(c: Offset, r: Float, color: Color) {
 }
 
 /** A flat, soft cloud. Keep [color] faint: the overlaps add up. */
-private fun DrawScope.drawCloud(c: Offset, r: Float, color: Color) {
+internal fun DrawScope.drawCloud(c: Offset, r: Float, color: Color) {
     drawCircle(color, r, c)
     drawCircle(color, r * 0.75f, Offset(c.x - r, c.y + r * 0.25f))
     drawCircle(color, r * 0.80f, Offset(c.x + r, c.y + r * 0.20f))
@@ -320,7 +323,7 @@ private fun DrawScope.drawCloud(c: Offset, r: Float, color: Color) {
 }
 
 /** A gull seen from far away: two strokes, [flap] from -1 to 1. */
-private fun DrawScope.drawGull(c: Offset, r: Float, flap: Float, color: Color) {
+internal fun DrawScope.drawGull(c: Offset, r: Float, flap: Float, color: Color) {
     val sw = (r * 0.18f).coerceAtLeast(1.2f)
     val tip = c.y - r * 0.5f * flap
     drawLine(color, Offset(c.x - r, tip), c, strokeWidth = sw, cap = StrokeCap.Round)
@@ -328,7 +331,7 @@ private fun DrawScope.drawGull(c: Offset, r: Float, flap: Float, color: Color) {
 }
 
 /** A pine tree of three stacked tiers, standing on [baseY]. */
-private fun DrawScope.drawPine(path: Path, x: Float, baseY: Float, ph: Float, color: Color) {
+internal fun DrawScope.drawPine(path: Path, x: Float, baseY: Float, ph: Float, color: Color) {
     val tw = ph * 0.32f
     path.reset()
     path.moveTo(x, baseY - ph); path.lineTo(x + tw * 0.55f, baseY - ph * 0.62f); path.lineTo(x - tw * 0.55f, baseY - ph * 0.62f); path.close()
@@ -381,7 +384,7 @@ private fun petalPath(path: Path, len: Float, wid: Float) {
     path.close()
 }
 
-private fun DrawScope.drawPetal(path: Path, color: Color, cx: Float, cy: Float, len: Float, wid: Float, deg: Float, flip: Float = 1f) {
+internal fun DrawScope.drawPetal(path: Path, color: Color, cx: Float, cy: Float, len: Float, wid: Float, deg: Float, flip: Float = 1f) {
     petalPath(path, len, wid)
     withTransform({
         translate(cx, cy)
@@ -513,7 +516,7 @@ private fun DrawScope.drawStarry(p: ScenePalette, f: SceneField, t: Float, n: In
     for (k in px.indices) drawPine(path, px[k] * w, h * 0.82f, h * (0.26f + 0.08f * f.s[k]), pineCol)
 }
 
-private fun DrawScope.drawMountains(path: Path, t: Float, baseline: Float, color: Color, drift: Float) {
+internal fun DrawScope.drawMountains(path: Path, t: Float, baseline: Float, color: Color, drift: Float) {
     val w = size.width
     val h = size.height
     val k = TAU / (h * 4.2f)
@@ -636,66 +639,58 @@ private fun DrawScope.drawCosmic(p: ScenePalette, f: SceneField, t: Float, n: In
 // Progress layer and knob
 // ---------------------------------------------------------------------------------------------
 
-/** Dims the unplayed part, lights the played part as a glowing wave, and outlines the pill. */
-private fun DrawScope.drawProgress(p: ScenePalette, style: SeekStyle, t: Float, amp: Float, beat: Float, playX: Float, path: Path) {
-    val h = size.height
-    val w = size.width
-    val wide = style == SeekStyle.WAVE
-    drawRect((if (p.day) Color.Black.copy(alpha = 0.10f) else p.deep.copy(alpha = 0.42f)), topLeft = Offset(playX, 0f), size = Size((w - playX).coerceAtLeast(0f), h))
-    if (playX > 1f) {
-        buildWave(path, 0, playX, t, amp, beat, wide, close = true)
-        drawPath(
-            path,
-            Brush.verticalGradient(
-                if (p.day) listOf(p.base.copy(alpha = 0.95f), p.base.copy(alpha = 0.78f), p.base.copy(alpha = 0.50f))
-                else listOf(p.glow.copy(alpha = 0.92f), p.base.copy(alpha = 0.60f), p.base.copy(alpha = 0.28f)),
-                startY = h * (if (wide) 0.40f else 0.62f), endY = h,
-            ),
-        )
-        buildWave(path, 0, playX, t, amp, beat, wide, close = false)
-        drawPath(path, (if (p.day) p.base else p.glow).copy(alpha = if (p.day) 0.25f else 0.20f), style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-        drawPath(path, p.edge.copy(alpha = if (p.day) 0.95f else 0.70f), style = Stroke(width = (if (p.day) 2.dp else 1.5.dp).toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-    }
-    // A hairline, only there to define the pill; it used to be a bright 1.5 dp ring.
-    val sw = (if (p.day) 1.5.dp else 1.dp).toPx()
-    drawRoundRect(
-        (if (p.day) p.edge.copy(alpha = 0.65f) else p.glow.copy(alpha = 0.22f)), topLeft = Offset(sw / 2f, sw / 2f), size = Size(w - sw, h - sw),
-        cornerRadius = CornerRadius((h - sw) / 2f), style = Stroke(width = sw),
-    )
-}
-
-private fun DrawScope.drawKnob(p: ScenePalette, style: SeekStyle, t: Float, amp: Float, beat: Float, playX: Float, lens: Float, compact: Boolean) {
-    val r = (if (compact) 7.dp else 10.dp).toPx() * (1f + 0.3f * lens)
-    val kx = playX.coerceIn(r, (size.width - r).coerceAtLeast(r))
-    val crest = waveY(kx, size.height, t, amp, beat, 0, style == SeekStyle.WAVE)
-    val ky = crest.coerceIn(r + 2f, (size.height - r - 2f).coerceAtLeast(r + 2f))
-    val c = Offset(kx, ky)
-    val halo = r * (3.2f + 0.8f * lens + 0.6f * beat)
-    drawCircle(Brush.radialGradient(listOf((if (p.day) p.base else p.glow).copy(alpha = if (p.day) 0.40f else 0.65f), Color.Transparent), center = c, radius = halo), radius = halo, center = c)
-    // A white knob on a pale daytime sky needs a soft shadow and a clear ring to be seen.
-    if (p.day) drawCircle(Color.Black.copy(alpha = 0.16f), r * 1.08f, Offset(c.x, c.y + 1.5.dp.toPx()))
-    drawCircle(Color.White, r, c)
-    drawCircle(p.base.copy(alpha = if (p.day) 0.85f else 0.18f), r, c, style = Stroke(width = (if (p.day) 2.dp else 1.dp).toPx()))
-}
-
-/** The two canvases of a scene seek bar: the clipped pill with its scene and progress, and the knob on top, unclipped so its glow isn't cut. */
+/**
+ * The two canvases of a scene seek bar: the clipped pill with its scene and progress, and the knob on
+ * top, unclipped so its glow isn't cut. The scene is the style's own painted theme (see SeekThemes.kt);
+ * [p] only lends it a hint of the album's colour.
+ */
 @Composable
 internal fun SeekBarBody(
     style: SeekStyle, p: ScenePalette, field: SceneField, path: Path, clock: State<Float>,
     amp: Float, bpm: Float, playK: () -> Float, frac: () -> Float, lens: () -> Float,
-    compact: Boolean, modifier: Modifier = Modifier,
+    compact: Boolean, knob: KnobStyle = KnobStyle.GLOW, edgeDp: Float = Look.DEFAULT_EDGE_DP, reactive: Boolean = false,
+    sync: SeekSync = SeekSync.OFF, modifier: Modifier = Modifier,
 ) {
+    val own = remember(style) { seekTheme(style) }
+    // Synced: the scene is drawn in its own colours inside a layer whose filter turns them into the album's; the played
+    // line and the knob use the same shift applied to the theme's colours directly.
+    // Light mode lifts the whole scene towards a soft daytime version; dark mode keeps the night scenes as drawn.
+    val light = !P.colors.dark
+    val lift = if (light) LIGHT_LIFT else 0f
+    val shift = remember(own, p.base, sync, light) {
+        when {
+            sync == SeekSync.OFF && !light -> null
+            sync == SeekSync.OFF -> SeekShift.of(own.glow, p.base, 0f, lift)
+            else -> SeekShift.of(own.glow, p.base, if (sync == SeekSync.ALBUM) 1f else 0.6f, lift)
+        }
+    }
+    val theme = remember(own, shift, p.base, sync) {
+        if (shift == null) own.tinted(p.base, ACCENT_MIX)
+        else (if (sync == SeekSync.OFF) own.tinted(p.base, ACCENT_MIX) else own).shifted(shift)
+    }
+    val layerPaint = remember(shift) { androidx.compose.ui.graphics.Paint().apply { colorFilter = shift?.filter() } }
     Box(modifier) {
         Canvas(Modifier.fillMaxSize().clip(RoundedCornerShape(50))) {
             val t = clock.value
-            val beat = beatPulse(t, bpm) * playK()
-            drawSeekScene(style, p, field, t, amp * (1f + 0.35f * lens()), beat, path, compact)
-            drawProgress(p, style, t, amp * (1f + 0.35f * lens()), beat, frac() * size.width, path)
+            val rb = if (reactive) com.skarif.kairos.playback.AudioLevels.beat() else -1f
+            val beat = (if (rb >= 0f) rb else beatPulse(t, bpm)) * playK()
+            val a = amp * (1f + 0.35f * lens())
+            if (shift != null) {
+                drawRect(Brush.verticalGradient(theme.sky))
+                val canvas = drawContext.canvas
+                canvas.saveLayer(androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height), layerPaint)
+                drawThemeScene(style, own, field, t, a, path, compact, sky = false)
+                canvas.restore()
+            } else {
+                drawThemeScene(style, theme, field, t, a, path, compact)
+            }
+            drawThemeProgress(theme, t, a, beat, frac() * size.width, path, edgeDp)
         }
         Canvas(Modifier.fillMaxSize()) {
             val t = clock.value
-            val beat = beatPulse(t, bpm) * playK()
-            drawKnob(p, style, t, amp * (1f + 0.35f * lens()), beat, frac() * size.width, lens(), compact)
+            val rb = if (reactive) com.skarif.kairos.playback.AudioLevels.beat() else -1f
+            val beat = (if (rb >= 0f) rb else beatPulse(t, bpm)) * playK()
+            drawThemeKnob(theme, t, amp * (1f + 0.35f * lens()), beat, frac() * size.width, lens(), compact, knob)
         }
     }
 }
@@ -721,8 +716,17 @@ fun SceneSeek(
     playing: Boolean = false,
     compact: Boolean = false,
     halfRate: Boolean = false,
+    knob: KnobStyle = KnobStyle.GLOW,
+    edgeDp: Float = Look.DEFAULT_EDGE_DP,
+    sync: SeekSync = SeekSync.OFF,
 ) {
     val c = P.colors
+    // Reactive: listen to the music only while this bar is moving, so nothing is analysed otherwise.
+    val reactive = motion == SeekMotion.REACTIVE && playing
+    androidx.compose.runtime.DisposableEffect(reactive) {
+        if (reactive) com.skarif.kairos.playback.AudioLevels.acquire()
+        onDispose { if (reactive) com.skarif.kairos.playback.AudioLevels.release() }
+    }
     val palette = remember(c.accent, c.bg, c.card, c.dark) { scenePalette(c.accent, 0f, if (c.dark) c.card.copy(alpha = 1f) else c.bg, day = !c.dark) }
     val field = remember(seed) { SceneField(seed) }
     val path = remember { Path() }
@@ -768,7 +772,7 @@ fun SceneSeek(
         ) {
             SeekBarBody(
                 style, palette, field, path, clock, motion.amp, bpm,
-                playK = { playK }, frac = { frac() }, lens = { lens }, compact = compact, modifier = Modifier.fillMaxSize(),
+                playK = { playK }, frac = { frac() }, lens = { lens }, compact = compact, knob = knob, edgeDp = edgeDp, reactive = reactive, sync = sync, modifier = Modifier.fillMaxSize(),
             )
             if (widthPx > 0 && scrub != null) {
                 Text(
@@ -807,6 +811,9 @@ fun SeekPreview(
     height: Dp = 56.dp,
     animate: Boolean = true,
     progress: Float = 0.42f,
+    knob: KnobStyle = KnobStyle.GLOW,
+    edgeDp: Float = Look.DEFAULT_EDGE_DP,
+    sync: SeekSync = SeekSync.OFF,
 ) {
     val c = P.colors
     if (style == SeekStyle.BARS) {
@@ -820,7 +827,7 @@ fun SeekPreview(
     SeekBarBody(
         style, palette, field, path, clock, motion.amp, bpm = 104f,
         playK = { if (animate && motion.speed > 0f) 1f else 0f }, frac = { progress }, lens = { 0f },
-        compact = height < 40.dp, modifier = modifier.height(height),
+        compact = height < 40.dp, knob = knob, edgeDp = edgeDp, sync = sync, modifier = modifier.height(height),
     )
 }
 
@@ -850,6 +857,9 @@ private fun BarsPreview(modifier: Modifier, progress: Float, animate: Boolean, m
 // Home card background
 // ---------------------------------------------------------------------------------------------
 
+/** The styles of the Home card's "Time of day" mode. They keep the accent-tinted drawing above, which also has the bright daytime look. */
+private val TIME_OF_DAY_STYLES = setOf(SeekStyle.SAKURA, SeekStyle.WAVE, SeekStyle.COSMIC, SeekStyle.STARRY, SeekStyle.AURORA)
+
 /**
  * A scene with no progress bar, as the background of the Home card. [clock] is passed in so the
  * card can move its covers on the same time. [lift] is 0 at night and 1 on a bright afternoon.
@@ -870,10 +880,18 @@ fun SceneBackdrop(
     val path = remember { Path() }
     val bpm = remember(seed) { 84f + (abs(seed) % 56L).toFloat() }
     val playK by animateFloatAsState(if (playing) 1f else 0f, tween(500), label = "heroPlay")
+    val painted = style !in TIME_OF_DAY_STYLES
+    val theme = remember(style) { seekTheme(style) }
     Canvas(modifier) {
         val t = clock.value
-        drawSeekScene(style, palette, field, t, motion.amp * 0.7f, beatPulse(t, bpm) * playK * 0.4f, path, hero = true)
-        // A soft sheen from the top left keeps the card from looking flat.
-        drawRect(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.14f), Color.Transparent), start = Offset.Zero, end = Offset(size.width * 0.7f, size.height)))
+        if (painted) {
+            // One of the painted themes as the card's picture ("Match seekbar"). A scrim on the left keeps the title readable.
+            drawThemeScene(style, theme, field, t, motion.amp * 0.7f, path, compact = false)
+            drawRect(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent), startX = 0f, endX = size.width * 0.7f))
+        } else {
+            drawSeekScene(style, palette, field, t, motion.amp * 0.7f, beatPulse(t, bpm) * playK * 0.4f, path, hero = true)
+            // A soft sheen from the top left keeps the card from looking flat.
+            drawRect(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.14f), Color.Transparent), start = Offset.Zero, end = Offset(size.width * 0.7f, size.height)))
+        }
     }
 }

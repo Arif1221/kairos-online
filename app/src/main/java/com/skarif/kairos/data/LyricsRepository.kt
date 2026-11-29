@@ -39,7 +39,7 @@ class LyricsRepository(
     data class LyricsResult(val lyrics: Lyrics?)
 
     suspend fun load(song: SongEntity, s: Settings): Lyrics? = withContext(Dispatchers.IO) {
-        val key = "${song.id}|${s.readEmbeddedLyrics}|${s.readLrcFiles}|${s.lyricsPreference}|${s.lrcFolderUris.hashCode()}|${s.fetchLyricsOnline}|${s.onlineLyricsType}"
+        val key = "${song.id}|${s.offlineMode}|${s.readEmbeddedLyrics}|${s.readLrcFiles}|${s.lyricsPreference}|${s.lrcFolderUris.hashCode()}|${s.fetchLyricsOnline}|${s.onlineLyricsType}"
         cache.get(key)?.let { return@withContext it.lyrics }
 
         // Online songs have no file to read tags or a .lrc from: always ask LRCLIB (that's the point
@@ -68,7 +68,7 @@ class LyricsRepository(
             s.lyricsPreference == LyricsPreference.EMBEDDED -> embedded
             else -> lrc
         }?.takeUnless { it.isEmpty }
-        val result = if (s.fetchLyricsOnline) withOnline(song, pick, s.onlineLyricsType) else pick
+        val result = if (s.fetchLyricsOnline && !s.offlineMode) withOnline(song, pick, s.onlineLyricsType) else pick
         cache.put(key, LyricsResult(result))
         result
     }
