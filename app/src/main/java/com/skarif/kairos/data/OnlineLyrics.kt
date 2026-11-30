@@ -1,72 +1,94 @@
 package com.skarif.kairos.data
 
 import android.content.Context
-import android.net.Uri
 import android.util.Log
 import com.skarif.kairos.data.db.SongEntity
-import org.json.JSONArray
+import com.skarif.kairos.lyrics.LyricsFound
+import com.skarif.kairos.lyrics.LyricsPick
 import org.json.JSONObject
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
-import kotlin.math.abs
+import java.io.IOException
 
 /**
- * Lyrics from LRCLIB (lrclib.net): free, no account, no key. Only used when the user turns on
- * "Fetch lyrics online"; the request carries the song's title, artist, album and length, nothing else.
+ * Lyrics from online services, asked only when the user turned on "Fetch lyrics online" (or pressed
+ * download on the lyrics page). The services are tried in the order the user set in
+ * Settings > Lyrics, until one has what is wanted; each sees only the song's title, artist, album
+ * and length. Services that time lyrics word by word (NetEase, Kugou) are preferred when
+ * word-by-word lyrics are on.
  *
  * Each answer is saved in the app's private storage, so a song is looked up once and its lyrics
- * then work offline. A miss is remembered for a week so a song with no lyrics isn't asked about
- * every time it plays.
+ * then work offline. A miss is remembered for a while (a setting) so a song with no lyrics isn't
+ * asked about every time it plays. An answer made with a different set of services is asked again.
  *
  * Blocking calls: run on Dispatchers.IO.
  */
-class OnlineLyrics(context: Context, private val userAgent: String) {
-    /** What LRCLIB has for a song. Either may be missing. */
-    data class Found(val synced: String?, val plain: String?)
-
-    private val dir = File(context.filesDir, "lyrics_online").apply { mkdirs() }
+class OnlineLyrics(context: Context, userAgent: String) {
+    /** How to look: which services in which order, what is wanted, and how long a miss is remembered. */
+    data class Options(
+        val providers: List<LyricsProviderId>,
+        val wantSynced: Boolean,
+        val wantWords: Boolean,
+        val missTtlMs: Long,
+    ) {
+        /** What the saved answers were made with; a saved answer made with another one is asked again. */
+        val sig: String = providers.joinToString("+") { it.name } + "|" + (if (wantSynced) "S" else "P") + (if (wantWords) "W" else "")
+    }
 
     /** How a fresh lookup asked for from the lyrics page went. */
     sealed interface Fetch {
-        data class Got(val found: Found) : Fetch
+        data class Got(val found: LyricsFound) : Fetch
         data object NotFound : Fetch
         data object Failed : Fetch
     }
 
-    fun lookup(song: SongEntity): Found? {
+    private val dir = File(context.filesDir, "lyrics_online").apply { mkdirs() }
+    private val sources = lyricsSources(userAgent)
+
+    /** A saved answer: lyrics, or a remembered miss. [sig] is empty for answers saved before services were a choice (LRCLIB only). */
+    private class Entry(val found: LyricsFound?, val at: Long, val sig: String) {
+        fun sameSources(o: Options) = sig == o.sig || (sig.isEmpty() && o.providers == listOf(LyricsProviderId.LRCLIB))
+        fun fresh(o: Options, now: Long): Boolean = when {
+            found == null -> sameSources(o) && (o.missTtlMs == Long.MAX_VALUE || now - at <= o.missTtlMs)
+            else -> sameSources(o) || (found.words && o.wantSynced) // word-timed is the best there is
+        }
+    }
+
+    /**
+     * What is saved for the song if it is still good for these [o], else a fresh look (when
+     * [allowNetwork]). Offline or failing, what was saved before is used rather than nothing.
+     */
+    fun lookup(song: SongEntity, o: Options, allowNetwork: Boolean = true): LyricsFound? {
         if (song.title.isBlank()) return null
         val file = File(dir, "${song.id}.json")
-        readCache(file)?.let { return it.takeIf { f -> f.synced != null || f.plain != null } }
-
+        val saved = readEntry(file)
+        if (saved != null && saved.fresh(o, System.currentTimeMillis())) return saved.found
+        if (!allowNetwork) return saved?.found
         val found = try {
-            get(song) ?: search(song)
+            ask(song, o)
         } catch (e: Exception) {
-            // Offline, timeout, server trouble: say nothing and don't cache, so it's tried again later.
+            // Offline, timeout, server trouble: say nothing and don't save, so it's tried again later.
             Log.w(TAG, "Lookup failed for ${song.id}", e)
-            return null
+            return saved?.found
         }
-        writeCache(file, found)
+        writeEntry(file, found, o.sig)
         return found
     }
 
-    /** Asks LRCLIB again, ignoring anything saved (the lyrics page's download button). */
-    fun fetchFresh(song: SongEntity): Fetch {
+    /** Asks the services again, ignoring anything saved (the lyrics page's download button). */
+    fun fetchFresh(song: SongEntity, o: Options): Fetch {
         if (song.title.isBlank()) return Fetch.NotFound
-        val file = File(dir, "${song.id}.json")
         val found = try {
-            get(song) ?: search(song)
+            ask(song, o)
         } catch (e: Exception) {
             Log.w(TAG, "Fetch failed for ${song.id}", e)
             return Fetch.Failed
         }
-        writeCache(file, found)
+        writeEntry(File(dir, "${song.id}.json"), found, o.sig)
         return if (found == null) Fetch.NotFound else Fetch.Got(found)
     }
 
     /** What is saved for a song, without asking the network. */
-    fun saved(songId: Long): Found? =
-        readCache(File(dir, "$songId.json"))?.takeIf { it.synced != null || it.plain != null }
+    fun saved(songId: Long): LyricsFound? = readEntry(File(dir, "$songId.json"))?.found
 
     /**
      * Lyrics downloaded from the lyrics page are pinned: they're shown in the chosen form even
@@ -82,80 +104,7 @@ class OnlineLyrics(context: Context, private val userAgent: String) {
     /** Drops a song's downloaded lyrics and remembers it as a miss, so auto-fetch leaves it alone for a while. */
     fun remove(songId: Long) {
         File(dir, "$songId.pin").delete()
-        writeCache(File(dir, "$songId.json"), null)
-    }
-
-    /** Exact match on title, artist, album and duration (LRCLIB allows ±2 s). */
-    private fun get(song: SongEntity): Found? {
-        // LRCLIB refuses lengths outside 1 s..1 h (400); go straight to search for those.
-        if (song.durationMs / 1000 !in 1L..3600L) return null
-        val url = Uri.parse("$BASE/get").buildUpon()
-            .appendQueryParameter("track_name", song.title)
-            .appendQueryParameter("artist_name", song.artist)
-            .appendQueryParameter("album_name", song.album)
-            .appendQueryParameter("duration", (song.durationMs / 1000).toString())
-            .build().toString()
-        val body = request(url) ?: return null
-        return parse(JSONObject(body))
-    }
-
-    /** Looser: title and artist, then the closest length within 3 s; synced results first. */
-    private fun search(song: SongEntity): Found? {
-        val url = Uri.parse("$BASE/search").buildUpon()
-            .appendQueryParameter("track_name", song.title)
-            .appendQueryParameter("artist_name", song.artist)
-            .build().toString()
-        val arr = JSONArray(request(url) ?: return null)
-        val secs = song.durationMs / 1000.0
-        val candidates = (0 until arr.length()).map { arr.getJSONObject(it) }
-            .filter { abs(it.optDouble("duration", -100.0) - secs) <= 3.0 }
-            .sortedWith(compareBy({ it.isNull("syncedLyrics") }, { abs(it.optDouble("duration") - secs) }))
-        return candidates.firstNotNullOfOrNull { parse(it) }
-    }
-
-    private fun parse(o: JSONObject): Found? {
-        if (o.optBoolean("instrumental")) return null
-        val synced = o.optString("syncedLyrics").takeIf { !o.isNull("syncedLyrics") && it.isNotBlank() }
-        val plain = o.optString("plainLyrics").takeIf { !o.isNull("plainLyrics") && it.isNotBlank() }
-        return if (synced == null && plain == null) null else Found(synced, plain)
-    }
-
-    /** The body on 200, null on 404 or 400 (not found or not askable). Throws on anything else so the miss isn't cached. */
-    private fun request(url: String): String? {
-        val c = URL(url).openConnection() as HttpURLConnection
-        try {
-            c.connectTimeout = 8_000
-            c.readTimeout = 8_000
-            c.setRequestProperty("User-Agent", userAgent) // LRCLIB asks clients to identify themselves
-            c.setRequestProperty("Accept", "application/json")
-            return when (c.responseCode) {
-                200 -> c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
-                404, 400 -> null // not found / a title LRCLIB can't take
-                else -> error("HTTP ${c.responseCode}")
-            }
-        } finally {
-            c.disconnect()
-        }
-    }
-
-    private fun readCache(file: File): Found? {
-        if (!file.exists()) return null
-        return runCatching {
-            val o = JSONObject(file.readText())
-            if (o.optBoolean("miss")) {
-                if (System.currentTimeMillis() - o.optLong("at") > MISS_TTL_MS) null else Found(null, null)
-            } else {
-                Found(o.optString("synced").ifEmpty { null }, o.optString("plain").ifEmpty { null })
-            }
-        }.getOrNull()
-    }
-
-    private fun writeCache(file: File, found: Found?) {
-        runCatching {
-            val o = if (found == null) JSONObject().put("miss", true).put("at", System.currentTimeMillis())
-            else JSONObject().put("synced", found.synced ?: "").put("plain", found.plain ?: "")
-            file.writeText(o.toString())
-        }
+        writeEntry(File(dir, "$songId.json"), null, "")
     }
 
     /** Forgets every saved answer (Settings > Lyrics > Clear). */
@@ -163,9 +112,60 @@ class OnlineLyrics(context: Context, private val userAgent: String) {
         dir.listFiles()?.forEach { it.delete() }
     }
 
+    /** The services in order until one has the best there is; the best answer so far if none does. Throws if nothing was found and a service could not be asked. */
+    private fun ask(song: SongEntity, o: Options): LyricsFound? {
+        val q = LyricsQuery.of(song)
+        var best: LyricsFound? = null
+        var failed = 0
+        for (id in o.providers) {
+            val source = sources[id] ?: continue
+            val f = try {
+                source.find(q)
+            } catch (e: Exception) {
+                Log.w(TAG, "${id.name} failed for ${song.id}", e)
+                failed++
+                null
+            }
+            best = LyricsPick.better(best, f, o.wantSynced, o.wantWords)
+            if (LyricsPick.score(best, o.wantSynced, o.wantWords) >= LyricsPick.top(o.wantSynced, o.wantWords)) break
+        }
+        if (best == null && failed > 0) throw IOException("$failed lyrics service(s) could not be reached")
+        return best
+    }
+
+    private fun readEntry(file: File): Entry? {
+        if (!file.exists()) return null
+        return runCatching {
+            val o = JSONObject(file.readText())
+            val sig = o.optString("sig")
+            if (o.optBoolean("miss")) Entry(null, o.optLong("at"), sig)
+            else {
+                val synced = o.optString("synced").ifEmpty { null }
+                val plain = o.optString("plain").ifEmpty { null }
+                if (synced == null && plain == null) null
+                else Entry(LyricsFound(synced, plain, o.optString("source").ifEmpty { LyricsProviderId.LRCLIB.name }, o.optBoolean("words")), o.optLong("at"), sig)
+            }
+        }.getOrNull()
+    }
+
+    private fun writeEntry(file: File, found: LyricsFound?, sig: String) {
+        runCatching {
+            val o = JSONObject().put("at", System.currentTimeMillis()).put("sig", sig)
+            if (found == null) o.put("miss", true)
+            else o.put("synced", found.synced ?: "").put("plain", found.plain ?: "").put("source", found.source).put("words", found.words)
+            file.writeText(o.toString())
+        }
+    }
+
     private companion object {
         const val TAG = "OnlineLyrics"
-        const val BASE = "https://lrclib.net/api"
-        const val MISS_TTL_MS = 7L * 24 * 60 * 60 * 1000
     }
 }
+
+/** How to look for lyrics under these settings. */
+fun Settings.lyricsOptions(): OnlineLyrics.Options = OnlineLyrics.Options(
+    providers = lyricsProviders.ifEmpty { listOf(LyricsProviderId.LRCLIB) },
+    wantSynced = onlineLyricsType == OnlineLyricsType.SYNCED,
+    wantWords = wordLyrics,
+    missTtlMs = lyricsMissRetry.ms,
+)

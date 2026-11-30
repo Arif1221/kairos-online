@@ -49,7 +49,7 @@ class SleepTimer(private val player: PlayerConnection, private val scope: Corout
         job = null
         endListener?.let { player.removeAutoTransition(it) }
         endListener = null
-        player.setVolume(1f)
+        OutputGain.sleep.value = 1f
         _state.value = SleepState()
     }
 
@@ -60,10 +60,9 @@ class SleepTimer(private val player: PlayerConnection, private val scope: Corout
      */
     private suspend fun fadeOut(ms: Long) {
         val steps = 120
-        val start = player.volume
         for (i in 1..steps) {
             val left = 1f - i / steps.toFloat()
-            player.setVolume(start * left * left * left)
+            OutputGain.sleep.value = left * left * left
             delay(ms / steps)
         }
     }
@@ -73,7 +72,7 @@ class SleepTimer(private val player: PlayerConnection, private val scope: Corout
         endListener?.let { player.removeAutoTransition(it) }
         endListener = null
         job = null
-        player.setVolume(1f)
+        OutputGain.sleep.value = 1f
         _state.value = SleepState()
     }
 }

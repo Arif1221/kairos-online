@@ -1,6 +1,15 @@
 package com.skarif.kairos.ui.screens
 
 import com.skarif.kairos.ui.components.cardSurface
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import com.skarif.kairos.ui.motion.staggerIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -126,6 +135,8 @@ fun LibraryScreen(
     val now by vm.now.collectAsStateWithLifecycle()
     val art by vm.artwork.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
+    // Album and genre tiles per row (Settings > Library). Songs and artists stay one per row.
+    val cols = settings.look.libraryColumns
     val scan by vm.scan.collectAsStateWithLifecycle()
     // Collected once here, not once per row.
     val favs by vm.favorites.collectAsStateWithLifecycle()
@@ -201,7 +212,7 @@ fun LibraryScreen(
 
     ScreenBackground {
         LazyVerticalGrid(
-            GridCells.Fixed(2),
+            GridCells.Fixed(cols),
             Modifier.fillMaxSize(),
             state = grid,
             flingBehavior = com.skarif.kairos.ui.motion.rememberIosFling(),
@@ -212,7 +223,7 @@ fun LibraryScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(if (tab == LibTab.ALBUMS || tab == LibTab.GENRES) 10.dp else 0.dp),
         ) {
-            item(span = { GridItemSpan(2) }, key = "header") {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "header") {
                 TabHeader(
                     "",
                     left = { chipCol ->
@@ -251,12 +262,12 @@ fun LibraryScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    AnimatedVisibility(searching || filter.isNotBlank(), enter = fadeIn(tween(160)), exit = fadeOut(tween(120))) {
+                    AnimatedVisibility(searching || filter.isNotBlank(), enter = expandVertically(Motion.spatial()) + fadeIn(tween(200)), exit = shrinkVertically(Motion.spatial()) + fadeOut(tween(120))) {
                         SearchField(filter, { filter = it }, "Filter this list", container = chipCol, height = 48.dp)
                     }
                 }
             }
-            item(span = { GridItemSpan(2) }, key = "actions") {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "actions") {
                 // A grid item lays its children out in a Box: without this Column the tiles and the
                 // Shuffle row were drawn on top of each other.
                 Column {
@@ -283,25 +294,37 @@ fun LibraryScreen(
                     Text("${fmt.format(count)} $noun", style = T.small.copy(fontFeatureSettings = "tnum"), color = c.muted)
                 }
                 if (hasLocal) Box(Modifier.padding(horizontal = 18.dp, vertical = if (vm.onlineName != null) 0.dp else 18.dp)) {
-                Row(
+                var tabsWidthPx by remember { mutableStateOf(0) }
+                val tabsDensity = LocalDensity.current
+                Box(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.item))
                         .background(chip)
                         .border(1.dp, c.hairlineSoft, RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.item))
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        .padding(4.dp)
+                        .onSizeChanged { tabsWidthPx = it.width },
                 ) {
-                    LibTab.entries.forEach { t ->
-                        val on = t == tab
-                        Box(
-                            Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(21.dp))
-                                .background(if (on) c.ink else Color.Transparent)
-                                .selectable(on, role = Role.Tab) {
-                                    tab = t
-                                    scope.launch { grid.scrollToItem(0) }
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(t.label, style = T.label.copy(fontSize = 13.sp), maxLines = 1, color = if (on) c.inkFg else fg)
+                    // One pill that slides to the chosen tab, instead of each tab flipping its own background.
+                    val gap = 4.dp
+                    val slot = if (tabsWidthPx > 0) with(tabsDensity) { tabsWidthPx.toDp() - gap * (LibTab.entries.size - 1) } / LibTab.entries.size else 0.dp
+                    val thumbX by animateDpAsState((slot + gap) * tab.ordinal, Motion.snappy(), label = "tabThumb")
+                    if (slot > 0.dp) Box(
+                        Modifier.offset { IntOffset(thumbX.roundToPx(), 0) }
+                            .width(slot).height(42.dp).clip(RoundedCornerShape(21.dp)).background(c.ink),
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                        LibTab.entries.forEach { t ->
+                            val on = t == tab
+                            val labelColor by animateColorAsState(if (on) c.inkFg else fg, tween(200), label = "tabLabel")
+                            Box(
+                                Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(21.dp))
+                                    .selectable(on, role = Role.Tab) {
+                                        tab = t
+                                        scope.launch { grid.scrollToItem(0) }
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(t.label, style = T.label.copy(fontSize = 13.sp), maxLines = 1, color = labelColor)
+                            }
                         }
                     }
                 }
@@ -320,12 +343,12 @@ fun LibraryScreen(
                     Spacer(Modifier.weight(1f))
                 }
                 // Mood by colour: shuffle songs whose cover is mostly this colour. A slim strip, no card around it.
-                AnimatedVisibility(showColours && tab == LibTab.SONGS, enter = fadeIn(tween(160)), exit = fadeOut(tween(120))) {
+                AnimatedVisibility(showColours && tab == LibTab.SONGS, enter = expandVertically(Motion.spatial()) + fadeIn(tween(200)), exit = shrinkVertically(Motion.spatial()) + fadeOut(tween(120))) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 6.dp)) {
-                        com.skarif.kairos.data.CoverColour.entries.forEach { col ->
+                        com.skarif.kairos.data.CoverColour.entries.forEachIndexed { ci, col ->
                             Box(
-                                Modifier.weight(1f).height(44.dp)
-                                    .clickable(role = Role.Button, onClickLabel = "Shuffle ${col.label.lowercase()} covers") { vm.playByColour(col) },
+                                Modifier.weight(1f).height(44.dp).staggerIn(ci, offsetY = 0.dp, startScale = 0.4f)
+                                    .cardClick("Shuffle ${col.label.lowercase()} covers") { vm.playByColour(col) },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Box(Modifier.size(30.dp).clip(CircleShape).background(Color(col.swatch)).border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape))
@@ -338,11 +361,11 @@ fun LibraryScreen(
             when (tab) {
                 LibTab.SONGS -> {
                     if (shownSongs.isEmpty() && filter.isNotBlank()) {
-                        item(span = { GridItemSpan(2) }) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
                             EmptyState(Ic.Search, "Nothing matches \"$filter\"", "Try fewer words. Accents and capitals don't matter.")
                         }
                     } else if (shownSongs.isEmpty()) {
-                        item(span = { GridItemSpan(2) }) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
                             Column(
                                 Modifier.padding(horizontal = 18.dp, vertical = 14.dp)
                                     .cardSurface(com.skarif.kairos.ui.theme.Radius.item).padding(18.dp).fillMaxWidth(),
@@ -380,16 +403,16 @@ fun LibraryScreen(
                     }
                     runs.forEach { run ->
                         if (run.letter != null) {
-                            item(span = { GridItemSpan(2) }, key = "h${run.start}", contentType = "letter") {
+                            item(span = { GridItemSpan(maxLineSpan) }, key = "h${run.start}", contentType = "letter") {
                                 Text(
-                                    "${run.letter}", Modifier.padding(start = 22.dp, top = 14.dp, bottom = 4.dp),
+                                    "${run.letter}", Modifier.animateItem().padding(start = 22.dp, top = 14.dp, bottom = 4.dp),
                                     style = T.title.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold), color = c.accent,
                                 )
                             }
                         }
-                        itemsIndexed(run.songs, key = { _, s -> s.id }, span = { _, _ -> GridItemSpan(2) }, contentType = { _, _ -> "song" }) { i, s ->
+                        itemsIndexed(run.songs, key = { _, s -> s.id }, span = { _, _ -> GridItemSpan(maxLineSpan) }, contentType = { _, _ -> "song" }) { i, s ->
                             // Rows glide into place when the filter or sort changes, instead of jumping.
-                            Box(Modifier.padding(end = if (letters.isNotEmpty()) 22.dp else 0.dp)) {
+                            Box(Modifier.animateItem().staggerIn(run.start + i, offsetY = 10.dp).padding(end = if (letters.isNotEmpty()) 22.dp else 0.dp)) {
                                 SongRow(s, playing = s.id == now.songId, vm, favourite = s.id in favs, onLongClick = { actionsFor = s }) {
                                     vm.play(shownSongs, run.start + i, "Your library")
                                     onOpenNowPlaying()
@@ -400,17 +423,17 @@ fun LibraryScreen(
                 }
                 LibTab.ALBUMS -> {
                     itemsIndexed(albums, key = { _, g -> "al" + g.id }, contentType = { _, _ -> "album" }) { i, g ->
-                        Box(Modifier.gridGutter(i)) {
+                        Box(Modifier.animateItem().staggerIn(i / cols, offsetY = 16.dp, startScale = 0.94f).gridGutter(i, cols)) {
                             CoverTile(vm, g.songs.first(), key = "album:${g.id}", kicker = g.artist, title = g.title) { onOpenCollection("album:${g.id}") }
                         }
                     }
                 }
                 LibTab.ARTISTS -> {
-                    items(artists, key = { "ar" + it.name.lowercase() }, span = { GridItemSpan(2) }, contentType = { "artist" }) { a ->
+                    itemsIndexed(artists, key = { _, it -> "ar" + it.name.lowercase() }, span = { _, _ -> GridItemSpan(maxLineSpan) }, contentType = { _, _ -> "artist" }) { ai, a ->
                         val name = a.name
                         val list = a.songs
                         Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)
+                            Modifier.animateItem().staggerIn(ai, offsetY = 10.dp).fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)
                                 .cardClick("Open $name", onLongClick = { menu("artist:$name") }) { onOpenCollection("artist:$name") }
                                 .clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.item)).padding(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -427,7 +450,7 @@ fun LibraryScreen(
                 }
                 LibTab.GENRES -> {
                     if (genres.isEmpty()) {
-                        item(span = { GridItemSpan(2) }) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
                             Text(
                                 "No genre tags found in your music. Genres come from the files' tags.",
                                 Modifier.padding(18.dp), style = T.body, color = c.muted,
@@ -435,7 +458,7 @@ fun LibraryScreen(
                         }
                     }
                     itemsIndexed(genres, key = { _, g -> "ge" + g.name.lowercase() }, contentType = { _, _ -> "genre" }) { i, g ->
-                        Box(Modifier.gridGutter(i)) {
+                        Box(Modifier.animateItem().staggerIn(i / cols, offsetY = 16.dp, startScale = 0.94f).gridGutter(i, cols)) {
                             CoverTile(vm, g.songs.first(), key = "genre:${g.name}", kicker = "${g.songs.size} songs", title = g.name) {
                                 onOpenCollection("genre:${g.name}")
                             }
@@ -469,12 +492,21 @@ fun LibraryScreen(
             }
         }
 
+        // The A-Z strip appears once the tiles and the Songs / Albums tabs have scrolled away, so it
+        // never sits on top of them (it used to cover the "On this phone" count and the tab bar).
+        val listInView by remember { derivedStateOf { grid.firstVisibleItemIndex >= HEADER_ITEMS } }
         if (tab == LibTab.SONGS && letters.size > 3 && shownSongs.size > 40) {
-            FastScroller(
-                letters = letters.map { it.first },
-                onPick = { idx -> scope.launch { grid.scrollToItem(letters[idx].second) } },
-                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 2.dp, top = 120.dp, bottom = 200.dp),
-            )
+            AnimatedVisibility(
+                listInView,
+                modifier = Modifier.align(Alignment.CenterEnd),
+                enter = fadeIn(tween(160)), exit = fadeOut(tween(120)),
+            ) {
+                FastScroller(
+                    letters = letters.map { it.first },
+                    onPick = { idx -> scope.launch { grid.scrollToItem(letters[idx].second) } },
+                    modifier = Modifier.padding(end = 2.dp, top = 120.dp, bottom = 200.dp),
+                )
+            }
         }
     }
 }
@@ -514,9 +546,13 @@ private fun FastScroller(letters: List<Char>, onPick: (Int) -> Unit, modifier: M
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             letters.forEachIndexed { i, l ->
+                val on = i == active
+                val letterColor by animateColorAsState(if (on) c.accent else c.muted, tween(120), label = "letterColor")
+                val letterScale by animateFloatAsState(if (on) 1.45f else 1f, spring(dampingRatio = 0.5f, stiffness = 600f), label = "letterScale")
                 Text(
-                    "$l", style = T.small.copy(fontSize = 11.sp, fontWeight = if (i == active) FontWeight.ExtraBold else FontWeight.SemiBold, lineHeight = 14.sp),
-                    color = if (i == active) c.accent else c.muted,
+                    "$l", Modifier.graphicsLayer { scaleX = letterScale; scaleY = letterScale },
+                    style = T.small.copy(fontSize = 11.sp, fontWeight = if (on) FontWeight.ExtraBold else FontWeight.SemiBold, lineHeight = 14.sp),
+                    color = letterColor,
                 )
             }
         }
@@ -543,22 +579,25 @@ private fun YoursTiles(vm: MainViewModel, onOpenCollection: (String) -> Unit, on
     val recent = mixes.firstOrNull { it.key == "lastplayed" }?.songs?.size ?: 0
     val artists by vm.onlineUi.likedArtists.collectAsStateWithLifecycle()
     val albums by vm.onlineUi.likedCollections.collectAsStateWithLifecycle()
-    val tiles = listOf(
-        Triple(Ic.HeartFilled, "Favourites", plural(favs.size, "song")) to { onOpenCollection("favourites") },
-        Triple(Ic.Queue, "Playlists", plural(playlists.size, "playlist")) to onPlaylists,
-        Triple(Ic.Person, "Liked artists", plural(artists.size, "artist")) to { onOpenCollection("online:artists") },
-        Triple(Ic.Disc, "Liked albums", plural(albums.size, "album")) to { onOpenCollection("online:albums") },
-        Triple(Ic.DownArrow, "Downloads", plural(downloads.size, "song")) to onDownloads,
-        Triple(Ic.Clock, "Recently played", plural(recent, "song")) to { onOpenCollection("lastplayed") },
+    val hidden = vm.settings.collectAsStateWithLifecycle().value.hiddenLibraryCards
+    val all = listOf(
+        com.skarif.kairos.data.LibraryCard.FAVOURITES to (Triple(Ic.HeartFilled, "Favourites", plural(favs.size, "song")) to { onOpenCollection("favourites") }),
+        com.skarif.kairos.data.LibraryCard.PLAYLISTS to (Triple(Ic.Queue, "Playlists", plural(playlists.size, "playlist")) to onPlaylists),
+        com.skarif.kairos.data.LibraryCard.LIKED_ARTISTS to (Triple(Ic.Person, "Liked artists", plural(artists.size, "artist")) to { onOpenCollection("online:artists") }),
+        com.skarif.kairos.data.LibraryCard.LIKED_ALBUMS to (Triple(Ic.Disc, "Liked albums", plural(albums.size, "album")) to { onOpenCollection("online:albums") }),
+        com.skarif.kairos.data.LibraryCard.DOWNLOADS to (Triple(Ic.DownArrow, "Downloads", plural(downloads.size, "song")) to onDownloads),
+        com.skarif.kairos.data.LibraryCard.RECENT to (Triple(Ic.Clock, "Recently played", plural(recent, "song")) to { onOpenCollection("lastplayed") }),
     )
+    val tiles = all.filter { com.skarif.kairos.data.LibraryCards.isShown(hidden, it.first) }.map { it.second }
+    if (tiles.isEmpty()) return
     val hairline = c.hairline
     Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        tiles.chunked(2).forEach { row ->
+        tiles.chunked(2).forEachIndexed { rowIndex, row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { (t, go) ->
+                row.forEachIndexed { colIndex, (t, go) ->
                     val (icon, label, count) = t
                     Row(
-                        Modifier.weight(1f).cardClick("Open $label", onClick = go)
+                        Modifier.weight(1f).staggerIn(rowIndex * 2 + colIndex, offsetY = 14.dp, startScale = 0.94f).cardClick("Open $label", onClick = go)
                             .cardSurface(com.skarif.kairos.ui.theme.Radius.item)
                             .padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -573,6 +612,8 @@ private fun YoursTiles(vm: MainViewModel, onOpenCollection: (String) -> Unit, on
                         }
                     }
                 }
+                // An odd last tile keeps its half width instead of stretching across the row.
+                if (row.size == 1) androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
             }
         }
     }

@@ -15,8 +15,16 @@ Nothing. Kairos Online does not collect, sell or share any personal data, and it
 To stream, the app connects directly from your phone to:
 
 - **YouTube** (youtube.com, googlevideo.com, ytimg.com, googleusercontent.com): search, stream addresses, audio and cover images. YouTube receives your IP address and what you search for and play, as with any YouTube client. Google's privacy policy applies to that traffic.
-- **LRCLIB** (lrclib.net): the title, artist and length of a song, to find its lyrics.
+- **Lyrics services**, only when you fetch lyrics online (Settings > Lyrics). You choose which ones are asked and in what order; only LRCLIB is on until you add more, and a service that is off is never contacted. Each one you turn on receives the title, artist, album and length of the song being looked up (lyrics.ovh gets just artist and title; NetEase and Kugou are searched with title and artist), plus your IP address, as with any web request:
+  - **LRCLIB** (lrclib.net)
+  - **NetEase Cloud Music** (music.163.com), which can have lyrics timed word by word
+  - **Kugou** (lyrics.kugou.com), which can have lyrics timed word by word
+  - **lyrics.ovh** (api.lyrics.ovh), plain text only
+  - **lrc.red** (lrc.red), timed lyrics as TTML
+- **Google Translate** (translate.googleapis.com), only if you turn on Translate lyrics in Settings: the words of the song being translated, and the language you picked, so the translation can come back. Each song is translated once and kept on your phone; nothing else about you is sent.
+- **ListenBrainz** (listenbrainz.org), only if you paste your token and turn on Scrobbling in Settings: the artist, title, album, start time and length of each song you listen to, plus your token to say whose history it is. Songs you left out of your taste are never sent. Listens that cannot be sent wait in a small file on your phone until they can. The token is kept in the app's settings, is not included in backups, and Disconnect removes it. Nothing is sent in Offline mode.
 - **Spotify** (open.spotify.com): only when you import a playlist, its public page, to read the song list. No account, nothing about you.
+- **Deezer** (api.deezer.com, link.deezer.com): only when you import a Deezer link, the playlist or album id in the link, to read its song list. No account, nothing about you. Importing a YouTube Music playlist uses YouTube, listed above.
 - **GitHub** (api.github.com): once per launch, to check for a newer Kairos Online release. Nothing about you is sent.
 
 To build Explore (Quick picks and Your artists), the app searches YouTube for the titles and artists of the few songs you play most, including songs on your phone. Nothing else about your music library (files, folders, playlists, history) is sent anywhere.

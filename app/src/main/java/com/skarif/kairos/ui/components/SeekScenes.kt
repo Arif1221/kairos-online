@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,6 +56,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -648,20 +652,22 @@ private fun DrawScope.drawCosmic(p: ScenePalette, f: SceneField, t: Float, n: In
 internal fun SeekBarBody(
     style: SeekStyle, p: ScenePalette, field: SceneField, path: Path, clock: State<Float>,
     amp: Float, bpm: Float, playK: () -> Float, frac: () -> Float, lens: () -> Float,
-    compact: Boolean, knob: KnobStyle = KnobStyle.GLOW, edgeDp: Float = Look.DEFAULT_EDGE_DP, reactive: Boolean = false,
+    compact: Boolean, knob: KnobStyle = KnobStyle.GLOW, knobScale: Float = 1f, edgeDp: Float = Look.DEFAULT_EDGE_DP, reactive: Boolean = false,
     sync: SeekSync = SeekSync.OFF, modifier: Modifier = Modifier,
 ) {
     val own = remember(style) { seekTheme(style) }
+    val styling = LocalSeekStyling.current
     // Synced: the scene is drawn in its own colours inside a layer whose filter turns them into the album's; the played
     // line and the knob use the same shift applied to the theme's colours directly.
     // Light mode lifts the whole scene towards a soft daytime version; dark mode keeps the night scenes as drawn.
     val light = !P.colors.dark
     val lift = if (light) LIGHT_LIFT else 0f
+    val skyLift = if (light) LIGHT_SKY_LIFT else 0f
     val shift = remember(own, p.base, sync, light) {
         when {
             sync == SeekSync.OFF && !light -> null
-            sync == SeekSync.OFF -> SeekShift.of(own.glow, p.base, 0f, lift)
-            else -> SeekShift.of(own.glow, p.base, if (sync == SeekSync.ALBUM) 1f else 0.6f, lift)
+            sync == SeekSync.OFF -> SeekShift.of(own.glow, p.base, 0f, lift, skyLift)
+            else -> SeekShift.of(own.glow, p.base, if (sync == SeekSync.ALBUM) 1f else 0.6f, lift, skyLift)
         }
     }
     val theme = remember(own, shift, p.base, sync) {
@@ -684,13 +690,13 @@ internal fun SeekBarBody(
             } else {
                 drawThemeScene(style, theme, field, t, a, path, compact)
             }
-            drawThemeProgress(theme, t, a, beat, frac() * size.width, path, edgeDp)
+            drawThemeProgress(theme, t, a, beat, frac() * size.width, path, edgeDp, styling)
         }
         Canvas(Modifier.fillMaxSize()) {
             val t = clock.value
             val rb = if (reactive) com.skarif.kairos.playback.AudioLevels.beat() else -1f
             val beat = (if (rb >= 0f) rb else beatPulse(t, bpm)) * playK()
-            drawThemeKnob(theme, t, amp * (1f + 0.35f * lens()), beat, frac() * size.width, lens(), compact, knob)
+            drawThemeKnob(theme, t, amp * (1f + 0.35f * lens()), beat, frac() * size.width, lens(), compact, knob, knobScale)
         }
     }
 }
@@ -716,7 +722,7 @@ fun SceneSeek(
     playing: Boolean = false,
     compact: Boolean = false,
     halfRate: Boolean = false,
-    knob: KnobStyle = KnobStyle.GLOW,
+    knob: KnobStyle = KnobStyle.GLOW, knobScale: Float = 1f,
     edgeDp: Float = Look.DEFAULT_EDGE_DP,
     sync: SeekSync = SeekSync.OFF,
 ) {
@@ -745,10 +751,18 @@ fun SceneSeek(
     val shownSec by remember(durationMs) {
         androidx.compose.runtime.derivedStateOf { (scrub?.let { (it * durationMs).toLong() } ?: position.value) / 1000 }
     }
+    // Tap the right-hand time to switch between time left and the song's full length.
+    var showTotal by remember { mutableStateOf(false) }
     var widthPx by remember { mutableIntStateOf(0) }
     var tipW by remember { mutableIntStateOf(0) }
     val tipScale by animateFloatAsState(if (scrub != null) 1f else 0f, spring(dampingRatio = 0.65f, stiffness = 400f), label = "sceneTip")
     fun xToFrac(x: Float) = if (widthPx > 0) (x / widthPx).coerceIn(0f, 1f) else 0f
+    // A tick under the finger when the scrub starts and every 10 seconds it passes, so you can feel the distance.
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val tick = if (scrub != null) shownSec / 10 else -1L
+    androidx.compose.runtime.LaunchedEffect(tick) {
+        if (tick >= 0) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+    }
 
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(
@@ -768,15 +782,24 @@ fun SceneSeek(
                     contentDescription = "Seek bar"
                     progressBarRangeInfo = ProgressBarRangeInfo(if (durationMs > 0) (position.value.toFloat() / durationMs).coerceIn(0f, 1f) else 0f, 0f..1f)
                     setProgress { v -> onSeek((v * durationMs).toLong()); true }
+                    stateDescription = "${formatTime(position.value)} of ${formatTime(durationMs)}"
+                    // TalkBack can't drag, so it gets 10-second steps.
+                    customActions = listOf(
+                        CustomAccessibilityAction("Back 10 seconds") { onSeek((position.value - 10_000).coerceAtLeast(0)); true },
+                        CustomAccessibilityAction("Forward 10 seconds") { onSeek((position.value + 10_000).coerceAtMost(durationMs)); true },
+                    )
                 },
         ) {
             SeekBarBody(
                 style, palette, field, path, clock, motion.amp, bpm,
-                playK = { playK }, frac = { frac() }, lens = { lens }, compact = compact, knob = knob, edgeDp = edgeDp, reactive = reactive, sync = sync, modifier = Modifier.fillMaxSize(),
+                playK = { playK }, frac = { frac() }, lens = { lens }, compact = compact, knob = knob, knobScale = knobScale, edgeDp = edgeDp, reactive = reactive, sync = sync, modifier = Modifier.fillMaxSize(),
             )
             if (widthPx > 0 && scrub != null) {
+                // The time under the finger, and how far that is from where the song is now.
+                val deltaSec = shownSec - position.value / 1000
+                val jump = if (abs(deltaSec) < 1) "" else (if (deltaSec > 0) "  +" else "  \u2212") + abs(deltaSec).let { if (it < 60) "${it}s" else formatTime(it * 1000) }
                 Text(
-                    formatTime(shownSec * 1000),
+                    formatTime(shownSec * 1000) + jump,
                     style = T.num,
                     color = c.onAccent,
                     modifier = Modifier
@@ -793,8 +816,15 @@ fun SceneSeek(
             }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(formatTime(shownSec * 1000), style = T.num, color = c.text)
-            Text("\u2212" + formatTime((durationMs - shownSec * 1000).coerceAtLeast(0)), style = T.num, color = c.muted)
+            // While scrubbing, the time you would jump to lights up in the accent colour.
+            Text(formatTime(shownSec * 1000), style = T.num, color = if (scrub != null) c.accent else c.text)
+            Text(
+                if (showTotal) formatTime(durationMs) else "\u2212" + formatTime((durationMs - shownSec * 1000).coerceAtLeast(0)),
+                style = T.num, color = if (scrub != null) c.text else c.muted,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                    .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = if (showTotal) "Show time left" else "Show full length") { showTotal = !showTotal }
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
         }
     }
 }
@@ -811,7 +841,7 @@ fun SeekPreview(
     height: Dp = 56.dp,
     animate: Boolean = true,
     progress: Float = 0.42f,
-    knob: KnobStyle = KnobStyle.GLOW,
+    knob: KnobStyle = KnobStyle.GLOW, knobScale: Float = 1f,
     edgeDp: Float = Look.DEFAULT_EDGE_DP,
     sync: SeekSync = SeekSync.OFF,
 ) {
@@ -827,7 +857,7 @@ fun SeekPreview(
     SeekBarBody(
         style, palette, field, path, clock, motion.amp, bpm = 104f,
         playK = { if (animate && motion.speed > 0f) 1f else 0f }, frac = { progress }, lens = { 0f },
-        compact = height < 40.dp, knob = knob, edgeDp = edgeDp, sync = sync, modifier = modifier.height(height),
+        compact = height < 40.dp, knob = knob, knobScale = knobScale, edgeDp = edgeDp, sync = sync, modifier = modifier.height(height),
     )
 }
 

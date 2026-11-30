@@ -1,5 +1,7 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.components.cardClick
+import com.skarif.kairos.ui.components.pressScale
 import com.skarif.kairos.ui.components.Ic
 import com.skarif.kairos.ui.components.SheetAction
 
@@ -277,11 +279,14 @@ private fun InfoCard(
 ) {
     val c = P.colors
     val shape = RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.card)
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Column(
-        Modifier.fillMaxWidth().clip(shape)
+        Modifier.fillMaxWidth()
+            .then(if (onClick != null) Modifier.pressScale(interaction, 0.98f) else Modifier)
+            .clip(shape)
             .background(if (tinted) androidx.compose.ui.graphics.lerp(c.card, c.accent, if (c.dark) 0.12f else 0.09f) else c.card)
             .border(1.dp, c.hairlineSoft, shape)
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.clickable(interactionSource = interaction, indication = androidx.compose.material3.ripple(), role = Role.Button, onClick = onClick) else Modifier)
             .padding(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -409,7 +414,7 @@ fun NowPlayingCards(
                         items(more, key = { "mb" + it.id }, contentType = { "song" }) { s ->
                             Column(
                                 Modifier.width(110.dp).clip(RoundedCornerShape(16.dp))
-                                    .clickable(role = Role.Button, onClickLabel = "Play ${s.title}") { vm.play(more, more.indexOf(s), artist.name) },
+                                    .cardClick("Play ${s.title}") { vm.play(more, more.indexOf(s), artist.name) },
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 SongArt(vm, s, 110.dp, corner = 18.dp)

@@ -96,6 +96,14 @@ data class PlayEventEntity(
 @Entity(tableName = "lyrics_offsets")
 data class LyricsOffsetEntity(@PrimaryKey val songId: Long, val offsetMs: Long)
 
+/**
+ * Lyrics the user edited (Lyrics screen > Edit lyrics), as LRC text. These win over every
+ * other source: they are the user's words and times. Removing them goes back to the song's
+ * own lyrics (or none).
+ */
+@Entity(tableName = "edited_lyrics")
+data class EditedLyricsEntity(@PrimaryKey val songId: Long, val lrcText: String, val updatedAt: Long)
+
 @Dao
 interface SongDao {
     /** Local and online songs (online ones are kept once played, favourited or added to a playlist). */
@@ -224,12 +232,28 @@ interface LyricsOffsetDao {
     suspend fun all(): List<LyricsOffsetEntity>
 }
 
+@Dao
+interface EditedLyricsDao {
+    @Query("SELECT * FROM edited_lyrics WHERE songId = :songId")
+    suspend fun get(songId: Long): EditedLyricsEntity?
+
+    @Upsert
+    suspend fun upsert(e: EditedLyricsEntity)
+
+    @Query("DELETE FROM edited_lyrics WHERE songId = :songId")
+    suspend fun delete(songId: Long)
+
+    @Query("SELECT * FROM edited_lyrics")
+    suspend fun all(): List<EditedLyricsEntity>
+}
+
 @Database(
     entities = [
         SongEntity::class, FavoriteEntity::class, PlaylistEntity::class,
         PlaylistSongEntity::class, PlayEventEntity::class, LyricsOffsetEntity::class,
+        EditedLyricsEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class PlayerDatabase : RoomDatabase() {
@@ -238,11 +262,12 @@ abstract class PlayerDatabase : RoomDatabase() {
     abstract fun playlists(): PlaylistDao
     abstract fun playEvents(): PlayEventDao
     abstract fun lyricsOffsets(): LyricsOffsetDao
+    abstract fun editedLyrics(): EditedLyricsDao
 
     companion object {
         fun create(context: Context): PlayerDatabase =
             Room.databaseBuilder(context, PlayerDatabase::class.java, "player.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
 
         /** 0.6.0 adds genres. The next scan fills the column in. */
@@ -256,6 +281,13 @@ abstract class PlayerDatabase : RoomDatabase() {
         private val MIGRATION_2_3 = object : androidx.room.migration.Migration(2, 3) {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE songs ADD COLUMN artUrl TEXT")
+            }
+        }
+
+        /** v4: edited_lyrics, for lyrics the user edited (Lyrics screen > Edit lyrics). */
+        private val MIGRATION_3_4 = object : androidx.room.migration.Migration(3, 4) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `edited_lyrics` (`songId` INTEGER NOT NULL, `lrcText` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`songId`))")
             }
         }
     }

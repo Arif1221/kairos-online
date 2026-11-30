@@ -26,8 +26,9 @@ enum class ThemeMode { LIGHT, DARK, SYSTEM }
  */
 enum class OutputMode { STANDARD, HI_RES, BIT_PERFECT }
 enum class LyricsPreference { EMBEDDED, LRC_FILE }
-/** What to ask LRCLIB for: synced lyrics (plain if there are none), or plain text only. */
+/** What to ask for online: synced lyrics (plain if there are none), or plain text only. */
 enum class OnlineLyricsType { SYNCED, PLAIN }
+
 enum class ReplayGainMode { OFF, TRACK, ALBUM }
 /** Streaming quality for the online source. [kbps] is what YouTube typically serves at that tier. */
 enum class StreamQuality(val label: String, val kbps: Int) { LOW("Data saver", 50), NORMAL("Normal", 128), HIGH("High", 160) }
@@ -101,10 +102,28 @@ data class Settings(
     /** Look lyrics up on lrclib.net when the song has none (off by default: the app is offline otherwise). */
     val fetchLyricsOnline: Boolean = false,
     val onlineLyricsType: OnlineLyricsType = OnlineLyricsType.SYNCED,
+    /** The online services to ask, in order. Only LRCLIB until the user adds more. */
+    val lyricsProviders: List<LyricsProviderId> = LyricsProviderId.DEFAULT,
+    /** Prefer lyrics timed word by word (the line fills as it is sung) over line-timed ones. */
+    val wordLyrics: Boolean = true,
+    /** Also replace line-synced lyrics from your own files with word-by-word ones, when a service has them. */
+    val upgradeToWordLyrics: Boolean = false,
+    /** Look up lyrics automatically only on Wi-Fi (or any unmetered network). Downloads you ask for always go. */
+    val fetchLyricsWifiOnly: Boolean = false,
+    val lyricsMissRetry: MissRetry = MissRetry.WEEK,
+    /** Translate lyrics into [translateTargetLang]. Off by default: it sends the words to Google Translate. */
+    val translateLyrics: Boolean = false,
+    /** The language to translate into: "system" (the phone's language) or an ISO 639-1 code like "en". */
+    val translateTo: String = "system",
+    /** Also show each line in Latin letters, for lyrics in another script. Done on this phone, nothing sent anywhere. */
+    val showRomanization: Boolean = false,
+    /** Show the romanization as the main text instead of underneath the original. */
+    val romanizationAsMain: Boolean = false,
     val outputMode: OutputMode = OutputMode.HI_RES,
     val replayGain: ReplayGainMode = ReplayGainMode.OFF,
     val excludedFolders: Set<String> = emptySet(),
-    val skipShortFiles: Boolean = true,
+    /** Songs shorter than this many seconds are left out of the library (ringtones, voice notes). 0 keeps everything. */
+    val minSongSeconds: Int = DEFAULT_MIN_SONG_SECONDS,
     val eqEnabled: Boolean = false,
     /** Ten gains in dB, 31 Hz to 16 kHz. */
     val eqGains: List<Float> = List(10) { 0f },
@@ -125,8 +144,8 @@ data class Settings(
     val tasteExcluded: Set<String> = emptySet(),
     /** Bring back the last queue, song and position when the app starts. */
     val resumeQueue: Boolean = true,
-    /** Keep the screen on while the lyrics page is open. */
-    val keepScreenOnLyrics: Boolean = true,
+    /** When Kairos holds the screen awake. */
+    val keepScreenOn: KeepScreenOn = KeepScreenOn.LYRICS,
     /** Sort "The Weeknd" under W and "A Day to Remember" under D. */
     val ignoreArticles: Boolean = false,
     /** Online flavor only. */
@@ -147,9 +166,58 @@ data class Settings(
     val rememberDownloadChoice: Boolean = false,
     /** Online flavor only: room for recently streamed songs, in MB. */
     val streamCacheMb: Int = 1024,
+    /** Cut the silent stretches inside songs (long fades, gaps between live tracks). Off in Bit-perfect, which must not touch the audio. */
+    val skipSilence: Boolean = false,
+    /** Soft fade at the end of a song and the start of the next, in seconds; 0 is off. See [com.skarif.kairos.playback.SongFade]. */
+    val songFadeSeconds: Int = 0,
+    /** Pause when the music volume is turned all the way down, and play again when it comes back. */
+    val pauseOnMute: Boolean = false,
+    /** Play again when headphones or a car reconnect, if they were what stopped the music. */
+    val resumeOnReconnect: Boolean = false,
+    /** Send listens to ListenBrainz. Needs [listenBrainzToken]; never runs in offline mode. */
+    val scrobble: Boolean = false,
+    /** The user's ListenBrainz token. A secret: kept out of backups. */
+    val listenBrainzToken: String = "",
+    /** Online results to leave out (see [ContentFilter]). */
+    val hideExplicit: Boolean = false,
+    val hideVideoSongs: Boolean = false,
+    val hideNonMusical: Boolean = false,
+    /** Two-letter country YouTube Music browses as; empty follows the phone's region. */
+    val contentCountry: String = "",
+    /** [LibraryCard.id]s of Library tiles switched off. */
+    val hiddenLibraryCards: Set<String> = emptySet(),
 ) {
-    val minDurationMs: Long get() = if (skipShortFiles) 30_000L else 0L
+    val contentPrefs: ContentPrefs get() = ContentPrefs(hideExplicit, hideVideoSongs, hideNonMusical)
+    val scrobbling: Boolean get() = scrobble && listenBrainzToken.isNotBlank() && !offlineMode
+    val minDurationMs: Long get() = minSongSeconds.coerceIn(0, MAX_MIN_SONG_SECONDS) * 1000L
+    /** The language translations go to: the phone's language, or the one picked in Settings. */
+    val translateTargetLang: String
+        get() = if (translateTo == "system") java.util.Locale.getDefault().language.takeIf { it.isNotBlank() } ?: "en" else translateTo
 }
+
+const val DEFAULT_MIN_SONG_SECONDS = 30
+const val MAX_MIN_SONG_SECONDS = 180
+
+/** When the screen is kept on. [LYRICS] is what the old "Keep screen on with lyrics" switch did when it was on. */
+enum class KeepScreenOn(val label: String) {
+    NEVER("Never"), LYRICS("With lyrics"), ALWAYS("While playing");
+
+    companion object {
+        /**
+         * The stored mode, or, for settings saved before this had three choices, the old on/off switch:
+         * on is [LYRICS], off is [NEVER]. Nothing stored at all is [LYRICS], as it always was.
+         */
+        fun fromStored(mode: String?, legacyLyricsSwitch: Boolean?): KeepScreenOn =
+            entries.firstOrNull { it.name == mode } ?: when (legacyLyricsSwitch) { false -> NEVER; else -> LYRICS }
+    }
+}
+
+/**
+ * The stored minimum length in seconds, or, for settings saved before it was adjustable, the old
+ * "Skip short files" switch: on was 30 seconds, off was none. Always between 0 and [MAX_MIN_SONG_SECONDS].
+ */
+fun minSongSecondsFrom(stored: Int?, legacySkipShort: Boolean?): Int =
+    (stored ?: if (legacySkipShort == false) 0 else DEFAULT_MIN_SONG_SECONDS).coerceIn(0, MAX_MIN_SONG_SECONDS)
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
@@ -174,10 +242,20 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         val lrcFolders = stringSetPreferencesKey("lrc_folders")
         val fetchOnline = booleanPreferencesKey("lyrics_fetch_online")
         val onlineType = stringPreferencesKey("lyrics_online_type")
+        val lyricsProviders = stringPreferencesKey("lyrics_providers")
+        val wordLyrics = booleanPreferencesKey("lyrics_words")
+        val upgradeWords = booleanPreferencesKey("lyrics_upgrade_words")
+        val fetchWifiOnly = booleanPreferencesKey("lyrics_fetch_wifi_only")
+        val missRetry = stringPreferencesKey("lyrics_miss_retry")
+        val translateLyrics = booleanPreferencesKey("lyrics_translate")
+        val translateTo = stringPreferencesKey("lyrics_translate_to")
+        val showRomanization = booleanPreferencesKey("lyrics_romanization")
+        val romanizationAsMain = booleanPreferencesKey("lyrics_romanization_main")
         val output = stringPreferencesKey("output_mode")
         val replayGain = stringPreferencesKey("replay_gain")
         val excluded = stringSetPreferencesKey("excluded_folders")
-        val skipShort = booleanPreferencesKey("skip_short")
+        val skipShort = booleanPreferencesKey("skip_short") // legacy: read only, replaced by minSongSeconds
+        val minSongSeconds = intPreferencesKey("min_song_seconds")
         val eqEnabled = booleanPreferencesKey("eq_enabled")
         val eqGains = stringPreferencesKey("eq_gains")
         val bass = intPreferencesKey("bass_boost")
@@ -191,7 +269,8 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         val snoozed = stringSetPreferencesKey("snoozed_songs")
         val tasteExcluded = stringSetPreferencesKey("taste_excluded")
         val resumeQueue = booleanPreferencesKey("resume_queue")
-        val keepScreenOn = booleanPreferencesKey("keep_screen_on_lyrics")
+        val keepScreenOn = booleanPreferencesKey("keep_screen_on_lyrics") // legacy: read only, replaced by keepScreenMode
+        val keepScreenMode = stringPreferencesKey("keep_screen_mode")
         val ignoreArticles = booleanPreferencesKey("ignore_articles")
         val streamQuality = stringPreferencesKey("stream_quality")
         val videoQuality = stringPreferencesKey("video_quality")
@@ -203,6 +282,17 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         val downloadMode = stringPreferencesKey("download_mode")
         val rememberDownloadChoice = booleanPreferencesKey("remember_download_choice")
         val streamCacheMb = androidx.datastore.preferences.core.intPreferencesKey("stream_cache_mb")
+        val skipSilence = booleanPreferencesKey("skip_silence")
+        val songFade = intPreferencesKey("song_fade_seconds")
+        val pauseOnMute = booleanPreferencesKey("pause_on_mute")
+        val resumeOnReconnect = booleanPreferencesKey("resume_on_reconnect")
+        val scrobble = booleanPreferencesKey("scrobble")
+        val lbToken = stringPreferencesKey("listenbrainz_token")
+        val hideExplicit = booleanPreferencesKey("hide_explicit")
+        val hideVideoSongs = booleanPreferencesKey("hide_video_songs")
+        val hideNonMusical = booleanPreferencesKey("hide_non_musical")
+        val contentCountry = stringPreferencesKey("content_country")
+        val hiddenCards = stringSetPreferencesKey("hidden_library_cards")
     }
 
     val settings: StateFlow<Settings> = ds.data
@@ -236,10 +326,19 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             lrcFolderUris = p[K.lrcFolders] ?: d.lrcFolderUris,
             fetchLyricsOnline = p[K.fetchOnline] ?: d.fetchLyricsOnline,
             onlineLyricsType = enumOr(p[K.onlineType], d.onlineLyricsType),
+            lyricsProviders = LyricsProviderId.decode(p[K.lyricsProviders]),
+            wordLyrics = p[K.wordLyrics] ?: d.wordLyrics,
+            upgradeToWordLyrics = p[K.upgradeWords] ?: d.upgradeToWordLyrics,
+            fetchLyricsWifiOnly = p[K.fetchWifiOnly] ?: d.fetchLyricsWifiOnly,
+            lyricsMissRetry = enumOr(p[K.missRetry], d.lyricsMissRetry),
+            translateLyrics = p[K.translateLyrics] ?: d.translateLyrics,
+            translateTo = p[K.translateTo] ?: d.translateTo,
+            showRomanization = p[K.showRomanization] ?: d.showRomanization,
+            romanizationAsMain = p[K.romanizationAsMain] ?: d.romanizationAsMain,
             outputMode = enumOr(p[K.output], d.outputMode),
             replayGain = enumOr(p[K.replayGain], d.replayGain),
             excludedFolders = p[K.excluded] ?: d.excludedFolders,
-            skipShortFiles = p[K.skipShort] ?: d.skipShortFiles,
+            minSongSeconds = minSongSecondsFrom(p[K.minSongSeconds], p[K.skipShort]),
             eqEnabled = p[K.eqEnabled] ?: d.eqEnabled,
             eqGains = p[K.eqGains]?.split(',')?.mapNotNull { it.toFloatOrNull() }?.takeIf { it.size == 10 } ?: d.eqGains,
             bassBoost = p[K.bass] ?: d.bassBoost,
@@ -253,7 +352,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             snoozedSongs = p[K.snoozed] ?: d.snoozedSongs,
             tasteExcluded = p[K.tasteExcluded] ?: d.tasteExcluded,
             resumeQueue = p[K.resumeQueue] ?: d.resumeQueue,
-            keepScreenOnLyrics = p[K.keepScreenOn] ?: d.keepScreenOnLyrics,
+            keepScreenOn = KeepScreenOn.fromStored(p[K.keepScreenMode], p[K.keepScreenOn]),
             ignoreArticles = p[K.ignoreArticles] ?: d.ignoreArticles,
             streamQuality = enumOr(p[K.streamQuality], d.streamQuality),
             videoQuality = enumOr(p[K.videoQuality], d.videoQuality),
@@ -265,6 +364,17 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             downloadMode = enumOr(p[K.downloadMode], if (p[K.downloadToPhone] == true) DownloadMode.SAVE_TO_PHONE else d.downloadMode),
             rememberDownloadChoice = p[K.rememberDownloadChoice] ?: (p[K.downloadToPhone] != null),
             streamCacheMb = p[K.streamCacheMb] ?: d.streamCacheMb,
+            skipSilence = p[K.skipSilence] ?: d.skipSilence,
+            songFadeSeconds = com.skarif.kairos.playback.SongFade.clampSeconds(p[K.songFade] ?: d.songFadeSeconds),
+            pauseOnMute = p[K.pauseOnMute] ?: d.pauseOnMute,
+            resumeOnReconnect = p[K.resumeOnReconnect] ?: d.resumeOnReconnect,
+            scrobble = p[K.scrobble] ?: d.scrobble,
+            listenBrainzToken = p[K.lbToken] ?: d.listenBrainzToken,
+            hideExplicit = p[K.hideExplicit] ?: d.hideExplicit,
+            hideVideoSongs = p[K.hideVideoSongs] ?: d.hideVideoSongs,
+            hideNonMusical = p[K.hideNonMusical] ?: d.hideNonMusical,
+            contentCountry = ContentCountries.normalise(p[K.contentCountry]),
+            hiddenLibraryCards = LibraryCards.sanitize(p[K.hiddenCards] ?: d.hiddenLibraryCards),
         )
     }
 
@@ -286,10 +396,19 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         p[K.lrcFolders] = s.lrcFolderUris
         p[K.fetchOnline] = s.fetchLyricsOnline
         p[K.onlineType] = s.onlineLyricsType.name
+        p[K.lyricsProviders] = LyricsProviderId.encode(s.lyricsProviders)
+        p[K.wordLyrics] = s.wordLyrics
+        p[K.upgradeWords] = s.upgradeToWordLyrics
+        p[K.fetchWifiOnly] = s.fetchLyricsWifiOnly
+        p[K.missRetry] = s.lyricsMissRetry.name
+        p[K.translateLyrics] = s.translateLyrics
+        p[K.translateTo] = s.translateTo
+        p[K.showRomanization] = s.showRomanization
+        p[K.romanizationAsMain] = s.romanizationAsMain
         p[K.output] = s.outputMode.name
         p[K.replayGain] = s.replayGain.name
         p[K.excluded] = s.excludedFolders
-        p[K.skipShort] = s.skipShortFiles
+        p[K.minSongSeconds] = s.minSongSeconds.coerceIn(0, MAX_MIN_SONG_SECONDS)
         p[K.eqEnabled] = s.eqEnabled
         p[K.eqGains] = s.eqGains.joinToString(",")
         p[K.bass] = s.bassBoost
@@ -303,7 +422,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         p[K.snoozed] = s.snoozedSongs
         p[K.tasteExcluded] = s.tasteExcluded
         p[K.resumeQueue] = s.resumeQueue
-        p[K.keepScreenOn] = s.keepScreenOnLyrics
+        p[K.keepScreenMode] = s.keepScreenOn.name
         p[K.ignoreArticles] = s.ignoreArticles
         p[K.streamQuality] = s.streamQuality.name
         p[K.videoQuality] = s.videoQuality.name
@@ -314,6 +433,17 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         p[K.downloadMode] = s.downloadMode.name
         p[K.rememberDownloadChoice] = s.rememberDownloadChoice
         p[K.streamCacheMb] = s.streamCacheMb
+        p[K.skipSilence] = s.skipSilence
+        p[K.songFade] = s.songFadeSeconds
+        p[K.pauseOnMute] = s.pauseOnMute
+        p[K.resumeOnReconnect] = s.resumeOnReconnect
+        p[K.scrobble] = s.scrobble
+        p[K.lbToken] = s.listenBrainzToken
+        p[K.hideExplicit] = s.hideExplicit
+        p[K.hideVideoSongs] = s.hideVideoSongs
+        p[K.hideNonMusical] = s.hideNonMusical
+        p[K.contentCountry] = ContentCountries.normalise(s.contentCountry)
+        p[K.hiddenCards] = LibraryCards.sanitize(s.hiddenLibraryCards)
     }
 
     private inline fun <reified E : Enum<E>> enumOr(name: String?, default: E): E =

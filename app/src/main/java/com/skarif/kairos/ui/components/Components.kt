@@ -2,6 +2,8 @@ package com.skarif.kairos.ui.components
 
 import android.graphics.Bitmap
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
+import com.skarif.kairos.ui.motion.Motion
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -175,11 +177,26 @@ fun CircleButton(
     }
 }
 
-/** A light tick under the finger, so a tap feels answered (it follows the phone's touch-feedback setting). */
-fun android.view.View.tick() {
-    performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
+/** Settings > Player > Haptics, for the few places that vibrate through a View and not through Compose. */
+object Haptics {
+    @Volatile var enabled: Boolean = true
 }
 
+/** Stands in for the system haptics when the user turned vibration off: every Compose call does nothing. */
+object NoHaptics : androidx.compose.ui.hapticfeedback.HapticFeedback {
+    override fun performHapticFeedback(hapticFeedbackType: androidx.compose.ui.hapticfeedback.HapticFeedbackType) = Unit
+}
+
+/** A light tick under the finger, so a tap feels answered (it follows the phone's touch-feedback setting and Kairos's Haptics switch). */
+fun android.view.View.tick() {
+    if (Haptics.enabled) performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
+}
+
+/**
+ * A rounded button with a label and an optional icon. [big] is the hero size (60 dp);
+ * [small] is the shelf-header size (34 dp) for "Play" and "See all" next to a section title,
+ * where the full 44 dp pill crowds the heading. Everything else stays 44 dp.
+ */
 @Composable
 fun Pill(
     text: String,
@@ -188,6 +205,7 @@ fun Pill(
     selected: Boolean = false,
     accent: Boolean = false,
     big: Boolean = false,
+    small: Boolean = false,
     icon: ImageVector? = null,
 ) {
     val c = P.colors
@@ -207,17 +225,17 @@ fun Pill(
     val fgA by animateColorAsState(fg, tween(250), label = "pillFg")
     Row(
         modifier
-            .height(if (big) 60.dp else 44.dp)
+            .height(when { big -> 60.dp; small -> 34.dp; else -> 44.dp })
             .pressScale(interaction, 0.96f)
             .clip(RoundedCornerShape(50))
             .background(bgA)
             .then(if (!accent && !selected) Modifier.border(1.dp, c.hairlineSoft, RoundedCornerShape(50)) else Modifier)
             .clickable(interactionSource = interaction, indication = ripple(), role = Role.Button) { view.tick(); onClick() }
-            .padding(horizontal = 18.dp),
+            .padding(horizontal = if (small) 14.dp else 18.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        horizontalArrangement = Arrangement.spacedBy(if (small) 6.dp else 8.dp, Alignment.CenterHorizontally),
     ) {
-        if (icon != null) Icon(icon, null, tint = fgA, modifier = Modifier.size(18.dp))
+        if (icon != null) Icon(icon, null, tint = fgA, modifier = Modifier.size(if (small) 16.dp else 18.dp))
         // A label that changes ("Scan again" to "Scanning…", "Update now" to "Try again") fades across.
         androidx.compose.animation.Crossfade(text, animationSpec = tween(160), label = "pillLabel") { label ->
             Text(label, color = fgA, style = if (big) T.title.copy(fontSize = 17.sp) else T.label, maxLines = 1)
@@ -430,22 +448,27 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
 @Composable
 fun RadioCard(title: String, description: String, selected: Boolean, onClick: () -> Unit, enabled: Boolean = true) {
     val c = P.colors
+    val bg by animateColorAsState(if (selected) c.tint else c.card, tween(200), label = "radioBg")
+    val edge by animateColorAsState(if (selected) c.accent else c.hairline, tween(200), label = "radioEdge")
+    val ring by animateColorAsState(if (selected) c.accent else c.line, tween(200), label = "radioRing")
+    val edgeW by androidx.compose.animation.core.animateDpAsState(if (selected) 2.dp else 1.dp, tween(200), label = "radioEdgeW")
+    val dot by animateFloatAsState(if (selected) 1f else 0f, Motion.bouncy(), label = "radioDot")
     Row(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.item))
-            .background(if (selected) c.tint else c.card)
-            .border(if (selected) 2.dp else 1.dp, if (selected) c.accent else c.hairline, RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.item))
+            .background(bg)
+            .border(edgeW, edge, RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.item))
             .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(
-            Modifier.size(22.dp).border(2.dp, if (selected) c.accent else c.line, CircleShape),
+            Modifier.size(22.dp).border(2.dp, ring, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            if (selected) Box(Modifier.size(10.dp).clip(CircleShape).background(c.accent))
+            Box(Modifier.size(10.dp).graphicsLayer { scaleX = dot; scaleY = dot }.clip(CircleShape).background(c.accent))
         }
         Column(Modifier.weight(1f)) {
             Text(title, style = T.title, color = if (enabled) c.text else c.muted)
@@ -470,17 +493,28 @@ fun PillMeter(filled: Int, total: Int, color: Color, modifier: Modifier = Modifi
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         repeat(total) { i ->
             val shape = RoundedCornerShape(11.dp)
+            // Each pill fills (or empties) on a spring; drawn, so a meter changing never recomposes.
+            val fill by animateFloatAsState(if (i < filled) 1f else 0f, Motion.snappy(), label = "meterFill")
             Box(
                 Modifier
                     .weight(1f)
                     .height(height)
-                    .then(
-                        if (i < filled) Modifier.clip(shape).background(color)
-                        else Modifier.border(1.5.dp, color.copy(alpha = 0.45f), shape),
-                    ),
+                    .clip(shape)
+                    .drawMeterPill(color) { fill },
             )
         }
     }
+}
+
+private fun Modifier.drawMeterPill(color: Color, fill: () -> Float): Modifier = this.drawBehind {
+    val f = fill()
+    val w = 1.5.dp.toPx()
+    if (f > 0f) drawRect(color, alpha = f)
+    if (f < 1f) drawRoundRect(
+        color.copy(alpha = 0.45f * (1f - f)),
+        topLeft = Offset(w / 2, w / 2), size = Size(size.width - w, size.height - w),
+        cornerRadius = CornerRadius(11.dp.toPx() - w / 2), style = androidx.compose.ui.graphics.drawscope.Stroke(w),
+    )
 }
 
 /** Bars with hatched fill; the selected bar is solid black with a tooltip (finance reference). */
@@ -504,22 +538,29 @@ fun HatchedBars(
                         .semantics { contentDescription = labels.getOrElse(i) { "" } },
                     contentAlignment = Alignment.BottomCenter,
                 ) {
+                    // Bars grow up from the baseline, left to right the first time; after that they ease to new values.
+                    val grow = remember { Animatable(0f) }
+                    LaunchedEffect(v) {
+                        if (grow.value == 0f) kotlinx.coroutines.delay(i.coerceAtMost(12) * 25L)
+                        grow.animateTo(v.coerceIn(0.04f, 1f), Motion.spatial())
+                    }
+                    // Hatched and solid fade across each other as the selection moves.
+                    val solid by animateFloatAsState(if (on) 1f else 0f, Motion.snappy(), label = "barSelected")
                     Canvas(Modifier.fillMaxWidth().fillMaxSize()) {
-                        val h = (size.height * v.coerceIn(0.04f, 1f))
+                        val h = size.height * grow.value
                         val top = size.height - h
                         val r = CornerRadius(10.dp.toPx())
-                        if (on) {
-                            drawRoundRect(c.onAccent, Offset(0f, top), Size(size.width, h), r)
-                        } else {
+                        if (solid < 1f) {
                             val path = Path().apply { addRoundRect(RoundRect(0f, top, size.width, size.height, r)) }
                             clipPath(path) {
                                 var x = -h
                                 while (x < size.width) {
-                                    drawLine(c.onAccent.copy(alpha = 0.42f), Offset(x, size.height), Offset(x + h, top), strokeWidth = 2.dp.toPx())
+                                    drawLine(c.onAccent.copy(alpha = 0.42f * (1f - solid)), Offset(x, size.height), Offset(x + h, top), strokeWidth = 2.dp.toPx())
                                     x += 6.dp.toPx()
                                 }
                             }
                         }
+                        if (solid > 0f) drawRoundRect(c.onAccent, Offset(0f, top), Size(size.width, h), r, alpha = solid)
                     }
                     if (on && tooltip != null) {
                         Text(

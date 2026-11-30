@@ -1,5 +1,7 @@
 package com.skarif.kairos.ui.screens
 
+import androidx.compose.animation.togetherWith
+import com.skarif.kairos.ui.components.cardClick
 import com.skarif.kairos.ui.components.cardSurface
 import com.skarif.kairos.ui.components.backdrop
 import com.skarif.kairos.ui.components.headerPanel
@@ -157,7 +159,7 @@ fun QueuePane(vm: MainViewModel, onBack: () -> Unit, onSaveAsPlaylist: () -> Uni
             // Pinned: the current song stays on screen however far you scroll.
             Column(
                 Modifier.padding(horizontal = 18.dp).fillMaxWidth().clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.card)).background(c.accent)
-                    .clickable(role = Role.Button, onClickLabel = "Show in queue") {
+                    .cardClick("Show in queue") {
                         scope.launch { list.animateScrollToItem((now.queuePosition - 1).coerceAtLeast(0)) }
                     }
                     .padding(12.dp),
@@ -449,18 +451,30 @@ fun SleepTimerSheet(vm: MainViewModel, onBack: () -> Unit) {
                 }
                 Pill("Cancel timer", { vm.cancelSleep(); close() }, selected = true, big = true, modifier = Modifier.fillMaxWidth())
             } else {
+                // Which way the minutes roll: up when you add, down when you take away.
+                val dir = remember { intArrayOf(1) }
                 Card(color = c.accent) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircleButton(Ic.Minus, "Five minutes less", { minutes = (minutes - 5).coerceAtLeast(5); endOfSong = false }, size = 44.dp, container = if (P.colors.dark) P.colors.chip else Color.White, content = P.colors.text)
+                        CircleButton(Ic.Minus, "Five minutes less", { dir[0] = -1; minutes = (minutes - 5).coerceAtLeast(5); endOfSong = false }, size = 44.dp, container = if (P.colors.dark) P.colors.chip else Color.White, content = P.colors.text)
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(if (endOfSong) "End of song" else "$minutes min", style = T.big, color = c.onAccent)
+                            androidx.compose.animation.AnimatedContent(
+                                targetState = if (endOfSong) "End of song" else "$minutes min",
+                                transitionSpec = {
+                                    val up = dir[0] > 0
+                                    (androidx.compose.animation.fadeIn(com.skarif.kairos.ui.motion.Motion.fadeIn()) +
+                                        androidx.compose.animation.slideInVertically(com.skarif.kairos.ui.motion.Motion.snappy()) { if (up) it / 2 else -it / 2 })
+                                        .togetherWith(androidx.compose.animation.fadeOut(com.skarif.kairos.ui.motion.Motion.fadeOut()) +
+                                            androidx.compose.animation.slideOutVertically(com.skarif.kairos.ui.motion.Motion.snappy()) { if (up) -it / 2 else it / 2 })
+                                },
+                                label = "sleepMinutes",
+                            ) { label -> Text(label, style = T.big, color = c.onAccent) }
                             Text(
                                 if (endOfSong) "Stops when ${cur?.title ?: "this song"} ends"
                                 else "Music stops at ${clock.format(Date(System.currentTimeMillis() + minutes * 60_000L))}",
                                 style = T.small.copy(fontWeight = FontWeight.SemiBold), color = c.onAccent,
                             )
                         }
-                        CircleButton(Ic.Plus, "Five minutes more", { minutes = (minutes + 5).coerceAtMost(180); endOfSong = false }, size = 44.dp, container = if (P.colors.dark) P.colors.chip else Color.White, content = P.colors.text)
+                        CircleButton(Ic.Plus, "Five minutes more", { dir[0] = 1; minutes = (minutes + 5).coerceAtMost(180); endOfSong = false }, size = 44.dp, container = if (P.colors.dark) P.colors.chip else Color.White, content = P.colors.text)
                     }
                     PillMeter(if (endOfSong) 12 else (minutes / 5).coerceAtMost(12), 12, c.onAccent)
                 }
@@ -539,7 +553,7 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
     )
     val sources = listOfNotNull(
         vm.onlineName?.let { DrawerItem("Downloads", "downloads", Ic.DownArrow, "Offline") },
-        vm.onlineName?.let { DrawerItem("Import from Spotify", "online/spotify", Ic.PlaylistAdd, "Online") },
+        vm.onlineName?.let { DrawerItem("Import a playlist", "online/spotify", Ic.PlaylistAdd, "Online") },
         DrawerItem("Music folders", "folders", Ic.Folder, "Device"),
     )
     val tools = listOf(
@@ -561,18 +575,21 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
                 items.forEachIndexed { idx, item ->
                     if (idx > 0) Box(Modifier.fillMaxWidth().padding(start = 56.dp).height(0.8.dp).background(c.line.copy(alpha = 0.25f)))
                     val here = item.route == current
+                    val rowBg by androidx.compose.animation.animateColorAsState(if (here) c.accent.copy(alpha = 0.14f) else c.accent.copy(alpha = 0f), androidx.compose.animation.core.tween(200), label = "drawerRow")
+                    val chipBg by androidx.compose.animation.animateColorAsState(if (here) c.accent else c.tint, androidx.compose.animation.core.tween(200), label = "drawerChip")
+                    val chipFg by androidx.compose.animation.animateColorAsState(if (here) c.onAccent else c.text, androidx.compose.animation.core.tween(200), label = "drawerChipFg")
                     Row(
                         Modifier
                             .fillMaxWidth()
                             .height(52.dp)
-                            .background(if (here) c.accent.copy(alpha = 0.14f) else Color.Transparent)
+                            .background(rowBg)
                             .selectable(here, role = Role.Button) { onNavigate(item.route) }
                             .padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Box(Modifier.size(32.dp).clip(RoundedCornerShape(11.dp)).background(if (here) c.accent else c.tint), contentAlignment = Alignment.Center) {
-                            androidx.compose.material3.Icon(item.icon, null, tint = if (here) c.onAccent else c.text, modifier = Modifier.size(17.dp))
+                        Box(Modifier.size(32.dp).clip(RoundedCornerShape(11.dp)).background(chipBg), contentAlignment = Alignment.Center) {
+                            androidx.compose.material3.Icon(item.icon, null, tint = chipFg, modifier = Modifier.size(17.dp))
                         }
                         Text(item.label, Modifier.weight(1f), style = T.title.copy(fontSize = 15.sp, fontWeight = if (here) androidx.compose.ui.text.font.FontWeight.ExtraBold else androidx.compose.ui.text.font.FontWeight.Bold), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         item.badge?.let { b ->
@@ -620,7 +637,7 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.item))
                             .background(c.accent)
-                            .clickable(role = Role.Button, onClickLabel = "Open now playing") { onNavigate("now") }
+                            .cardClick("Open now playing") { onNavigate("now") }
                             .padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),

@@ -129,7 +129,9 @@ class OnlineFeatures(
     /** Offline mode: while true the app uses no network at all (see [networkUp]). */
     private val offline: StateFlow<Boolean> = MutableStateFlow(false),
 ) {
-    private val source = Flavor.online
+    /** What browsing shows: the online source with the user's content settings (hide explicit, ...) applied. */
+    private val source: com.skarif.kairos.online.OnlineMusic? =
+        Flavor.online?.let { com.skarif.kairos.online.FilteredOnlineMusic(it) { ct.settings.settings.value.contentPrefs } }
 
     /** True while the phone has a working connection. Always false in the play build. */
     val networkUp: StateFlow<Boolean> = (if (source == null) flowOf(false) else combine(networkFlow(), offline) { net, off -> net && !off })
@@ -454,17 +456,19 @@ class OnlineFeatures(
         notify(if (had) "Removed ${collection.title} from your albums" else "Added ${collection.title} to your albums")
     }
 
-    // ---- Spotify import -------------------------------------------------------------------------
+    // ---- Playlist import (Spotify, YouTube Music, Deezer) ----------------------------------------
 
     sealed interface ImportState {
         data object Idle : ImportState
         data object Reading : ImportState
-        /** Reading a long playlist page by page. */
+        /** Reading a long playlist page by page; [total] is 0 when the source does not say. */
         data class Reading2(val read: Int, val total: Int) : ImportState
         data class Matching(val name: String, val done: Int, val total: Int, val found: Int) : ImportState
         data class Done(
             val name: String, val playlistId: Long, val found: Int, val total: Int,
             val missing: List<com.skarif.kairos.online.SpotifyImport.Track>, val maybeCut: Boolean,
+            /** "Spotify", "YouTube Music" or "Deezer". */
+            val provider: String = "",
         ) : ImportState
         data class Failed(val message: String) : ImportState
     }
@@ -475,38 +479,67 @@ class OnlineFeatures(
 
     fun resetImport() { importJob?.cancel(); _import.value = ImportState.Idle }
 
+    /** A playlist as read from its service. [direct] is index-aligned with the tracks when the songs are already online songs (YouTube). */
+    private class Fetched(val provider: String, val list: com.skarif.kairos.online.SpotifyImport.Source, val direct: List<SongEntity>? = null)
+
+    /** Reads the playlist behind [t]. Blocking network work: run on IO. */
+    private suspend fun fetchPlaylist(s: com.skarif.kairos.online.OnlineMusic, t: com.skarif.kairos.online.PlaylistLink): Fetched = when (t) {
+        is com.skarif.kairos.online.PlaylistLink.Spotify -> {
+            val conn = URL(com.skarif.kairos.online.SpotifyImport.embedUrl(t.kind, t.id)).openConnection() as HttpURLConnection
+            val html = try {
+                conn.connectTimeout = 15_000
+                conn.readTimeout = 20_000
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Mobile Safari/537.36")
+                if (conn.responseCode == 404) error("Spotify can't find it. Is the playlist public?")
+                conn.inputStream.use { it.readBytes().decodeToString() }
+            } finally {
+                conn.disconnect()
+            }
+            val first = com.skarif.kairos.online.SpotifyImport.parse(html)
+            // Playlists past the embed's 100: read the rest with the page's own anonymous token.
+            Fetched("Spotify", if (t.kind == "playlist") {
+                com.skarif.kairos.online.SpotifyImport.fetchAll(t.id, html, first) { n, total -> _import.value = ImportState.Reading2(n, total) }
+            } else first)
+        }
+        is com.skarif.kairos.online.PlaylistLink.Deezer ->
+            Fetched("Deezer", com.skarif.kairos.online.DeezerImport.fetch(t.kind, t.id) { n, total -> _import.value = ImportState.Reading2(n, total) })
+        is com.skarif.kairos.online.PlaylistLink.DeezerShort -> fetchPlaylist(
+            s,
+            com.skarif.kairos.online.PlaylistLinks.parse(com.skarif.kairos.online.DeezerImport.resolve(t.url))
+                ?: error("That Deezer link doesn't lead to a playlist or album."),
+        )
+        is com.skarif.kairos.online.PlaylistLink.YouTube -> {
+            // Already YouTube songs: nothing to search for, so the match is exact.
+            val col = s.playlist("https://www.youtube.com/playlist?list=${t.listId}") { n -> _import.value = ImportState.Reading2(n, 0) }
+            val tracks = col.songs.map { com.skarif.kairos.online.SpotifyImport.Track(it.title, it.artist, it.durationMs) }
+            Fetched("YouTube Music", com.skarif.kairos.online.SpotifyImport.Source(col.title, col.owner, col.art, tracks, full = true), col.songs)
+        }
+        com.skarif.kairos.online.PlaylistLink.AppleMusic -> error("Apple Music links aren't supported yet.")
+    }
+
     /**
-     * A public Spotify playlist or album → a Kairos playlist: each song is looked for on this
-     * phone first (same title and artist), then on YouTube Music. Four at a time.
+     * A public Spotify, YouTube Music or Deezer playlist or album link → a Kairos playlist. Songs that
+     * come from YouTube are used as they are; for the others each song is looked for on this phone
+     * first (same title and artist), then on YouTube Music. Four at a time.
      */
-    fun importSpotify(link: String) {
+    fun importPlaylist(link: String) {
         val s = source ?: return
-        val target = com.skarif.kairos.online.SpotifyImport.parseLink(link)
-        if (target == null) { _import.value = ImportState.Failed("That isn't a Spotify playlist or album link."); return }
+        val target = com.skarif.kairos.online.PlaylistLinks.parse(link)
+        if (target == null) {
+            _import.value = ImportState.Failed("That isn't a link I can read. Paste a Spotify, YouTube Music or Deezer playlist or album link.")
+            return
+        }
+        if (target == com.skarif.kairos.online.PlaylistLink.AppleMusic) {
+            _import.value = ImportState.Failed("Apple Music links aren't supported yet.")
+            return
+        }
         if (!networkUp.value) { _import.value = ImportState.Failed(offlineMessage()); return }
         importJob?.cancel()
         importJob = scope.launch {
             _import.value = ImportState.Reading
             try {
-                val list = withContext(Dispatchers.IO) {
-                    val conn = URL(com.skarif.kairos.online.SpotifyImport.embedUrl(target.first, target.second)).openConnection() as HttpURLConnection
-                    val html = try {
-                        conn.connectTimeout = 15_000
-                        conn.readTimeout = 20_000
-                        conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Mobile Safari/537.36")
-                        if (conn.responseCode == 404) error("Spotify can't find it. Is the playlist public?")
-                        conn.inputStream.use { it.readBytes().decodeToString() }
-                    } finally {
-                        conn.disconnect()
-                    }
-                    val first = com.skarif.kairos.online.SpotifyImport.parse(html)
-                    // Playlists past the embed's 100: read the rest with the page's own anonymous token.
-                    if (target.first == "playlist") {
-                        com.skarif.kairos.online.SpotifyImport.fetchAll(target.second, html, first) { n, total ->
-                            _import.value = ImportState.Reading2(n, total)
-                        }
-                    } else first
-                }
+                val fetched = withContext(Dispatchers.IO) { fetchPlaylist(s, target) }
+                val list = fetched.list
                 if (list.tracks.isEmpty()) error("That playlist is empty, or private.")
                 // Songs on this phone, by matching key, for the first pass.
                 val local = ct.db.songs().observeAll().first().filterNot { it.isOnline }
@@ -520,10 +553,11 @@ class OnlineFeatures(
                         launch {
                             gate.acquire()
                             try {
+                                val direct = fetched.direct?.getOrNull(i)
                                 val artist = com.skarif.kairos.online.SpotifyImport.firstArtist(t.artist).lowercase()
-                                val mine = local[com.skarif.kairos.online.SpotifyImport.key(t.title)]
+                                val mine = if (direct != null) null else local[com.skarif.kairos.online.SpotifyImport.key(t.title)]
                                     ?.firstOrNull { artist.isEmpty() || artist in it.artist.lowercase() }
-                                found[i] = mine ?: runCatching {
+                                found[i] = direct ?: mine ?: runCatching {
                                     // "(feat. …)" and "[From …]" make the search worse, not better.
                                     val plain = t.title.replace(Regex("""\s*[(\[][^)\]]*[)\]]"""), "").trim().ifEmpty { t.title }
                                     withTimeoutOrNull(20_000) { s.findSong(plain, com.skarif.kairos.online.SpotifyImport.firstArtist(t.artist)) }
@@ -543,7 +577,7 @@ class OnlineFeatures(
                 val id = ct.db.playlists().create(list.name, songs.map { it.id })
                 _import.value = ImportState.Done(
                     list.name, id, songs.size, list.tracks.size,
-                    list.tracks.filterIndexed { i, _ -> found[i] == null }, list.maybeCut,
+                    list.tracks.filterIndexed { i, _ -> found[i] == null }, list.maybeCut, fetched.provider,
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -728,7 +762,7 @@ class OnlineFeatures(
                 .distinctBy { it.fileName }.filter { m -> seeds.none { it.title.equals(m.title, true) } }
             val list = woven.ifEmpty { tracks("top hits ${now.year}", 20).map { it.song } }.take(20)
             list.takeIf { it.isNotEmpty() }?.let {
-                Shelf("picks", "Quick picks", if (seeds.isEmpty()) "Popular right now" else "Based on what you play", ShelfStyle.PICKS, it.map(OnlineItem::Track))
+                Shelf("picks", "Quick picks", if (seeds.isEmpty()) "Popular right now" else "From what you play", ShelfStyle.PICKS, it.map(OnlineItem::Track))
             }
         }
         val forArtists = topArtists.take(2).map { a ->
@@ -941,6 +975,9 @@ class OnlineFeatures(
     init {
         if (source != null) {
             refreshDownloads()
+            scope.launch {
+                ct.settings.settings.map { it.contentCountry }.distinctUntilChanged().collect { source.setContentCountry(it) }
+            }
             scope.launch {
                 ct.settings.settings.map { it.streamCacheMb }.distinctUntilChanged().collect { mb ->
                     withContext(Dispatchers.IO) { source.setCacheLimit(app, mb * 1_048_576L) }

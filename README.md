@@ -32,9 +32,13 @@ Kairos Online plays the music already on your phone (MP3, FLAC, M4A/AAC, OGG, Op
 **Lyrics**
 - Time-synced lyrics with a karaoke-style fill that moves line by line, start to finish
 - Reads lyrics embedded in the file (MP3 `USLT`/`SYLT`, FLAC Vorbis comments, M4A `©lyr`) and `.lrc` files next to your songs
-- Word-level timestamps, `[offset]` tags, and a per-song timing fix in 0.1 s steps
+- Word-by-word sweep when the file has enhanced-LRC word times (`<00:12.30>`), done when the last word ends; `[offset]` tags and a per-song timing fix in 0.1 s steps
+- Make it yours: system (Material You) colours, colour style (natural, vivid, soft, mono), cover shape (rounded, squircle, circle, cookie), interface size, solid and aurora backgrounds, and your own .ttf/.otf font
+- Duets: lines tagged `v1:` / `v2:` put the second singer on the right. Backing vocals in brackets, "(oh oh)", are smaller and softer
 - Tap a line to jump there
-- Fetch missing lyrics from LRCLIB (synced or plain, your pick), keep them in the app, or save them as `.lrc` next to the song
+- Fetch missing lyrics (synced or plain, your pick), keep them in the app, or save them as `.lrc` next to the song. Sources, in the order you set: LRCLIB, NetEase Cloud Music, Kugou, lyrics.ovh and lrc.red; only LRCLIB is on until you add more
+- Word-by-word lyrics from NetEase and Kugou (the line fills as each word is sung), optionally replacing line-synced lyrics from your files; fetch on Wi-Fi only; choose how long a song with no lyrics is left before it is tried again
+- Translate lyrics under the original (off by default; Google Translate), show them in Latin letters for other scripts (on-device romanization), and fix words or timing by hand in the lyrics editor
 - Share one or several lines as an image card in the album's colours
 
 **Sound**
@@ -52,6 +56,7 @@ Kairos Online plays the music already on your phone (MP3, FLAC, M4A/AAC, OGG, Op
 - Song radio and Smart Shuffle built from what you play together, with artists and albums spread out
 - Drag to reorder the queue; shake to reshuffle what's coming up
 - Playlist menu: sort (title, artist, album, newest, oldest, shuffle order), duplicate, and remove duplicate songs, all with undo
+- Scrobbling to [ListenBrainz](https://listenbrainz.org): paste your token once; a song counts after half of it or four minutes, and listens made offline wait and go out later. Off until you connect, never sent in Offline mode
 - Backup and restore of favourites, playlists (with their covers), history, online songs and settings to one file; older backups still restore
 
 **Design**
@@ -76,7 +81,7 @@ Android 9 (API 28) or newer. Bit-perfect USB output needs Android 14.
 
 ## Privacy
 
-Kairos Online collects nothing and has no account. To stream, it talks to YouTube (search, stream URLs, audio; and, for Home, the titles and artists of the songs you play most) and to [LRCLIB](https://lrclib.net) (lyrics); those services see your IP address and what you search or play, as with any client. Your library, playlists, history and the stream cache stay on your phone. Read the full [privacy policy](PRIVACY.md).
+Kairos Online collects nothing and has no account. To stream, it talks to YouTube (search, stream URLs, audio; and, for Home, the titles and artists of the songs you play most) and to [LRCLIB](https://lrclib.net) (lyrics) and, only if you turn them on, NetEase, Kugou, lyrics.ovh and lrc.red; those services see your IP address and what you search or play, as with any client. Your library, playlists, history and the stream cache stay on your phone. Read the full [privacy policy](PRIVACY.md).
 
 ## Online
 
@@ -92,7 +97,7 @@ This repo keeps two Gradle flavors so the offline repo's code merges in cleanly:
 - **Library**: tiles for **Favourites, Playlists, liked Artists, liked Albums, Downloads and Recently played** (streamed or not) above the music files on this phone.
 - **Like** online artists, albums and playlists from their pages; liked artists lead Home's "Your artists".
 - **Search**: one box for YouTube Music and this phone. Matches on this phone come first; chips filter **Songs, Videos, Artists, Albums & playlists** or **On this phone**. Suggestions as you type, more results as you scroll. Where YouTube Music's song search comes back empty, music videos are ranked instead (official audio first; covers, reactions, mashups and jukeboxes last) and their titles tidied ("Artist - Song (Official Video)" becomes "Song" by "Artist").
-- **Import from Spotify**: paste a public playlist or album link (menu, or Playlists > Spotify). No Spotify login: Kairos reads the public embed page (the first 100 songs), finds each song on this phone or YouTube Music, and makes a playlist; songs it can't find are listed to search yourself.
+- **Import a playlist**: paste a public playlist or album link from Spotify, YouTube Music or Deezer (Playlists > From link). No login. YouTube Music songs are used as they are. Spotify (the first 100 from its public embed page, more when its web player allows) and Deezer lists are looked up song by song on this phone first, then on YouTube Music, and made into a playlist; songs it can't find are listed to search yourself. Apple Music links are recognised but not supported yet.
 - **Tips** on Home, Library, Search and Downloads explain what each part does; close them once, or bring them back in Settings.
 - **In-app updates**: when a new version is out, a popup shows what's new; **Update now** downloads it and installs it over the current version. On Android 12+ that needs no confirmation once you've let Kairos install updates (asked the first time). Android only installs it if it's signed with the same key.
 - **Album, playlist and artist pages** for online results, with Play, Shuffle, Radio and **Save** (as one of your playlists).
@@ -103,7 +108,7 @@ This repo keeps two Gradle flavors so the offline repo's code merges in cleanly:
 - **Save to phone**: online songs, albums and playlists as **M4A files in Music/Kairos**, tagged with title, artist and cover, so any app can play them.
 - **Downloads**: tap the download button on any online song (or in the player), or hold a song and tap **Download**, or use **Download all** on an album, playlist or artist page. The download button offers **Audio + video**, **Audio only** or **Save audio to phone (M4A)**. Downloads are kept until you remove them (separate from the stream cache) and live under Library > Downloads and on Home.
 - **Works offline after streaming**: played songs are kept in a 1 GB stream cache (oldest go first) and replay with no connection. Home shows them when you're offline. Video has its own 128 MB cache, so it never pushes audio out.
-- **Synced lyrics** for online songs from [LRCLIB](https://lrclib.net) (free, no key), with the same download panel as local songs.
+- **Synced lyrics** for online songs from [LRCLIB](https://lrclib.net) (free, no key) and the other sources you turn on, with the same download panel as local songs.
 - **Reliability**: YouTube requests are retried once; a song that fails to load is skipped (up to 3 in a row) instead of stopping playback. Search and Home show an offline state and reload when the connection returns.
 - **Welcome screens** for the online build: streaming in the tour, and **Just stream from YouTube Music**, which needs no music permission.
 - Sharing an online song shares its YouTube Music link.
@@ -137,7 +142,7 @@ You need JDK 17 and the Android SDK (compile SDK 37), or an Android Studio versi
 git clone https://github.com/Arif1221/kairos-online.git
 cd kairos-online
 ./gradlew assembleOnlineDebug        # debug APK in app/build/outputs/apk/online/debug/
-./gradlew testOnlineDebugUnitTest    # unit tests (lyrics, library index, song and video matching, Spotify import)
+./gradlew testOnlineDebugUnitTest    # unit tests (lyrics, library index, song and video matching, playlist import, content filters)
 ```
 
 Release builds are signed in CI with a key stored in GitHub secrets. Local release builds without that key are signed with your debug key, so they install on your own phone.
@@ -160,7 +165,7 @@ app/src/main/java/com/skarif/kairos/
 ├── ui/          screens, player layer (PlayerSheet, VideoLayer), theme, motion tokens, components
 ├── playback/    PlaybackService, PlayerConnection, AudioEffects, BitPerfect, SleepTimer
 ├── data/        Room database, MediaScanner, SettingsStore, Lyrics and Artwork repositories, Backup
-├── online/      shared online code: song and video matching, Spotify import, self-update
+├── online/      shared online code: song and video matching, playlist import (Spotify, Deezer, links), content filters, self-update
 ├── perf/        PerfLog (dropped-frame log)
 ├── widget/      home-screen Now playing widget
 └── lyrics/      TagReader and LrcParser (pure Java)
@@ -211,6 +216,7 @@ Kairos Online is built with these, and thanks everyone behind them:
 | [desugar_jdk_libs](https://github.com/google/desugar_jdk_libs) | Google | GPL 2.0 with Classpath Exception |
 | [Urbanist](https://github.com/coreyhu/Urbanist) font | Corey Hu | SIL OFL 1.1 |
 | [LRCLIB](https://lrclib.net) lyrics | LRCLIB | Free public API |
+| NetEase Cloud Music, Kugou, lyrics.ovh and lrc.red lyrics | Their owners (Kairos is not affiliated) | Public web endpoints, optional |
 | YouTube Music and YouTube | Google (Kairos is not affiliated) | Content source |
 
 The same list is in the app under Settings > Credits.

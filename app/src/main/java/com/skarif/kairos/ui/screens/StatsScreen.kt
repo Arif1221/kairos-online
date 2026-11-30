@@ -1,5 +1,8 @@
 package com.skarif.kairos.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import com.skarif.kairos.ui.motion.staggerIn
 import com.skarif.kairos.ui.components.cardSurface
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -114,7 +117,7 @@ fun StatsScreen(vm: MainViewModel, onMenu: () -> Unit, onSettings: () -> Unit) {
             val cardBg = c.cardSoft
             Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.card)).background(c.accent).padding(16.dp),
+                Modifier.staggerIn(0, offsetY = 18.dp).fillMaxWidth().clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.card)).background(c.accent).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -122,16 +125,18 @@ fun StatsScreen(vm: MainViewModel, onMenu: () -> Unit, onSettings: () -> Unit) {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         StatsRange.entries.forEach { r ->
                             val on = r == range
+                            val pillBg by animateColorAsState(if (on) Color.White else Color.White.copy(alpha = 0f), tween(200), label = "rangeBg")
+                            val pillFg by animateColorAsState(if (on) Color(0xFF151515) else c.onAccent, tween(200), label = "rangeFg")
                             // 48 dp to tap, drawn as the 34 dp pill.
                             Box(
                                 Modifier.height(48.dp).selectable(on, role = Role.Tab) { vm.setStatsRange(r) },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Box(
-                                    Modifier.height(34.dp).clip(RoundedCornerShape(17.dp)).background(if (on) Color.White else Color.Transparent).padding(horizontal = 12.dp),
+                                    Modifier.height(34.dp).clip(RoundedCornerShape(17.dp)).background(pillBg).padding(horizontal = 12.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Text(r.label, style = T.label.copy(fontSize = 13.sp), color = if (on) Color(0xFF151515) else c.onAccent)
+                                    Text(r.label, style = T.label.copy(fontSize = 13.sp), color = pillFg)
                                 }
                             }
                         }
@@ -153,21 +158,21 @@ fun StatsScreen(vm: MainViewModel, onMenu: () -> Unit, onSettings: () -> Unit) {
                 )
             }
             if (st.plays > 0) Text("OVERVIEW", Modifier.padding(start = 6.dp, top = 4.dp), style = T.kicker, color = c.muted)
-            if (st.plays > 0) Row(Modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (st.plays > 0) Row(Modifier.staggerIn(1, offsetY = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 StatTile("PLAYS", "${st.plays}", Modifier.weight(1f))
                 StatTile("SONGS", "${st.uniqueSongs}", Modifier.weight(1f))
             }
-            if (st.plays > 0) Row(Modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (st.plays > 0) Row(Modifier.staggerIn(2, offsetY = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 StatTile("DAILY AVG", hoursText(st.avgPerDayMs), Modifier.weight(1f))
                 StatTile("STREAK", plural(st.streakDays, "day"), Modifier.weight(1f))
             }
-            if (st.plays > 0) Row(Modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (st.plays > 0) Row(Modifier.staggerIn(3, offsetY = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 StatTile("COMPLETED", "${st.completedPct}%", Modifier.weight(1f))
                 StatTile("PEAK HOUR", st.peakHour.ifEmpty { "–" }, Modifier.weight(1f))
             }
 
             if (st.top.isNotEmpty()) Column(
-                Modifier.fillMaxWidth().cardSurface(com.skarif.kairos.ui.theme.Radius.card, cardBg)
+                Modifier.staggerIn(4, offsetY = 18.dp).fillMaxWidth().cardSurface(com.skarif.kairos.ui.theme.Radius.card, cardBg)
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
@@ -197,7 +202,7 @@ fun StatsScreen(vm: MainViewModel, onMenu: () -> Unit, onSettings: () -> Unit) {
 
             if (st.topArtists.isNotEmpty()) {
                 Column(
-                    Modifier.fillMaxWidth().cardSurface(com.skarif.kairos.ui.theme.Radius.card, cardBg)
+                    Modifier.staggerIn(5, offsetY = 18.dp).fillMaxWidth().cardSurface(com.skarif.kairos.ui.theme.Radius.card, cardBg)
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
@@ -215,7 +220,7 @@ fun StatsScreen(vm: MainViewModel, onMenu: () -> Unit, onSettings: () -> Unit) {
                     }
                 }
             }
-            recap?.let { Box(Modifier) { RecapCard(vm, it) } }
+            recap?.let { Box(Modifier.staggerIn(6, offsetY = 18.dp)) { RecapCard(vm, it) } }
             Text("Stats update while you listen.", style = T.small, color = c.muted)
             }
         }

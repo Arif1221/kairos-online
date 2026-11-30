@@ -68,7 +68,7 @@ internal object YouTubeMusic : OnlineMusic {
     private const val SCHEME_VIDEO = VIDEO_SCHEME
 
     /** Album shown for plain YouTube videos; YouTube Music "Topic" songs show [name] instead. */
-    private const val VIDEO_ALBUM = "YouTube"
+    private const val VIDEO_ALBUM = com.skarif.kairos.data.ContentFilter.VIDEO_ALBUM
 
     /** Stream URLs expire after about 6 hours; refresh well before that. */
     private const val URL_TTL_MS = 3 * 3600_000L
@@ -137,9 +137,23 @@ internal object YouTubeMusic : OnlineMusic {
     private val pinned = ConcurrentHashMap<String, StreamQuality>()
     @Volatile private var appContext: Context? = null
 
-    private val init by lazy {
-        val locale = Locale.getDefault()
-        NewPipe.init(NewPipeDownloader, Localization.fromLocale(locale), ContentCountry(locale.country.ifBlank { "US" }))
+    /** The country the user chose in Settings > Content, or "" to follow the phone. */
+    @Volatile private var countryOverride = ""
+
+    private fun contentCountry(): ContentCountry = ContentCountry(countryOverride.ifEmpty { Locale.getDefault().country.ifBlank { "US" } })
+
+    private val initOnce = lazy {
+        NewPipe.init(NewPipeDownloader, Localization.fromLocale(Locale.getDefault()), contentCountry())
+    }
+    private val init: Unit get() = initOnce.value
+
+    override fun setContentCountry(code: String) {
+        val c = code.trim().uppercase()
+        if (c == countryOverride) return
+        countryOverride = c
+        // Answers cached for the old country would keep showing until they age out.
+        searches.clear(); collections.clear(); radios.clear(); artists.clear()
+        if (initOnce.isInitialized()) runCatching { NewPipe.setupLocalization(Localization.fromLocale(Locale.getDefault()), contentCountry()) }
     }
 
     /** Non-transient YouTube failures that should not be retried in a tight loop. */
@@ -210,6 +224,7 @@ internal object YouTubeMusic : OnlineMusic {
         @Synchronized fun get(k: String): V? = map[k]?.takeIf { System.currentTimeMillis() - it.first < ttlMs }?.second
         @Synchronized fun put(k: String, v: V) { map[k] = System.currentTimeMillis() to v }
         @Synchronized fun remove(k: String) { map.remove(k) }
+        @Synchronized fun clear() { map.clear() }
     }
     private val searches = Lru<OnlinePage>(40, 10 * 60_000L)
     private val collections = Lru<OnlineCollection>(30, 30 * 60_000L)
@@ -300,6 +315,34 @@ internal object YouTubeMusic : OnlineMusic {
             songs = items.filterNot { it.isShortFormContent }.mapNotNull { it.toSong(tidy = !album) }.distinctBy { it.fileName },
         ).also { collections.put(id, it) }
     }
+
+    override suspend fun playlist(id: String, onProgress: (Int) -> Unit): OnlineCollection = withContext(Dispatchers.IO) {
+        init
+        val yt = ServiceList.YouTube
+        val info = retry { PlaylistInfo.getInfo(yt, id) }
+        val items = info.relatedItems.toMutableList()
+        onProgress(items.size)
+        var next = info.nextPage
+        var pages = 0
+        // An endless mix (list=RD…) never ends, so there is a ceiling; a page that fails keeps what was read.
+        while (next != null && Page.isValid(next) && items.size < MAX_IMPORT_SONGS && pages++ < 100) {
+            val page: Page = next ?: break
+            val more = runCatching { retry { PlaylistInfo.getMoreItems(yt, id, page) } }.getOrNull() ?: break
+            items += more.items
+            next = more.nextPage
+            onProgress(items.size)
+        }
+        val album = isAlbum(id)
+        OnlineCollection(
+            title = info.name,
+            owner = info.uploaderName?.removeSuffix(" - Topic")?.takeIf { it.isNotBlank() },
+            art = art(info.thumbnails, square = true) ?: items.firstOrNull()?.let { art(it.thumbnails, square = true) },
+            isAlbum = album,
+            songs = items.filterNot { it.isShortFormContent }.mapNotNull { it.toSong(tidy = !album) }.distinctBy { it.fileName },
+        )
+    }
+
+    private const val MAX_IMPORT_SONGS = 2000
 
     private val artists = Lru<OnlineArtist>(20, 30 * 60_000L)
 

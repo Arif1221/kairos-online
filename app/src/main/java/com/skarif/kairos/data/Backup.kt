@@ -1,5 +1,6 @@
 package com.skarif.kairos.data
 
+import com.skarif.kairos.data.db.EditedLyricsEntity
 import com.skarif.kairos.data.db.FavoriteEntity
 import com.skarif.kairos.data.db.LyricsOffsetEntity
 import com.skarif.kairos.data.db.PlayEventEntity
@@ -84,6 +85,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
             db.playEvents().all().forEach { e -> ref(e.songId)?.let { put(JSONArray().put(it).put(e.startedAt).put(e.listenedMs).put(e.completed)) } }
         }
         val offsets = JSONArray().apply { db.lyricsOffsets().all().forEach { o -> ref(o.songId)?.let { put(JSONArray().put(it).put(o.offsetMs)) } } }
+        val editedLyrics = JSONArray().apply { db.editedLyrics().all().forEach { e -> ref(e.songId)?.let { put(JSONArray().put(it).put(e.lrcText)) } } }
         val s = settings.load()
         fun refs(ids: Set<String>) = JSONArray().apply { ids.mapNotNull { it.toLongOrNull() }.forEach { id -> ref(id)?.let { put(it) } } }
         val snoozed = JSONArray().apply {
@@ -94,24 +96,35 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
             .put("blur", s.blurBackground).put("pureBlack", s.pureBlack).put("autoplay", s.autoplay).put("smartShuffle", s.smartShuffle)
             .put("replayGain", s.replayGain.name).put("songSort", s.songSort.name).put("sortDescending", s.sortDescending)
             .put("eqEnabled", s.eqEnabled).put("eqGains", JSONArray(s.eqGains.map { it.toDouble() })).put("bassBoost", s.bassBoost)
-            .put("virtualizer", s.virtualizer).put("resumeQueue", s.resumeQueue).put("keepScreenOnLyrics", s.keepScreenOnLyrics)
+            .put("virtualizer", s.virtualizer).put("resumeQueue", s.resumeQueue).put("keepScreenOn", s.keepScreenOn.name)
             .put("ignoreArticles", s.ignoreArticles)
-            .put("skipShortFiles", s.skipShortFiles)
+            .put("minSongSeconds", s.minSongSeconds)
             .put("readEmbeddedLyrics", s.readEmbeddedLyrics).put("readLrcFiles", s.readLrcFiles)
             .put("lyricsPreference", s.lyricsPreference.name)
             .put("fetchLyricsOnline", s.fetchLyricsOnline).put("onlineLyricsType", s.onlineLyricsType.name)
+            .put("lyricsProviders", LyricsProviderId.encode(s.lyricsProviders)).put("wordLyrics", s.wordLyrics)
+            .put("upgradeToWordLyrics", s.upgradeToWordLyrics).put("fetchLyricsWifiOnly", s.fetchLyricsWifiOnly)
+            .put("lyricsMissRetry", s.lyricsMissRetry.name)
+            .put("translateLyrics", s.translateLyrics).put("translateTo", s.translateTo)
+            .put("showRomanization", s.showRomanization).put("romanizationAsMain", s.romanizationAsMain)
             .put("outputMode", s.outputMode.name)
             .put("streamQuality", s.streamQuality.name).put("dataSaverOnMobile", s.dataSaverOnMobile)
             .put("downloadMode", s.downloadMode.name).put("rememberDownloadChoice", s.rememberDownloadChoice)
             .put("streamCacheMb", s.streamCacheMb)
+            .put("skipSilence", s.skipSilence).put("songFadeSeconds", s.songFadeSeconds)
+            .put("pauseOnMute", s.pauseOnMute).put("resumeOnReconnect", s.resumeOnReconnect)
             .put("glow", s.backgroundGlow.toDouble()).put("videoQuality", s.videoQuality.name)
             .put("videoSubtitles", s.videoSubtitles).put("miniLyrics", s.miniLyrics)
             .put("searchVideosFirst", s.searchVideosFirst)
+            .put("hideExplicit", s.hideExplicit).put("hideVideoSongs", s.hideVideoSongs).put("hideNonMusical", s.hideNonMusical)
+            .put("contentCountry", ContentCountries.normalise(s.contentCountry))
+            .put("hiddenLibraryCards", org.json.JSONArray(LibraryCards.sanitize(s.hiddenLibraryCards).toList()))
             .put("seekStyle", s.seekStyle.name).put("seekMotion", s.seekMotion.name).put("homeCardStyle", s.homeCardStyle.name)
             .put("look", s.look.toJson())
         return JSONObject()
             .put("app", "Kairos").put("version", VERSION).put("appVersion", appVersion).put("createdAt", System.currentTimeMillis())
             .put("songs", songArr).put("favourites", favs).put("playlists", lists).put("plays", plays).put("lyricsOffsets", offsets)
+            .put("editedLyrics", editedLyrics)
             .put("hidden", refs(s.hiddenSongs)).put("snoozed", snoozed).put("tasteExcluded", refs(s.tasteExcluded)).put("settings", prefs)
             .toString()
     }
@@ -212,6 +225,14 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
             }
         }
 
+        // Edited lyrics: the user's own words and times come back as they were.
+        root.optJSONArray("editedLyrics")?.let { o ->
+            for (i in 0 until o.length()) {
+                val e = o.getJSONArray(i)
+                song(e.getInt(0))?.let { db.editedLyrics().upsert(EditedLyricsEntity(it.id, e.getString(1), System.currentTimeMillis())) }
+            }
+        }
+
         fun ids(name: String): Set<String> = root.optJSONArray(name)?.let { a -> (0 until a.length()).mapNotNull { song(a.getInt(it))?.id?.toString() }.toSet() }.orEmpty()
         val hidden = ids("hidden")
         val excluded = ids("tasteExcluded")
@@ -244,25 +265,52 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
                     bassBoost = p.optInt("bassBoost", n.bassBoost),
                     virtualizer = p.optInt("virtualizer", n.virtualizer),
                     resumeQueue = p.optBoolean("resumeQueue", n.resumeQueue),
-                    keepScreenOnLyrics = p.optBoolean("keepScreenOnLyrics", n.keepScreenOnLyrics),
+                    // Older backups hold the on/off switch instead of the three choices.
+                    keepScreenOn = if (p.has("keepScreenOn") || p.has("keepScreenOnLyrics"))
+                        KeepScreenOn.fromStored(p.optString("keepScreenOn").takeIf { it.isNotBlank() }, if (p.has("keepScreenOnLyrics")) p.optBoolean("keepScreenOnLyrics") else null)
+                    else n.keepScreenOn,
                     ignoreArticles = p.optBoolean("ignoreArticles", n.ignoreArticles),
-                    skipShortFiles = p.optBoolean("skipShortFiles", n.skipShortFiles),
+                    // Older backups hold the "Skip short files" switch (30 s or none) instead of a number.
+                    minSongSeconds = if (p.has("minSongSeconds")) minSongSecondsFrom(p.optInt("minSongSeconds"), null)
+                        else if (p.has("skipShortFiles")) minSongSecondsFrom(null, p.optBoolean("skipShortFiles"))
+                        else n.minSongSeconds,
                     readEmbeddedLyrics = p.optBoolean("readEmbeddedLyrics", n.readEmbeddedLyrics),
                     readLrcFiles = p.optBoolean("readLrcFiles", n.readLrcFiles),
                     lyricsPreference = enum("lyricsPreference", LyricsPreference.entries.toTypedArray(), n.lyricsPreference),
                     fetchLyricsOnline = p.optBoolean("fetchLyricsOnline", n.fetchLyricsOnline),
                     onlineLyricsType = enum("onlineLyricsType", OnlineLyricsType.entries.toTypedArray(), n.onlineLyricsType),
+                    // An older backup has no list: the services stay as they are now.
+                    lyricsProviders = if (p.has("lyricsProviders")) LyricsProviderId.decode(p.optString("lyricsProviders")) else n.lyricsProviders,
+                    wordLyrics = p.optBoolean("wordLyrics", n.wordLyrics),
+                    upgradeToWordLyrics = p.optBoolean("upgradeToWordLyrics", n.upgradeToWordLyrics),
+                    fetchLyricsWifiOnly = p.optBoolean("fetchLyricsWifiOnly", n.fetchLyricsWifiOnly),
+                    lyricsMissRetry = enum("lyricsMissRetry", MissRetry.entries.toTypedArray(), n.lyricsMissRetry),
+                    translateLyrics = p.optBoolean("translateLyrics", n.translateLyrics),
+                    translateTo = p.optString("translateTo").takeIf { it.isNotBlank() } ?: n.translateTo,
+                    showRomanization = p.optBoolean("showRomanization", n.showRomanization),
+                    romanizationAsMain = p.optBoolean("romanizationAsMain", n.romanizationAsMain),
                     outputMode = enum("outputMode", OutputMode.entries.toTypedArray(), n.outputMode),
                     streamQuality = enum("streamQuality", StreamQuality.entries.toTypedArray(), n.streamQuality),
                     dataSaverOnMobile = p.optBoolean("dataSaverOnMobile", n.dataSaverOnMobile),
                     downloadMode = enum("downloadMode", DownloadMode.entries.toTypedArray(), n.downloadMode),
                     rememberDownloadChoice = p.optBoolean("rememberDownloadChoice", n.rememberDownloadChoice),
                     streamCacheMb = p.optInt("streamCacheMb", n.streamCacheMb).coerceIn(256, 10240),
+                    skipSilence = p.optBoolean("skipSilence", n.skipSilence),
+                    songFadeSeconds = com.skarif.kairos.playback.SongFade.clampSeconds(p.optInt("songFadeSeconds", n.songFadeSeconds)),
+                    pauseOnMute = p.optBoolean("pauseOnMute", n.pauseOnMute),
+                    resumeOnReconnect = p.optBoolean("resumeOnReconnect", n.resumeOnReconnect),
                     backgroundGlow = p.optDouble("glow", n.backgroundGlow.toDouble()).toFloat().coerceIn(0f, 1f),
                     videoQuality = enum("videoQuality", VideoQuality.entries.toTypedArray(), n.videoQuality),
                     videoSubtitles = p.optBoolean("videoSubtitles", n.videoSubtitles),
                     miniLyrics = p.optBoolean("miniLyrics", n.miniLyrics),
                     searchVideosFirst = p.optBoolean("searchVideosFirst", n.searchVideosFirst),
+                    hideExplicit = p.optBoolean("hideExplicit", n.hideExplicit),
+                    hideVideoSongs = p.optBoolean("hideVideoSongs", n.hideVideoSongs),
+                    hideNonMusical = p.optBoolean("hideNonMusical", n.hideNonMusical),
+                    contentCountry = if (p.has("contentCountry")) ContentCountries.normalise(p.optString("contentCountry")) else n.contentCountry,
+                    // A backup from before the tiles could be hidden has no list: keep what is set now.
+                    hiddenLibraryCards = p.optJSONArray("hiddenLibraryCards")
+                        ?.let { a -> LibraryCards.sanitize((0 until a.length()).map { a.optString(it) }) } ?: n.hiddenLibraryCards,
                     seekStyle = enum("seekStyle", SeekStyle.entries.toTypedArray(), n.seekStyle),
                     seekMotion = enum("seekMotion", SeekMotion.entries.toTypedArray(), n.seekMotion),
                     homeCardStyle = enum("homeCardStyle", HomeCardStyle.entries.toTypedArray(), n.homeCardStyle),

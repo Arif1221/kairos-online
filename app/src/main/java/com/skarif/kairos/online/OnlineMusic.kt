@@ -42,6 +42,9 @@ class OnlinePage internal constructor(val items: List<OnlineItem>, internal val 
     val hasMore get() = cursor != null
 }
 
+/** The same page with other items (after filtering); the way to the next page is kept. */
+fun OnlinePage.withItems(items: List<OnlineItem>) = OnlinePage(items, cursor)
+
 class OnlineCollection(
     val title: String,
     val owner: String?,
@@ -76,6 +79,9 @@ interface OnlineMusic {
     /** Gives the online backend an application context at startup before any cache/prefs call. */
     fun init(context: Context) {}
 
+    /** The two-letter country browsing and search are done as; empty follows the phone's region. Drops answers cached for the old one. */
+    fun setContentCountry(code: String) {}
+
     /** Search-as-you-type completions. Never throws; empty on failure. */
     suspend fun suggestions(query: String): List<String>
 
@@ -84,6 +90,12 @@ interface OnlineMusic {
 
     /** Songs of an album, playlist or mix. */
     suspend fun collection(id: String): OnlineCollection
+
+    /**
+     * Every song of a playlist, for importing: unlike [collection] it is not cut at the first couple of
+     * hundred songs and not cached. [onProgress] gets the count read so far (from a background thread).
+     */
+    suspend fun playlist(id: String, onProgress: (Int) -> Unit = {}): OnlineCollection = collection(id)
 
     /** An artist's songs and releases, best effort. [name] helps when the channel page is empty. */
     suspend fun artist(id: String, name: String): OnlineArtist

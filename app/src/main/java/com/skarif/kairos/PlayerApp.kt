@@ -3,8 +3,11 @@ package com.skarif.kairos
 import android.app.Application
 import com.skarif.kairos.data.ArtworkRepository
 import com.skarif.kairos.data.LyricsRepository
+import com.skarif.kairos.data.LyricsTranslation
 import com.skarif.kairos.data.MediaScanner
 import com.skarif.kairos.data.OnlineLyrics
+import com.skarif.kairos.data.Romanizer
+import com.skarif.kairos.data.Scrobbler
 import com.skarif.kairos.data.SettingsStore
 import com.skarif.kairos.data.db.PlayerDatabase
 import com.skarif.kairos.playback.PlayerConnection
@@ -12,6 +15,7 @@ import com.skarif.kairos.playback.SleepTimer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class PlayerApp : Application() {
     lateinit var container: AppContainer
@@ -50,11 +54,24 @@ class AppContainer(app: Application) {
     val db = PlayerDatabase.create(app)
     val settings = SettingsStore(app, scope)
     val scanner = MediaScanner(app, db.songs())
-    val lyrics = LyricsRepository(
-        app, db.lyricsOffsets(),
-        OnlineLyrics(app, "Kairos/${runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull() ?: "?"} (https://github.com/Arif1221/kairos)"),
+    private val version = runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull() ?: "?"
+    private val userAgent = "Kairos/$version (https://github.com/Arif1221/kairos)"
+    val lyrics = LyricsRepository(app, db.lyricsOffsets(), OnlineLyrics(app, userAgent), db.editedLyrics())
+    /** Lyric translation (Google Translate, only when the user turns it on) and romanization (on-device). */
+    val translation = LyricsTranslation(app, userAgent)
+    val romanizer = Romanizer()
+    /** ListenBrainz listens. Does nothing until the user turns it on in Settings. */
+    val scrobbler = Scrobbler(
+        app, userAgent, version,
+        token = { settings.settings.value.listenBrainzToken },
+        enabled = { settings.settings.value.scrobbling },
     )
     val artwork = ArtworkRepository(app)
     val player = PlayerConnection(app, scope)
     val sleep = SleepTimer(player, scope)
+
+    init {
+        // Listens kept from an offline stretch go out soon after the app starts.
+        scope.launch { kotlinx.coroutines.delay(8_000); scrobbler.flush() }
+    }
 }

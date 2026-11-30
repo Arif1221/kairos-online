@@ -279,7 +279,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }.state(cachedColors)
 
     private val lyricsInputs = settings.map {
-        listOf(it.readEmbeddedLyrics, it.readLrcFiles, it.lyricsPreference, it.lrcFolderUris, it.fetchLyricsOnline, it.onlineLyricsType)
+        listOf(it.readEmbeddedLyrics, it.readLrcFiles, it.lyricsPreference, it.lrcFolderUris, it.fetchLyricsOnline, it.onlineLyricsType, it.lyricsProviders, it.wordLyrics, it.upgradeToWordLyrics)
     }.distinctUntilChanged()
 
     /** Bumped to load the current song's lyrics again (after clearing downloaded lyrics). */
@@ -295,6 +295,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 emit(if (l == null) LyricsState.None else LyricsState.Ready(l))
             }
         }.state(LyricsState.Loading)
+
+    /**
+     * The current song's lyrics translated into the language from Settings (line for line, so
+     * line i translated is always line i sung), or null when translation is off, the lyrics
+     * are already in that language, or the service failed. Each song is translated once and
+     * kept in the app; a new download re-translates.
+     */
+    val lyricsTranslation: StateFlow<List<String>?> = combine(currentSong, lyrics, settings) { song, st, s -> Triple(song, st, s) }
+        .transformLatest { (song, st, s) ->
+            val l = (st as? LyricsState.Ready)?.lyrics
+            if (song == null || l == null || !s.translateLyrics || s.offlineMode) {
+                emit(null)
+                return@transformLatest
+            }
+            val lines = l.lines.map { it.text }
+            val key = lines.joinToString("\n").hashCode().toString()
+            val r = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                ct.translation.translate(song.id, key, lines, s.translateTargetLang)
+            }
+            emit(r?.lines)
+        }.state(null)
 
     /**
      * The "Kairos moment": when the chorus first hits. A chorus repeats as a block, so look for
@@ -1564,6 +1585,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { ct.settings.update(change) }
     }
 
+    /** Listens waiting to be sent to ListenBrainz. */
+    val scrobblePending: StateFlow<Int> = ct.scrobbler.pending
+
+    /** Checks the token with ListenBrainz and, if it is real, keeps it and turns sending on. */
+    fun connectListenBrainz(token: String) {
+        viewModelScope.launch {
+            when (val r = ct.scrobbler.check(token)) {
+                is com.skarif.kairos.data.Scrobbler.Check.Valid -> {
+                    ct.settings.update { it.copy(listenBrainzToken = token.trim(), scrobble = true) }
+                    notify("Connected to ListenBrainz" + if (r.user.isNotBlank()) " as ${r.user}" else "")
+                    ct.scrobbler.flush()
+                }
+                com.skarif.kairos.data.Scrobbler.Check.Invalid -> notify("That token isn't valid", isError = true)
+                com.skarif.kairos.data.Scrobbler.Check.Failed -> notify("Couldn't reach ListenBrainz. Check the connection and try again", isError = true)
+            }
+        }
+    }
+
+    fun disconnectListenBrainz() {
+        updateSettings { it.copy(listenBrainzToken = "", scrobble = false) }
+        notify("Disconnected from ListenBrainz")
+    }
+
+    fun sendWaitingListens() {
+        viewModelScope.launch { ct.scrobbler.flush() }
+    }
+
     /**
      * Saves the picture the user picked as the app background: a copy, scaled so its longer side is at most
      * 1080 px and turned upright, kept in the app's own files (so deleting the original changes nothing).
@@ -1605,6 +1653,37 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Keeps a copy of the font file the user picked (.ttf / .otf) and switches to it. */
+    fun setCustomFont(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val app = getApplication<Application>()
+            val tmp = java.io.File(app.filesDir, "custom_font.tmp")
+            val ok = try {
+                val head = ByteArray(4)
+                val n = app.contentResolver.openInputStream(uri)?.use { it.read(head) } ?: -1
+                if (n < 4 || !com.skarif.kairos.data.FontFile.looksLikeFont(head)) return@launch toast("That isn't a .ttf or .otf font file")
+                var total = 0L
+                app.contentResolver.openInputStream(uri)?.use { input ->
+                    tmp.outputStream().use { out ->
+                        val buf = ByteArray(16 * 1024)
+                        while (true) {
+                            val r = input.read(buf)
+                            if (r < 0) break
+                            total += r
+                            if (total > com.skarif.kairos.data.FontFile.MAX_BYTES) throw java.io.IOException("too big")
+                            out.write(buf, 0, r)
+                        }
+                    }
+                } ?: throw java.io.IOException("unreadable")
+                tmp.renameTo(java.io.File(app.filesDir, com.skarif.kairos.data.CUSTOM_FONT_FILE))
+            } catch (e: Exception) { tmp.delete(); false }
+            if (!ok) return@launch toast("Couldn't use that font")
+            ct.settings.update { s ->
+                s.copy(look = s.look.copy(font = com.skarif.kairos.data.AppFont.CUSTOM, fontVersion = s.look.fontVersion + 1))
+            }
+        }
+    }
+
     /** Deletes the saved background picture; if it was in use, the background goes back to Blur. */
     fun removeBackgroundImage() {
         viewModelScope.launch(Dispatchers.IO) {
@@ -1625,7 +1704,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private val _lyricsDownloading = MutableStateFlow(false)
-    /** True while the lyrics page is fetching from LRCLIB. */
+    /** True while the lyrics page is fetching from the online services. */
     val lyricsDownloading: StateFlow<Boolean> = _lyricsDownloading
 
     /** The lyrics page's download: fetch this song's lyrics now, synced or plain, and show them. */
@@ -1634,15 +1713,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (_lyricsDownloading.value) return
         _lyricsDownloading.value = true
         viewModelScope.launch {
-            val r = try { ct.lyrics.download(song, type) } finally { _lyricsDownloading.value = false }
+            val r = try { ct.lyrics.download(song, type, settings.value) } finally { _lyricsDownloading.value = false }
             lyricsReload.value++
+            val from = r.from?.let { " from $it" }.orEmpty()
             notify(
-                when (r) {
-                    com.skarif.kairos.data.LyricsRepository.Download.SYNCED -> "Time-synced lyrics downloaded"
-                    com.skarif.kairos.data.LyricsRepository.Download.PLAIN -> "Lyrics downloaded"
-                    com.skarif.kairos.data.LyricsRepository.Download.ONLY_PLAIN -> "No synced lyrics for this song, downloaded plain text"
-                    com.skarif.kairos.data.LyricsRepository.Download.NOT_FOUND -> "LRCLIB has no lyrics for this song"
-                    com.skarif.kairos.data.LyricsRepository.Download.FAILED -> "Couldn't reach LRCLIB. Check your connection"
+                when (r.result) {
+                    com.skarif.kairos.data.LyricsRepository.Download.WORDS -> "Word-by-word lyrics downloaded$from"
+                    com.skarif.kairos.data.LyricsRepository.Download.SYNCED -> "Time-synced lyrics downloaded$from"
+                    com.skarif.kairos.data.LyricsRepository.Download.PLAIN -> "Lyrics downloaded$from"
+                    com.skarif.kairos.data.LyricsRepository.Download.ONLY_PLAIN -> "No synced lyrics for this song, downloaded plain text$from"
+                    com.skarif.kairos.data.LyricsRepository.Download.NOT_FOUND -> "No lyrics for this song from your sources"
+                    com.skarif.kairos.data.LyricsRepository.Download.FAILED -> "Couldn't reach your lyrics sources. Check your connection"
                 },
             )
         }
@@ -1679,10 +1760,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Deletes lyrics saved from LRCLIB; songs are looked up again the next time they play. */
+    /** Keeps the editor's LRC text as this song's lyrics. */
+    fun saveEditedLyrics(lrcText: String) {
+        val song = currentSong.value ?: return
+        viewModelScope.launch {
+            ct.lyrics.saveEdited(song, lrcText)
+            lyricsReload.value++
+            notify("Lyrics saved for this song")
+        }
+    }
+
+    /** Drops the edit; the song goes back to its own lyrics (or none). */
+    fun clearEditedLyrics() {
+        val song = currentSong.value ?: return
+        viewModelScope.launch {
+            ct.lyrics.clearEdited(song)
+            lyricsReload.value++
+            notify("Back to the original lyrics")
+        }
+    }
+
+    /** Each line in Latin letters where it can be (on-device); the rest left as they are. */
+    fun romanizeLines(lines: List<String>): List<String> = ct.romanizer.romanizeLines(lines)
+
+    /** Deletes lyrics saved from the online services; songs are looked up again the next time they play. */
     fun clearOnlineLyrics() {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             ct.lyrics.clearOnline()
+            ct.translation.clear()
             lyricsReload.value++
         }
         notify("Downloaded lyrics cleared")

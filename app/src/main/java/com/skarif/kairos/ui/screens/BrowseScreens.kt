@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import com.skarif.kairos.ui.motion.staggerIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -168,9 +169,9 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
                     item(span = { GridItemSpan(2) }, key = "h-artists") { SearchSection("Artists") }
                     item(span = { GridItemSpan(2) }, key = "artists") {
                         androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                            items(hits.artists, key = { "sa" + it.name.lowercase() }, contentType = { "artist" }) { a ->
+                            itemsIndexed(hits.artists, key = { _, it -> "sa" + it.name.lowercase() }, contentType = { _, _ -> "artist" }) { ai, a ->
                                 Column(
-                                    Modifier.width(92.dp).cardClick("Open ${a.name}", onLongClick = { menu("artist:${a.name}") }) { onOpenCollection("artist:${a.name}") },
+                                    Modifier.staggerIn(ai, offsetY = 0.dp, offsetX = 24.dp).width(92.dp).cardClick("Open ${a.name}", onLongClick = { menu("artist:${a.name}") }) { onOpenCollection("artist:${a.name}") },
                                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     SongArt(vm, a.songs.first(), 84.dp, corner = 42.dp)
@@ -185,8 +186,8 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
                     item(span = { GridItemSpan(2) }, key = "h-albums") { SearchSection("Albums") }
                     item(span = { GridItemSpan(2) }, key = "albums") {
                         androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(hits.albums, key = { "sal" + it.id }, contentType = { "album" }) { g ->
-                                Box(Modifier.size(width = 160.dp, height = 214.dp)) {
+                            itemsIndexed(hits.albums, key = { _, it -> "sal" + it.id }, contentType = { _, _ -> "album" }) { gi, g ->
+                                Box(Modifier.staggerIn(gi, offsetY = 0.dp, offsetX = 24.dp).size(width = 160.dp, height = 214.dp)) {
                                     CoverTile(vm, g.songs.first(), key = "album:${g.id}", kicker = g.artist, title = g.title) { onOpenCollection("album:${g.id}") }
                                 }
                             }
@@ -206,7 +207,7 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
                 if (results.isNotEmpty()) {
                     item(span = { GridItemSpan(2) }, key = "h-songs") { SearchSection("Songs  ${results.size}") }
                     gridItemsIndexed(results, key = { _, s -> s.id }, span = { _, _ -> GridItemSpan(2) }, contentType = { _, _ -> "song" }) { i, s ->
-                        Box {
+                        Box(Modifier.animateItem()) {
                         SongRow(s, s.id == now.songId, vm, favourite = s.id in favs, onLongClick = { actionsFor = s }) {
                             vm.play(results, i, "Search")
                             onOpenNowPlaying()
@@ -318,7 +319,7 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
                 }
                 gridItemsIndexed(list, key = { _, t -> t.key }, contentType = { _, _ -> "tile" }) { i, t ->
                     // Same edge spacing as the Library's album grid.
-                    Box(Modifier.gridGutter(i)) {
+                    Box(Modifier.animateItem().staggerIn(i / 2, offsetY = 16.dp, startScale = 0.94f).gridGutter(i)) {
                         CoverTile(vm, t.song, key = t.key, kicker = t.kicker, title = t.title) { onOpenCollection(t.key) }
                     }
                 }
@@ -400,7 +401,7 @@ fun PlaylistsScreen(vm: MainViewModel, onBack: () -> Unit, onNew: () -> Unit, on
                         Pill("Import", { importM3u.launch(arrayOf("audio/x-mpegurl", "audio/mpegurl", "application/vnd.apple.mpegurl", "application/x-mpegurl", "text/plain", "*/*")) }, icon = Ic.Down)
                         Box(Modifier.size(8.dp))
                         Pill("New", onNew, icon = Ic.Plus)
-                        if (vm.onlineName != null) { Box(Modifier.size(8.dp)); Pill("Spotify", onImport, icon = Ic.DownArrow) }
+                        if (vm.onlineName != null) { Box(Modifier.size(8.dp)); Pill("From link", onImport, icon = Ic.DownArrow) }
                     }
                     Text(mixedHeadline("Your " to false, "playlists" to true, ", made " to false, "your way" to true), Modifier.stretchTitle { band.pull }, style = T.h1, color = c.text)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -412,9 +413,9 @@ fun PlaylistsScreen(vm: MainViewModel, onBack: () -> Unit, onNew: () -> Unit, on
                     else if (tiles.isEmpty()) EmptyState(Ic.PlaylistAdd, "No playlists yet", "Tap New to make one, or import an .m3u file.", inset = 0.dp, action = "New playlist", onAction = onNew)
                 }
             }
-            items(tiles, key = { it.key }, contentType = { "playlist" }) { t ->
+            gridItemsIndexed(tiles, key = { _, it -> it.key }, contentType = { _, _ -> "playlist" }) { ti, t ->
                 Column(
-                    Modifier.sharedCard("col-${t.key}", RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.card))
+                    Modifier.animateItem().staggerIn(ti / 2, offsetY = 16.dp, startScale = 0.94f).sharedCard("col-${t.key}", RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.card))
                         .cardClick("Open ${t.name}", onLongClick = { menu(t.key) }) { onOpenCollection(t.key) }
                         .cardSurface(com.skarif.kairos.ui.theme.Radius.card, c.card)
                         .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 14.dp),
@@ -527,7 +528,7 @@ fun NewPlaylistScreen(vm: MainViewModel, onDone: () -> Unit, initialSongs: List<
             }
             SearchField(find, { find = it }, "Find songs to add")
             LazyColumn(Modifier.weight(1f).clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.card)).background(c.card.copy(alpha = 0.7f))) {
-                items(shown, key = { it.id }, contentType = { "pick" }) { s -> PickRow(vm, s, s.id in picked) { if (s.id in picked) picked.remove(s.id) else picked.add(s.id) } }
+                items(shown, key = { it.id }, contentType = { "pick" }) { s -> Box(Modifier.animateItem()) { PickRow(vm, s, s.id in picked) { if (s.id in picked) picked.remove(s.id) else picked.add(s.id) } } }
                 if (vm.onlineName != null && find.isNotBlank()) {
                     item(key = "online-h") {
                         Text(
@@ -535,7 +536,7 @@ fun NewPlaylistScreen(vm: MainViewModel, onDone: () -> Unit, initialSongs: List<
                             Modifier.padding(start = 14.dp, top = 14.dp, bottom = 4.dp), style = T.title, color = c.muted,
                         )
                     }
-                    items(online, key = { "o" + it.id }, contentType = { "pick" }) { s -> PickRow(vm, s, s.id in picked) { if (s.id in picked) picked.remove(s.id) else picked.add(s.id) } }
+                    items(online, key = { "o" + it.id }, contentType = { "pick" }) { s -> Box(Modifier.animateItem()) { PickRow(vm, s, s.id in picked) { if (s.id in picked) picked.remove(s.id) else picked.add(s.id) } } }
                 }
             }
             Pill(
@@ -768,7 +769,9 @@ fun CollectionScreen(
                 if (popular.isNotEmpty()) {
                     item { PageSection("Popular") }
                     itemsIndexed(popular, key = { i, s -> "pop$i-${s.id}" }, contentType = { _, _ -> "song" }) { i, s ->
-                        SongRow(s, s.id == now.songId, vm, favourite = s.id in favs, onLongClick = { actionsFor = s }) { vm.play(popular, i, colTitle); onOpenNowPlaying() }
+                        Box(Modifier.animateItem().staggerIn(i, offsetY = 10.dp)) {
+                            SongRow(s, s.id == now.songId, vm, favourite = s.id in favs, onLongClick = { actionsFor = s }) { vm.play(popular, i, colTitle); onOpenNowPlaying() }
+                        }
                     }
                 }
                 if (pageAlbums.size > 1 || (pageAlbums.size == 1 && isGenre)) {
@@ -778,8 +781,8 @@ fun CollectionScreen(
                             contentPadding = PaddingValues(horizontal = 18.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            items(pageAlbums, key = { "pa" + it.id }, contentType = { "album" }) { g ->
-                                Box(Modifier.size(width = 160.dp, height = 214.dp)) {
+                            itemsIndexed(pageAlbums, key = { _, it -> "pa" + it.id }, contentType = { _, _ -> "album" }) { gi, g ->
+                                Box(Modifier.staggerIn(gi, offsetY = 0.dp, offsetX = 24.dp).size(width = 160.dp, height = 214.dp)) {
                                     CoverTile(vm, g.songs.first(), key = "album:${g.id}", kicker = if (g.year > 0) "${g.year}" else "${g.songs.size} songs", title = g.title) {
                                         onOpenCollection("album:${g.id}")
                                     }
@@ -810,8 +813,8 @@ fun CollectionScreen(
             }
             if (list.isNotEmpty()) {
                 itemsIndexed(list, key = { i, s -> "$i-${s.id}" }, contentType = { _, _ -> "song" }) { i, s ->
-                    // The first screenful of songs rises in one after another when the page opens.
-                    Box {
+                    // The first screenful of songs rises in one after another when the page opens; later changes glide.
+                    Box(Modifier.animateItem().staggerIn(i, offsetY = 10.dp)) {
                     SongRow(s, s.id == now.songId, vm, favourite = s.id in favs, number = if (isAlbum) (s.track.takeIf { it > 0 } ?: (i + 1)) else null, onLongClick = { actionIndex = i; actionsFor = s }) {
                         vm.play(list, i, colTitle)
                         onOpenNowPlaying()

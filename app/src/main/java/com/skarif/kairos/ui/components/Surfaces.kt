@@ -1,6 +1,12 @@
 package com.skarif.kairos.ui.components
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import com.skarif.kairos.ui.motion.Motion
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -56,7 +62,7 @@ fun SectionTitle(
         if (action != null) {
             Text(
                 action,
-                Modifier.cardSurface(16.dp).clickable(role = Role.Button, onClick = onAction).padding(horizontal = 12.dp, vertical = 6.dp),
+                Modifier.cardSurface(16.dp).cardClick(action, onClick = onAction).padding(horizontal = 12.dp, vertical = 6.dp),
                 style = T.small.copy(fontWeight = FontWeight.SemiBold), color = c.text,
             )
         }
@@ -67,9 +73,14 @@ fun SectionTitle(
 @Composable
 fun ShareBar(fraction: Float, color: Color, modifier: Modifier = Modifier, height: Dp = 7.dp) {
     val r = RoundedCornerShape(height / 2)
-    Box(modifier.fillMaxWidth().height(height).clip(r).background(P.colors.chip)) {
-        Box(Modifier.fillMaxWidth(fraction.coerceIn(0.02f, 1f)).height(height).clip(r).background(color))
-    }
+    // Fills in from the left when it appears, and eases when the value changes. Drawn, not laid out,
+    // so the animation never recomposes.
+    val fill = remember { Animatable(0f) }
+    LaunchedEffect(fraction) { fill.animateTo(fraction.coerceIn(0.02f, 1f), Motion.spatial()) }
+    Box(
+        modifier.fillMaxWidth().height(height).clip(r).background(P.colors.chip)
+            .drawBehind { drawRoundRect(color, size = Size(size.width * fill.value, size.height), cornerRadius = CornerRadius(size.height / 2)) },
+    )
 }
 
 /** Runs [action] (usually "scroll to the top") when the person taps the dock's [tab] again. */

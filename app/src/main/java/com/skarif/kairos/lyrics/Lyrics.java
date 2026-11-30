@@ -8,19 +8,44 @@ public final class Lyrics {
     public static final String SOURCE_EMBEDDED = "embedded";
     public static final String SOURCE_LRC_FILE = "lrc";
     public static final String SOURCE_ONLINE = "online";
+    /** Lyrics you fixed by hand in the editor (they win over every other source). */
+    public static final String SOURCE_EDITED = "edited";
 
     public final boolean synced;
     public final List<LyricLine> lines;
     public final String source;
+    /** Which online service the lyrics came from (its name), or null for lyrics from the file. */
+    public final String provider;
+    /** True when the lines name two or more singers ("v1:", "v2:"), so the second can sit on the other side. */
+    public final boolean duet;
 
     public Lyrics(boolean synced, List<LyricLine> lines, String source) {
+        this(synced, lines, source, null);
+    }
+
+    public Lyrics(boolean synced, List<LyricLine> lines, String source, String provider) {
         this.synced = synced;
+        this.provider = provider;
         this.lines = Collections.unmodifiableList(lines);
         this.source = source;
+        int first = 0;
+        boolean two = false;
+        for (LyricLine l : lines) {
+            if (l.voice <= 0) continue;
+            if (first == 0) first = l.voice;
+            else if (l.voice != first) { two = true; break; }
+        }
+        this.duet = two;
     }
 
     public boolean isEmpty() {
         return lines.isEmpty();
+    }
+
+    /** True when lines are timed word by word, so the line fills as each word is sung. */
+    public boolean hasWordTiming() {
+        for (LyricLine l : lines) if (l.hasWords()) return true;
+        return false;
     }
 
     /**

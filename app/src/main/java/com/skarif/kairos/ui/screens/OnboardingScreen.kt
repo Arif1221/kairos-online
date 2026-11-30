@@ -437,7 +437,7 @@ private fun ChoicesStep(vm: MainViewModel) {
             Text("Font", style = T.title, color = c.text)
             // Each name is set in its own typeface, so picking one is picking what you see.
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AppFont.entries.forEach { f ->
+                AppFont.entries.filter { it != AppFont.CUSTOM }.forEach { f ->
                     FontChip(f, s.look.font == f) { vm.updateSettings { it.copy(look = it.look.copy(font = f)) } }
                 }
             }

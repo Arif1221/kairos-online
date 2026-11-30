@@ -44,8 +44,15 @@ import kotlin.math.sin
 /** How much of the album's colour is mixed into the glow, the played line and the knob halo. 0 = the sheet's exact colours. */
 internal const val ACCENT_MIX = 0.18f
 
-/** In light mode the scenes are mixed this far towards white (it was 0.42, which washed the album's colour out). */
-internal const val LIGHT_LIFT = 0.22f
+/**
+ * In light mode the scene's shapes (hills, trees, glows) are mixed this far towards white. The sky behind them is
+ * lifted further ([LIGHT_SKY_LIFT]) so the scene reads as a soft, album-tinted daytime picture while the shapes keep a
+ * medium contrast against it (it was 0.22 for both, and an earlier 0.42 washed the album's colour out).
+ */
+internal const val LIGHT_LIFT = 0.36f
+
+/** In light mode the sky gradient is mixed this far towards white; more than [LIGHT_LIFT], so the shapes stand out of it. */
+internal const val LIGHT_SKY_LIFT = 0.55f
 
 /** Ahead of the knob the scene loses this much of its colour (0 = none, 1 = grey). The colour arrives as the song plays. */
 internal const val MUTE_AHEAD = 0.55f
@@ -70,9 +77,9 @@ internal class SeekTheme(val sky: List<Color>, val glow: Color, val base: Color,
  * The same 3x3 matrix recolours the theme's own colours and, as a layer filter, the scene's hand-picked details.
  */
 @Immutable
-internal class SeekShift(private val m: FloatArray, private val dHue: Float, private val sat: Float, private val lift: Float = 0f) {
-    /** Light mode: a colour mixed towards white by [lift], for the sky. */
-    fun lighten(c: Color): Color = if (lift <= 0f) c else lerp(c, Color.White, lift).copy(alpha = c.alpha)
+internal class SeekShift(private val m: FloatArray, private val dHue: Float, private val sat: Float, private val lift: Float = 0f, private val skyLift: Float = lift) {
+    /** Light mode: a colour mixed towards white by [skyLift], for the sky. */
+    fun lighten(c: Color): Color = if (skyLift <= 0f) c else lerp(c, Color.White, skyLift).copy(alpha = c.alpha)
 
     /** The exact shift (in HSV, so dark saturated colours don't clip) for the theme's own colours. */
     fun apply(c: Color): Color {
@@ -129,7 +136,7 @@ internal class SeekShift(private val m: FloatArray, private val dHue: Float, pri
         }
 
         /** The shift that moves a theme whose main colour is [ref] towards [accent]. */
-        fun of(ref: Color, accent: Color, k: Float, lift: Float = 0f): SeekShift {
+        fun of(ref: Color, accent: Color, k: Float, lift: Float = 0f, skyLift: Float = lift): SeekShift {
             val (h0, s0) = hueSat(ref)
             val (h1, s1) = hueSat(accent)
             var dh = h1 - h0
@@ -155,7 +162,7 @@ internal class SeekShift(private val m: FloatArray, private val dHue: Float, pri
                 }
                 out[row * 3 + col] = acc
             }
-            return SeekShift(out, dh * k, sat, lift)
+            return SeekShift(out, dh * k, sat, lift, skyLift)
         }
     }
 }
@@ -1054,7 +1061,15 @@ private fun DrawScope.sceneDream(th: SeekTheme, t: Float, amp: Float, f: SceneFi
  * with a solid glowing wave in the theme's colour, and the pill is outlined. The change is eased in over a short stretch
  * so there is no hard seam at the knob. Android 9 can't desaturate, so there the part ahead only gets a light grey veil.
  */
-internal fun DrawScope.drawThemeProgress(th: SeekTheme, t: Float, amp: Float, beat: Float, playX: Float, path: Path, edgeDp: Float = 1.5f) {
+/** The saved edge and outline styles, provided once at the top of the app so every seek bar (and its preview) follows them. */
+data class SeekStyling(val edge: com.skarif.kairos.data.EdgeStyle = com.skarif.kairos.data.EdgeStyle.GLOW, val outline: com.skarif.kairos.data.OutlineStyle = com.skarif.kairos.data.OutlineStyle.GLOW)
+
+val LocalSeekStyling = androidx.compose.runtime.staticCompositionLocalOf { SeekStyling() }
+
+internal fun DrawScope.drawThemeProgress(
+    th: SeekTheme, t: Float, amp: Float, beat: Float, playX: Float, path: Path, edgeDp: Float = 1.5f,
+    styling: SeekStyling = SeekStyling(),
+) {
     val h = size.height
     val w = size.width
     val from = playX.coerceIn(0f, w)
@@ -1075,14 +1090,32 @@ internal fun DrawScope.drawThemeProgress(th: SeekTheme, t: Float, amp: Float, be
         buildWave(path, 0, playX, t, amp, beat, wide = false, close = true)
         drawPath(path, Brush.verticalGradient(listOf(th.glow.copy(alpha = 0.95f), th.base.copy(alpha = 0.80f), th.base.copy(alpha = 0.55f)), startY = h * 0.62f, endY = h))
         buildWave(path, 0, playX, t, amp, beat, wide = false, close = false)
-        drawPath(path, th.glow.copy(alpha = 0.25f), style = Stroke(width = (edgeDp * 10f / 3f).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-        drawPath(path, th.edge.copy(alpha = 0.95f), style = Stroke(width = edgeDp.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        fun line(color: Color, width: Float, effect: androidx.compose.ui.graphics.PathEffect? = null) =
+            drawPath(path, color, style = Stroke(width = width.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = effect))
+        when (styling.edge) {
+            com.skarif.kairos.data.EdgeStyle.GLOW -> { line(th.glow.copy(alpha = 0.25f), edgeDp * 10f / 3f); line(th.edge.copy(alpha = 0.95f), edgeDp) }
+            com.skarif.kairos.data.EdgeStyle.SOLID -> line(th.edge.copy(alpha = 0.98f), edgeDp)
+            com.skarif.kairos.data.EdgeStyle.NEON -> {
+                line(th.glow.copy(alpha = 0.18f), edgeDp * 6f)
+                line(th.glow.copy(alpha = 0.40f), edgeDp * 3.2f)
+                line(Color.White.copy(alpha = 0.95f), (edgeDp * 0.6f).coerceAtLeast(0.8f))
+            }
+            com.skarif.kairos.data.EdgeStyle.DASHED -> {
+                line(th.glow.copy(alpha = 0.18f), edgeDp * 3f)
+                line(th.edge.copy(alpha = 0.95f), edgeDp, androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(9.dp.toPx(), 6.dp.toPx())))
+            }
+            com.skarif.kairos.data.EdgeStyle.NONE -> {}
+        }
     }
     // The glowing outline of the pill, drawn inside the clip so it isn't cut in half.
-    val soft = 3.dp.toPx()
-    drawRoundRect(th.glow.copy(alpha = 0.22f), Offset(soft / 2f, soft / 2f), Size(w - soft, h - soft), CornerRadius((h - soft) / 2f), style = Stroke(width = soft))
-    val sw = 1.2.dp.toPx()
-    drawRoundRect(th.glow.copy(alpha = 0.90f), Offset(sw / 2f, sw / 2f), Size(w - sw, h - sw), CornerRadius((h - sw) / 2f), style = Stroke(width = sw))
+    fun ring(color: Color, width: Float) =
+        drawRoundRect(color, Offset(width / 2f, width / 2f), Size(w - width, h - width), CornerRadius((h - width) / 2f), style = Stroke(width = width))
+    when (styling.outline) {
+        com.skarif.kairos.data.OutlineStyle.GLOW -> { ring(th.glow.copy(alpha = 0.22f), 3.dp.toPx()); ring(th.glow.copy(alpha = 0.90f), 1.2.dp.toPx()) }
+        com.skarif.kairos.data.OutlineStyle.THIN -> ring(th.glow.copy(alpha = 0.85f), 1.dp.toPx())
+        com.skarif.kairos.data.OutlineStyle.BOLD -> { ring(th.glow.copy(alpha = 0.30f), 5.dp.toPx()); ring(th.glow.copy(alpha = 1f), 2.4.dp.toPx()) }
+        com.skarif.kairos.data.OutlineStyle.NONE -> {}
+    }
 }
 
 /**
@@ -1092,8 +1125,9 @@ internal fun DrawScope.drawThemeProgress(th: SeekTheme, t: Float, amp: Float, be
 internal fun DrawScope.drawThemeKnob(
     th: SeekTheme, t: Float, amp: Float, beat: Float, playX: Float, lens: Float, compact: Boolean,
     knob: KnobStyle = KnobStyle.GLOW,
+    knobScale: Float = 1f,
 ) {
-    val r = (if (compact) 7.dp else 10.dp).toPx() * (1f + 0.3f * lens)
+    val r = (if (compact) 7.dp else 10.dp).toPx() * (1f + 0.3f * lens) * knobScale
     // The pill is taller than it is wide, so it needs more room above and below.
     val halfH = if (knob == KnobStyle.PILL) r * 1.35f else r
     val kx = playX.coerceIn(r, (size.width - r).coerceAtLeast(r))
@@ -1128,6 +1162,74 @@ internal fun DrawScope.drawThemeKnob(
                 drawRoundRect(th.glow.copy(alpha = 0.35f), Offset(c.x - side * 0.25f, c.y - side * 0.25f), Size(side * 0.5f, side * 0.5f), CornerRadius(r * 0.1f))
                 drawRoundRect(th.edge.copy(alpha = 0.7f), tl, Size(side, side), CornerRadius(r * 0.18f), style = Stroke(width = 1.dp.toPx()))
             }
+        }
+        KnobStyle.STAR -> {
+            haloAt(0.55f)
+            val big = r * 1.3f
+            val star = androidx.compose.ui.graphics.Path()
+            for (i in 0 until 10) {
+                val a = Math.toRadians((-90.0 + i * 36.0))
+                val rad = if (i % 2 == 0) big else big * 0.46f
+                val x = c.x + (kotlin.math.cos(a) * rad).toFloat()
+                val y = c.y + (kotlin.math.sin(a) * rad).toFloat()
+                if (i == 0) star.moveTo(x, y) else star.lineTo(x, y)
+            }
+            star.close()
+            drawPath(star, Color.White)
+            drawPath(star, th.base.copy(alpha = 0.25f), style = Stroke(width = 1.dp.toPx(), join = androidx.compose.ui.graphics.StrokeJoin.Round))
+        }
+        KnobStyle.HEART -> {
+            haloAt(0.55f)
+            val heart = androidx.compose.ui.graphics.Path().apply {
+                moveTo(c.x, c.y + r * 0.95f)
+                cubicTo(c.x - r * 1.6f, c.y - r * 0.1f, c.x - r * 0.95f, c.y - r * 1.15f, c.x, c.y - r * 0.4f)
+                cubicTo(c.x + r * 0.95f, c.y - r * 1.15f, c.x + r * 1.6f, c.y - r * 0.1f, c.x, c.y + r * 0.95f)
+                close()
+            }
+            drawPath(heart, Color.White)
+            drawPath(heart, th.base.copy(alpha = 0.25f), style = Stroke(width = 1.dp.toPx()))
+        }
+        KnobStyle.ORBIT -> {
+            // A small white core with a ring, and a bright dot circling it.
+            haloAt(0.5f)
+            drawCircle(Color.White, r * 0.5f, c)
+            drawCircle(Color.White.copy(alpha = 0.7f), r * 1.1f, c, style = Stroke(width = 1.2.dp.toPx()))
+            val a = t * 2.4f
+            drawCircle(Color.White, r * 0.2f, Offset(c.x + kotlin.math.cos(a) * r * 1.1f, c.y + kotlin.math.sin(a) * r * 1.1f))
+        }
+        KnobStyle.MOON -> {
+            haloAt(0.6f)
+            val full = androidx.compose.ui.graphics.Path().apply {
+                addOval(androidx.compose.ui.geometry.Rect(Offset(c.x - r * 1.05f, c.y - r * 1.05f), Size(r * 2.1f, r * 2.1f)))
+            }
+            val bite = androidx.compose.ui.graphics.Path().apply {
+                addOval(androidx.compose.ui.geometry.Rect(Offset(c.x - r * 0.45f, c.y - r * 1.2f), Size(r * 2f, r * 2f)))
+            }
+            val moon = androidx.compose.ui.graphics.Path.combine(androidx.compose.ui.graphics.PathOperation.Difference, full, bite)
+            drawPath(moon, Color.White)
+            drawPath(moon, th.base.copy(alpha = 0.25f), style = Stroke(width = 1.dp.toPx()))
+        }
+        KnobStyle.FLOWER -> {
+            haloAt(0.5f)
+            for (i in 0 until 5) {
+                val a = Math.toRadians(-90.0 + i * 72.0)
+                drawCircle(Color.White, r * 0.52f, Offset(c.x + (kotlin.math.cos(a) * r * 0.72f).toFloat(), c.y + (kotlin.math.sin(a) * r * 0.72f).toFloat()))
+            }
+            drawCircle(th.glow, r * 0.4f, c)
+        }
+        KnobStyle.NOTE -> {
+            haloAt(0.55f)
+            val head = Offset(c.x - r * 0.35f, c.y + r * 0.6f)
+            drawCircle(Color.White, r * 0.55f, head)
+            val stemX = head.x + r * 0.5f
+            drawRect(Color.White, Offset(stemX - r * 0.1f, c.y - r * 1.05f), Size(r * 0.2f, r * 1.65f))
+            val flag = androidx.compose.ui.graphics.Path().apply {
+                moveTo(stemX + r * 0.1f, c.y - r * 1.05f)
+                cubicTo(stemX + r * 0.9f, c.y - r * 0.8f, stemX + r * 1.0f, c.y - r * 0.2f, stemX + r * 0.55f, c.y + r * 0.05f)
+                cubicTo(stemX + r * 0.8f, c.y - r * 0.4f, stemX + r * 0.5f, c.y - r * 0.6f, stemX + r * 0.1f, c.y - r * 0.55f)
+                close()
+            }
+            drawPath(flag, Color.White)
         }
         KnobStyle.PILL -> {
             haloAt(0.5f)

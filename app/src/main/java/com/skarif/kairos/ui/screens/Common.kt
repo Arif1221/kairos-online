@@ -1,6 +1,11 @@
 package com.skarif.kairos.ui.screens
 
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import com.skarif.kairos.ui.motion.staggerIn
 import android.graphics.Bitmap
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -66,6 +71,7 @@ import com.skarif.kairos.ui.components.Ic
 import com.skarif.kairos.ui.components.formatTime
 import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.T
+import com.skarif.kairos.ui.theme.toShape
 
 /** Album art for a song, loaded off the main thread and cached. */
 @Composable
@@ -76,12 +82,19 @@ fun SongArt(vm: MainViewModel, song: SongEntity?, size: Dp, modifier: Modifier =
     val bmp by produceState<Bitmap?>(first, song?.id, large) {
         value = song?.let { if (large) vm.cover(it) else vm.thumbnail(it) }
     }
-    val img = bmp
-    if (img != null) {
-        Image(img.asImageBitmap(), null, modifier.size(size).clip(RoundedCornerShape(corner)), contentScale = ContentScale.Crop)
-    } else {
-        Box(modifier.size(size).clip(RoundedCornerShape(corner)).background(c.tint), contentAlignment = Alignment.Center) {
-            Icon(Ic.Music, null, tint = c.muted, modifier = Modifier.size(size / 2.6f))
+    // The picture fades in over the placeholder (and between covers) instead of popping in.
+    // A cached picture is there on the first frame, so it never animates.
+    val shape = com.skarif.kairos.ui.theme.LocalCoverShape.current.toShape(corner)
+    androidx.compose.animation.Crossfade(
+        bmp, modifier.size(size).clip(shape),
+        animationSpec = tween(220), label = "songArt",
+    ) { img ->
+        if (img != null) {
+            Image(img.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        } else {
+            Box(Modifier.fillMaxSize().background(c.tint), contentAlignment = Alignment.Center) {
+                Icon(Ic.Music, null, tint = c.muted, modifier = Modifier.size(size / 2.6f))
+            }
         }
     }
 }
@@ -129,7 +142,10 @@ fun SongRow(
 @Composable
 private fun SongRowContent(song: SongEntity, playing: Boolean, vm: MainViewModel, number: Int?, onLongClick: (() -> Unit)?, onClick: () -> Unit) {
     val c = P.colors
-    val fg = if (playing) c.onAccent else c.text
+    // The highlight and its text colours ease in and out as the song starts and stops.
+    val fg by animateColorAsState(if (playing) c.onAccent else c.text, tween(260), label = "rowFg")
+    val sub by animateColorAsState(if (playing) c.onAccent.copy(alpha = 0.8f) else c.muted, tween(260), label = "rowSub")
+    val rowBg by animateColorAsState(if (playing) c.accent else c.accent.copy(alpha = 0f), tween(260), label = "rowBg")
     // Same press as buttons and cards (down instantly, bounce back), a little smaller for a full-width row.
     val interaction = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Row(
@@ -138,7 +154,7 @@ private fun SongRowContent(song: SongEntity, playing: Boolean, vm: MainViewModel
             .padding(horizontal = 12.dp, vertical = 2.dp)
             .pressScale(interaction, 0.97f)
             .clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.item))
-            .background(if (playing) c.accent else Color.Transparent)
+            .background(rowBg)
             .combinedClickable(
                 interactionSource = interaction, indication = androidx.compose.material3.ripple(),
                 role = Role.Button, onClickLabel = "Play", onClick = onClick,
@@ -149,7 +165,7 @@ private fun SongRowContent(song: SongEntity, playing: Boolean, vm: MainViewModel
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         if (number != null) {
-            Text("$number", Modifier.padding(start = 6.dp), style = T.small.copy(fontSize = 14.sp), color = fg)
+            Text("$number", Modifier.width(26.dp).padding(start = 6.dp), style = T.small.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"), color = fg, maxLines = 1)
         } else {
             SongArt(vm, song, 52.dp)
         }
@@ -163,7 +179,7 @@ private fun SongRowContent(song: SongEntity, playing: Boolean, vm: MainViewModel
             }
             Text(
                 if (tag != null) "${song.artist} · $tag" else song.artist,
-                style = T.small, color = if (playing) fg.copy(alpha = 0.8f) else c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = T.small, color = sub, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
         Text(formatTime(song.durationMs), style = T.num, color = if (playing) fg else c.muted)
@@ -385,6 +401,7 @@ fun LiveWaveformSeek(vm: MainViewModel, durationMs: Long, seed: Long, modifier: 
             // A short screen may ask for a slimmer bar than Settings > Seekbar so the page still fits.
             height = settings.look.seekHeightDp.dp.let { if (seekCap == Dp.Unspecified) it else minOf(it, seekCap) },
             knob = settings.look.knob,
+            knobScale = settings.look.knobScale,
             edgeDp = settings.look.edgeDp,
             sync = settings.look.seekSync,
         )
@@ -676,15 +693,18 @@ fun EmptyState(
     inset: Dp = 18.dp,
 ) {
     val c = P.colors
+    val pop = androidx.compose.runtime.remember { Animatable(0.5f) }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(140); pop.animateTo(1f, com.skarif.kairos.ui.motion.Motion.bouncy()) }
     Column(
-        modifier.fillMaxWidth().padding(horizontal = inset, vertical = 8.dp)
+        modifier.staggerIn(0, offsetY = 18.dp).fillMaxWidth().padding(horizontal = inset, vertical = 8.dp)
             .cardSurface(com.skarif.kairos.ui.theme.Radius.card)
             .padding(horizontal = 20.dp, vertical = 26.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(
-            Modifier.size(56.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.tint),
+            Modifier.size(56.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }
+                .clip(androidx.compose.foundation.shape.CircleShape).background(c.tint),
             contentAlignment = Alignment.Center,
         ) { Icon(icon, null, Modifier.size(26.dp), tint = c.accent) }
         Text(title, style = T.title.copy(fontSize = 17.sp), color = c.text, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
@@ -695,9 +715,19 @@ fun EmptyState(
     }
 }
 
-/** Gutters for a two-column grid item: the outer edge of each column gets the page margin. */
-fun Modifier.gridGutter(index: Int): Modifier =
-    padding(start = if (index % 2 == 0) 18.dp else 0.dp, end = if (index % 2 == 1) 18.dp else 0.dp)
+/**
+ * Gutters for a grid item: the outer edge of the first and last column gets the page margin. Columns in
+ * between give 9 dp to each side, so every tile ends up the same width and the gaps between tiles are even.
+ * With two columns (the default) this is exactly the old two-column gutter.
+ */
+fun Modifier.gridGutter(index: Int, columns: Int = 2): Modifier {
+    val col = index % columns.coerceAtLeast(1)
+    val last = columns - 1
+    return padding(
+        start = when { col == 0 -> 18.dp; col == last -> 0.dp; else -> 9.dp },
+        end = when { col == last -> 18.dp; col == 0 -> 0.dp; else -> 9.dp },
+    )
+}
 
 /** A yes/no dialog: a title, an explanation, a confirm pill and a cancel pill. */
 @Composable

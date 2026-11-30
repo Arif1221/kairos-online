@@ -78,6 +78,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skarif.kairos.lyrics.Lyrics
+import com.skarif.kairos.lyrics.WordFill
+import androidx.compose.ui.text.style.TextAlign
 import com.skarif.kairos.ui.LyricsState
 import com.skarif.kairos.ui.MainViewModel
 import com.skarif.kairos.ui.components.CircleButton
@@ -104,8 +106,11 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
     val art by vm.artwork.collectAsStateWithLifecycle()
     val state by vm.lyrics.collectAsStateWithLifecycle()
     val offset by vm.lyricsOffset.collectAsStateWithLifecycle()
-    // Keep the screen awake while reading along, if that setting is on.
-    val keepOn = vm.settings.collectAsStateWithLifecycle().value.keepScreenOnLyrics
+    val translation by vm.lyricsTranslation.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    // Keep the screen awake while reading along, unless the setting is "Never". ("While playing" also
+    // keeps it on everywhere else while music plays; the app root handles that.)
+    val keepOn = settings.keepScreenOn != com.skarif.kairos.data.KeepScreenOn.NEVER
     val view = androidx.compose.ui.platform.LocalView.current
     androidx.compose.runtime.DisposableEffect(keepOn) {
         view.keepScreenOn = keepOn
@@ -115,7 +120,15 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
     var getPanel by rememberSaveable { mutableStateOf(false) }
     // Lyrics-first: huge type, the controls tucked away. For reading along, or a phone on a stand.
     var big by rememberSaveable { mutableStateOf(false) }
+    // The editor covers the pane until it is saved or left.
+    var editing by rememberSaveable { mutableStateOf(false) }
     val downloading by vm.lyricsDownloading.collectAsStateWithLifecycle()
+    val sourceNames = settings.lyricsProviders.joinToString(", ") { it.label }
+    // Romanization is done on this phone, so it is just a list the same length as the lines.
+    val romanized = remember(state, settings.showRomanization) {
+        val l = (state as? LyricsState.Ready)?.lyrics
+        if (l == null || !settings.showRomanization) null else vm.romanizeLines(l.lines.map { it.text })
+    }
     // Saving an .lrc beside the song needs a folder you allow once (Android's own picker).
     val pickLyricsFolder = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree(),
@@ -153,7 +166,7 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
                 }
             }
 
-            // Download from LRCLIB, in the form you pick. Works even with auto-fetch off: you asked.
+            // Download from your lyrics sources, in the form you pick. Works even with auto-fetch off: you asked.
             AnimatedVisibility(getPanel, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                 Column(
                     Modifier.padding(horizontal = 18.dp).fillMaxWidth().clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.item)).background(Glass)
@@ -161,8 +174,8 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
-                        if (downloading) "Searching lrclib.net…"
-                        else "Download from lrclib.net. Kept privately in the app, no permission needed. \"Save .lrc\" also puts a file next to the song.",
+                        if (downloading) "Searching $sourceNames…"
+                        else "Download from $sourceNames (change them in Settings > Lyrics). Kept privately in the app, no permission needed. \"Save .lrc\" also puts a file next to the song.",
                         style = T.small, color = Dim,
                     )
                     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -187,14 +200,24 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    val source = (state as? LyricsState.Ready)?.lyrics?.let { when (it.source) { Lyrics.SOURCE_EMBEDDED -> "Embedded"; Lyrics.SOURCE_ONLINE -> "LRCLIB"; else -> ".lrc file" } }
+                    val source = (state as? LyricsState.Ready)?.lyrics?.let { l ->
+                        val base = when (l.source) {
+                            Lyrics.SOURCE_EMBEDDED -> "Embedded"
+                            Lyrics.SOURCE_EDITED -> "Edited"
+                            Lyrics.SOURCE_ONLINE -> l.provider ?: "Online"
+                            else -> ".lrc file"
+                        }
+                        if (l.hasWordTiming()) "$base, word by word" else base
+                    }
                     Text(
-                        (source?.let { "$it, " } ?: "") + if (offset == 0L) "in sync" else (if (offset > 0) "Later by " else "Earlier by ") + "%.1f s".format(abs(offset) / 1000f),
+                        (source?.let { "$it, " } ?: "") + if (offset == 0L) "in sync" else (if (offset > 0) "Later by " else "Earlier by ") + "%.1f s".format(abs(offset) / 1000f) +
+                            if (translation != null) " · Translated" else "",
                         Modifier.weight(1f), style = T.title.copy(fontSize = 14.sp), color = Fg,
                     )
                     SmallPill("−0.1 s", "Show lyrics earlier") { vm.nudgeLyrics(-100) }
                     SmallPill("+0.1 s", "Show lyrics later") { vm.nudgeLyrics(100) }
                     if (offset != 0L) SmallPill("Reset", "Reset lyrics timing") { vm.nudgeLyrics(-offset) }
+                    if (state is LyricsState.Ready) SmallPill("Edit", "Fix the words or timing by hand") { editing = true; options = false }
                 }
             }
 
@@ -214,7 +237,7 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
             ) {
                 when (val st = state) {
                     LyricsState.Loading -> Message("Looking for lyrics…")
-                    LyricsState.None -> if (downloading) Message("Searching lrclib.net…") else Column {
+                    LyricsState.None -> if (downloading) Message("Searching $sourceNames…") else Column {
                         Message(
                             "No lyrics for this song yet. Download them, add them to the file's tags, or put a .lrc " +
                                 "file with the same name next to the song and allow that folder in Settings.",
@@ -224,7 +247,7 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
                             SmallPill("Get plain", "Download plain lyrics") { vm.downloadLyrics(com.skarif.kairos.data.OnlineLyricsType.PLAIN) }
                         }
                     }
-                    is LyricsState.Ready -> LyricsList(vm, st.lyrics, offset, c.accent, big) { t -> vm.seekTo(t) }
+                    is LyricsState.Ready -> LyricsList(vm, st.lyrics, offset, c.accent, big, translation, romanized, settings.romanizationAsMain) { t -> vm.seekTo(t) }
                 }
             }
 
@@ -249,6 +272,10 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
                     }
                 }
             }
+        }
+        // The editor covers the pane until it is saved or left.
+        if (editing && state is LyricsState.Ready) {
+            LyricsEditorScreen(vm, (state as LyricsState.Ready).lyrics) { editing = false }
         }
     }
 }
@@ -284,9 +311,15 @@ private class Cascade {
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LyricsList(vm: MainViewModel, lyrics: Lyrics, offsetMs: Long, accent: Color, big: Boolean = false, onSeek: (Long) -> Unit) {
+private fun LyricsList(
+    vm: MainViewModel, lyrics: Lyrics, offsetMs: Long, accent: Color, big: Boolean = false,
+    translation: List<String>? = null, romanized: List<String>? = null, romanizeAsMain: Boolean = false,
+    onSeek: (Long) -> Unit,
+) {
     val list = rememberLazyListState()
     val position = rememberLivePosition(vm)
+    // Size, spacing and alignment of the lines: Settings > Lyrics > Lyrics page.
+    val lyricsLook = vm.settings.collectAsStateWithLifecycle().value.look
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -325,8 +358,9 @@ private fun LyricsList(vm: MainViewModel, lyrics: Lyrics, offsetMs: Long, accent
         else if (browsing) { kotlinx.coroutines.delay(3000); browsing = false }
     }
 
-    LaunchedEffect(current, browsing, selecting, viewport) {
-        if (current < 0 || browsing || selecting || viewport == 0) return@LaunchedEffect
+    LaunchedEffect(current, browsing, selecting, viewport, lyricsLook.lyricsAutoScroll, lyricsLook.lyricsAnimations) {
+        // Auto-scroll off: the list stays where the reader left it.
+        if (!lyricsLook.lyricsAutoScroll || current < 0 || browsing || selecting || viewport == 0) return@LaunchedEffect
         val target = current + header
         val info = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == target }
         if (info == null) {
@@ -335,6 +369,11 @@ private fun LyricsList(vm: MainViewModel, lyrics: Lyrics, offsetMs: Long, accent
         }
         val d = (info.offset - viewport / 3).toFloat()
         if (abs(d) < 1f) return@LaunchedEffect
+        // Animations off: jump to the new line, no staggered wave.
+        if (!lyricsLook.lyricsAnimations) {
+            list.scrollBy(d)
+            return@LaunchedEffect
+        }
         // A new line while the last wave is still moving: start from where things are on screen
         // now, not from where they were meant to end, or the lines snap.
         val leftover = cascade.offsetFor(target)
@@ -379,26 +418,45 @@ private fun LyricsList(vm: MainViewModel, lyrics: Lyrics, offsetMs: Long, accent
         }
         itemsIndexed(lyrics.lines, key = { i, _ -> i }, contentType = { _, l -> if (l.text.isBlank()) "break" else "line" }) { i, line ->
             if (!lyrics.synced) {
-                Text(line.text.ifEmpty { " " }, Modifier.fillMaxWidth(), style = T.body.copy(fontSize = 22.sp, lineHeight = 31.sp, fontWeight = FontWeight.SemiBold), color = Fg)
+                val align = if (lyricsLook.lyricsAlign == com.skarif.kairos.data.LyricsAlign.CENTER) TextAlign.Center else TextAlign.Start
+                Column(Modifier.fillMaxWidth()) {
+                    Text(
+                        line.text.ifEmpty { " " }, Modifier.fillMaxWidth(),
+                        style = T.body.copy(
+                            fontSize = 22.sp * lyricsLook.lyricsScale, lineHeight = 31.sp * lyricsLook.lyricsScale * lyricsLook.lyricsSpacing,
+                            fontWeight = FontWeight.SemiBold, textAlign = align,
+                        ),
+                        color = Fg,
+                    )
+                    SecondaryLines(line.text, translation?.getOrNull(i), romanized?.getOrNull(i), align, lyricsLook.lyricsScale)
+                }
                 return@itemsIndexed
             }
             val start = line.timeMs + offsetMs
             val end = lyrics.lines.getOrNull(i + 1)?.timeMs?.plus(offsetMs) ?: (start + 4000)
             val isCur = i == current
+            // A second singer sits on the right; backing vocals ("(oh oh)") are smaller and softer.
+            val right = lyrics.duet && line.voice == 2
+            val bg = line.isBackground()
             val distance = abs(i - current)
+            // Animations off: brightness, blur and size change at once instead of easing.
+            val easeLine: androidx.compose.animation.core.AnimationSpec<Float> =
+                if (lyricsLook.lyricsAnimations) com.skarif.kairos.ui.motion.Motion.ios<Float>(0.5f, 1f) else androidx.compose.animation.core.snap()
+            val easeScale: androidx.compose.animation.core.AnimationSpec<Float> =
+                if (lyricsLook.lyricsAnimations) com.skarif.kairos.ui.motion.Motion.ios<Float>(0.55f, 0.8f) else androidx.compose.animation.core.snap()
             // Brightness and blur by distance from the current line; everything sharp while browsing.
             val alpha by animateFloatAsState(
                 when { i in picked -> 1f; browsing || selecting -> 0.8f; isCur -> 1f; i < current -> 0.3f; else -> (0.55f - 0.06f * (distance - 1)).coerceAtLeast(0.25f) },
-                com.skarif.kairos.ui.motion.Motion.ios(0.5f, 1f), label = "lineAlpha",
+                easeLine, label = "lineAlpha",
             )
             // Blur in dp, kept as State and read only while drawing: changing it never recomposes.
             val blur = animateFloatAsState(
-                if (browsing || selecting || isCur) 0f else distance.coerceAtMost(4) * 1.1f,
-                com.skarif.kairos.ui.motion.Motion.ios(0.5f, 1f), label = "lineBlur",
+                if (!lyricsLook.lyricsBlur || browsing || selecting || isCur) 0f else distance.coerceAtMost(4) * 1.1f,
+                easeLine, label = "lineBlur",
             )
             // Lyrics-first mode makes the line being sung clearly the biggest; the rest step back.
             val scale by animateFloatAsState(
-                when { isCur -> 1f; big -> 0.7f; else -> 0.94f }, com.skarif.kairos.ui.motion.Motion.ios(0.55f, 0.8f), label = "lineScale",
+                when { isCur -> 1f; big -> 0.7f; else -> 0.94f }, easeScale, label = "lineScale",
             )
             val itemIndex = i + header
             val lineMod = Modifier
@@ -406,8 +464,8 @@ private fun LyricsList(vm: MainViewModel, lyrics: Lyrics, offsetMs: Long, accent
                 .graphicsLayer {
                     translationY = cascade.offsetFor(itemIndex)
                     scaleX = scale; scaleY = scale
-                    transformOrigin = TransformOrigin(0f, 0.5f)
-                    this.alpha = alpha
+                    transformOrigin = TransformOrigin(if (right) 1f else if (lyricsLook.lyricsAlign == com.skarif.kairos.data.LyricsAlign.CENTER) 0.5f else 0f, 0.5f)
+                    this.alpha = alpha * (if (bg) 0.75f else 1f)
                     val r = blur.value.dp.toPx()
                     renderEffect = if (r > 0.5f && android.os.Build.VERSION.SDK_INT >= 31) {
                         androidx.compose.ui.graphics.BlurEffect(r, r, androidx.compose.ui.graphics.TileMode.Decal)
@@ -425,7 +483,7 @@ private fun LyricsList(vm: MainViewModel, lyrics: Lyrics, offsetMs: Long, accent
                         toggle(i)
                     }),
                 )
-                .padding(vertical = 6.dp)
+                .padding(vertical = 6.dp * lyricsLook.lyricsSpacing)
                 .then(if (isCur) Modifier.semantics { heading() } else Modifier)
 
             if (line.text.isBlank()) {
@@ -436,25 +494,39 @@ private fun LyricsList(vm: MainViewModel, lyrics: Lyrics, offsetMs: Long, accent
                 return@itemsIndexed
             }
             var layout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
-            Text(
-                line.text,
-                lineMod
-                    .graphicsLayer { if (isCur) compositingStrategy = CompositingStrategy.Offscreen }
-                    .then(if (isCur) Modifier.karaoke(position, start, end) { layout } else Modifier),
-                // One weight for every line: switching weight re-wraps the text and makes it jump.
-                // The sung words light up, in dark themes only: a small soft white glow, like Apple
-                // Music. Small on purpose: each line is clipped to its own box (for the tap ripple and
-                // the karaoke sweep), and a wide glow got cut into a hard-edged band. In light themes
-                // dark words on a light page are already crisp, and a coloured glow only smudged them.
-                // A shadow changes drawing, not layout, so the line doesn't re-wrap when it lights up.
-                style = T.h1.copy(
-                    fontSize = if (big) 46.sp else 34.sp, lineHeight = if (big) 52.sp else 40.sp,
-                    fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.6).sp,
-                    shadow = if (isCur && P.colors.dark) androidx.compose.ui.graphics.Shadow(Color.White.copy(alpha = 0.45f), blurRadius = 10f) else null,
-                ),
-                color = Fg,
-                onTextLayout = { layout = it },
-            )
+            // Romanization as the main text: the fill sweeps evenly (the word times belong to
+            // the original words, not the Latin ones), so the line is drawn without word times.
+            val mainText = if (romanizeAsMain) romanized?.getOrNull(i) ?: line.text else line.text
+            val fillLine = if (mainText != line.text) com.skarif.kairos.lyrics.LyricLine(line.timeMs, mainText, line.voice, null, null, -1) else line
+            val align = when {
+                right -> TextAlign.End
+                lyricsLook.lyricsAlign == com.skarif.kairos.data.LyricsAlign.CENTER -> TextAlign.Center
+                else -> TextAlign.Start
+            }
+            Column(lineMod) {
+                Text(
+                    mainText,
+                    Modifier.fillMaxWidth()
+                        .graphicsLayer { if (isCur) compositingStrategy = CompositingStrategy.Offscreen }
+                        .then(if (isCur) Modifier.karaoke(position, start, end, fillLine, offsetMs) { layout } else Modifier),
+                    // One weight for every line: switching weight re-wraps the text and makes it jump.
+                    // The sung words light up, in dark themes only: a small soft white glow, like Apple
+                    // Music. Small on purpose: each line is clipped to its own box (for the tap ripple and
+                    // the karaoke sweep), and a wide glow got cut into a hard-edged band. In light themes
+                    // dark words on a light page are already crisp, and a coloured glow only smudged them.
+                    // A shadow changes drawing, not layout, so the line doesn't re-wrap when it lights up.
+                    style = T.h1.copy(
+                        fontSize = (if (big) 46.sp else 34.sp) * (if (bg) 0.72f else 1f) * lyricsLook.lyricsScale,
+                        lineHeight = (if (big) 52.sp else 40.sp) * (if (bg) 0.72f else 1f) * lyricsLook.lyricsScale,
+                        fontWeight = if (bg) FontWeight.Bold else FontWeight.ExtraBold, letterSpacing = (-0.6).sp,
+                        textAlign = align,
+                        shadow = if (isCur && P.colors.dark) androidx.compose.ui.graphics.Shadow(Color.White.copy(alpha = 0.45f), blurRadius = 10f) else null,
+                    ),
+                    color = Fg,
+                    onTextLayout = { layout = it },
+                )
+                SecondaryLines(mainText, translation?.getOrNull(i), if (romanizeAsMain) null else romanized?.getOrNull(i), align, lyricsLook.lyricsScale)
+            }
         }
     }
     // The share bar while lines are selected.
@@ -520,34 +592,61 @@ private fun BreathingDots(position: State<Long>, startMs: Long, endMs: Long, mod
 /**
  * Sung part stays white, the rest is dimmed. Position is read in the draw phase, so the sweep
  * redraws every tick without recomposing the list.
+ *
+ * With word times ([WordFill]) the edge follows the singer word by word and is done when the last
+ * word ends, even if the next line is a long way off. Without them it sweeps evenly across the
+ * line's whole time, as it always did.
  */
 private fun Modifier.karaoke(
-    position: State<Long>, startMs: Long, endMs: Long, layout: () -> androidx.compose.ui.text.TextLayoutResult?,
+    position: State<Long>, startMs: Long, endMs: Long,
+    line: com.skarif.kairos.lyrics.LyricLine, offsetMs: Long,
+    layout: () -> androidx.compose.ui.text.TextLayoutResult?,
 ): Modifier = drawWithContent {
     drawContent()
     val l = layout() ?: return@drawWithContent
-    // Fill the wrapped lines one after another, start to finish, like reading.
-    val span = (endMs - startMs).coerceAtLeast(1).toFloat()
-    val p = ((position.value - startMs) / span).coerceIn(0f, 1f)
-    val widths = FloatArray(l.lineCount) { l.getLineRight(it) - l.getLineLeft(it) }
-    var fill = widths.sum() * p
     val feather = 36.dp.toPx()
-    for (i in 0 until l.lineCount) {
-        val left = l.getLineLeft(i)
-        val right = l.getLineRight(i)
-        val top = l.getLineTop(i)
-        val h = l.getLineBottom(i) - top
-        val covered = fill.coerceIn(0f, widths[i])
-        fill -= widths[i]
-        if (covered >= widths[i]) continue
-        val x = left + covered
-        if (covered > 0f) {
+    fun dim(x: Float, top: Float, h: Float, feathered: Boolean) {
+        if (feathered) {
             drawRect(
                 Brush.horizontalGradient(0f to Color.Transparent, 1f to Color.Black, startX = x - feather, endX = x),
                 topLeft = Offset(x - feather, top), size = Size(feather, h), blendMode = BlendMode.DstOut, alpha = 0.6f,
             )
         }
         drawRect(Color.Black, topLeft = Offset(x, top), size = Size(size.width - x, h), blendMode = BlendMode.DstOut, alpha = 0.6f)
+    }
+
+    val sung = WordFill.charAt(line, position.value - offsetMs, endMs - offsetMs)
+    if (sung != null) {
+        val len = line.text.length
+        if (len == 0 || sung >= len) return@drawWithContent // all of it has been sung
+        val whole = sung.toInt().coerceIn(0, len - 1)
+        val row = l.getLineForOffset(whole)
+        val x0 = l.getHorizontalPosition(whole, true)
+        val next = whole + 1
+        // Inside the word, move between this letter and the next; at a line wrap, run to the end of the row.
+        val x1 = if (l.getLineForOffset(next) == row) l.getHorizontalPosition(next, true) else l.getLineRight(row)
+        val x = x0 + (x1 - x0) * (sung - whole)
+        for (i in row until l.lineCount) {
+            val top = l.getLineTop(i)
+            val h = l.getLineBottom(i) - top
+            if (i == row) dim(x, top, h, feathered = x > l.getLineLeft(row)) else dim(l.getLineLeft(i), top, h, feathered = false)
+        }
+        return@drawWithContent
+    }
+
+    // Fill the wrapped lines one after another, start to finish, like reading.
+    val span = (endMs - startMs).coerceAtLeast(1).toFloat()
+    val p = ((position.value - startMs) / span).coerceIn(0f, 1f)
+    val widths = FloatArray(l.lineCount) { l.getLineRight(it) - l.getLineLeft(it) }
+    var fill = widths.sum() * p
+    for (i in 0 until l.lineCount) {
+        val left = l.getLineLeft(i)
+        val top = l.getLineTop(i)
+        val h = l.getLineBottom(i) - top
+        val covered = fill.coerceIn(0f, widths[i])
+        fill -= widths[i]
+        if (covered >= widths[i]) continue
+        dim(left + covered, top, h, feathered = covered > 0f)
     }
 }
 
@@ -569,6 +668,28 @@ private fun FocusToggle(on: Boolean, onClick: () -> Unit) {
     ) {
         Text("Aa", style = T.title.copy(fontWeight = FontWeight.ExtraBold, fontSize = 17.sp), color = fg)
         Text(if (on) "Focus on" else "Focus", style = T.small.copy(fontWeight = FontWeight.Bold), color = fg)
+    }
+}
+
+/**
+ * The lines under a lyric line: its translation, then its romanization, when they exist and
+ * differ from the line itself. Smaller and dimmer, never part of the karaoke fill.
+ */
+@Composable
+private fun SecondaryLines(mainText: String, translation: String?, romanized: String?, align: androidx.compose.ui.text.style.TextAlign, scale: Float) {
+    translation?.takeIf { it.isNotBlank() && it != mainText }?.let {
+        Text(
+            it, Modifier.fillMaxWidth().padding(top = 4.dp),
+            style = T.body.copy(fontSize = 20.sp * scale, lineHeight = 26.sp * scale, fontWeight = FontWeight.SemiBold, textAlign = align),
+            color = Dim,
+        )
+    }
+    romanized?.takeIf { it.isNotBlank() && it != mainText && it != translation }?.let {
+        Text(
+            it, Modifier.fillMaxWidth().padding(top = 2.dp),
+            style = T.body.copy(fontSize = 20.sp * scale, lineHeight = 26.sp * scale, fontWeight = FontWeight.SemiBold, textAlign = align),
+            color = Dim,
+        )
     }
 }
 

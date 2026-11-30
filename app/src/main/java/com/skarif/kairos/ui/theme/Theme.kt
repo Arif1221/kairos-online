@@ -35,6 +35,8 @@ import com.skarif.kairos.R
 import com.skarif.kairos.data.AlbumColors
 import com.skarif.kairos.data.AppFont
 import com.skarif.kairos.data.ArtworkRepository
+import com.skarif.kairos.data.ColorStyles
+import com.skarif.kairos.data.CUSTOM_FONT_FILE
 import com.skarif.kairos.data.Settings
 import com.skarif.kairos.data.ThemeMode
 
@@ -95,7 +97,27 @@ private val manrope by lazy { variable(R.font.manrope) }
 private val rubik by lazy { variable(R.font.rubik) }
 private val jakarta by lazy { variable(R.font.plus_jakarta) }
 
+/**
+ * The font file the user picked (Settings > Text and effects). A static font has one weight, so it is
+ * registered as Normal and Compose draws bold text with a synthetic bold. Gone or unreadable: Urbanist.
+ */
+object CustomFont {
+    private var loadedVersion = -1
+    private var family: FontFamily? = null
+
+    fun familyFor(context: android.content.Context, version: Int): FontFamily {
+        if (version != loadedVersion) {
+            loadedVersion = version
+            val file = java.io.File(context.filesDir, CUSTOM_FONT_FILE)
+            family = if (file.exists()) runCatching { FontFamily(Font(file, FontWeight.Normal)) }.getOrNull() else null
+        }
+        return family ?: Urbanist
+    }
+}
+
 fun fontFamilyFor(font: AppFont): FontFamily = when (font) {
+    AppFont.CUSTOM -> Urbanist // PlayerTheme asks CustomFont first; this is only the fallback
+
     AppFont.URBANIST -> Urbanist
     AppFont.INTER -> inter
     AppFont.OUTFIT -> outfit
@@ -171,11 +193,21 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
     // Before any child composes, so the first frame already uses the chosen font.
-    fontFamilyFor(settings.look.font).let { if (T.family !== it) T.family = it }
+    val look = settings.look
+    val context = androidx.compose.ui.platform.LocalContext.current
+    (if (look.font == AppFont.CUSTOM) CustomFont.familyFor(context, look.fontVersion) else fontFamilyFor(look.font))
+        .let { if (T.family !== it) T.family = it }
     val useArt = settings.colorFromArt && album != null
+    val useSystem = look.systemColor && android.os.Build.VERSION.SDK_INT >= 31
     // Album colours are tuned per theme so the accent never disappears into the background.
-    val tuned = remember(useArt, album, settings.fixedColor, dark) {
-        ArtworkRepository.tuneAccent(if (useArt) album.accent else settings.fixedColor, dark)
+    val tuned = remember(useArt, album, settings.fixedColor, dark, useSystem, look.colorStyle) {
+        val picked = when {
+            useSystem -> context.getColor(if (dark) android.R.color.system_accent1_200 else android.R.color.system_accent1_600)
+            useArt -> album!!.accent
+            else -> settings.fixedColor
+        }
+        // The style is applied last, so Mono really is grey even if the tuning above would have kept some colour.
+        ColorStyles.apply(ArtworkRepository.tuneAccent(picked, dark), look.colorStyle, dark)
     }
     val accent by animateColorAsState(Color(tuned), tween(700), label = "accent")
     val onAccent by animateColorAsState(Color(ArtworkRepository.onColorFor(tuned)), tween(700), label = "onAccent")
@@ -215,8 +247,14 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
     } else {
         lightColorScheme(primary = accent, onPrimary = onAccent, background = c.bg, surface = c.card, onBackground = c.text, onSurface = c.text)
     }
+    // Interface size: the whole UI (spacing and text together) scales, like Android's Display size.
+    val base = androidx.compose.ui.platform.LocalDensity.current
+    val k = look.uiScale.coerceIn(com.skarif.kairos.data.Look.MIN_UI_SCALE, com.skarif.kairos.data.Look.MAX_UI_SCALE)
+    val density = if (k == 1f) base else androidx.compose.ui.unit.Density(base.density * k, base.fontScale)
     MaterialTheme(colorScheme = scheme) {
         CompositionLocalProvider(
+            androidx.compose.ui.platform.LocalDensity provides density,
+            LocalCoverShape provides look.coverShape,
             LocalPlayerColors provides c,
             LocalContentColor provides c.text,
             LocalTextStyle provides T.body,

@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -112,13 +113,16 @@ class MainActivity : ComponentActivity() {
         setContent {
             var start by remember { mutableStateOf<String?>(null) }
             LaunchedEffect(Unit) {
-                val onboarded = withContext(Dispatchers.IO) {
-                    (application as PlayerApp).container.settings.load().onboarded
+                val saved = withContext(Dispatchers.IO) {
+                    (application as PlayerApp).container.settings.load()
                 }
+                val onboarded = saved.onboarded
+                // Settings > Appearance > Navigation: the page Kairos opens on.
+                val home = saved.look.startTab.route
                 start = when {
-                    onboarded && hasAudioPermission(this@MainActivity) -> "home"
+                    onboarded && hasAudioPermission(this@MainActivity) -> home
                     // Online build: streaming needs no permission, so someone who skipped the library starts on Explore.
-                    onboarded && com.skarif.kairos.online.Flavor.online != null -> "home"
+                    onboarded && com.skarif.kairos.online.Flavor.online != null -> home
                     else -> "onboarding"
                 }
             }
@@ -149,6 +153,24 @@ private enum class Tool { SLEEP, EQ, SORT }
 @Composable
 private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
+    // Settings > About > Privacy: hide the app in the recents view and block screenshots.
+    val hostWindow = run {
+        var ctx = androidx.compose.ui.platform.LocalContext.current
+        while (ctx is android.content.ContextWrapper && ctx !is android.app.Activity) ctx = ctx.baseContext
+        (ctx as? android.app.Activity)?.window
+    }
+    androidx.compose.runtime.SideEffect {
+        if (settings.look.blockScreenshots) hostWindow?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        else hostWindow?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+    }
+    // Settings > Audio > Keep screen on > "While playing": awake while music plays and the app is open.
+    // (The lyrics page sets its own flag on its view, so the two never undo each other.)
+    val playingNow by vm.isPlaying.collectAsStateWithLifecycle()
+    androidx.compose.runtime.SideEffect {
+        com.skarif.kairos.ui.components.Haptics.enabled = settings.look.haptics
+        if (settings.keepScreenOn == com.skarif.kairos.data.KeepScreenOn.ALWAYS && playingNow) hostWindow?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else hostWindow?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
     val albumNow by vm.albumColors.collectAsStateWithLifecycle()
     // A new song's colours recolour the whole app, which is a big redraw. Applying them the moment
     // you tap a song landed on the player's first opening frames; a short delay lets it open first.
@@ -276,6 +298,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
         val backdrop = com.skarif.kairos.ui.components.rememberBackdrop(
             backArt, settings.blurBackground, backPlaying, settings.backgroundGlow,
             settings.look.background, bgFile, settings.look.bgImageVersion,
+            reactive = settings.look.reactiveGlow,
         )
         // The app, recorded once so floating bars (dock, mini player) can blur what is under them.
         // Only while something floats over it, and only where real blur exists (Android 12+).
@@ -296,6 +319,10 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
             }
         CompositionLocalProvider(
             LocalPlayer provides player, com.skarif.kairos.ui.components.LocalBackdrop provides backdrop,
+            // Settings > Player > Haptics: off silences every Compose haptic call in the app at once.
+            androidx.compose.ui.platform.LocalHapticFeedback provides
+                (if (settings.look.haptics) androidx.compose.ui.platform.LocalHapticFeedback.current else com.skarif.kairos.ui.components.NoHaptics),
+            com.skarif.kairos.ui.components.LocalSeekStyling provides com.skarif.kairos.ui.components.SeekStyling(settings.look.edgeStyle, settings.look.outlineStyle),
             com.skarif.kairos.ui.components.LocalAppLayer provides (if (appBlur) appLayer else null),
             // Mini player: 12 dp above the nav bar, 76 dp tall, plus a little air above it.
             com.skarif.kairos.ui.screens.LocalBottomClearance provides (if (song != null) 108.dp else 0.dp),
@@ -377,7 +404,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                     com.skarif.kairos.ui.screens.ShelfScreen(vm, Uri.decode(e.arguments?.getString("key") ?: ""), onBack = { nav.back() }, onOpenNowPlaying = openPlayer)
                 }
                 screen("online/spotify") {
-                    com.skarif.kairos.ui.screens.SpotifyImportScreen(vm, onBack = { nav.back() }, onOpenPlaylist = { id -> openCollection("playlist:$id") })
+                    com.skarif.kairos.ui.screens.PlaylistImportScreen(vm, onBack = { nav.back() }, onOpenPlaylist = { id -> openCollection("playlist:$id") })
                 }
                 screen("online/liked/{kind}") { e ->
                     com.skarif.kairos.ui.screens.LikedOnlineScreen(vm, artists = e.arguments?.getString("kind") == "artists", onBack = { nav.back() })
@@ -472,7 +499,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     if (song != null) Spacer(Modifier.height(74.dp)) // room for the mini player
-                    Dock(route = route, onTab = { if (it == route) vm.reselectTab(it) else nav.tab(it) }, onNow = openPlayer, frostOn = { player.progress.value < 0.01f })
+                    Dock(route = route, tabs = settings.look.dockTabs, onTab = { if (it == route) vm.reselectTab(it) else nav.tab(it) }, onNow = openPlayer, frostOn = { player.progress.value < 0.01f })
                 }
             }
 
@@ -577,16 +604,16 @@ private fun navReady(): Boolean {
 private fun NavHostController.push(route: String) { if (navReady()) navigate(route) }
 private fun NavHostController.back() { if (navReady()) popBackStack() }
 
-/** Tab-style navigation: one copy of each tab, Home at the bottom of the stack. */
+/** Tab-style navigation: one copy of each tab, the start page (Home unless the user chose another) at the bottom of the stack. */
 private fun NavHostController.tab(route: String) = navigate(route) {
-    popUpTo("home") { saveState = true }
+    popUpTo(graph.findStartDestination().id) { saveState = true }
     launchSingleTop = true
     restoreState = true
 }
 
 /** Design reference: the frosted circle dock with the coloured centre button. */
 @Composable
-private fun Dock(route: String?, onTab: (String) -> Unit, onNow: () -> Unit, modifier: Modifier = Modifier, frostOn: () -> Boolean = { true }) {
+private fun Dock(route: String?, tabs: List<com.skarif.kairos.data.AppTab>, onTab: (String) -> Unit, onNow: () -> Unit, modifier: Modifier = Modifier, frostOn: () -> Boolean = { true }) {
     val c = P.colors
     val idle = if (c.dark) Color(0x1FFFFFFF) else Color(0xB3FFFFFF)
     val dockBase = if (c.dark) Color(0xFF3C3C3A) else Color(0xFFC4C7BE)
@@ -604,10 +631,11 @@ private fun Dock(route: String?, onTab: (String) -> Unit, onNow: () -> Unit, mod
                 content = if (on || !c.dark) Color(0xFF151515) else c.text,
             )
         }
+        // Home is always shown; the others can be turned off in Settings > Appearance > Navigation.
         tab("home", Ic.Home, "Home")
-        tab("library", Ic.Library, "Library")
+        if (com.skarif.kairos.data.AppTab.LIBRARY in tabs) tab("library", Ic.Library, "Library")
         CircleButton(Ic.Play, "Now playing", onNow, size = 60.dp, container = c.accent, content = c.onAccent, iconSize = 22.dp)
-        tab("stats", Ic.Stats, "Statistics")
-        tab("search", Ic.Search, "Search")
+        if (com.skarif.kairos.data.AppTab.STATS in tabs) tab("stats", Ic.Stats, "Statistics")
+        if (com.skarif.kairos.data.AppTab.SEARCH in tabs) tab("search", Ic.Search, "Search")
     }
 }

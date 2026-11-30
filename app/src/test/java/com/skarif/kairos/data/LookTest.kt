@@ -8,10 +8,29 @@ import org.junit.Test
 class LookTest {
     @Test fun roundTripKeepsEveryField() {
         val look = Look(
-            KnobStyle.CRYSTAL, ControlStyle.OUTLINE, 70, 2.5f, edgeLighting = false, frostedGlass = false,
+            knob = KnobStyle.CRYSTAL, controls = ControlStyle.OUTLINE, seekHeightDp = 70, edgeDp = 2.5f, edgeLighting = false, frostedGlass = false,
             font = AppFont.JAKARTA, background = BackgroundMode.IMAGE, bgImageVersion = 3, visualizer = VisualizerStyle.MIRROR, layout = PlayerLayout.CARD,
+            colorStyle = ColorStyle.EXPRESSIVE, startTab = AppTab.LIBRARY, hiddenTabs = setOf(AppTab.STATS, AppTab.SEARCH),
+            miniLike = false, miniNext = false, miniProgress = false,
+            lyricsScale = 1.2f, lyricsSpacing = 1.25f, lyricsAlign = LyricsAlign.CENTER, blockScreenshots = true,
+            lyricsBlur = false, lyricsAnimations = false, lyricsAutoScroll = false, haptics = false, libraryColumns = 3,
         )
         assertEquals(look, Look.fromJson(look.toJson()))
+    }
+
+    @Test fun theNewSwitchesStartOnAndAnOlderValueKeepsThem() {
+        val d = Look()
+        assertTrue(d.lyricsBlur && d.lyricsAnimations && d.lyricsAutoScroll && d.haptics)
+        assertEquals(Look.DEFAULT_LIBRARY_COLUMNS, d.libraryColumns)
+        val before = Look(knob = KnobStyle.PILL).toJson().let {
+            org.json.JSONObject(it).apply { listOf("lyricsBlur", "lyricsAnimations", "lyricsAutoScroll", "haptics", "libraryColumns").forEach(::remove) }.toString()
+        }
+        assertEquals(Look(knob = KnobStyle.PILL), Look.fromJson(before))
+    }
+
+    @Test fun libraryColumnsAreKeptInRange() {
+        assertEquals(Look.MAX_LIBRARY_COLUMNS, Look.fromJson("""{"libraryColumns":40}""").libraryColumns)
+        assertEquals(Look.MIN_LIBRARY_COLUMNS, Look.fromJson("""{"libraryColumns":-3}""").libraryColumns)
     }
 
     @Test fun missingDamagedOrEmptyTextGivesTheDefaultLook() {
@@ -75,5 +94,42 @@ class LookTest {
         assertEquals(SeekSync.ALBUM, Look.fromJson("""{"v":1,"knob":"RING"}""").seekSync)
         assertEquals(SeekSync.BLEND, Look.fromJson(Look(seekSync = SeekSync.BLEND).toJson()).seekSync)
         assertEquals(SeekSync.ALBUM, Look.fromJson("""{"seekSync":"???"}""").seekSync)
+    }
+
+    @Test fun navigationLyricsMiniPlayerAndPrivacyDefaultToTheOldLook() {
+        val l = Look.fromJson("""{"v":1,"knob":"RING"}""")
+        assertEquals(AppTab.HOME, l.startTab)
+        assertTrue(l.hiddenTabs.isEmpty())
+        assertEquals(listOf(AppTab.HOME, AppTab.LIBRARY, AppTab.STATS, AppTab.SEARCH), l.dockTabs)
+        assertTrue(l.miniLike && l.miniNext && l.miniProgress)
+        assertEquals(1f, l.lyricsScale, 0f)
+        assertEquals(1f, l.lyricsSpacing, 0f)
+        assertEquals(LyricsAlign.LEFT, l.lyricsAlign)
+        assertFalse(l.blockScreenshots)
+    }
+
+    @Test fun homeCanNeverBeHiddenAndUnknownTabsAreDropped() {
+        val l = Look.fromJson("""{"hiddenTabs":"HOME,LIBRARY,NOPE, STATS"}""")
+        assertEquals(setOf(AppTab.LIBRARY, AppTab.STATS), l.hiddenTabs)
+        assertEquals(listOf(AppTab.HOME, AppTab.SEARCH), l.dockTabs)
+    }
+
+    @Test fun theStartPageFallsBackToHomeWhenItsButtonIsHidden() {
+        val l = Look.fromJson("""{"startTab":"STATS","hiddenTabs":"STATS"}""")
+        assertEquals(AppTab.HOME, l.startTab)
+        assertEquals(AppTab.STATS, Look.fromJson("""{"startTab":"STATS"}""").startTab)
+        assertEquals(AppTab.HOME, Look.fromJson("""{"startTab":"???"}""").startTab)
+    }
+
+    @Test fun lyricsNumbersAreKeptInRange() {
+        val l = Look.fromJson("""{"lyricsScale":9,"lyricsSpacing":-3,"lyricsAlign":"DIAGONAL"}""")
+        assertEquals(Look.MAX_LYRICS_SCALE, l.lyricsScale, 0f)
+        assertEquals(Look.MIN_LYRICS_SPACING, l.lyricsSpacing, 0f)
+        assertEquals(LyricsAlign.LEFT, l.lyricsAlign)
+    }
+
+    @Test fun appTabsFindTheirRoutes() {
+        assertEquals(AppTab.SEARCH, AppTab.ofRoute("search"))
+        assertEquals(null, AppTab.ofRoute("settings"))
     }
 }

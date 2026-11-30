@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Only used by "Fetch lyrics online" (off by default) to reach lrclib.net. -->
+    <!-- Only used by "Fetch lyrics online" (off by default) to reach the lyrics services you turn on (LRCLIB unless you add more). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Only to tell Wi-Fi from mobile data for "Fetch on Wi-Fi only"; nothing else is read. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Android 13+: audio only. Older versions: the general storage permission. -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission

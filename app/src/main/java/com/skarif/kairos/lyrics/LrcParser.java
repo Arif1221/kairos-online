@@ -9,7 +9,8 @@ import java.util.regex.Pattern;
  * Parses LRC text, the format used by .lrc files and by most embedded synced lyrics.
  *
  * Handles: several timestamps on one line ([00:12.00][01:30.50]text), 1-3 digit fractions,
- * the [offset:+/-ms] tag, enhanced word timestamps (<00:12.30>), and metadata tags like [ar:...].
+ * the [offset:+/-ms] tag, enhanced word timestamps (<00:12.30>, kept as word timing, see WordTags),
+ * singer tags ("v1:"), and metadata tags like [ar:...].
  * Text with no timestamps at all is returned as plain lyrics.
  */
 public final class LrcParser {
@@ -21,7 +22,6 @@ public final class LrcParser {
     }
 
     private static final Pattern TIME = Pattern.compile("\\[(\\d{1,3}):(\\d{1,2})(?:[.:](\\d{1,3}))?]");
-    private static final Pattern WORD_TIME = Pattern.compile("<\\d{1,3}:\\d{1,2}(?:[.:]\\d{1,3})?>");
     private static final Pattern META = Pattern.compile("^\\[([a-zA-Z#]+):(.*)]$");
     private static final Pattern OFFSET = Pattern.compile("^\\[offset:\\s*([+-]?\\d+)\\s*]$", Pattern.CASE_INSENSITIVE);
 
@@ -54,8 +54,9 @@ public final class LrcParser {
                 end = m.end();
             }
             if (!stamps.isEmpty()) {
-                String lyric = VOICE.matcher(WORD_TIME.matcher(row.substring(end)).replaceAll("").trim()).replaceFirst("");
-                for (long t : stamps) timed.add(new LyricLine(t, lyric));
+                // Word times and the singer tag are read here, not thrown away; the text is what it always was.
+                WordTags.Parsed p = WordTags.parse(row.substring(end));
+                for (long t : stamps) timed.add(p.toLine(t, t - stamps.get(0)));
             } else if (!META.matcher(row).matches()) {
                 plain.add(new LyricLine(-1, VOICE.matcher(row).replaceFirst("")));
             }
@@ -63,7 +64,7 @@ public final class LrcParser {
 
         if (!timed.isEmpty()) {
             List<LyricLine> shifted = new ArrayList<>(timed.size());
-            for (LyricLine l : timed) shifted.add(new LyricLine(Math.max(0, l.timeMs - offset), l.text));
+            for (LyricLine l : timed) shifted.add(l.moved(Math.max(0, l.timeMs - offset), -offset));
             shifted.sort((a, b) -> Long.compare(a.timeMs, b.timeMs));
             return new Lyrics(true, shifted, source);
         }

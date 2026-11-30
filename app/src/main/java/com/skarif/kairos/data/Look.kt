@@ -1,9 +1,10 @@
 package com.skarif.kairos.data
 
 import org.json.JSONObject
+import kotlin.math.abs
 
 /** The shape of the seek bar's moving knob. [GLOW] is the original look. */
-enum class KnobStyle(val label: String) { GLOW("Glow"), RING("Ring"), DOT("Dot"), CRYSTAL("Crystal"), PILL("Pill") }
+enum class KnobStyle(val label: String) { GLOW("Glow"), RING("Ring"), DOT("Dot"), CRYSTAL("Crystal"), PILL("Pill"), STAR("Star"), HEART("Heart"), ORBIT("Orbit"), MOON("Moon"), FLOWER("Flower"), NOTE("Note") }
 
 /**
  * How closely the painted seekbar follows the album's colour. [OFF]: each theme keeps its own palette (a hint of the
@@ -11,6 +12,12 @@ enum class KnobStyle(val label: String) { GLOW("Glow"), RING("Ring"), DOT("Dot")
  * glow, played line and knob all take the album's colour, and it fades along with the cover. Shades and shapes are kept.
  */
 enum class SeekSync(val label: String) { OFF("Theme colours"), BLEND("Blend"), ALBUM("Album colour") }
+
+/** The line along the played part of the seek bar. */
+enum class EdgeStyle(val label: String) { GLOW("Glow"), SOLID("Solid"), NEON("Neon"), DASHED("Dashed"), NONE("None") }
+
+/** The outline around the seek bar pill. */
+enum class OutlineStyle(val label: String) { GLOW("Glow"), THIN("Thin"), BOLD("Bold"), NONE("None") }
 
 /** How the previous / play / next buttons under the seek bar look. [ROUNDED] is the original look. */
 enum class ControlStyle(val label: String) { ROUNDED("Rounded"), CIRCLE("Circle"), OUTLINE("Outline"), GLYPH("Glyph"), MINIMAL("Minimal") }
@@ -28,14 +35,47 @@ enum class PlayerLayout(val label: String) { CLASSIC("Classic"), CARD("Card") }
 const val BACKGROUND_IMAGE_FILE = "background.jpg"
 
 /** The app's typeface. [URBANIST] is the original. Every font is bundled (Latin subset); other scripts use the phone's own font. */
-enum class AppFont(val label: String) { URBANIST("Urbanist"), INTER("Inter"), OUTFIT("Outfit"), MANROPE("Manrope"), RUBIK("Rubik"), JAKARTA("Plus Jakarta") }
+enum class AppFont(val label: String) {
+    URBANIST("Urbanist"), INTER("Inter"), OUTFIT("Outfit"), MANROPE("Manrope"), RUBIK("Rubik"), JAKARTA("Plus Jakarta"),
+    /** A .ttf or .otf the user picked; a copy is kept in the app (see [CUSTOM_FONT_FILE]). Falls back to Urbanist if it is gone. */
+    CUSTOM("Your font"),
+}
+
+const val CUSTOM_FONT_FILE = "custom_font"
+
+/** The shape of song covers in lists and sheets. The big player cover keeps its own morphing corners. */
+enum class CoverShape(val label: String) { ROUNDED("Rounded"), SQUIRCLE("Squircle"), CIRCLE("Circle"), COOKIE("Cookie") }
+
+/** The app's size: the whole interface (text and spacing together) scaled, like Android's Display size. */
+enum class UiSize(val label: String, val scale: Float) {
+    COMPACT("Compact", 0.92f), DEFAULT("Default", 1f), COMFORTABLE("Comfortable", 1.1f), LARGE("Large", 1.2f);
+    companion object { fun of(scale: Float) = entries.minByOrNull { abs(it.scale - scale) } ?: DEFAULT }
+}
 
 /**
  * What is drawn behind every page. [BLUR] is the original living, drifting cover.
  * [GRADIENT]: two or three colours of the cover as a still gradient. [ARTWORK]: the cover, still and only lightly
  * softened. [IMAGE]: a picture the user chose (kept as a copy inside the app).
  */
-enum class BackgroundMode(val label: String) { BLUR("Blur"), GRADIENT("Gradient"), ARTWORK("Artwork"), IMAGE("Image") }
+enum class BackgroundMode(val label: String) {
+    BLUR("Blur"), GRADIENT("Gradient"), ARTWORK("Artwork"), IMAGE("Image"),
+    /** No cover at all: the plain theme colour. The calmest and the lightest on battery. */
+    SOLID("Solid"),
+    /** Big soft blobs of the cover's colours drifting while music plays, with no picture behind them. */
+    AURORA("Aurora"),
+}
+
+/** The four pages the dock opens. Home is the root of the back stack, so it can never be hidden. */
+enum class AppTab(val route: String, val label: String) {
+    HOME("home", "Home"), LIBRARY("library", "Library"), STATS("stats", "Statistics"), SEARCH("search", "Search");
+
+    companion object {
+        fun ofRoute(route: String?): AppTab? = entries.firstOrNull { it.route == route }
+    }
+}
+
+/** Where the words of a lyric line sit. A duet's second voice still goes to the right. */
+enum class LyricsAlign(val label: String) { LEFT("Left"), CENTER("Centre") }
 
 /**
  * The player's look beyond what [Settings] already holds (seek style, motion, colours, background).
@@ -44,15 +84,22 @@ enum class BackgroundMode(val label: String) { BLUR("Blur"), GRADIENT("Gradient"
  */
 data class Look(
     val knob: KnobStyle = KnobStyle.GLOW,
+    /** Size of the seek bar knob, 1 = the designed size. */
+    val knobScale: Float = 1f,
     val controls: ControlStyle = ControlStyle.CIRCLE,
     /** Height of the seek bar in the full player, in dp. */
     val seekHeightDp: Int = DEFAULT_SEEK_HEIGHT,
     /** Width of the line along the played part and its glow, in dp. */
     val edgeDp: Float = DEFAULT_EDGE_DP,
+    val edgeStyle: EdgeStyle = EdgeStyle.GLOW,
+    /** Plain by default: the soft album-tinted scene already sets the bar apart from the page. */
+    val outlineStyle: OutlineStyle = OutlineStyle.NONE,
     /** The album-colour glow around the screen when a song starts and at the chorus. */
     val edgeLighting: Boolean = true,
     /** Blurred glass behind the dock and mini player (Android 12 and newer). */
     val frostedGlass: Boolean = true,
+    /** The background glow pulses softly with the bass while music plays (only in the Blur background). Off by default: it redraws the page more often. */
+    val reactiveGlow: Boolean = false,
     val font: AppFont = AppFont.URBANIST,
     val background: BackgroundMode = BackgroundMode.BLUR,
     /** Goes up each time a new background picture is saved, so the backdrop knows to load it again. */
@@ -61,21 +108,81 @@ data class Look(
     val layout: PlayerLayout = PlayerLayout.CLASSIC,
     /** How closely the seekbar's colours follow the album. */
     val seekSync: SeekSync = SeekSync.ALBUM,
+    /** How the accent is treated: as it is, stronger, paler or grey. */
+    val colorStyle: ColorStyle = ColorStyle.NATURAL,
+    /** Android 12+: take the accent from the wallpaper (Material You) instead of the cover or a swatch. */
+    val systemColor: Boolean = false,
+    /** Whole-interface scale, 0.85 to 1.25; 1 is as designed. See [UiSize]. */
+    val uiScale: Float = 1f,
+    val coverShape: CoverShape = CoverShape.ROUNDED,
+    /** Goes up each time a new font file is saved, so the app loads it again. */
+    val fontVersion: Int = 0,
+    /** The page Kairos opens on. Never one of [hiddenTabs]. */
+    val startTab: AppTab = AppTab.HOME,
+    /** Dock buttons the user turned off. The pages still work; only the button goes. Home is never in here. */
+    val hiddenTabs: Set<AppTab> = emptySet(),
+    /** Mini player: the heart, the next button and the thin progress line. Play/pause is always there. */
+    val miniLike: Boolean = true,
+    val miniNext: Boolean = true,
+    val miniProgress: Boolean = true,
+    /** Size of the lyric lines, 1 = as designed. */
+    val lyricsScale: Float = 1f,
+    /** Gap between lyric lines, 1 = as designed. */
+    val lyricsSpacing: Float = 1f,
+    val lyricsAlign: LyricsAlign = LyricsAlign.LEFT,
+    /** Hide the app in the recent-apps view and block screenshots and screen recording. */
+    val blockScreenshots: Boolean = false,
+    /** Lines further from the one being sung are blurred more. Off: every line is sharp. */
+    val lyricsBlur: Boolean = true,
+    /** Lines glide, fade and grow when the song moves on. Off: they change at once and the list jumps to the new line. */
+    val lyricsAnimations: Boolean = true,
+    /** The list follows the song. Off: it stays where you left it (the line being sung is still lit). */
+    val lyricsAutoScroll: Boolean = true,
+    /** Vibration feedback (taps, long presses, drags). Off: none from Kairos; the phone's own setting still applies when on. */
+    val haptics: Boolean = true,
+    /** Columns in the library's album and genre grids. Songs and artists stay one per row. */
+    val libraryColumns: Int = DEFAULT_LIBRARY_COLUMNS,
 ) {
+    /** The dock's buttons in order, without the ones turned off. */
+    val dockTabs: List<AppTab> get() = AppTab.entries.filter { it !in hiddenTabs }
+
     fun toJson(): String = JSONObject()
         .put("v", 1)
         .put("knob", knob.name)
+        .put("knobScale", knobScale.toDouble())
         .put("controls", controls.name)
         .put("seekHeightDp", seekHeightDp)
         .put("edgeDp", edgeDp.toDouble())
+        .put("edgeStyle", edgeStyle.name)
+        .put("outlineStyle", outlineStyle.name)
         .put("edgeLighting", edgeLighting)
         .put("frostedGlass", frostedGlass)
+        .put("reactiveGlow", reactiveGlow)
         .put("font", font.name)
         .put("background", background.name)
         .put("bgImageVersion", bgImageVersion)
         .put("visualizer", visualizer.name)
         .put("layout", layout.name)
         .put("seekSync", seekSync.name)
+        .put("colorStyle", colorStyle.name)
+        .put("systemColor", systemColor)
+        .put("uiScale", uiScale.toDouble())
+        .put("coverShape", coverShape.name)
+        .put("fontVersion", fontVersion)
+        .put("startTab", startTab.name)
+        .put("hiddenTabs", hiddenTabs.joinToString(",") { it.name })
+        .put("miniLike", miniLike)
+        .put("miniNext", miniNext)
+        .put("miniProgress", miniProgress)
+        .put("lyricsScale", lyricsScale.toDouble())
+        .put("lyricsSpacing", lyricsSpacing.toDouble())
+        .put("lyricsAlign", lyricsAlign.name)
+        .put("blockScreenshots", blockScreenshots)
+        .put("lyricsBlur", lyricsBlur)
+        .put("lyricsAnimations", lyricsAnimations)
+        .put("lyricsAutoScroll", lyricsAutoScroll)
+        .put("haptics", haptics)
+        .put("libraryColumns", libraryColumns)
         .toString()
 
     companion object {
@@ -83,8 +190,24 @@ data class Look(
         const val DEFAULT_EDGE_DP = 1.5f
         const val MIN_SEEK_HEIGHT = 56
         const val MAX_SEEK_HEIGHT = 110
+        const val MIN_KNOB_SCALE = 0.7f
+        const val MAX_KNOB_SCALE = 1.6f
         const val MIN_EDGE_DP = 1f
         const val MAX_EDGE_DP = 5f
+        const val MIN_UI_SCALE = 0.85f
+        const val MAX_UI_SCALE = 1.25f
+        const val MIN_LYRICS_SCALE = 0.8f
+        const val MAX_LYRICS_SCALE = 1.3f
+        const val MIN_LYRICS_SPACING = 0.8f
+        const val MAX_LYRICS_SPACING = 1.5f
+        const val DEFAULT_LIBRARY_COLUMNS = 2
+        const val MIN_LIBRARY_COLUMNS = 2
+        const val MAX_LIBRARY_COLUMNS = 4
+
+        /** Names like "LIBRARY,STATS" back to tabs; unknown names and Home are dropped. */
+        internal fun tabsOf(text: String?): Set<AppTab> =
+            text.orEmpty().split(',').mapNotNull { n -> AppTab.entries.firstOrNull { it.name == n.trim() } }
+                .filter { it != AppTab.HOME }.toSet()
 
         /** Never throws: null, empty or damaged text gives the default look. */
         fun fromJson(text: String?): Look {
@@ -93,18 +216,41 @@ data class Look(
             val o = try { JSONObject(text) } catch (e: Exception) { return d }
             return Look(
                 knob = KnobStyle.entries.firstOrNull { it.name == o.optString("knob") } ?: d.knob,
+                knobScale = o.optDouble("knobScale", d.knobScale.toDouble()).toFloat().coerceIn(MIN_KNOB_SCALE, MAX_KNOB_SCALE),
                 controls = ControlStyle.entries.firstOrNull { it.name == o.optString("controls") } ?: d.controls,
                 seekHeightDp = o.optInt("seekHeightDp", d.seekHeightDp).coerceIn(MIN_SEEK_HEIGHT, MAX_SEEK_HEIGHT),
                 edgeDp = o.optDouble("edgeDp", d.edgeDp.toDouble()).toFloat().coerceIn(MIN_EDGE_DP, MAX_EDGE_DP),
+                edgeStyle = EdgeStyle.entries.firstOrNull { it.name == o.optString("edgeStyle") } ?: d.edgeStyle,
+                outlineStyle = OutlineStyle.entries.firstOrNull { it.name == o.optString("outlineStyle") } ?: d.outlineStyle,
                 edgeLighting = o.optBoolean("edgeLighting", d.edgeLighting),
                 frostedGlass = o.optBoolean("frostedGlass", d.frostedGlass),
+                reactiveGlow = o.optBoolean("reactiveGlow", d.reactiveGlow),
                 font = AppFont.entries.firstOrNull { it.name == o.optString("font") } ?: d.font,
                 background = BackgroundMode.entries.firstOrNull { it.name == o.optString("background") } ?: d.background,
                 bgImageVersion = o.optInt("bgImageVersion", d.bgImageVersion).coerceAtLeast(0),
                 visualizer = VisualizerStyle.entries.firstOrNull { it.name == o.optString("visualizer") } ?: d.visualizer,
                 layout = PlayerLayout.entries.firstOrNull { it.name == o.optString("layout") } ?: d.layout,
                 seekSync = SeekSync.entries.firstOrNull { it.name == o.optString("seekSync") } ?: d.seekSync,
-            )
+                colorStyle = ColorStyle.entries.firstOrNull { it.name == o.optString("colorStyle") } ?: d.colorStyle,
+                systemColor = o.optBoolean("systemColor", d.systemColor),
+                uiScale = o.optDouble("uiScale", d.uiScale.toDouble()).toFloat().coerceIn(MIN_UI_SCALE, MAX_UI_SCALE),
+                coverShape = CoverShape.entries.firstOrNull { it.name == o.optString("coverShape") } ?: d.coverShape,
+                fontVersion = o.optInt("fontVersion", d.fontVersion).coerceAtLeast(0),
+                startTab = AppTab.entries.firstOrNull { it.name == o.optString("startTab") } ?: d.startTab,
+                hiddenTabs = tabsOf(o.optString("hiddenTabs", "")),
+                miniLike = o.optBoolean("miniLike", d.miniLike),
+                miniNext = o.optBoolean("miniNext", d.miniNext),
+                miniProgress = o.optBoolean("miniProgress", d.miniProgress),
+                lyricsScale = o.optDouble("lyricsScale", d.lyricsScale.toDouble()).toFloat().coerceIn(MIN_LYRICS_SCALE, MAX_LYRICS_SCALE),
+                lyricsSpacing = o.optDouble("lyricsSpacing", d.lyricsSpacing.toDouble()).toFloat().coerceIn(MIN_LYRICS_SPACING, MAX_LYRICS_SPACING),
+                lyricsAlign = LyricsAlign.entries.firstOrNull { it.name == o.optString("lyricsAlign") } ?: d.lyricsAlign,
+                blockScreenshots = o.optBoolean("blockScreenshots", d.blockScreenshots),
+                lyricsBlur = o.optBoolean("lyricsBlur", d.lyricsBlur),
+                lyricsAnimations = o.optBoolean("lyricsAnimations", d.lyricsAnimations),
+                lyricsAutoScroll = o.optBoolean("lyricsAutoScroll", d.lyricsAutoScroll),
+                haptics = o.optBoolean("haptics", d.haptics),
+                libraryColumns = o.optInt("libraryColumns", d.libraryColumns).coerceIn(MIN_LIBRARY_COLUMNS, MAX_LIBRARY_COLUMNS),
+            ).let { l -> if (l.startTab in l.hiddenTabs) l.copy(startTab = AppTab.HOME) else l }
         }
     }
 }

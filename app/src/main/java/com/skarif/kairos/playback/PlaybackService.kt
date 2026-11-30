@@ -19,6 +19,10 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.SystemClock
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
@@ -28,6 +32,7 @@ import com.skarif.kairos.PlayerApp
 import com.skarif.kairos.data.LyricsRepository
 import com.skarif.kairos.data.OutputMode
 import com.skarif.kairos.data.ReplayGainMode
+import com.skarif.kairos.data.ScrobbleRule
 import com.skarif.kairos.data.Settings
 import com.skarif.kairos.data.db.PlayEventEntity
 import kotlinx.coroutines.CoroutineScope
@@ -62,6 +67,22 @@ class PlaybackService : MediaSessionService() {
     private var eventRow = EventRow()
     private val saveLock = kotlinx.coroutines.sync.Mutex()
     private var tickJob: kotlinx.coroutines.Job? = null
+
+    // Device behaviours (see DeviceBehaviours.kt) and the soft fade between songs (see SongFade).
+    private val audio by lazy { getSystemService(AudioManager::class.java) }
+    private val muteState = PauseOnMute()
+    private val route = RouteResume()
+    private var lastPauseOnMute = false
+    /** Our own pause/play calls come back through the listener as "user requests"; this tells them apart. */
+    private var ownChangeTo: Boolean? = null
+    private var ownChangeUntil = 0L
+    private var fadeJob: kotlinx.coroutines.Job? = null
+    private var fadeMsApplied = -1L
+    private var fadeInThisSong = false
+    private var lastAlbum: String? = null
+    /** For the current play: whether its listen and its "now playing" have already been sent. */
+    private var scrobbled = false
+    private var nowPlayingSent = false
 
     override fun onCreate() {
         super.onCreate()
@@ -146,8 +167,21 @@ class PlaybackService : MediaSessionService() {
                 effects.attach(player.audioSessionId, st)
                 if (st.outputMode != OutputMode.BIT_PERFECT) BitPerfect.clear(this@PlaybackService)
                 applyReplayGain(st)
+                // Bit-perfect must not touch the audio: no silence cutting there.
+                player.skipSilenceEnabled = st.skipSilence && st.outputMode != OutputMode.BIT_PERFECT
+                if (fadeMs() != fadeMsApplied) syncFade()
+                if (st.pauseOnMute != lastPauseOnMute) {
+                    lastPauseOnMute = st.pauseOnMute
+                    muteState.reset()
+                    checkMute() // only sets the baseline
+                }
             }
         }
+        // The one place the player's volume is written: ReplayGain x sleep fade x song fade.
+        scope.launch { OutputGain.product.collect { player.volume = it } }
+
+        contentResolver.registerContentObserver(android.provider.Settings.System.CONTENT_URI, true, volumeObserver)
+        audio.registerAudioDeviceCallback(deviceCallback, android.os.Handler(android.os.Looper.getMainLooper()))
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -166,6 +200,10 @@ class PlaybackService : MediaSessionService() {
         recordListening()
         effects.release()
         BitPerfect.clear(this)
+        runCatching { contentResolver.unregisterContentObserver(volumeObserver) }
+        runCatching { audio.unregisterAudioDeviceCallback(deviceCallback) }
+        OutputGain.transition.value = 1f
+        OutputGain.replay.value = 1f
         scope.cancel()
         session?.run {
             player.release()
@@ -271,23 +309,45 @@ class PlaybackService : MediaSessionService() {
             }
         }
 
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            when (reason) {
+                // Headphones or Bluetooth went away: remember it, so reconnecting can pick the music back up.
+                Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY -> route.onRouteLost(System.currentTimeMillis())
+                Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST -> {
+                    if (ownChangeTo == playWhenReady && SystemClock.uptimeMillis() < ownChangeUntil) { ownChangeTo = null; return }
+                    // The user (or the notification, or a car) took over: nothing of ours is waiting to resume.
+                    muteState.release()
+                    route.onTakenOver()
+                }
+            }
+        }
+
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             // The screen swapped this song's stream (sound <-> video): same song, same listen. Without
             // this it was counted as a new play each time, splitting one listen into several.
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED &&
                 mediaItem != null && mediaItem.mediaId == currentSongId.toString()
             ) return
+            // Soft fade: only a song that follows on by itself fades in, and not inside one album.
+            val album = mediaItem?.mediaMetadata?.albumTitle?.toString()
+            fadeInThisSong = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && fadeMs() > 0 &&
+                session?.player?.repeatMode != Player.REPEAT_MODE_ONE && !SongFade.sameAlbum(lastAlbum, album)
+            lastAlbum = album
+            OutputGain.transition.value = if (fadeInThisSong) 0f else 1f
             updateWidget()
             recordListening()
             currentSongId = mediaItem?.mediaId?.toLongOrNull()
             songStartedAt = System.currentTimeMillis()
             listenedMs = 0
+            scrobbled = false
+            nowPlayingSent = false
             playingSince = if (session?.player?.isPlaying == true) System.currentTimeMillis() else 0
             applyReplayGain(container.settings.settings.value)
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             updateWidget()
+            syncFade()
             val now = System.currentTimeMillis()
             if (isPlaying) {
                 onlineSkips = 0 // something is playing again
@@ -389,7 +449,7 @@ class PlaybackService : MediaSessionService() {
         val id = player.currentMediaItem?.mediaId?.toLongOrNull()
         // Negative ids are online songs: no file tags to read.
         if (s.replayGain == ReplayGainMode.OFF || s.outputMode == OutputMode.BIT_PERFECT || id == null || id < 0) {
-            player.volume = 1f
+            OutputGain.replay.value = 1f
             return
         }
         scope.launch {
@@ -401,10 +461,108 @@ class PlaybackService : MediaSessionService() {
             }
             // Volume can only go down, so positive gains are capped at 0 dB.
             if (player.currentMediaItem?.mediaId?.toLongOrNull() == id) {
-                player.volume = gain?.let { 10.0.pow(it.coerceAtMost(0f) / 20.0).toFloat() } ?: 1f
+                OutputGain.replay.value = gain?.let { 10.0.pow(it.coerceAtMost(0f) / 20.0).toFloat() } ?: 1f
             }
         }
     }
+
+    // ---- Soft fade between songs ----
+
+    private fun fadeMs(): Long {
+        val s = container.settings.settings.value
+        return if (s.outputMode == OutputMode.BIT_PERFECT) 0L else SongFade.clampSeconds(s.songFadeSeconds) * 1000L
+    }
+
+    /** Starts or stops the loop that follows the song's position, depending on the setting and on playing. */
+    private fun syncFade() {
+        val p = session?.player ?: return
+        fadeJob?.cancel()
+        fadeMsApplied = fadeMs()
+        if (fadeMsApplied <= 0L) { OutputGain.transition.value = 1f; return }
+        if (!p.isPlaying) return
+        fadeJob = scope.launch {
+            while (true) {
+                val g = currentFadeGain(p)
+                OutputGain.transition.value = g
+                // Often while a fade is running, rarely otherwise.
+                kotlinx.coroutines.delay(if (g < 1f) 50 else 250)
+            }
+        }
+    }
+
+    private fun currentFadeGain(p: Player): Float {
+        val ms = fadeMs()
+        if (ms <= 0L || p.repeatMode == Player.REPEAT_MODE_ONE) return 1f
+        val here = p.currentMediaItem?.mediaMetadata?.albumTitle?.toString()
+        val next = if (p.hasNextMediaItem()) p.getMediaItemAt(p.nextMediaItemIndex).mediaMetadata.albumTitle?.toString() else null
+        // The last song of a queue ends as it is; so does the end of an album.
+        val fadeOut = p.hasNextMediaItem() && !SongFade.sameAlbum(here, next)
+        val duration = p.duration.takeIf { it != C.TIME_UNSET } ?: -1L
+        return SongFade.gain(p.currentPosition, duration, ms, fadeInThisSong, fadeOut)
+    }
+
+    // ---- ListenBrainz ----
+
+    /**
+     * Called with each save of the listening time. The decision is made here, on the main thread, and the
+     * flags set at once, so a slow lookup cannot send one play twice; only the looking up and sending is
+     * done in the background. Songs left out of your taste or hidden are never sent.
+     */
+    private fun maybeScrobble(songId: Long, listenedMs: Long, durationMs: Long, startedAtMs: Long) {
+        val s = container.settings.settings.value
+        if (!s.scrobbling || (scrobbled && nowPlayingSent)) return
+        val key = songId.toString()
+        if (key in s.tasteExcluded || key in s.hiddenSongs) return
+        val announce = !nowPlayingSent && ScrobbleRule.nowPlayingDue(listenedMs, durationMs)
+        val count = !scrobbled && ScrobbleRule.due(listenedMs, durationMs)
+        if (!announce && !count) return
+        if (announce) nowPlayingSent = true
+        if (count) scrobbled = true
+        container.scope.launch(Dispatchers.IO) {
+            val song = container.db.songs().observe(songId).first() ?: return@launch
+            if (announce) container.scrobbler.nowPlaying(song.artist, song.title, song.album, durationMs)
+            if (count) container.scrobbler.scrobble(startedAtMs / 1000, song.artist, song.title, song.album, durationMs)
+        }
+    }
+
+    // ---- Pause on mute, resume on reconnect ----
+
+    private fun markOwnChange(playWhenReady: Boolean) {
+        ownChangeTo = playWhenReady
+        ownChangeUntil = SystemClock.uptimeMillis() + 1_000
+    }
+
+    private val volumeObserver = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) = checkMute()
+    }
+
+    private fun checkMute() {
+        val p = session?.player ?: return
+        val muted = audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0 || audio.isStreamMute(AudioManager.STREAM_MUSIC)
+        val wantsToPlay = p.playWhenReady && p.playbackState != Player.STATE_IDLE && p.playbackState != Player.STATE_ENDED
+        when (muteState.onVolume(muted, container.settings.settings.value.pauseOnMute, wantsToPlay)) {
+            PauseOnMute.Action.Pause -> { markOwnChange(false); p.pause() }
+            PauseOnMute.Action.Resume -> { markOwnChange(true); if (p.playbackState == Player.STATE_IDLE) p.prepare(); p.play() }
+            PauseOnMute.Action.None -> Unit
+        }
+    }
+
+    private val deviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+            if (addedDevices.none { it.isSink && isPersonalOutput(it.type) }) return
+            val p = session?.player ?: return
+            val on = container.settings.settings.value.resumeOnReconnect
+            if (route.onRouteAdded(System.currentTimeMillis(), on, p.isPlaying) && p.mediaItemCount > 0) {
+                markOwnChange(true)
+                if (p.playbackState == Player.STATE_IDLE) p.prepare()
+                p.play()
+            }
+        }
+    }
+
+    /** Headphones, earbuds, a car or any other output you carry or plug in; not the phone's own speaker or an HDMI screen. */
+    private fun isPersonalOutput(type: Int): Boolean = type in PERSONAL_OUTPUTS ||
+        (Build.VERSION.SDK_INT >= 31 && (type == AudioDeviceInfo.TYPE_BLE_HEADSET || type == AudioDeviceInfo.TYPE_BLE_SPEAKER))
 
     /**
      * Saves the current song's listening time. Called every 15 s while playing, on pause, and
@@ -417,6 +575,7 @@ class PlaybackService : MediaSessionService() {
         val duration = session?.player?.duration?.takeIf { it > 0 } ?: Long.MAX_VALUE
         val row = eventRow
         val startedAt = songStartedAt
+        maybeScrobble(id, total, session?.player?.duration?.takeIf { it > 0 } ?: 0L, startedAt)
         container.scope.launch(Dispatchers.IO) { saveLock.lock(); try {
             val dao = container.db.playEvents()
             val e = PlayEventEntity(id = row.id, songId = id, startedAt = startedAt, listenedMs = total, completed = total >= duration * 0.9)
@@ -437,6 +596,10 @@ class PlaybackService : MediaSessionService() {
         const val EXTRA_USB = "usb"
         const val EXTRA_NEEDS_RESTART = "needs_restart"
         val isBitPerfectPossible: Boolean get() = Build.VERSION.SDK_INT >= 34
+        private val PERSONAL_OUTPUTS = setOf(
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE,
+        )
     }
 }
 

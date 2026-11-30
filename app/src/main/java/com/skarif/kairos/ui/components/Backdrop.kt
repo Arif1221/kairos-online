@@ -16,6 +16,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.PI
+import kotlin.math.exp
+import com.skarif.kairos.playback.AudioLevels
 import kotlin.math.sin
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -52,16 +54,20 @@ import kotlinx.coroutines.withContext
  * Every page draws its own copy, so pages are opaque and can slide over each other the iOS way.
  * That is only cheap because nothing here is blurred live: the cover is shrunk to 64 px,
  * box-blurred and colour-boosted once per song on a background thread, then drawn stretched
- * (two drifting textured rectangles). The dots are one tiny tile repeated by a shader. No
+ * (three slowly turning, overlapping textured squares, see [LiquidLayers]). The dots are one tiny tile repeated by a shader. No
  * RenderEffect, no Crossfade, no per-frame colour filter, the same on every Android version.
  *
  * Colour: the glows come from the cover's two most vivid, distinct hues (see [coverTints]), not
  * from an average, which turns a multi-coloured cover brown. With no cover (nothing playing, or a
  * song with no art) the page isn't left flat grey: soft glows in the theme's accent colour take over.
  *
- * The motion clock ticks at about 30 fps, not at the display's rate: the drift is slow (periods
- * of 5 to 13 s), so 120 redraws a second of a full-screen, multi-layer backdrop bought nothing
- * visible and cost a lot of GPU time.
+ * The motion clock ticks at about 30 fps while music plays and about 15 fps when it doesn't, not at the
+ * display's rate: the motion is slow (full turns take 32 to 60 s, and the idle drift is a tenth of that),
+ * so 120 redraws a second of a full-screen, multi-layer backdrop bought nothing visible and cost a lot of GPU time.
+ *
+ * Changing songs crossfades by drawing the old cover at full strength and fading the new one in on top
+ * (fading both at once lets the page colour show through halfway). A change that arrives mid-fade keeps
+ * what is on screen and fades the newest cover in from there.
  */
 
 /** The current and previous blurred covers, shared by every page and the player. */
@@ -73,6 +79,14 @@ class BackdropState {
         internal set
     /** 0 → 1 while the new cover fades in over the old one. Read only while drawing. */
     internal val fade = Animatable(1f)
+    /**
+     * Opacity [previous] is drawn at under the new cover. 1 normally; less when a song change arrived
+     * while the last fade was still running (the half-faded cover keeps exactly the opacity it had,
+     * so quick skipping never pops). Read only while drawing.
+     */
+    internal var previousBase by mutableFloatStateOf(1f)
+    /** The cover under [previous] after such an interrupted fade, drawn at full opacity. Read only while drawing. */
+    internal var older by mutableStateOf<ImageBitmap?>(null)
     var enabled by mutableStateOf(true)
         internal set
     /** What [current] holds and how it is drawn. Changes together with [current], never alone. */
@@ -90,10 +104,16 @@ class BackdropState {
     var luma by mutableFloatStateOf(0.5f)
         internal set
     /**
-     * Seconds of "living" motion: advances only while music plays, so the cover drifts and
-     * breathes with the music and freezes where it is on pause. Read only while drawing.
+     * Seconds of "living" motion: runs at full speed while music plays and at IDLE_SPEED when it
+     * doesn't, so the cover keeps a slow drift on pause. Read only while drawing.
      */
     internal var phase by mutableFloatStateOf(0f)
+
+    /** How fast the motion clock runs, 0..1. Eases up on play and down on pause or scroll, never jumps. Plain field. */
+    internal var speed = 0f
+
+    /** Bass pulse 0..1 for the Reactive glow. Read only while drawing. */
+    internal var pulse by mutableFloatStateOf(0f)
 
     /** When something in the app last scrolled (System.nanoTime). Plain field: nothing recomposes for it. */
     @Volatile internal var lastScrollNanos: Long = 0L
@@ -120,10 +140,42 @@ class BackdropState {
 private const val VEIL_EDGE = 0.58f
 private const val VEIL_MID = 0.20f
 private const val VEIL_MID_PURE = 0.30f
-private const val VEIL_LIGHT = 0.40f
+private const val VEIL_LIGHT = 0.28f
+
+/**
+ * Blur look only. The cover is shrunk to BLUR_SIDE px and box-blurred twice with this radius, so the
+ * drifting layers read as soft clouds, not as pixel blocks. Raise BLUR_RADIUS for softer, lower for more detail.
+ */
+private const val BLUR_SIDE = 64
+private const val BLUR_RADIUS = 4
+
+/** Hues within this many degrees of one of the glow colours (up to three) keep their full colour... */
+private const val HUE_KEEP_DEG = 30f
+/** ...and beyond HUE_DROP_DEG they are muted to HUE_FLOOR of their saturation. In between it fades smoothly (no seams). */
+private const val HUE_DROP_DEG = 75f
+private const val HUE_FLOOR = 0.35f
+
+/** Seconds for the drift to reach (about 63% of) full speed on play, and to coast to a stop on pause or scroll. */
+private const val SPEED_UP_S = 0.45f
+private const val SPEED_DOWN_S = 0.60f
+
+/**
+ * Share of full speed the drift keeps while nothing is playing, and while a list is scrolling (the lower of the two applies).
+ * Before, both were 0: the page froze on pause and on every scroll, so Home and Library looked dead. 0f brings the old behaviour back.
+ */
+private const val IDLE_SPEED = 0.12f
+private const val SCROLL_SPEED = 0.30f
+
+/** Reactive glow: quick to rise with a beat, slow to fall, and how much a full beat adds to the glow's strength. */
+private const val PULSE_ATTACK_S = 0.05f
+private const val PULSE_RELEASE_S = 0.30f
+private const val PULSE_GAIN = 0.5f
 
 /** The backdrop's motion clock steps at most this often (see [rememberBackdrop]). */
 private const val MOTION_STEP_NANOS = 28_000_000L
+
+/** The same while nothing is playing: the idle drift is slow enough that half the redraws look identical. */
+private const val IDLE_STEP_NANOS = 60_000_000L
 
 /** The motion stays paused this long after the last scroll movement. */
 private const val SCROLL_IDLE_NANOS = 250_000_000L
@@ -132,8 +184,22 @@ val LocalBackdrop = staticCompositionLocalOf { BackdropState() }
 
 /** The decoded custom background picture, kept while its file and version stay the same. */
 private class DecodedPicture {
-    var key: Pair<String, Int>? = null
-    var bitmap: Bitmap? = null
+    private var key: Pair<String, Int>? = null
+    private var bitmap: Bitmap? = null
+
+    /** Used from the main thread (clear) and background threads (load), so both take the lock. */
+    @Synchronized
+    fun load(file: java.io.File, version: Int): Bitmap? {
+        val k = file.path to version
+        if (key != k) {
+            bitmap = android.graphics.BitmapFactory.decodeFile(file.path)
+            key = k
+        }
+        return bitmap
+    }
+
+    @Synchronized
+    fun clear() { key = null; bitmap = null }
 }
 
 /** Keeps [BackdropState] in step with the playing song's artwork. Call once, at the app root. */
@@ -143,59 +209,86 @@ fun rememberBackdrop(
     mode: BackgroundMode = BackgroundMode.BLUR,
     /** The saved background picture for [BackgroundMode.IMAGE]; [imageVersion] changes when it is replaced. */
     imageFile: java.io.File? = null, imageVersion: Int = 0,
+    /** Pulse the glow with the bass (needs live audio; see [AudioLevels]). */
+    reactive: Boolean = false,
 ): BackdropState {
     val state = remember { BackdropState() }
     val pictureCache = remember { DecodedPicture() }
-    if (mode != BackgroundMode.IMAGE) { pictureCache.key = null; pictureCache.bitmap = null } // don't hold it for other looks
+    if (mode != BackgroundMode.IMAGE) pictureCache.clear() // don't hold it for other looks
     state.enabled = enabled
     state.glow = glow.coerceIn(0f, 1f)
     val dark = P.colors.dark
-    // The living background: runs at frame rate while music plays, and the frame clock stops when
-    // the app isn't visible, so this costs nothing in the background.
-    LaunchedEffect(playing, enabled, art, mode) {
-        // Only the Blur look drifts; the others are still, so they cost no frames at all.
-        if (!playing || !enabled || art == null || mode != BackgroundMode.BLUR) return@LaunchedEffect
-        var last = withFrameNanos { it }
-        while (true) {
-            val now = withFrameNanos { it }
-            // Scrolling: hold still (and don't let the paused time jump the drift on resume).
-            if (now - state.lastScrollNanos < SCROLL_IDLE_NANOS) { last = now; continue }
-            // Write the clock only every ~30 ms (30 fps on 60/90/120 Hz screens): each write
-            // redraws every visible backdrop. Time still advances by what really elapsed, so the
-            // speed of the drift is unchanged.
-            if (now - last >= MOTION_STEP_NANOS) {
-                state.phase += (now - last) / 1e9f
+    // The living background: ticks at about 30 fps while music plays (15 when paused), and the frame
+    // clock stops when the app isn't visible, so this costs nothing in the background.
+    LaunchedEffect(playing, enabled, art, mode, reactive) {
+        // Only Blur and Aurora drift; the others are still, so they cost no frames at all.
+        if (!enabled || (mode != BackgroundMode.BLUR && mode != BackgroundMode.AURORA)) { state.speed = 0f; state.pulse = 0f; return@LaunchedEffect }
+        // Paused, and already at rest: nothing to animate.
+        if (!playing && IDLE_SPEED == 0f && state.speed == 0f && state.pulse == 0f) return@LaunchedEffect
+        val live = reactive && playing
+        if (live) AudioLevels.acquire()
+        try {
+            var last = withFrameNanos { it }
+            while (true) {
+                val now = withFrameNanos { it }
+                // Write the clock only every ~30 ms (30 fps on 60/90/120 Hz screens): each write
+                // redraws every visible backdrop. Time still advances by what really elapsed.
+                if (now - last < (if (playing) MOTION_STEP_NANOS else IDLE_STEP_NANOS)) continue
+                val dt = (now - last) / 1e9f
                 last = now
+                // Scrolling or paused: the drift coasts to a stop instead of freezing in one frame, and
+                // eases back up afterwards, so it neither jumps nor stutters.
+                val scrolling = now - state.lastScrollNanos < SCROLL_IDLE_NANOS
+                val base = if (playing) 1f else IDLE_SPEED
+                val target = if (scrolling) minOf(base, SCROLL_SPEED) else base
+                state.speed += (target - state.speed) * (1f - exp(-dt / (if (target > state.speed) SPEED_UP_S else SPEED_DOWN_S)))
+                if (target == 0f && state.speed < 0.002f) state.speed = 0f
+                state.phase += dt * state.speed
+                // The bass pulse: follows the beat when there is live audio, fades to nothing otherwise.
+                val beat = if (live) AudioLevels.beat() else -1f
+                val want = if (beat > 0f) beat else 0f
+                state.pulse += (want - state.pulse) * (1f - exp(-dt / (if (want > state.pulse) PULSE_ATTACK_S else PULSE_RELEASE_S)))
+                if (want == 0f && state.pulse < 0.002f) state.pulse = 0f
+                if (!playing && IDLE_SPEED == 0f && state.speed == 0f && state.pulse == 0f) break
             }
+        } finally {
+            if (live) AudioLevels.release()
         }
     }
     LaunchedEffect(art, enabled, dark, mode, imageFile, imageVersion) {
         // Tints are read from the plain blur; the colour boost is then baked into the bitmap once,
         // so drawing never runs a saturation filter over a full-screen texture again.
-        val built = if (!enabled || (art == null && mode != BackgroundMode.IMAGE)) null else withContext(Dispatchers.Default) {
+        val built = if (!enabled || (art == null && mode != BackgroundMode.IMAGE && mode != BackgroundMode.SOLID)) null else withContext(Dispatchers.Default) {
             // Light theme: lift the cover's brightness (keeping hue and saturation), so a dark cover
             // becomes a bright pastel instead of a muddy grey-purple under the pale veil.
             // Dark theme, the mirror image: a bright cover is brought down to a deep, rich tone (no neon),
             // so both themes read as the same soft, tinted page.
-            fun tone(img: ImageBitmap) = if (dark) dimmed(img, DARK_CEILING) else lifted(img, LIGHT_FLOOR)
+            fun tone(img: ImageBitmap) = if (dark) dimmed(img, DARK_CEILING, DARK_FLOOR) else lifted(img, LIGHT_FLOOR)
             fun blurred(src: Bitmap, shownAs: BackgroundMode): Built {
+                // Two blurs on purpose: the lightly blurred one is only for picking the glow colours (it
+                // keeps small vivid accents); the heavily blurred one is what drifts across the screen.
                 val tiny = blurredTiny(src)
-                val shown = tone(tiny)
-                return Built(saturated(shown, 1.25f), coverTints(tiny), lumaOf(shown), shownAs)
+                val tints = coverTints(tiny)
+                val shown = tone(blurredTiny(src, side = BLUR_SIDE, radius = BLUR_RADIUS))
+                // Keep only the cover's two main hues vivid, so a many-coloured cover doesn't become a rainbow.
+                return Built(saturated(limitHues(shown, tints), 1.25f), tints, lumaOf(shown), shownAs)
             }
             when (mode) {
                 BackgroundMode.IMAGE -> {
                     // The picture doesn't change with the song, so decode it once per file and version.
-                    val pic = imageFile?.takeIf { it.exists() }?.let { f ->
-                        val key = f.path to imageVersion
-                        if (pictureCache.key == key) pictureCache.bitmap
-                        else android.graphics.BitmapFactory.decodeFile(f.path).also { pictureCache.key = key; pictureCache.bitmap = it }
-                    }
+                    val pic = imageFile?.takeIf { it.exists() }?.let { f -> pictureCache.load(f, imageVersion) }
                     if (pic != null) {
                         val shown = tone(pic.asImageBitmap())
                         val tiny = blurredTiny(pic)
                         Built(shown, coverTints(tiny), lumaOf(shown), BackgroundMode.IMAGE)
                     } else art?.let { blurred(it, BackgroundMode.BLUR) } // no picture (yet, or the file is gone): the usual look
+                }
+                // No picture to prepare: the page is the plain theme colour.
+                BackgroundMode.SOLID -> Built(ImageBitmap(1, 1), ambientTints(Color.Gray), 0.5f, BackgroundMode.SOLID)
+                // Only the cover's colours are read; the soft blobs are drawn live (see drawAurora).
+                BackgroundMode.AURORA -> {
+                    val tiny = blurredTiny(art!!)
+                    Built(ImageBitmap(1, 1), coverTints(tiny), lumaOf(tiny), BackgroundMode.AURORA)
                 }
                 BackgroundMode.ARTWORK -> {
                     val soft = tone(blurredTiny(art!!, side = 192, radius = 2))
@@ -205,7 +298,20 @@ fun rememberBackdrop(
             }
         }
         val next = built?.image
-        if (next === state.current && (built == null || built.mode == state.mode)) return@LaunchedEffect
+        if (next === state.current && (built == null || built.mode == state.mode)) {
+            // Nothing new to show, but an earlier fade this run cut short must still finish, not stay half-done.
+            if (state.fade.value < 1f) {
+                state.fade.animateTo(1f, tween(300, easing = LinearEasing))
+                state.previous = null; state.previousTints = null; state.older = null; state.previousBase = 1f
+            }
+            return@LaunchedEffect
+        }
+        // A change that arrives mid-fade: what is on screen is the old cover under the half-visible
+        // current one. Keep exactly that (old at full, current at the opacity it had) and fade the new
+        // cover in from nothing, so quick skipping doesn't pop.
+        val interrupted = state.fade.value < 1f
+        state.older = if (interrupted) state.previous else null
+        state.previousBase = if (interrupted) state.fade.value else 1f
         state.previous = state.current
         state.previousTints = state.tints
         state.current = next
@@ -216,6 +322,8 @@ fun rememberBackdrop(
         state.fade.animateTo(1f, tween(600, easing = LinearEasing))
         state.previous = null
         state.previousTints = null
+        state.older = null
+        state.previousBase = 1f
     }
     return state
 }
@@ -273,28 +381,39 @@ fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
             drawRect(c.bg, alpha = a)
             val cur = state.current
             val hasCover = cur != null || state.previous != null
-            if (state.enabled && (hasCover || !pure)) {
+            if (state.enabled && state.mode != BackgroundMode.SOLID && (hasCover || !pure)) {
                 val f = state.fade.value
                 val t = state.phase
                 if (hasCover) {
                     when (state.mode) {
                         // Still looks: the cover (or the chosen picture) as it is, or just its colours as a gradient.
+                        // The old look stays at full strength and the new one fades in on top: fading both
+                        // at once would let the page colour show through halfway.
                         BackgroundMode.ARTWORK, BackgroundMode.IMAGE -> {
-                            state.previous?.let { drawStill(it, a * (1f - f)) }
+                            state.older?.let { drawStill(it, a) }
+                            state.previous?.let { drawStill(it, a * state.previousBase) }
                             cur?.let { drawStill(it, a * f) }
                         }
                         BackgroundMode.GRADIENT -> {
-                            state.previousTints?.let { drawTintGradient(it, a * (1f - f), c.dark) }
+                            state.previousTints?.let { drawTintGradient(it, a * state.previousBase, c.dark) }
                             state.tints?.let { drawTintGradient(it, a * f, c.dark) }
                         }
+                        BackgroundMode.AURORA -> {
+                            if (f < 1f && state.older == null && (state.previous == null || state.previousBase < 1f) && !pure) drawTints(ambient, a, t, c.dark, state.glow, 0.75f)
+                            state.previousTints?.let { drawAurora(it, a * state.previousBase * (1f - f), t, c.dark, state.glow, state.pulse) }
+                            state.tints?.let { drawAurora(it, a * f, t, c.dark, state.glow, state.pulse) }
+                        }
+                        // Solid has nothing to draw over the page colour (and the branch above skips it).
+                        BackgroundMode.SOLID -> Unit
                         BackgroundMode.BLUR -> {
                             // The first cover fades in over the idle glow instead of the glow vanishing first.
-                            if (state.previous == null && !pure) drawTints(ambient, a * (1f - f), t, c.dark, state.glow, 0.75f)
-                            state.previous?.let { drawCover(it, a * (1f - f), t) }
+                            if (f < 1f && state.older == null && (state.previous == null || state.previousBase < 1f) && !pure) drawTints(ambient, a, t, c.dark, state.glow, 0.75f)
+                            state.older?.let { drawCover(it, a, t) }
+                            state.previous?.let { drawCover(it, a * state.previousBase, t) }
                             cur?.let { drawCover(it, a * f, t) }
                             // Soft colour glows from the cover, drifting slowly, under the veil so text stays readable.
-                            state.previousTints?.let { drawTints(it, a * (1f - f), t, c.dark, state.glow) }
-                            state.tints?.let { drawTints(it, a * f, t, c.dark, state.glow) }
+                            state.previousTints?.let { drawTints(it, a * state.previousBase * (1f - f), t, c.dark, state.glow, pulse = state.pulse) }
+                            state.tints?.let { drawTints(it, a * f, t, c.dark, state.glow, pulse = state.pulse) }
                         }
                     }
                 } else {
@@ -323,37 +442,52 @@ fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
 }
 
 /**
- * Dual-layer counter-drifting cover: a base layer plus a mirrored/counter-rotating second layer
- * on an opposing Lissajous path so colour pockets visibly morph and flow into each other.
+ * One copy of the blurred cover in the "liquid" background: where its centre sits (as a share of the screen,
+ * from the middle), how long it takes to turn once, which way, how opaque it is, and how fast it breathes and drifts.
+ */
+private class LiquidLayer(
+    val ox: Float, val oy: Float, val turnSeconds: Float, val clockwise: Boolean,
+    val alpha: Float, val breathSeconds: Float, val driftSeconds: Float, val phase: Float,
+)
+
+/**
+ * Three copies at different turning speeds (32 to 60 s per full turn, two one way, one the other). Stacked,
+ * their colour patches slide over each other all the time and never fall into a repeating pattern, which is what
+ * makes the background look liquid. This is our own drawing code: no per-frame blur, the cover was blurred once already, so a frame is
+ * just three textured rectangles.
+ */
+private val LiquidLayers = listOf(
+    LiquidLayer(0.00f, 0.00f, 60f, false, 1.00f, 7.0f, 11f, 0.0f),
+    LiquidLayer(-0.10f, -0.08f, 42f, true, 0.65f, 6.0f, 9f, 2.1f),
+    LiquidLayer(0.10f, 0.09f, 32f, true, 0.50f, 5.0f, 7f, 4.2f),
+)
+
+/** Each copy is this many times the screen's longer side, so a turning square always covers the whole screen. */
+private const val LIQUID_REACH = 1.6f
+
+/**
+ * The cover as slowly turning, overlapping layers (see [LiquidLayers]). [t] is the motion clock in seconds: it
+ * advances only while music plays, so everything stands still on pause. Every copy is big enough that its corners
+ * never come into view, however it is turned.
  */
 private fun DrawScope.drawCover(img: ImageBitmap, alpha: Float, t: Float = 0f, filter: androidx.compose.ui.graphics.ColorFilter? = null) {
     if (alpha <= 0f) return
     val tau = 2f * PI.toFloat()
-
-    // Layer 1: primary drift, breath, and rotation.
-    val breath1 = 1f + 0.14f * sin(t * tau / 5.5f)
-    val side1 = maxOf(size.width, size.height) * 2.0f * breath1
-    val dx1 = size.width * 0.24f * sin(t * tau / 7.5f)
-    val dy1 = size.height * 0.16f * sin(t * tau / 6.5f + 1.3f)
-    val angle1 = 22f * sin(t * tau / 11f + 0.6f)
-    val dst1 = IntSize(side1.toInt(), side1.toInt())
-    val off1 = IntOffset(((size.width - side1) / 2 + dx1).toInt(), ((size.height - side1) / 2 + dy1).toInt())
-
-    // Layer 2: counter-drifting mirrored layer so bright/dark regions sweep across layer 1.
-    val breath2 = 1f + 0.16f * sin(t * tau / 4.7f + 2.1f)
-    val side2 = maxOf(size.width, size.height) * 2.1f * breath2
-    val dx2 = -size.width * 0.26f * sin(t * tau / 6.2f + 0.8f)
-    val dy2 = -size.height * 0.18f * sin(t * tau / 5.3f + 2.4f)
-    val angle2 = -28f * sin(t * tau / 9.2f + 1.7f) + 45f
-    val dst2 = IntSize(side2.toInt(), side2.toInt())
-    val off2 = IntOffset(((size.width - side2) / 2 + dx2).toInt(), ((size.height - side2) / 2 + dy2).toInt())
-
+    val reach = maxOf(size.width, size.height) * LIQUID_REACH
     clipRect {
-        rotate(angle1, pivot = center + androidx.compose.ui.geometry.Offset(dx1, dy1)) {
-            drawImage(img, dstOffset = off1, dstSize = dst1, alpha = alpha, colorFilter = filter, filterQuality = FilterQuality.Low)
-        }
-        rotate(angle2, pivot = center + androidx.compose.ui.geometry.Offset(dx2, dy2)) {
-            drawImage(img, dstOffset = off2, dstSize = dst2, alpha = alpha * 0.55f, colorFilter = filter, filterQuality = FilterQuality.Low)
+        for (l in LiquidLayers) {
+            val side = reach * (1f + 0.08f * sin(t * tau / l.breathSeconds + l.phase))
+            val cx = size.width * (0.5f + l.ox) + size.width * 0.14f * sin(t * tau / l.driftSeconds + l.phase)
+            val cy = size.height * (0.5f + l.oy) + size.height * 0.10f * sin(t * tau / (l.driftSeconds * 0.8f) + l.phase * 1.3f)
+            // t modulo one turn keeps the angle exact however long the music has been playing.
+            val turn = (t % l.turnSeconds) / l.turnSeconds * 360f
+            rotate(if (l.clockwise) turn else -turn, pivot = Offset(cx, cy)) {
+                drawImage(
+                    img, dstOffset = IntOffset((cx - side / 2f).toInt(), (cy - side / 2f).toInt()),
+                    dstSize = IntSize(side.toInt(), side.toInt()), alpha = alpha * l.alpha,
+                    colorFilter = filter, filterQuality = FilterQuality.Low,
+                )
+            }
         }
     }
 }
@@ -468,16 +602,66 @@ internal fun ambientTints(accent: Color): CoverTints {
  * Two big, soft radial glows (top-left and bottom-right) on slow Lissajous paths; they move only while music plays ([t] stands
  * still on pause). [boost] scales the strength (the no-cover glows are a little quieter).
  */
-private fun DrawScope.drawTints(tints: CoverTints, alpha: Float, t: Float, dark: Boolean, glow: Float, boost: Float = 1f) {
+private fun DrawScope.drawTints(tints: CoverTints, alpha: Float, t: Float, dark: Boolean, glow: Float, boost: Float = 1f, pulse: Float = 0f) {
     if (alpha <= 0f) return
     val tau = 2f * PI.toFloat()
     // Less glow setting = heavier veil = quieter tints.
-    val strength = (if (dark) 0.30f else 0.30f) * (0.4f + 0.6f * glow) * alpha * boost
+    val strength = (if (dark) 0.42f else 0.40f) * (0.4f + 0.6f * glow) * alpha * boost * (1f + PULSE_GAIN * pulse)
     val r = maxOf(size.width, size.height) * 0.8f
-    val c1 = Offset(size.width * (0.28f + 0.22f * sin(t * tau / 13f)), size.height * (0.22f + 0.14f * sin(t * tau / 9f + 1.1f)))
-    val c2 = Offset(size.width * (0.74f + 0.20f * sin(t * tau / 11f + 2.3f)), size.height * (0.78f + 0.14f * sin(t * tau / 8f + 0.4f)))
+    val c1 = Offset(size.width * (0.28f + 0.30f * sin(t * tau / 8f)), size.height * (0.22f + 0.20f * sin(t * tau / 6f + 1.1f)))
+    val c2 = Offset(size.width * (0.74f + 0.28f * sin(t * tau / 7f + 2.3f)), size.height * (0.78f + 0.20f * sin(t * tau / 5f + 0.4f)))
     drawCircle(brush = Brush.radialGradient(listOf(tints.a.copy(alpha = strength), Color.Transparent), center = c1, radius = r), radius = r, center = c1)
     drawCircle(brush = Brush.radialGradient(listOf(tints.b.copy(alpha = strength), Color.Transparent), center = c2, radius = r), radius = r, center = c2)
+}
+
+/**
+ * The Aurora look: three big soft blobs of the cover's colours (its two glow colours and a mix of them) on slow
+ * looping paths, so the page seems to breathe. Bigger and brighter than [drawTints], and no picture behind.
+ * Each blob moves on its own period, so the pattern takes minutes to repeat.
+ */
+private fun DrawScope.drawAurora(tints: CoverTints, alpha: Float, t: Float, dark: Boolean, glow: Float, pulse: Float = 0f) {
+    if (alpha <= 0f) return
+    val tau = 2f * PI.toFloat()
+    val strength = (if (dark) 0.62f else 0.50f) * (0.4f + 0.6f * glow) * alpha * (1f + PULSE_GAIN * pulse)
+    val r = maxOf(size.width, size.height) * 0.62f
+    val mix = androidx.compose.ui.graphics.lerp(tints.a, tints.b, 0.5f)
+    val blobs = listOf(
+        Triple(tints.a, Offset(size.width * (0.25f + 0.22f * sin(t * tau / 11f)), size.height * (0.20f + 0.16f * sin(t * tau / 8f + 0.7f))), r),
+        Triple(tints.b, Offset(size.width * (0.78f + 0.18f * sin(t * tau / 9f + 2.1f)), size.height * (0.52f + 0.20f * sin(t * tau / 12f + 1.3f))), r * 1.05f),
+        Triple(mix, Offset(size.width * (0.40f + 0.26f * sin(t * tau / 14f + 4.0f)), size.height * (0.88f + 0.10f * sin(t * tau / 7f + 2.6f))), r * 0.9f),
+    )
+    for ((color, center, radius) in blobs) {
+        drawCircle(brush = Brush.radialGradient(listOf(color.copy(alpha = strength), Color.Transparent), center = center, radius = radius), radius = radius, center = center)
+    }
+}
+
+/** Shortest angular distance between two hues, 0..180 degrees. */
+private fun hueGap(a: Float, b: Float): Float { val d = kotlin.math.abs(a - b) % 360f; return if (d > 180f) 360f - d else d }
+
+/**
+ * [img] with every hue that is far from the cover's glow colours muted towards grey (value is untouched).
+ * The fade is smooth, so there are no visible seams where one colour hands over to another, and the page ends up
+ * with up to three clear colours plus neutrals instead of every hue the cover happens to contain.
+ */
+internal fun limitHues(img: ImageBitmap, tints: CoverTints): ImageBitmap {
+    val ha = FloatArray(3).also { android.graphics.Color.colorToHSV(tints.a.toArgb(), it) }[0]
+    val hb = FloatArray(3).also { android.graphics.Color.colorToHSV(tints.b.toArgb(), it) }[0]
+    // The third glow colour is kept too, so a cover with three real colours isn't flattened to two plus grey.
+    val hc = FloatArray(3).also { android.graphics.Color.colorToHSV(tints.c.toArgb(), it) }[0]
+    val w = img.width
+    val h = img.height
+    val px = IntArray(w * h)
+    img.readPixels(px)
+    val hsv = FloatArray(3)
+    for (i in px.indices) {
+        android.graphics.Color.colorToHSV(px[i], hsv)
+        val d = minOf(hueGap(hsv[0], ha), hueGap(hsv[0], hb), hueGap(hsv[0], hc))
+        val t = ((d - HUE_KEEP_DEG) / (HUE_DROP_DEG - HUE_KEEP_DEG)).coerceIn(0f, 1f)
+        val smooth = t * t * (3f - 2f * t)
+        hsv[1] *= 1f - (1f - HUE_FLOOR) * smooth
+        px[i] = android.graphics.Color.HSVToColor(px[i] ushr 24, hsv)
+    }
+    return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
 }
 
 private fun dotTile(step: Int, radius: Float, color: Color): ImageBitmap {
@@ -491,8 +675,15 @@ private fun dotTile(step: Int, radius: Float, color: Color): ImageBitmap {
 /** Dark theme: the brightest a cover pixel may be (HSV value, 0..1). Lower for deeper, calmer colour. */
 private const val DARK_CEILING = 0.86f
 
+/**
+ * Dark theme: the darkest a cover pixel may be (HSV value). A near-black cover otherwise gives a flat black
+ * page with no colour at all; this keeps a trace of the cover's hue. Pure black (the black theme) is drawn
+ * from its own colour, so this does not make that theme grey.
+ */
+private const val DARK_FLOOR = 0.10f
+
 /** Light theme: the darkest a cover pixel may be (HSV value, 0..1). Raise for brighter, lower for more contrast. */
-private const val LIGHT_FLOOR = 0.66f
+private const val LIGHT_FLOOR = 0.58f
 
 /** [img] with HSV value remapped from 0..1 to [floor]..1: hue and saturation stay, darkness goes. */
 internal fun lifted(img: ImageBitmap, floor: Float): ImageBitmap {
@@ -509,8 +700,8 @@ internal fun lifted(img: ImageBitmap, floor: Float): ImageBitmap {
     return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
 }
 
-/** [img] with HSV value scaled to 0..[ceiling]: hue and saturation stay, glare goes. */
-internal fun dimmed(img: ImageBitmap, ceiling: Float): ImageBitmap {
+/** [img] with HSV value remapped from 0..1 to [floor]..[ceiling]: hue and saturation stay, glare goes. */
+internal fun dimmed(img: ImageBitmap, ceiling: Float, floor: Float = 0f): ImageBitmap {
     val w = img.width
     val h = img.height
     val px = IntArray(w * h)
@@ -518,7 +709,7 @@ internal fun dimmed(img: ImageBitmap, ceiling: Float): ImageBitmap {
     val hsv = FloatArray(3)
     for (i in px.indices) {
         android.graphics.Color.colorToHSV(px[i], hsv)
-        hsv[2] = hsv[2] * ceiling
+        hsv[2] = floor + (ceiling - floor) * hsv[2]
         px[i] = android.graphics.Color.HSVToColor(px[i] ushr 24, hsv)
     }
     return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()

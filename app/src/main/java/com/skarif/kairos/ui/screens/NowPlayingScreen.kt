@@ -15,6 +15,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.background
+import com.skarif.kairos.ui.components.cardClick
 import com.skarif.kairos.ui.components.glassBar
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -438,7 +439,7 @@ fun NowPlayingPane(
                         s.artist.uppercase(), color = c.text, textAlign = TextAlign.Start, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = T.small.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp),
                         modifier = Modifier.clip(RoundedCornerShape(12.dp))
-                            .clickable(role = Role.Button, onClickLabel = "Open artist") {
+                            .cardClick("Open artist") {
                                 // One artist: straight there. Several ("A, B & C"): pick which one.
                                 val all = com.skarif.kairos.data.splitArtists(s.artist)
                                 if (all.size == 1) onOpenCollection("artist:${all.first()}") else artistPick = all
@@ -460,7 +461,7 @@ fun NowPlayingPane(
                     if (card && s.album.isNotBlank() && s.album != "YouTube" && s.album != "YouTube Music") Text(
                         s.album, color = c.muted, style = T.small, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Start,
                         modifier = Modifier.clip(RoundedCornerShape(12.dp))
-                            .clickable(role = Role.Button, onClickLabel = "Open album") { onAlbum(s.albumId) }
+                            .cardClick("Open album") { onAlbum(s.albumId) }
                             .padding(end = 8.dp, top = 2.dp, bottom = 2.dp),
                     )
                 }

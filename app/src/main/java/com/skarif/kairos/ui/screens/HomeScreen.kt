@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.motion.staggerIn
 import com.skarif.kairos.ui.components.cardSurface
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -157,7 +158,7 @@ fun HomeScreen(
             val rightNow = picked ?: songs.takeIf { it.isNotEmpty() }?.let { com.skarif.kairos.ui.Collection("library", "Your library", "${it.size} songs", it.take(40)) }
             if (rightNow != null) {
                 RightNowCard(
-                    vm, rightNow, dayPart, Modifier.padding(horizontal = 18.dp),
+                    vm, rightNow, dayPart, Modifier.staggerIn(0, offsetY = 20.dp, startScale = 0.96f).padding(horizontal = 18.dp),
                     onOpen = { if (rightNow.key == "library") { vm.shuffleAll(songs); onOpenNowPlaying() } else onOpenCollection(rightNow.key) },
                     onPlay = { vm.play(rightNow.songs, 0, rightNow.title); onOpenNowPlaying() },
                 )
@@ -167,7 +168,7 @@ fun HomeScreen(
             val hairline = c.hairline
             if (gem != null) {
                 Row(
-                    Modifier.padding(horizontal = 18.dp).fillMaxWidth()
+                    Modifier.staggerIn(1, offsetY = 16.dp).padding(horizontal = 18.dp).fillMaxWidth()
                         .cardClick("Play ${gem.title}", onLongClick = { songMenu = gem }) { vm.play(listOf(gem), 0, "Rediscover"); onOpenNowPlaying() }
                         .cardSurface(com.skarif.kairos.ui.theme.Radius.item, card)
                         .padding(10.dp),
@@ -189,7 +190,7 @@ fun HomeScreen(
             val picks = listOf("favourites", "most", "onrepeat", "never")
                 .mapNotNull { byKey[it] }.filter { it.songs.isNotEmpty() }.take(4)
             if (picks.isNotEmpty()) {
-                Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.staggerIn(2, offsetY = 16.dp).padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     picks.chunked(2).forEach { row ->
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             row.forEach { m -> QuickPick(vm, m, card, Modifier.weight(1f)) { onOpenCollection(m.key) } }
@@ -205,7 +206,7 @@ fun HomeScreen(
             if (album != null && song != null) {
                 val idx = album.songs.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
                 Column(
-                    Modifier.padding(horizontal = 18.dp).fillMaxWidth().cardClick("Open player", onClick = onOpenNowPlaying)
+                    Modifier.staggerIn(3, offsetY = 16.dp).padding(horizontal = 18.dp).fillMaxWidth().cardClick("Open player", onClick = onOpenNowPlaying)
                         .cardSurface(com.skarif.kairos.ui.theme.Radius.card, card)
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -239,7 +240,7 @@ fun HomeScreen(
                     items(recent.size, key = { recent[it].id }, contentType = { "song" }) { i ->
                         val s2 = recent[i]
                         Column(
-                            Modifier.width(150.dp).cardClick("Play ${s2.title}", onLongClick = { songMenu = s2 }) { vm.play(recent, i, "Recently played"); onOpenNowPlaying() },
+                            Modifier.staggerIn(i, offsetY = 0.dp, offsetX = 24.dp).width(150.dp).cardClick("Play ${s2.title}", onLongClick = { songMenu = s2 }) { vm.play(recent, i, "Recently played"); onOpenNowPlaying() },
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Box(Modifier.clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.card)).border(1.dp, hairline, RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.card))) {
@@ -265,7 +266,7 @@ fun HomeScreen(
                 ) {
                     items(more.size, key = { more[it].key }, contentType = { "mix" }) { i ->
                         val m = more[i]
-                        MixCard(vm, m, card, Modifier.width(300.dp), onOpen = { onOpenCollection(m.key) }, onPlay = { vm.play(m.songs, 0, m.title); onOpenNowPlaying() })
+                        MixCard(vm, m, card, Modifier.staggerIn(i, offsetY = 0.dp, offsetX = 24.dp).width(300.dp), onOpen = { onOpenCollection(m.key) }, onPlay = { vm.play(m.songs, 0, m.title); onOpenNowPlaying() })
                     }
                 }
             } else if (mixesReady) {
@@ -283,7 +284,7 @@ fun HomeScreen(
                 ) {
                     items(fresh.size, key = { "fa" + fresh[it].albumId }, contentType = { "album" }) { i ->
                         val s2 = fresh[i]
-                        Box(Modifier.width(170.dp)) {
+                        Box(Modifier.staggerIn(i, offsetY = 0.dp, offsetX = 24.dp).width(170.dp)) {
                             CoverTile(vm, s2, key = "album:${s2.albumId}", kicker = s2.artist, title = s2.album) { onOpenCollection("album:${s2.albumId}") }
                         }
                     }

@@ -284,10 +284,21 @@ fun PlayerSheet(
     // song arrives, the neighbour that was sliding in *is* the current cover now: shift the offset
     // by one cover width so nothing jumps, and finish the slide from there with the same speed.
     // (Before, the song changed only after the slide had finished: 0.6-0.8 s later than the buttons.)
+    val lastQueuePos = remember { intArrayOf(now.queuePosition) }
     LaunchedEffect(s.id) {
         val dir = ctrl.pendingSkip
         ctrl.pendingSkip = 0
-        if (dir == 0) { ctrl.skipX.snapTo(0f); return@LaunchedEffect }
+        val step = now.queuePosition - lastQueuePos[0]
+        lastQueuePos[0] = now.queuePosition
+        if (dir == 0) {
+            // Changed by a button or by the song ending (not a swipe): the new cover slides in from its side, the
+            // same motion as a swipe. Only for a neighbour step with the full player open on its main page.
+            if (abs(step) == 1 && ctrl.progress.value > 0.98f && ctrl.page == PlayerPage.MAIN && !wantsVideo && !ctrl.vinyl) {
+                ctrl.skipX.snapTo(step * ctrl.coverWidth.coerceAtLeast(1f))
+                ctrl.skipX.animateTo(0f, Motion.sheet())
+            } else ctrl.skipX.snapTo(0f)
+            return@LaunchedEffect
+        }
         val v = ctrl.skipX.velocity
         val width = ctrl.coverWidth.coerceAtLeast(1f)
         ctrl.skipX.snapTo(ctrl.skipX.value - dir * width)
@@ -753,7 +764,7 @@ private fun MiniContent(vm: MainViewModel, ctrl: PlayerController, songId: Long,
             }
             .drawBehind {
                 // Invisible once the player is a quarter open: skip, and stop listening to the position meanwhile.
-                if (ctrl.progress.value >= 0.25f) return@drawBehind
+                if (ctrl.progress.value >= 0.25f || !miniSettings.look.miniProgress) return@drawBehind
                 val p = pos.value.toFloat() / durationMs.coerceAtLeast(1)
                 val y = size.height - 2.dp.toPx()
                 val l = 22.dp.toPx()
@@ -771,14 +782,14 @@ private fun MiniContent(vm: MainViewModel, ctrl: PlayerController, songId: Long,
                 Text(title, style = T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(subtitle, style = T.small.copy(fontSize = 13.sp), color = if (subtitle == artist) c.muted else c.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            CircleButton(
+            if (miniSettings.look.miniLike) CircleButton(
                 if (liked) Ic.HeartFilled else Ic.Heart,
                 if (liked) "Remove from favourites" else "Add to favourites",
                 { vm.toggleFavorite(songId) },
                 size = 48.dp, container = Color.Transparent, content = if (liked) c.accent else c.text,
             )
             CircleButton(if (playing) Ic.Pause else Ic.Play, if (playing) "Pause" else "Play", vm::toggle, size = 48.dp, container = c.ink, content = c.inkFg)
-            CircleButton(Ic.Next, "Next song", vm::next, size = 48.dp, container = Color.Transparent)
+            if (miniSettings.look.miniNext) CircleButton(Ic.Next, "Next song", vm::next, size = 48.dp, container = Color.Transparent)
         }
     }
 }

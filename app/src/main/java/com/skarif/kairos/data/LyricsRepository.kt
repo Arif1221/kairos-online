@@ -5,13 +5,17 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
 import android.util.LruCache
+import com.skarif.kairos.data.db.EditedLyricsDao
+import com.skarif.kairos.data.db.EditedLyricsEntity
 import com.skarif.kairos.data.db.LyricsOffsetDao
 import com.skarif.kairos.data.db.LyricsOffsetEntity
 import com.skarif.kairos.data.db.SongEntity
 import com.skarif.kairos.data.db.isOnline
 import com.skarif.kairos.data.db.contentUri
 import com.skarif.kairos.lyrics.ByteSource
+import com.skarif.kairos.lyrics.EnhancedLrc
 import com.skarif.kairos.lyrics.LrcParser
+import com.skarif.kairos.lyrics.LyricsFound
 import com.skarif.kairos.lyrics.LyricLine
 import com.skarif.kairos.lyrics.Lyrics
 import com.skarif.kairos.lyrics.TagReader
@@ -23,7 +27,7 @@ import java.io.FileInputStream
 
 /**
  * Finds lyrics for a song: embedded in the file's tags, and/or a .lrc file next to it, and, only
- * if the user turned it on, from LRCLIB ([OnlineLyrics]).
+ * if the user turned it on, from the online services they chose ([OnlineLyrics]).
  *
  * Why .lrc needs folder access: on Android 13+, READ_MEDIA_AUDIO only covers audio files, so a
  * plain .lrc file is invisible. The user grants the folder once through the system picker
@@ -33,28 +37,36 @@ class LyricsRepository(
     private val context: Context,
     private val offsets: LyricsOffsetDao,
     private val online: OnlineLyrics,
+    private val edited: EditedLyricsDao,
 ) {
     private val cache = LruCache<String, LyricsResult>(30)
 
     data class LyricsResult(val lyrics: Lyrics?)
 
     suspend fun load(song: SongEntity, s: Settings): Lyrics? = withContext(Dispatchers.IO) {
-        val key = "${song.id}|${s.offlineMode}|${s.readEmbeddedLyrics}|${s.readLrcFiles}|${s.lyricsPreference}|${s.lrcFolderUris.hashCode()}|${s.fetchLyricsOnline}|${s.onlineLyricsType}"
+        val key = "${song.id}|${s.offlineMode}|${s.readEmbeddedLyrics}|${s.readLrcFiles}|${s.lyricsPreference}|${s.lrcFolderUris.hashCode()}|${s.fetchLyricsOnline}|${s.onlineLyricsType}|${s.lyricsProviders}|${s.wordLyrics}|${s.upgradeToWordLyrics}"
         cache.get(key)?.let { return@withContext it.lyrics }
+        val network = networkAllowed(s)
 
-        // Online songs have no file to read tags or a .lrc from: always ask LRCLIB (that's the point
-        // of the online build), synced if it has them, whatever "Fetch lyrics online" says.
+        // Your own edit wins over everything: it is the version you fixed by hand.
+        readEdited(song)?.let { e ->
+            cache.put(key, LyricsResult(e))
+            return@withContext e
+        }
+
+        // Online songs have no file to read tags or a .lrc from: always ask the online services (that's
+        // the point of the online build), synced if they have them, whatever "Fetch lyrics online" says.
         if (song.isOnline) {
             val pinnedType = online.pinned(song.id)
-            val l = (pinnedType?.let { t -> online.saved(song.id)?.let { fromFound(it, t) } })
-                ?: withOnline(song, null, s.onlineLyricsType)
-            cache.put(key, LyricsResult(l))
+            val l = (pinnedType?.let { t -> online.saved(song.id)?.let { fromFound(it, t, s.wordLyrics) } })
+                ?: withOnline(song, null, s, network)
+            if (network) cache.put(key, LyricsResult(l))
             return@withContext l
         }
 
         // Downloaded on purpose from the lyrics page: that choice wins.
         online.pinned(song.id)?.let { type ->
-            online.saved(song.id)?.let { fromFound(it, type) }?.let { pinned ->
+            online.saved(song.id)?.let { fromFound(it, type, s.wordLyrics) }?.let { pinned ->
                 cache.put(key, LyricsResult(pinned))
                 return@withContext pinned
             }
@@ -68,55 +80,90 @@ class LyricsRepository(
             s.lyricsPreference == LyricsPreference.EMBEDDED -> embedded
             else -> lrc
         }?.takeUnless { it.isEmpty }
-        val result = if (s.fetchLyricsOnline && !s.offlineMode) withOnline(song, pick, s.onlineLyricsType) else pick
-        cache.put(key, LyricsResult(result))
+        val result = if (s.fetchLyricsOnline && !s.offlineMode) withOnline(song, pick, s, network) else pick
+        // Not remembered while the network was off limits (Wi-Fi only on mobile data): the next load may ask.
+        if (network || !s.fetchLyricsOnline) cache.put(key, LyricsResult(result))
         result
     }
 
+    /** False when lyrics may only be fetched on Wi-Fi and the phone is on a metered network. Saved answers are used either way. */
+    private fun networkAllowed(s: Settings): Boolean {
+        if (!s.fetchLyricsWifiOnly) return true
+        return runCatching {
+            context.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered != true
+        }.getOrDefault(true)
+    }
+
     /**
-     * Your own lyrics come first. LRCLIB is asked only when the song has none, or (when synced is
-     * wanted) when it only has plain text: then synced lyrics from LRCLIB replace it.
+     * Your own lyrics come first. The online services are asked only when the song has none, or
+     * (when synced is wanted) when it only has plain text: then synced lyrics replace it. With
+     * "replace with word-by-word" on, line-synced lyrics from your files are replaced too, but only
+     * by lyrics that really are timed word by word.
      */
-    private fun withOnline(song: SongEntity, local: Lyrics?, type: OnlineLyricsType): Lyrics? {
-        val wantSynced = type == OnlineLyricsType.SYNCED
-        if (local != null && (local.synced || !wantSynced)) return local
-        val found = online.lookup(song) ?: return local
+    private fun withOnline(song: SongEntity, local: Lyrics?, s: Settings, allowNetwork: Boolean): Lyrics? {
+        val wantSynced = s.onlineLyricsType == OnlineLyricsType.SYNCED
+        val localHasWords = local?.lines?.any { it.hasWords() } == true
+        val upgradeWords = wantSynced && s.wordLyrics && s.upgradeToWordLyrics && local != null && local.synced && !localHasWords
+        if (local != null && (local.synced || !wantSynced) && !upgradeWords) return local
+        val found = online.lookup(song, s.lyricsOptions(), allowNetwork) ?: return local
+        if (upgradeWords) {
+            return if (found.words) fromFound(found, OnlineLyricsType.SYNCED, true)?.takeIf { it.synced } ?: local else local
+        }
+        val syncedText = found.synced?.let { if (s.wordLyrics) it else EnhancedLrc.stripWords(it) }
         val fetched = when {
-            wantSynced && found.synced != null -> LrcParser.parse(found.synced, Lyrics.SOURCE_ONLINE)
+            wantSynced && syncedText != null -> parse(syncedText, found)
             local != null -> return local // plain from the file beats plain from the internet
-            found.plain != null -> LrcParser.parse(found.plain, Lyrics.SOURCE_ONLINE)
-            // Plain only, but LRCLIB has just synced: show its words without the timing.
-            found.synced != null -> LrcParser.parse(found.synced, Lyrics.SOURCE_ONLINE).let { l -> Lyrics(false, l.lines.map { LyricLine(-1, it.text) }, Lyrics.SOURCE_ONLINE) }
+            found.plain != null -> parse(found.plain, found)
+            // Plain only, but a service has just synced: show its words without the timing.
+            syncedText != null -> unsynced(parse(syncedText, found), found)
             else -> null
         }
         return fetched?.takeUnless { it.isEmpty } ?: local
     }
 
-    /** Synced or plain lyrics from an LRCLIB answer, falling back to the other form if that's all there is. */
-    private fun fromFound(found: OnlineLyrics.Found, type: OnlineLyricsType): Lyrics? {
-        val synced = found.synced?.let { LrcParser.parse(it, Lyrics.SOURCE_ONLINE) }?.takeUnless { it.isEmpty }
-        val plain = found.plain?.let { LrcParser.parse(it, Lyrics.SOURCE_ONLINE) }?.takeUnless { it.isEmpty }
-            ?: synced?.let { l -> Lyrics(false, l.lines.map { LyricLine(-1, it.text) }, Lyrics.SOURCE_ONLINE) }
+    private fun parse(text: String, found: LyricsFound): Lyrics {
+        val l = LrcParser.parse(text, Lyrics.SOURCE_ONLINE)
+        return Lyrics(l.synced, l.lines, l.source, providerLabel(found))
+    }
+
+    private fun unsynced(l: Lyrics, found: LyricsFound): Lyrics =
+        Lyrics(false, l.lines.map { LyricLine(-1, it.text) }, Lyrics.SOURCE_ONLINE, providerLabel(found))
+
+    private fun providerLabel(f: LyricsFound): String =
+        LyricsProviderId.entries.firstOrNull { it.name == f.source }?.label ?: f.source
+
+    /** Synced or plain lyrics from an online answer, falling back to the other form if that's all there is. */
+    private fun fromFound(found: LyricsFound, type: OnlineLyricsType, words: Boolean): Lyrics? {
+        val syncedText = found.synced?.let { if (words) it else EnhancedLrc.stripWords(it) }
+        val synced = syncedText?.let { parse(it, found) }?.takeUnless { it.isEmpty }
+        val plain = found.plain?.let { parse(it, found) }?.takeUnless { it.isEmpty }
+            ?: synced?.let { unsynced(it, found) }
         return if (type == OnlineLyricsType.SYNCED) synced ?: plain else plain
     }
 
     /** Result of [download], for the message the lyrics page shows. */
-    enum class Download { SYNCED, PLAIN, ONLY_PLAIN, NOT_FOUND, FAILED }
+    enum class Download { WORDS, SYNCED, PLAIN, ONLY_PLAIN, NOT_FOUND, FAILED }
 
-    /** Fetches this song's lyrics now in the chosen form and pins them. */
-    suspend fun download(song: SongEntity, type: OnlineLyricsType): Download = withContext(Dispatchers.IO) {
-        when (val r = online.fetchFresh(song)) {
-            OnlineLyrics.Fetch.Failed -> Download.FAILED
-            OnlineLyrics.Fetch.NotFound -> Download.NOT_FOUND
+    /** What [download] did, and which service the lyrics came from (null when nothing was found). */
+    data class Downloaded(val result: Download, val from: String? = null)
+
+    /** Fetches this song's lyrics now in the chosen form from the chosen services, and pins them. */
+    suspend fun download(song: SongEntity, type: OnlineLyricsType, s: Settings): Downloaded = withContext(Dispatchers.IO) {
+        val options = s.lyricsOptions().copy(wantSynced = type == OnlineLyricsType.SYNCED)
+        when (val r = online.fetchFresh(song, options)) {
+            OnlineLyrics.Fetch.Failed -> Downloaded(Download.FAILED)
+            OnlineLyrics.Fetch.NotFound -> Downloaded(Download.NOT_FOUND)
             is OnlineLyrics.Fetch.Got -> {
-                val l = fromFound(r.found, type) ?: return@withContext Download.NOT_FOUND
+                val l = fromFound(r.found, type, s.wordLyrics) ?: return@withContext Downloaded(Download.NOT_FOUND)
                 online.pin(song.id, type)
                 cache.evictAll()
-                when {
+                val kind = when {
+                    l.synced && l.lines.any { it.hasWords() } -> Download.WORDS
                     l.synced -> Download.SYNCED
                     type == OnlineLyricsType.SYNCED -> Download.ONLY_PLAIN
                     else -> Download.PLAIN
                 }
+                Downloaded(kind, providerLabel(r.found))
             }
         }
     }
@@ -161,7 +208,7 @@ class LyricsRepository(
         cache.evictAll()
     }
 
-    /** Forgets downloaded lyrics; the next play asks LRCLIB again. */
+    /** Forgets downloaded lyrics; the next play asks the online services again. */
     fun clearOnline() {
         online.clear()
         cache.evictAll()
@@ -170,6 +217,24 @@ class LyricsRepository(
     fun observeOffset(songId: Long): Flow<Long> = offsets.observe(songId).map { it ?: 0L }
 
     suspend fun setOffset(songId: Long, offsetMs: Long) = offsets.upsert(LyricsOffsetEntity(songId, offsetMs))
+
+    /** The user's edited lyrics for a song, if any. */
+    suspend fun readEdited(song: SongEntity): Lyrics? {
+        val text = edited.get(song.id)?.lrcText ?: return null
+        return LrcParser.parse(text, Lyrics.SOURCE_EDITED).takeUnless { it.isEmpty }
+    }
+
+    /** Keeps the editor's LRC text as this song's lyrics. */
+    suspend fun saveEdited(song: SongEntity, lrcText: String) {
+        edited.upsert(EditedLyricsEntity(song.id, lrcText, System.currentTimeMillis()))
+        cache.evictAll()
+    }
+
+    /** Drops the edit; the song goes back to its own lyrics (or none). */
+    suspend fun clearEdited(song: SongEntity) {
+        edited.delete(song.id)
+        cache.evictAll()
+    }
 
     /** Reads tags once; also used for ReplayGain by the playback service. */
     fun readTags(song: SongEntity): TagReader.Result? = if (song.isOnline) null else readTags(context, song.contentUri())
