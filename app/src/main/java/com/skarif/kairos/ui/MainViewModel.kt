@@ -190,6 +190,10 @@ data class StatsUi(
     val topArtists: List<Pair<String, Long>> = emptyList(),
 )
 
+/** How long after a song starts the next songs' lyrics are fetched, and how many. */
+private const val LYRICS_PREFETCH_DELAY_MS = 4_000L
+private const val LYRICS_PREFETCH_AHEAD = 2
+
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val ct = (app as PlayerApp).container
@@ -347,6 +351,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 emit(if (l == null) LyricsState.None else LyricsState.Ready(l))
             }
         }.state(LyricsState.Loading)
+
+    // Lyrics are fetched as soon as a song starts, not when the lyrics page is opened, and the next
+    // two songs in the queue are fetched a few seconds later, so their lyrics are ready (and on
+    // screen at once) when they play. Each answer is kept (in memory, and online ones on disk),
+    // so this costs one lookup per song. Only when fetching lyrics online is on, never offline.
+    init {
+        viewModelScope.launch {
+            combine(
+                currentSong.map { it?.id }.distinctUntilChanged(),
+                settings.map { it.fetchLyricsOnline && !it.offlineMode }.distinctUntilChanged(),
+            ) { id, on -> id to on }.collectLatest { (id, on) ->
+                if (id == null || !on) return@collectLatest
+                val s = settings.value
+                currentSong.value?.let { cur -> runCatchingCancellable { ct.lyrics.load(cur, s) } }
+                delay(LYRICS_PREFETCH_DELAY_MS)
+                val n = now.value
+                val upcoming = n.queue.drop(n.queuePosition + 1).take(LYRICS_PREFETCH_AHEAD).mapNotNull { songMap.value[it.songId] }
+                for (song in upcoming) runCatchingCancellable { ct.lyrics.load(song, s) }
+            }
+        }
+    }
 
     /**
      * The current song's lyrics translated into the language from Settings (line for line, so

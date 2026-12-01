@@ -104,7 +104,6 @@ import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.snapshotFlow
@@ -140,7 +139,6 @@ import com.skarif.kairos.ui.components.NoHaptics
 import com.skarif.kairos.ui.components.SeekStyling
 import com.skarif.kairos.ui.components.rememberBackdrop
 import com.skarif.kairos.ui.components.rememberEdgeGlow
-import com.skarif.kairos.ui.motion.IosOverscrollFactory
 import com.skarif.kairos.ui.motion.PlayerMotion
 import com.skarif.kairos.ui.screens.AlbumsScreen
 import com.skarif.kairos.ui.screens.ArtistsScreen
@@ -396,7 +394,6 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
             LocalCollectionMenu provides { k -> collectionMenu = k },
             LocalOnlineNav provides onlineNav,
             com.skarif.kairos.ui.screens.LocalOpenPlayer provides openPlayer,
-            LocalOverscrollFactory provides IosOverscrollFactory,
         ) {
         // Black behind everything: what shows around the app when it sinks back behind the player.
         // nestedScroll(scrollWatch): the living background pauses while any list scrolls.

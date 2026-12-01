@@ -13,7 +13,6 @@ import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitEachGesture
-import com.skarif.kairos.ui.motion.rememberRubberBand
 import com.skarif.kairos.ui.components.LocalHeaderPull
 import androidx.compose.foundation.basicMarquee
 import com.skarif.kairos.ui.theme.Shapes
@@ -409,9 +408,6 @@ fun rememberLivePosition(vm: MainViewModel): State<Long> {
     // Reading it here used to recompose the caller (the whole lyrics list) on every report.
     val reported = vm.position.collectAsStateWithLifecycle()
     val playing by vm.isPlaying.collectAsStateWithLifecycle()
-    // When the player last reported, in the frame clock's time base (System.nanoTime).
-    val reportedAt = remember { longArrayOf(System.nanoTime()) }
-    LaunchedEffect(reported) { snapshotFlow { reported.value }.collect { reportedAt[0] = System.nanoTime() } }
     // The player is built ahead of time while hidden; don't run a per-frame clock for it then.
     val visible = LocalPlayerVisible.current.value
     val initial = remember { androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { reported.value } }
@@ -424,11 +420,18 @@ fun rememberLivePosition(vm: MainViewModel): State<Long> {
         // reports, so it never stalls or jumps between them. Big gaps (a seek) snap.
         var shown = reported.value.toDouble().takeIf { abs(it - value) > 500 } ?: value.toDouble()
         var last: Long = withFrameNanos { it }
+        // The report and the moment it was seen, both taken here in the frame: the time stamp used
+        // to come from a separate collector that ran a little after the value changed, so for a
+        // frame the newest report looked up to 200 ms old and the knob was pushed ahead, then back.
+        var seen = reported.value
+        var seenAt = last
         while (true) {
             withFrameNanos { t: Long ->
                 shown += (t - last) / 1_000_000.0
                 last = t
-                val truth = reported.value + (t - reportedAt[0]) / 1_000_000.0
+                val r = reported.value
+                if (r != seen) { seen = r; seenAt = t }
+                val truth = seen + (t - seenAt) / 1_000_000.0
                 val err = truth - shown
                 shown = if (abs(err) > 500) truth else shown + err * 0.06
                 value = shown.toLong()
@@ -860,14 +863,13 @@ fun PageColumn(spacing: Dp = 18.dp, content: @Composable ColumnScope.() -> Unit)
     // Its own rubber band, handed to the header panel (LocalHeaderPull) so the panel stretches with
     // the pull. With the app-wide one the content moved down and left the panel behind: a gap opened
     // between the header and the page when pulled down.
-    val band = rememberRubberBand()
     ScreenBackground {
         // The first child is a header panel (BackTabHeader with Modifier.bleed): it pads for the
         // status bar itself and reaches past the side padding, like the main tabs' headers.
-        androidx.compose.runtime.CompositionLocalProvider(LocalHeaderPull provides { band.pull }) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalHeaderPull provides { 0f }) {
         Column(
             Modifier.fillMaxSize()
-                .verticalScroll(rememberScrollState(), overscrollEffect = band)
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(start = 18.dp, end = 18.dp, bottom = 40.dp + LocalBottomClearance.current),
             verticalArrangement = Arrangement.spacedBy(spacing),

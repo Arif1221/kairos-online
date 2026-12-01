@@ -106,7 +106,6 @@ import com.skarif.kairos.data.LibraryCard
 import com.skarif.kairos.data.LibraryCards
 import com.skarif.kairos.data.libraryLetter
 import com.skarif.kairos.ui.components.OnTabReselected
-import com.skarif.kairos.ui.motion.rememberRubberBand
 import com.skarif.kairos.ui.theme.Radius
 
 
@@ -254,7 +253,6 @@ fun LibraryScreen(
     // View insets give the same top inset. 0 before the view is attached.
     val statusTopPx = LocalView.current.rootWindowInsets?.systemWindowInsetTop ?: 0
     val barClearPx = with(barDensity) { 104.dp.roundToPx() } + statusTopPx
-    val band = rememberRubberBand()
     OnTabReselected(vm, "library") { grid.animateScrollToItem(0) }
 
     ScreenBackground {
@@ -262,7 +260,6 @@ fun LibraryScreen(
             GridCells.Fixed(cols),
             Modifier.fillMaxSize(),
             state = grid,
-            overscrollEffect = band,
             contentPadding = PaddingValues(bottom = 230.dp),
             // Build rows a screen ahead while idle (pausable composition spreads it over frames).
             cacheWindow = LazyLayoutCacheWindow(ahead = 480.dp, behind = 160.dp),
@@ -275,7 +272,7 @@ fun LibraryScreen(
                     // Menu on the left, like every other tab (Settings is in the menu).
                     left = { chipCol -> CircleButton(Ic.Menu, "Menu", onMenu, container = chipCol, content = fg) },
                     right = { chipCol -> CircleButton(Ic.Plus, "New playlist", { creating = true }, container = chipCol, content = fg) },
-                    pull = { band.pull },
+                    pull = { 0f },
                 ) { chipCol ->
                     // The search bar stays visible now, with the sort control beside it.
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

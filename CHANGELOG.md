@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.4.9 — 2026-12-01
+
+- Video for online songs, fixed at the root: a song with no music video was still matched to a lyric video, a fan upload or a slowed/reverb edit (the audio over a still picture), so Video "played" a picture and never fell back to audio. Now a match only counts when YouTube Music itself marks it as an official music video (the same rule its own Song/Video switch uses); the best three matches are checked. No official video means the switch falls back to audio with the "No video" note. Earlier matches are looked up again once
+- Lyrics are fetched the moment a song starts (not when you open the lyrics page), and the next two songs in the queue a few seconds later, so their lyrics are already there when they play. Only with fetching lyrics online on; each song is looked up once
+- Online Home, redesigned to match the rest of the app: Quick picks are cards of four songs that snap one at a time with the next peeking in (they were 310 dp columns cut off mid-row, each with a download button). Every shelf uses one size per kind (songs 140 dp, albums and playlists 156 dp, artists as 120 dp round portraits) and no download button on every card (it's in the hold menu). While Home updates, the refresh button turns instead of an "Updating..." line pushing the page down and back
+- Home refreshes itself: when its shelves are over an hour old, or were made for another part of the day (an afternoon mix in the evening), Home rebuilds quietly in place when you come back to the app and every few minutes while it's open. Only online; the Refresh button still forces it
+- Changing song on the player no longer jumps: a swipe whose slide finished before the new song arrived was taken for a button press, so the cover leapt to the other side and slid in a second time. Pressing Next or Previous again mid-slide carries on from where the cover is instead of snapping back. And the new cover shows at once (the neighbour's picture, already loaded) instead of flashing the old song's art while it loads
+- Scrolling: the iOS-style stretch at the ends of lists is gone too; every list, shelf and page now scrolls exactly the standard Android way (edge glow and all). The large titles no longer grow when a page is pulled down
+- Seek bar and lyrics timing smoother: the playback clock took the time of each position report from a separate listener that ran a moment late, so after every report (five a second) the knob and the karaoke sweep were nudged ahead and then back. Both now come from the same frame
+- Player opening and closing is lighter: the full player fades without first being painted into an extra offscreen picture every frame (seek bar scene, visualizer and all), the heaviest part of the animation
+- Player opening and closing: the cover is part of the sheet now. It stays at its place on the player while the sheet moves and only shrinks into the mini player's thumbnail over the last stretch. Before, it slid in a straight line between the two the whole way, so halfway through it hung below the sheet, over the title, as if it were a separate card
+
 ## 0.9.4.8 — 2026-12-01
 
 - Side menu narrower: about 70% of the screen (at most 296 dp) instead of all but 56 dp, so the rows don't sit in a wide empty panel

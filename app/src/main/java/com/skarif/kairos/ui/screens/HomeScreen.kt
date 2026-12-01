@@ -76,7 +76,6 @@ import com.skarif.kairos.ui.components.SceneBackdrop
 import com.skarif.kairos.ui.components.SectionTitle
 import com.skarif.kairos.ui.components.rememberSceneClock
 import com.skarif.kairos.ui.motion.Motion
-import com.skarif.kairos.ui.motion.rememberRubberBand
 import com.skarif.kairos.ui.player.LocalPlayer
 import com.skarif.kairos.ui.theme.Radius
 import java.time.LocalTime
@@ -126,7 +125,6 @@ fun HomeScreen(
     val card = c.cardSoft
 
     val scroll = rememberScrollState()
-    val band = rememberRubberBand()
     val density = LocalDensity.current
     // Tapping Home again in the dock springs back to the top.
     OnTabReselected(vm, "home") { scroll.animateScrollTo(0, Motion.sheet()) }
@@ -136,7 +134,7 @@ fun HomeScreen(
     ScreenBackground {
         Column(
             Modifier.fillMaxSize()
-                .verticalScroll(scroll, overscrollEffect = band)
+                .verticalScroll(scroll)
                 .navigationBarsPadding()
                 .padding(bottom = LocalBottomClearance.current + 100.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp),
@@ -146,11 +144,11 @@ fun HomeScreen(
                 "Home",
                 left = { chip -> CircleButton(Ic.Menu, "Menu", onMenu, container = chip, content = c.text) },
                 right = { chip -> CircleButton(Ic.Search, "Search", onSearch, container = chip, content = c.text) },
-                pull = { band.pull },
+                pull = { 0f },
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        mixedHeadline("Good " to false, part to true), Modifier.stretchTitle { band.pull },
+                        mixedHeadline("Good " to false, part to true), Modifier,
                         style = T.h1, color = c.text,
                     )
                     Text(

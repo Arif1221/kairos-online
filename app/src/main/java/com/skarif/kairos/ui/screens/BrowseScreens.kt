@@ -102,7 +102,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyRow
-import com.skarif.kairos.ui.motion.rememberRubberBand
 import com.skarif.kairos.data.splitGenres
 import com.skarif.kairos.data.genreKey
 import com.skarif.kairos.data.splitArtists
@@ -217,7 +216,6 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
     actionsFor?.let { s -> SongActionsDialog(vm, s, { onOpenCollection("album:$it") }) { actionsFor = null } }
 
     val searchGrid = rememberLazyGridState()
-    val band = rememberRubberBand()
     val scope = rememberCoroutineScope()
     OnTabReselected(vm, "search") { searchGrid.animateScrollToItem(0) }
     val pastTitle by remember { derivedStateOf { searchGrid.firstVisibleItemIndex > 0 } }
@@ -300,7 +298,6 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
             GridCells.Fixed(2),
             Modifier.fillMaxSize(),
             state = searchGrid,
-            overscrollEffect = band,
             contentPadding = PaddingValues(bottom = 230.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -311,13 +308,13 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
                     "Search",
                     left = { chip -> CircleButton(Ic.Menu, "Menu", onMenu, container = chip, content = c.text) },
                     right = { chip -> Box(Modifier.size(52.dp)) },
-                    pull = { band.pull },
+                    pull = { 0f },
                     // Once you type, the Offline / Online switch takes the title's place (like the artist pages).
                     center = if (view.available && q.isNotEmpty()) ({ SourceToggle(view.online, view.set) }) else null,
                 ) { chip ->
                     // The big headline gives way to the results as soon as you type.
                     AnimatedVisibility(visible = q.isEmpty()) {
-                        Text(mixedHeadline("Explore " to false, "your music" to true), Modifier.stretchTitle { band.pull }, style = T.h1, color = c.text)
+                        Text(mixedHeadline("Explore " to false, "your music" to true), Modifier, style = T.h1, color = c.text)
                     }
                     SearchField(
                         q, vm::setQuery,
@@ -473,19 +470,17 @@ fun PlaylistsScreen(vm: MainViewModel, onBack: () -> Unit, onNew: () -> Unit, on
     val onlineNav = LocalOnlineNav.current
     val showOnline = vm.onlineName != null && !smart && savedOnline.isNotEmpty()
 
-    val band = rememberRubberBand()
 
     ScreenBackground {
         LazyVerticalGrid(
             GridCells.Fixed(2),
             Modifier.fillMaxSize(),
-            overscrollEffect = band,
             contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 40.dp + navBarBottom() + LocalBottomClearance.current),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item(span = { GridItemSpan(2) }) {
-                PageHeader(mixedHeadline("Your " to false, "playlists" to true, ", made " to false, "your way" to true), onBack, name = "Playlists", band = band, inset = 18.dp) {
+                PageHeader(mixedHeadline("Your " to false, "playlists" to true, ", made " to false, "your way" to true), onBack, name = "Playlists", inset = 18.dp) {
                     ActionRow {
                         Pill("New", onNew, icon = Ic.Plus, accent = true)
                         Pill("Import file", { importM3u.launch(arrayOf("audio/x-mpegurl", "audio/mpegurl", "application/vnd.apple.mpegurl", "application/x-mpegurl", "text/plain", "*/*")) }, icon = Ic.Down)
@@ -856,12 +851,10 @@ fun CollectionScreen(
     }
 
     val listState = rememberLazyListState()
-    val band = rememberRubberBand()
     // The same backdrop as every other page (album-art background, glow, glass), not a flat colour.
     ScreenBackground {
         LazyColumn(
             Modifier.fillMaxSize(), state = listState,
-            overscrollEffect = band,
             contentPadding = PaddingValues(bottom = 40.dp + navBarBottom() + LocalBottomClearance.current),
         ) {
             // A streaming page still loading or failed: the hero's place holds a placeholder or the error.
@@ -889,7 +882,7 @@ fun CollectionScreen(
                         artistOnlyOnline && onlineArtistData != null -> "${countLabel(onlineArtistData.songs.size, "song")} on ${vm.onlineName}"
                         else -> col?.subtitle ?: ""
                     },
-                    onBack = onBack, band = band, listState = listState,
+                    onBack = onBack, listState = listState,
                     modifier = Modifier.sharedCard("col-$key", RoundedCornerShape(bottomStart = 46.dp, bottomEnd = 46.dp)),
                     onMore = if (localKey != null) ({ menu = true }) else null,
                     moreLabel = if (pid != null) "Playlist options" else "More options",

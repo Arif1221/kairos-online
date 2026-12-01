@@ -28,7 +28,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.skarif.kairos.ui.motion.RubberBand
 import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.T
 
@@ -54,14 +53,13 @@ private val HeroShape = RoundedCornerShape(bottomStart = 46.dp, bottomEnd = 46.d
  * - [art] fills the hero behind a dark scrim.
  * - [kicker] sits above the title (album artist, "ALBUM", "PLAYLIST").
  * - [onMore] null hides the ••• button.
- * - [band] / [listState]: the Apple Music stretch when pulled down and the slower scroll (parallax).
+ * - [listState]: the slower scroll of the cover (parallax).
  */
 @Composable
 fun CollectionHero(
     title: String,
     subtitle: String,
     onBack: () -> Unit,
-    band: RubberBand,
     listState: LazyListState,
     modifier: Modifier = Modifier,
     onMore: (() -> Unit)? = null,
@@ -75,7 +73,7 @@ fun CollectionHero(
         Box(
             modifier.fillMaxWidth().height(HERO_HEIGHT)
                 .graphicsLayer {
-                    val pull = band.pull
+                    val pull = 0f
                     if (pull > 0f) {
                         val s = (size.height + pull) / size.height
                         scaleX = s; scaleY = s
@@ -92,7 +90,7 @@ fun CollectionHero(
                 Modifier.fillMaxWidth()
                     // Undo the stretch for the buttons, so they keep their size and place.
                     .graphicsLayer {
-                        val pull = band.pull
+                        val pull = 0f
                         if (pull > 0f) {
                             val s = HERO_HEIGHT.toPx() / (HERO_HEIGHT.toPx() + pull)
                             scaleX = s; scaleY = s

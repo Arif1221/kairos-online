@@ -1037,7 +1037,7 @@ fun TabHeader(
     left: @Composable (chip: Color) -> Unit,
     right: @Composable (chip: Color) -> Unit,
     modifier: Modifier = Modifier,
-    /** The list's [com.skarif.kairos.ui.motion.RubberBand.pull], so the panel stretches with it. */
+    /** How far the page is pulled past its top, so the panel can stretch with it (0 now: lists use Android's own edge effect). */
     pull: () -> Float = { 0f },
     /** Replaces the centred page name (the Offline / Online switch, like the player's Audio / Video). */
     center: (@Composable () -> Unit)? = null,

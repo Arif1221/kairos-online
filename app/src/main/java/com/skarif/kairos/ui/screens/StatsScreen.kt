@@ -59,7 +59,6 @@ import com.skarif.kairos.ui.components.Pill
 import com.skarif.kairos.ui.components.ShareBar
 import com.skarif.kairos.ui.components.TabHeader
 import com.skarif.kairos.ui.motion.Motion
-import com.skarif.kairos.ui.motion.rememberRubberBand
 import com.skarif.kairos.ui.theme.Radius
 import java.text.NumberFormat
 import java.time.Month
@@ -104,7 +103,6 @@ fun StatsScreen(
     val max = (st.bars.maxOfOrNull { it.listenedMs } ?: 0L).coerceAtLeast(1L)
 
     val scroll = rememberScrollState()
-    val band = rememberRubberBand()
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     OnTabReselected(vm, "stats") { scroll.animateScrollTo(0, Motion.sheet()) }
@@ -113,7 +111,7 @@ fun StatsScreen(
     ScreenBackground {
         Column(
             Modifier.fillMaxSize()
-                .verticalScroll(scroll, overscrollEffect = band)
+                .verticalScroll(scroll)
                 .padding(bottom = 230.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
@@ -121,12 +119,12 @@ fun StatsScreen(
                 "Statistics",
                 left = { chip -> CircleButton(Ic.Menu, "Menu", onMenu, container = chip, content = c.text) },
                 right = { chip -> CircleButton(Ic.Settings, "Settings", onSettings, container = chip, content = c.text) },
-                pull = { band.pull },
+                pull = { 0f },
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         mixedHeadline(hoursText(st.totalMs) to false, " listened" to true),
-                        Modifier.stretchTitle { band.pull },
+                        Modifier,
                         style = T.h1,
                         color = c.text,
                     )

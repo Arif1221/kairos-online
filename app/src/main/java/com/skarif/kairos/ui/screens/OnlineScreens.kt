@@ -48,6 +48,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -94,6 +97,7 @@ import com.skarif.kairos.ui.components.pressScale
 import com.skarif.kairos.ui.motion.staggerIn
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.tween as animTween
 import com.skarif.kairos.ui.components.stretchTitle
 import com.skarif.kairos.ui.theme.P
@@ -123,7 +127,6 @@ import com.skarif.kairos.ui.components.Hints
 import com.skarif.kairos.ui.components.SectionTitle
 import com.skarif.kairos.ui.components.ShareBar
 import com.skarif.kairos.ui.components.SmoothProgressBar
-import com.skarif.kairos.ui.motion.rememberRubberBand
 import com.skarif.kairos.ui.theme.Radius
 import java.time.LocalTime
 
@@ -195,12 +198,9 @@ private fun OnlineCard(vm: MainViewModel, item: OnlineItem, onLongClick: (() -> 
         horizontalAlignment = if (round) Alignment.CenterHorizontally else Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box {
-            ItemArt(vm, item, size, corner = 20.dp)
-            if (item is OnlineItem.Track) Box(Modifier.align(Alignment.BottomEnd).padding(6.dp)) {
-                DownloadButton(vm, item.song, 34.dp, container = c.card.copy(alpha = 0.92f), content = c.text)
-            }
-        }
+        // Just the art: Download lives in the hold menu, like everywhere else (a button on every
+        // card made the shelves busy).
+        ItemArt(vm, item, size, corner = if (round) size / 2 else 20.dp)
         Text(
             item.title(), Modifier.padding(horizontal = 4.dp), style = T.rowTitle, color = c.text,
             maxLines = if (round) 1 else 2, overflow = TextOverflow.Ellipsis, textAlign = if (round) TextAlign.Center else TextAlign.Start,
@@ -301,27 +301,39 @@ private fun PicksShelf(vm: MainViewModel, shelf: Shelf, nowId: Long?, onSong: (S
     val c = P.colors
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ShelfHeader(shelf.title, shelf.subtitle, onSeeAll) { ShelfAction("Play", Ic.Play) { onPlay(songs, 0) } }
-        LazyRow(contentPadding = PaddingValues(horizontal = 6.dp)) {
+        // A page of four songs per column, each column a card, snapping one column at a time with
+        // the next one peeking in, so it reads as "more this way" instead of a row cut in half.
+        val colW = (LocalConfiguration.current.screenWidthDp - 64).coerceIn(260, 420).dp
+        val state = rememberLazyListState()
+        LazyRow(
+            state = state,
+            contentPadding = PaddingValues(horizontal = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            flingBehavior = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(state),
+        ) {
             itemsIndexed(columns, key = { i, _ -> "pc$i" }) { col, group ->
-                Column(Modifier.staggerIn(col, offsetY = 0.dp, offsetX = 28.dp).width(310.dp)) {
+                Column(
+                    Modifier.staggerIn(col, offsetY = 0.dp, offsetX = 28.dp).width(colW).cardSurface(Radius.item).padding(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     group.forEachIndexed { row, s ->
                         val interaction = remember { MutableInteractionSource() }
+                        val here = s.id == nowId
                         Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp).pressScale(interaction, 0.97f)
+                            Modifier.fillMaxWidth().pressScale(interaction, 0.97f)
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(animateColorAsState(if (s.id == nowId) c.accent else c.accent.copy(alpha = 0f), animTween(260), label = "pickBg").value)
+                                .background(animateColorAsState(if (here) c.accent else c.accent.copy(alpha = 0f), animTween(260), label = "pickBg").value)
                                 .combinedClickableCompat(interaction, "Play ${s.title}", { onSong(s) }) { onPlay(songs, col * 4 + row) }
-                                .padding(6.dp),
+                                .padding(horizontal = 6.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            SongArt(vm, s, 50.dp, corner = 12.dp)
+                            SongArt(vm, s, 48.dp, corner = 12.dp)
                             Column(Modifier.weight(1f)) {
-                                val fg = if (s.id == nowId) c.onAccent else c.text
+                                val fg = if (here) c.onAccent else c.text
                                 Text(s.title, style = T.rowTitle, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(s.artist, style = T.small, color = if (s.id == nowId) fg.copy(alpha = 0.8f) else c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(s.artist, style = T.small, color = if (here) fg.copy(alpha = 0.8f) else c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            DownloadButton(vm, s, 36.dp, content = if (s.id == nowId) c.onAccent else c.muted)
                         }
                     }
                 }
@@ -347,7 +359,14 @@ private fun CardShelf(
         LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             itemsIndexed(items, key = { _, it -> it.key }) { i, item ->
                 Box(Modifier.staggerIn(i, offsetY = 0.dp, offsetX = 28.dp)) {
-                OnlineCard(vm, item, onLongClick = (item as? OnlineItem.Track)?.let { t -> { onSong(t.song) } }) { onOpen(item) }
+                    // One size per kind, the same on every shelf: songs a little smaller than albums and
+                    // playlists, artists as round portraits.
+                    val size = when (item) {
+                        is OnlineItem.Track -> 140.dp
+                        is OnlineItem.Artist -> 120.dp
+                        else -> 156.dp
+                    }
+                    OnlineCard(vm, item, onLongClick = (item as? OnlineItem.Track)?.let { t -> { onSong(t.song) } }, size = size) { onOpen(item) }
                 }
             }
         }
@@ -389,11 +408,18 @@ fun ExploreScreen(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { hour = LocalTime.now().hour }
     var actionsFor by remember { mutableStateOf<SongEntity?>(null) }
     val list = rememberLazyListState()
-    val band = rememberRubberBand()
     val scope = rememberCoroutineScope()
     val pastTitle by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
 
     LaunchedEffect(Unit) { o.loadExplore() }
+    // Auto refresh (see refreshExploreIfStale): on coming back to the app, and every 5 minutes while Home is open.
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { o.refreshExploreIfStale() }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(5 * 60_000L)
+            o.refreshExploreIfStale()
+        }
+    }
     LaunchedEffect(Unit) { vm.tabReselected.collect { if (it == "home") list.animateScrollToItem(0) } }
 
     fun play(songs: List<SongEntity>, i: Int, from: String) { vm.play(songs, i, from); onOpenNowPlaying() }
@@ -412,7 +438,6 @@ fun ExploreScreen(
         LazyColumn(
             Modifier.fillMaxSize(),
             state = list,
-            overscrollEffect = band,
             contentPadding = PaddingValues(bottom = 230.dp),
             verticalArrangement = Arrangement.spacedBy(26.dp),
         ) {
@@ -422,14 +447,24 @@ fun ExploreScreen(
                     left = { chip -> CircleButton(Ic.Menu, "Menu", onMenu, container = chip, content = c.text) },
                     right = { chip ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            CircleButton(Ic.Refresh, "Refresh Home", { o.loadExplore(force = true); vm.notify("Refreshing Home") }, container = chip, content = c.text)
+                            // While Home updates (by hand or on its own) the refresh button turns, instead of
+                            // a "Updating..." line that pushed the whole page down and back.
+                            val busy = (state as? ExploreState.Ready)?.refreshing == true || state is ExploreState.Loading
+                            val spin = remember { Animatable(0f) }
+                            LaunchedEffect(busy) {
+                                if (busy) while (true) { spin.animateTo(spin.value + 360f, tween(900, easing = LinearEasing)) }
+                                else spin.animateTo(kotlin.math.ceil(spin.value / 360f) * 360f, tween(300))
+                            }
+                            Box(Modifier.graphicsLayer { rotationZ = spin.value }) {
+                                CircleButton(Ic.Refresh, if (busy) "Updating Home" else "Refresh Home", { if (!busy) o.loadExplore(force = true) }, container = chip, content = c.text)
+                            }
                             CircleButton(Ic.Search, "Search", onSearch, container = chip, content = c.text)
                         }
                     },
-                    pull = { band.pull },
+                    pull = { 0f },
                 ) {
                         val part = remember(hour) { when (hour) { in 5..11 -> "morning"; in 12..16 -> "afternoon"; in 17..21 -> "evening"; else -> "night" } }
-                    Text(mixedHeadline("Good " to false, part to true), Modifier.stretchTitle { band.pull }, style = T.h1, color = c.text)
+                    Text(mixedHeadline("Good " to false, part to true), Modifier, style = T.h1, color = c.text)
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Pill("For you", { if (moodIndex >= 0) o.selectMood(moodIndex) }, selected = moodIndex < 0, icon = Ic.Discover)
                         EXPLORE_MOODS.forEachIndexed { i, (label, _) -> Pill(label, { o.selectMood(i) }, selected = moodIndex == i) }
@@ -548,7 +583,6 @@ fun ExploreScreen(
                         if (up || offline.isEmpty()) item(key = "fail") { Status(st.message, "Try again" to { o.loadExplore(force = true) }) }
                     }
                     is ExploreState.Ready -> {
-                        if (st.refreshing) item(key = "refreshing") { Status("Updating for you...") }
                         st.shelves.forEachIndexed { i, shelf ->
                             item(key = "shelf:${shelf.key}") {
                                 Box(Modifier.staggerIn(i + 1, offsetY = 22.dp, motion = settings.seekMotion)) {

@@ -38,7 +38,6 @@ import androidx.compose.foundation.lazy.items
 import com.skarif.kairos.ui.components.PageHeader
 import com.skarif.kairos.ui.components.SourceToggle
 import androidx.compose.runtime.LaunchedEffect
-import com.skarif.kairos.ui.motion.rememberRubberBand
 
 /**
  * Every artist: the ones on this phone (Offline), and the ones you liked online (Online), behind
@@ -56,16 +55,14 @@ fun ArtistsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenCollection: (Stri
     val view = rememberSourceView(vm)
     LaunchedEffect(Unit) { if (startOnline && view.available && !view.online) view.set(true) }
     val online = view.online
-    val band = rememberRubberBand()
     ScreenBackground {
         LazyColumn(
             Modifier.fillMaxSize(),
-            overscrollEffect = band,
             contentPadding = PaddingValues(bottom = 40.dp + navBarBottom() + LocalBottomClearance.current),
         ) {
             item(key = "head") {
                 PageHeader(
-                    mixedHeadline((if (online) "Liked " else "All ") to false, "artists" to true), onBack, band = band,
+                    mixedHeadline((if (online) "Liked " else "All ") to false, "artists" to true), onBack,
                     subtitle = if (online) countLabel(liked.size, "artist") + if (liked.isNotEmpty()) ". Hold one to remove it." else "" else countLabel(artists.size, "artist"),
                     name = "Artists",
                     center = if (view.available) ({ SourceToggle(online, view.set) }) else null,
@@ -122,19 +119,17 @@ fun AlbumsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenCollection: (Strin
     LaunchedEffect(Unit) { if (startOnline && view.available && !view.online) view.set(true) }
     val online = view.online
     val cols = settings.look.libraryColumns
-    val band = rememberRubberBand()
     ScreenBackground {
         LazyVerticalGrid(
             GridCells.Fixed(cols),
             Modifier.fillMaxSize(),
-            overscrollEffect = band,
             contentPadding = PaddingValues(bottom = 40.dp + navBarBottom() + LocalBottomClearance.current),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item(key = "head", span = { GridItemSpan(maxLineSpan) }) {
                 PageHeader(
-                    mixedHeadline((if (online) "Liked " else "All ") to false, "albums" to true), onBack, band = band,
+                    mixedHeadline((if (online) "Liked " else "All ") to false, "albums" to true), onBack,
                     subtitle = if (online) countLabel(liked.size, "album or playlist", "albums and playlists") + if (liked.isNotEmpty()) ". Hold one to remove it." else ""
                     else countLabel(albums.size, "album"),
                     name = "Albums",

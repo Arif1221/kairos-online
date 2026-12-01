@@ -9,7 +9,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.skarif.kairos.ui.motion.RubberBand
 import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.T
 
@@ -32,7 +31,6 @@ fun PageHeader(
     subtitle: String? = null,
     kicker: String? = null,
     /** The page's overscroll: the panel stretches and the title grows a little when the list is pulled down. */
-    band: RubberBand? = null,
     inset: Dp = 0.dp,
     /** Replaces [name]: the Offline / Online switch, like the player's Audio / Video. */
     center: (@Composable () -> Unit)? = null,
@@ -42,14 +40,14 @@ fun PageHeader(
     BackTabHeader(
         name, onBack,
         modifier = if (inset > 0.dp) modifier.bleed(inset) else modifier,
-        pull = { band?.pull ?: 0f },
+        pull = { 0f },
         center = center,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (kicker != null) Text(kicker.uppercase(), style = T.kicker, color = c.muted)
             Text(
                 title,
-                if (band != null) Modifier.stretchTitle { band.pull } else Modifier,
+                Modifier,
                 style = T.h1, color = c.text,
             )
             if (subtitle != null) Text(subtitle, style = T.small, color = c.muted)

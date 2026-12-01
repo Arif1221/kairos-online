@@ -148,7 +148,10 @@ class PlayerController(private val scope: CoroutineScope) {
     var page by mutableStateOf(PlayerPage.MAIN)
     /** Sideways offset of the cover while swiping between songs. */
     val skipX = Animatable(0f)
-    /** A cover swipe changed song (-1 next, 1 previous) and is waiting for the new song to arrive. */
+    /**
+     * A cover swipe changed song and is waiting for the new song to arrive: -1 next, 1 previous while
+     * the cover is still sliding; -2 / 2 once the slide has finished.
+     */
     internal var pendingSkip = 0
     /** Video defaults to filling/cropping the cover; double-tap switches to fit-the-whole-frame. */
     var videoFill by mutableStateOf(true)
@@ -316,6 +319,12 @@ fun PlayerSheet(
     val artImg = remember(art) { art?.asImageBitmap() }
     val prevImg = rememberCoverNow(vm, prevSong)
     val nextImg = rememberCoverNow(vm, nextSong)
+    // The covers just shown, by song: when Next makes the neighbour the current song, its picture
+    // is already here, so the cover in the middle doesn't flash the old song's art (the fallback
+    // below) while the new one loads.
+    val shownCovers = remember { HashMap<Long, ImageBitmap>() }
+    listOf(s to curImg, prevSong to prevImg, nextSong to nextImg).forEach { (song, img) -> if (song != null && img != null) shownCovers[song.id] = img }
+    if (shownCovers.size > 8) shownCovers.keys.retainAll(setOfNotNull(s.id, prevSong?.id, nextSong?.id))
     // A swipe changes song the moment you let go, while the cover is still sliding. When the new
     // song arrives, the neighbour that was sliding in *is* the current cover now: shift the offset
     // by one cover width so nothing jumps, and finish the slide from there with the same speed.
@@ -326,11 +335,17 @@ fun PlayerSheet(
         ctrl.pendingSkip = 0
         val step = now.queuePosition - lastQueuePos[0]
         lastQueuePos[0] = now.queuePosition
+        // A swipe whose slide had already finished: the neighbour is sitting in the middle, and it is
+        // the new song's cover. Just re-centre, no second slide. (This case used to be taken for a
+        // button press: the cover jumped to the other side and slid in again.)
+        if (abs(dir) == 2) { ctrl.skipX.snapTo(0f); return@LaunchedEffect }
         if (dir == 0) {
             // Changed by a button or by the song ending (not a swipe): the new cover slides in from its side, the
             // same motion as a swipe. Only for a neighbour step with the full player open on its main page.
             if (abs(step) == 1 && ctrl.progress.value > 0.98f && ctrl.page == PlayerPage.MAIN && !wantsVideo && !ctrl.vinyl) {
-                ctrl.skipX.snapTo(step * ctrl.coverWidth.coerceAtLeast(1f))
+                // From wherever the cover is now: pressing Next again mid-slide continues the motion
+                // instead of snapping back to the edge.
+                ctrl.skipX.snapTo(ctrl.skipX.value + step * ctrl.coverWidth.coerceAtLeast(1f))
                 ctrl.skipX.animateTo(0f, Motion.sheet())
             } else ctrl.skipX.snapTo(0f)
             return@LaunchedEffect
@@ -469,14 +484,21 @@ fun PlayerSheet(
             launch { pageRadius.animateTo(pageCorners(ctrl.page), Motion.sheet()) }
         }
 
+        // The cover is part of the sheet. For most of an open or close it rides with the sheet at
+        // its place on the page, exactly where the page content is; only over the last stretch, near the
+        // mini player, does it shrink into the mini player's thumbnail. Before, it slid in a straight
+        // line from the full player's spot to the thumbnail's the whole way, so mid-gesture it hung
+        // away from the sheet (below it, over the title) and looked like a separate thing.
         fun artRect(): Rect {
             val p = ctrl.progress.value
-            val sr = sheetRect(0f)
+            val sr = sheetRect(p)
             val mini = Rect(sr.left + px(8f), sr.top + px(8f), sr.left + px(68f), sr.top + px(68f))
-            val full = pageRect.value.let { r ->
+            val onPage = pageRect.value.let { r ->
                 if (ctrl.page == PlayerPage.MAIN) r.translate(0f, -ctrl.mainScroll.value.toFloat()) else r
-            }.translate(0f, sheetRect(p).top) // rides down with the sheet while it's dragged
-            return lerp(mini, full, p.coerceIn(0f, 1f))
+            }
+            // Where the page content is: the pages ride with the sheet's top edge (not scaled).
+            val attached = onPage.translate(0f, sr.top)
+            return lerp(mini, attached, coverAttach(p))
         }
 
         // Frosted mini player: with an app layer to blur, the mini surface is see-through glass
@@ -619,8 +641,9 @@ fun PlayerSheet(
                         val corners = pageRadius.value
                         val miniR = 16.dp.toPx()
                         // Springs can overshoot a little; a corner radius must never go below zero.
-                        val top = mix(miniR, corners.x, p).coerceAtLeast(0f)
-                        val bottom = mix(miniR, corners.y, p).coerceAtLeast(0f)
+                        val e = coverAttach(p)
+                        val top = mix(miniR, corners.x, e).coerceAtLeast(0f)
+                        val bottom = mix(miniR, corners.y, e).coerceAtLeast(0f)
                         shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
                         clip = true
                         translationX = if (offset == 0) ctrl.skipX.value else ctrl.skipX.value + offset * ctrl.coverWidth
@@ -665,7 +688,7 @@ fun PlayerSheet(
         val pagerOn = ctrl.page == PlayerPage.MAIN && open && !pageRect.isRunning && !ctrl.vinyl
         if (pagerOn && prevSong != null) cover(prevImg, -1, null)
         if (pagerOn && nextSong != null) cover(nextImg, 1, null)
-        cover(curImg ?: artImg, 0, "${s.album} cover")
+        cover(curImg ?: shownCovers[s.id] ?: artImg, 0, "${s.album} cover")
         // The tonearm: doesn't turn with the record; rests on it while playing, lifts on pause.
         val armDown by animateFloatAsState(
             if (now.isPlaying) 1f else 0f, Motion.ios(0.6f, 1f), label = "tonearm",
@@ -697,6 +720,11 @@ fun PlayerSheet(
                     .graphicsLayer {
                     val p = ctrl.progress.value
                     alpha = ((p - 0.45f) / 0.55f).coerceIn(0f, 1f)
+                    // Fade each drawing on its own instead of first painting the whole player (seek bar
+                    // scene, visualizer, text) into an offscreen buffer every frame of the open and close.
+                    // That buffer was the heaviest part of the animation; the overlaps it would blend are
+                    // only visible in the instant the pages are half faded.
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
                     // Ride with the sheet's top edge and stay inside it. Before, the pages stayed
                     // full screen and only faded, so dragging down showed them ghosted over Home.
                     val r = sheetRect(p)
@@ -732,9 +760,9 @@ fun PlayerSheet(
                                         ctrl.pendingSkip = dir
                                         if (dir < 0) vm.next() else vm.previousTrack()
                                         ctrl.skipX.animateTo(dir * slotPx, Motion.sheet(), initialVelocity = vx)
-                                        // Slide done before the song arrived: the neighbour is centred,
-                                        // so the plain snap back on arrival is right.
-                                        ctrl.pendingSkip = 0
+                                        // Slide done before the song arrived: the neighbour is centred;
+                                        // tell the arrival to just re-centre (see LaunchedEffect(s.id)).
+                                        if (ctrl.pendingSkip == dir) ctrl.pendingSkip = dir * 2
                                     } else {
                                         ctrl.skipX.animateTo(0f, Motion.spatial(), initialVelocity = vx)
                                     }
@@ -938,4 +966,14 @@ private fun DrawScope.drawTonearm(alpha: Float, down: Float) {
     }
     drawCircle(dark, 26f, pivot)
     drawCircle(metal, 15f, pivot)
+}
+
+/**
+ * How far the cover is from the mini player's thumbnail (0) to its place on the sheet (1), for
+ * sheet progress [p]: it reaches its place on the sheet by 40% open and stays with it from there, eased so
+ * the hand-over is smooth.
+ */
+private fun coverAttach(p: Float): Float {
+    val t = (p / 0.4f).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
 }

@@ -50,13 +50,16 @@ object VideoMatch {
             "official audio" in t
     }
 
-    fun pick(title: String, artist: String, durationSec: Long, candidates: List<Candidate>, relaxed: Boolean = false): Int? {
+    fun pick(title: String, artist: String, durationSec: Long, candidates: List<Candidate>, relaxed: Boolean = false): Int? =
+        rank(title, artist, durationSec, candidates, relaxed).firstOrNull()
+
+    /** Every candidate good enough to be the video, best first (see [pick]). */
+    fun rank(title: String, artist: String, durationSec: Long, candidates: List<Candidate>, relaxed: Boolean = false): List<Int> {
         val want = words(coreTitle(title)).filter { it.length > 1 }
-        if (want.isEmpty()) return null
+        if (want.isEmpty()) return emptyList()
         val artistWords = words(artist).filter { it.length > 2 }
         val songTitle = title.lowercase() // the full title: "(Live)" or "(Remix)" in it makes those versions fine
-        var best = -1
-        var bestScore = Double.NEGATIVE_INFINITY
+        val scored = ArrayList<Pair<Int, Double>>()
         candidates.forEachIndexed { i, c ->
             val t = c.title.lowercase()
             // Never a video: a "Topic" upload is the song's own audio over a still cover (YouTube's
@@ -88,8 +91,9 @@ object VideoMatch {
             if (mentions(t, "audio") && !mentions(t, "video")) score -= 1.5
             if (mentions(t, "lyric") || mentions(t, "lyrics")) score -= 0.5
             if (c.views > 0) score += 0.3 * log10(c.views.toDouble())
-            if (score > bestScore) { bestScore = score; best = i }
+            scored += i to score
         }
-        return if (best >= 0 && bestScore >= (if (relaxed) 1.4 else 2.0)) best else null
+        val floor = if (relaxed) 1.4 else 2.0
+        return scored.filter { it.second >= floor }.sortedByDescending { it.second }.map { it.first }
     }
 }

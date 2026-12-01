@@ -751,12 +751,30 @@ class OnlineFeatures(
     private val exploreFile get() = File(app.filesDir, "explore.json")
 
     /** Shows the saved Explore at once, and rebuilds it when it's old, missing, or [force]d. */
+    /** When the shelves on Home were built (from the cache's time stamp, or a fresh load). */
+    private var exploreAt = 0L
+
+    /**
+     * Auto refresh: Home rebuilds itself, quietly in place, when its shelves are over an hour old or
+     * were made for another part of the day (the "afternoon mix" in the evening). Called when Home
+     * shows, when the app comes back, and every few minutes while Home is open. Nothing happens
+     * offline, while a load is running, or when Home hasn't loaded at all yet (loadExplore does that).
+     */
+    fun refreshExploreIfStale() {
+        if (_explore.value !is ExploreState.Ready || exploreAt == 0L || !networkUp.value) return
+        val now = System.currentTimeMillis()
+        val period = { t: Long -> dayPart(java.time.Instant.ofEpochMilli(t).atZone(java.time.ZoneId.systemDefault()).hour) }
+        if (now - exploreAt > AUTO_REFRESH_MS || period(now) != period(exploreAt)) loadExplore(force = true)
+    }
+
+    private fun dayPart(hour: Int) = when (hour) { in 5..11 -> 0; in 12..16 -> 1; in 17..21 -> 2; else -> 3 }
+
     fun loadExplore(force: Boolean = false) {
         val s = source ?: return
         if (exploreJob?.isActive == true) return
         exploreJob = scope.launch {
             val cached = if (_explore.value is ExploreState.Ready) null else withContext(Dispatchers.IO) { readExplore() }
-            if (cached != null) _explore.value = ExploreState.Ready(cached.second, refreshing = false)
+            if (cached != null) { _explore.value = ExploreState.Ready(cached.second, refreshing = false); exploreAt = cached.first }
             val current = (_explore.value as? ExploreState.Ready)?.shelves
             val fresh = cached != null && System.currentTimeMillis() - cached.first < EXPLORE_TTL_MS
             if (!force && (fresh || current != null && cached == null)) return@launch
@@ -769,6 +787,7 @@ class OnlineFeatures(
             when {
                 shelves.isNotEmpty() -> {
                     _explore.value = ExploreState.Ready(shelves, refreshing = false)
+                    exploreAt = System.currentTimeMillis()
                     withContext(Dispatchers.IO) { writeExplore(shelves) }
                 }
                 current != null -> _explore.value = ExploreState.Ready(current, refreshing = false)
@@ -1052,6 +1071,8 @@ class OnlineFeatures(
 
     private companion object {
         const val EXPLORE_TTL_MS = 6 * 3600_000L
+        /** How old Home's shelves may get before they rebuild on their own. */
+        const val AUTO_REFRESH_MS = 3600_000L
     }
 }
 

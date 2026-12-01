@@ -448,6 +448,21 @@ internal object YouTubeMusic : OnlineMusic {
 
     private val lyricsCache = Lru<String>(64, 60L * 60 * 1000)
 
+    /**
+     * YouTube Music's own kind of [videoId]: MUSIC_VIDEO_TYPE_OMV (an official music video),
+     * _UGC (anyone's upload: lyric videos, fan edits), _ATV (an album's art track), and so on.
+     * Null when it couldn't be asked. Remembered per id.
+     */
+    private fun musicVideoType(videoId: String): String? {
+        videoTypes.get(videoId)?.let { return it }
+        val page = runCatching { innerTube("next", org.json.JSONObject().put("videoId", videoId)) }.getOrNull() ?: return null
+        val type = Regex("\"musicVideoType\":\"(\\w+)\"").find(page)?.groupValues?.get(1) ?: "UNKNOWN"
+        videoTypes.put(videoId, type)
+        return type
+    }
+
+    private val videoTypes = Lru<String>(256, 7L * 24 * 3600 * 1000)
+
     /** One InnerTube call as the YouTube Music web client; null on 4xx, throws on other failures. */
     private fun innerTube(endpoint: String, body: org.json.JSONObject): String? {
         val ctx = org.json.JSONObject().put("client", org.json.JSONObject()
@@ -749,8 +764,25 @@ internal object YouTubeMusic : OnlineMusic {
         val candidates = usable.map { VideoMatch.Candidate(it.name, it.uploaderName.orEmpty(), it.duration, it.viewCount) }
         // Strict first; if nothing passes, a looser second pass (covers, live takes and remixes are still
         // rejected) so fewer songs end up with a greyed-out Video button.
-        val best = VideoMatch.pick(song.title, song.artist, song.durationMs / 1000, candidates)
-            ?: VideoMatch.pick(song.title, song.artist, song.durationMs / 1000, candidates, relaxed = true)
+        val ranked = VideoMatch.rank(song.title, song.artist, song.durationMs / 1000, candidates)
+            .ifEmpty { VideoMatch.rank(song.title, song.artist, song.durationMs / 1000, candidates, relaxed = true) }
+        // The title match alone isn't proof of a video: a song with no music video still turns up
+        // lyric videos, fan uploads and slowed/reverb edits, which are the audio over a still picture.
+        // Picking one made a song with no video "play" a picture, so it never fell back to audio.
+        // YouTube Music itself only offers Video for an official music video, and says which one is:
+        // each upload carries a type (OMV official, UGC user upload, ATV art track). Only an OMV counts.
+        // The best few matches are checked, in order.
+        var best: Int? = null
+        var unsure = false
+        for (i in ranked.take(3)) {
+            val vid = runCatching { YoutubeStreamLinkHandlerFactory.getInstance().getId(usable[i].url) }.getOrNull() ?: continue
+            when (musicVideoType(vid)) {
+                "MUSIC_VIDEO_TYPE_OMV" -> { best = i; break }
+                null -> unsure = true // couldn't ask: not evidence either way
+                else -> {}
+            }
+        }
+        if (best == null && unsure) throw IOException("Couldn't confirm a music video for ${song.title}")
         // If the successful search produced no acceptable match but the other search failed,
         // the result is inconclusive rather than a confirmed no-video result.
         if (best == null && (music.isFailure || plain.isFailure)) {
@@ -1069,4 +1101,4 @@ internal object YouTubeMusic : OnlineMusic {
  * rejected: many of them are a song's own audio over its cover, which made Video show a still
  * picture and never fall back. v2 starts clean, so every song is looked up again with the fixed picker.
  */
-private const val VIDEO_MATCH_PREFS = "video_matches_v2"
+private const val VIDEO_MATCH_PREFS = "video_matches_v3"
