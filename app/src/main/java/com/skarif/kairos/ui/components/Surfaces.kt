@@ -98,14 +98,6 @@ fun SectionTitle(
             }
             return
         }
-        // Lavender: a calm medium title and "See all" in the soft accent.
-        com.skarif.kairos.data.AppTemplate.LAVENDER -> {
-            Row(modifier.fillMaxWidth().padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(title, Modifier.weight(1f).semantics { heading() }, style = T.h2.copy(fontSize = 20.sp), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (action != null) Text(action, Modifier.padding(vertical = 10.dp).cardClick(action, onClick = onAction).padding(horizontal = 6.dp, vertical = 4.dp), style = T.smallStrong, color = c.accent)
-            }
-            return
-        }
         else -> Unit
     }
     Row(

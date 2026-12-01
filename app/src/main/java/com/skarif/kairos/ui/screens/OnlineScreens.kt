@@ -224,20 +224,6 @@ private fun OnlineCard(vm: MainViewModel, item: OnlineItem, onLongClick: (() -> 
             }
             return
         }
-        // Lavender: a white tile on a soft shadow, the cover inset, the name below.
-        com.skarif.kairos.data.AppTemplate.LAVENDER -> {
-            val st = P.style
-            Column(
-                Modifier.width(size + 16.dp).padding(bottom = 10.dp).shadow(10.dp, Shapes.card, ambientColor = st.shadow.copy(alpha = 0.16f), spotColor = st.shadow.copy(alpha = 0.2f))
-                    .clip(Shapes.card).background(Color.White).then(click).padding(8.dp),
-                horizontalAlignment = if (round) Alignment.CenterHorizontally else Alignment.Start, verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ItemArt(vm, item, size, corner = if (round) size / 2 else 18.dp)
-                Text(item.title(), Modifier.padding(horizontal = 4.dp), style = T.rowTitle, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (!round) Text(item.subtitle(), Modifier.padding(horizontal = 4.dp, vertical = 0.dp), style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            return
-        }
         else -> Unit
     }
     Column(

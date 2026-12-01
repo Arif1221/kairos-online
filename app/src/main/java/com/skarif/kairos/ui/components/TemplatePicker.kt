@@ -105,19 +105,5 @@ private fun DrawScope.drawPreview(t: AppTemplate, accent: Color) {
             drawRoundRect(Color(0x33FFFFFF), Offset(w * 0.08f, h * 0.84f), Size(w * 0.84f, h * 0.1f), CornerRadius(60f), style = Stroke(1.5f))
             drawCircle(Brush.linearGradient(listOf(Color(0xFFF0B2D8), Color(0xFF7B6CE0))), w * 0.06f, Offset(w * 0.5f, h * 0.89f))
         }
-        AppTemplate.LAVENDER -> {
-            drawRect(Color(0xFFF4F3FA))
-            drawRoundRect(Color(0xFFB9B4EA), Offset(w * 0.06f, h * 0.04f), Size(w * 0.88f, h * 0.8f), CornerRadius(40f))
-            drawRoundRect(Color.White, Offset(w * 0.12f, h * 0.08f), Size(w * 0.16f, w * 0.16f), CornerRadius(12f))
-            drawRoundRect(Color.White, Offset(w * 0.72f, h * 0.08f), Size(w * 0.16f, w * 0.16f), CornerRadius(12f))
-            val ctr = Offset(w * 0.5f, h * 0.36f)
-            drawCircle(Brush.radialGradient(listOf(Color(0xFFF2A9D0), Color(0xFF8BA6E8)), ctr - Offset(16f, 16f), w * 0.34f), w * 0.26f, ctr)
-            line(w * 0.14f, h * 0.58f, w * 0.68f, Color(0xFF23222C), 10f)
-            line(w * 0.14f, h * 0.63f, w * 0.3f, Color(0xFF6E6A8A), 6f)
-            drawCircle(Color(0xFF2B2A33), w * 0.08f, Offset(w * 0.5f, h * 0.72f))
-            line(w * 0.14f, h * 0.79f, w * 0.72f, Color(0xFFDAD7F5), 5f)
-            line(w * 0.14f, h * 0.79f, w * 0.3f, Color.White, 5f)
-            drawRoundRect(Color.White, Offset(w * 0.38f, h * 0.86f), Size(w * 0.24f, w * 0.2f), CornerRadius(16f))
-        }
     }
 }

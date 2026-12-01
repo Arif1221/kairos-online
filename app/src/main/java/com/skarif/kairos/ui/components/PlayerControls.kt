@@ -120,7 +120,9 @@ private fun IconControls(
         }
         ControlStyle.GLYPH -> {
             side = ButtonLook(60.dp, 30.dp, null, null, 0.dp, c.text)
-            play = ButtonLook(104.dp, 58.dp, null, null, 0.dp, c.text)
+            // Midnight: the play button is a thin ring round the glyph; the others stay bare.
+            play = if (P.style.template == com.skarif.kairos.data.AppTemplate.MIDNIGHT) ButtonLook(84.dp, 34.dp, null, c.text.copy(alpha = 0.6f), 1.5.dp, c.text)
+            else ButtonLook(104.dp, 58.dp, null, null, 0.dp, c.text)
         }
         else -> { // MINIMAL
             side = ButtonLook(50.dp, 22.dp, null, null, 0.dp, c.muted)

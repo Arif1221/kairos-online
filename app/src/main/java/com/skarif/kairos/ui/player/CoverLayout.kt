@@ -34,9 +34,6 @@ object CoverLayout {
     /** Photo (the Meadow template): the cover's height, as a share of the screen. */
     const val PHOTO_SHARE = 0.86f
 
-    /** Sphere (the Lavender template): the round cover's share of the card's square. */
-    const val SPHERE_SHARE = 0.84f
-
     /** Side of the square card: as wide as fits, but never taller than 42% of the screen. */
     fun cardSideDp(screenWidthDp: Float, screenHeightDp: Float): Float =
         minOf(screenWidthDp - 2f * CARD_MARGIN_DP, screenHeightDp * 0.42f).coerceAtLeast(160f)

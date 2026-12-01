@@ -355,7 +355,6 @@ fun PlayerSheet(
     val playerSettings by vm.settings.collectAsStateWithLifecycle()
     val card = playerSettings.look.layout == PlayerLayout.CARD
     val orbit = playerSettings.look.layout == PlayerLayout.ORBIT
-    val sphere = playerSettings.look.layout == PlayerLayout.SPHERE
     val photo = playerSettings.look.layout == PlayerLayout.PHOTO
     val screenCfg = LocalConfiguration.current
     val scope = rememberCoroutineScope()
@@ -493,7 +492,7 @@ fun PlayerSheet(
         val fit = CoverLayout.fit(
             windowDp = h / density.density, widthDp = w / density.density,
             statusDp = statusTop / density.density, navDp = WindowInsets.navigationBars.getBottom(density) / density.density,
-            card = card || sphere, seekSettingDp = playerSettings.look.seekHeightDp.toFloat(),
+            card = card, seekSettingDp = playerSettings.look.seekHeightDp.toFloat(),
             barsStyle = playerSettings.seekStyle == SeekStyle.BARS,
             controlsDp = CoverLayout.controlsDp(playerSettings.look.controls),
             visualizer = playerSettings.look.visualizer != VisualizerStyle.OFF,
@@ -505,8 +504,7 @@ fun PlayerSheet(
         val hDp = h / density.density
         val orbitCoverPx = px(CoverLayout.orbitCoverDp(wDp, hDp))
         val orbitCentrePx = px(CoverLayout.orbitCentreDp(statusTop / density.density, wDp, hDp))
-        val spherePx = cardSidePx * CoverLayout.SPHERE_SHARE
-        val slotPx = if (sphere) spherePx + px(CoverLayout.CARD_GAP_DP * 2) else if (orbit) px(CoverLayout.orbitSlotDp(wDp)) else if (card) cardSidePx + px(CoverLayout.CARD_GAP_DP) else w
+        val slotPx = if (orbit) px(CoverLayout.orbitSlotDp(wDp)) else if (card) cardSidePx + px(CoverLayout.CARD_GAP_DP) else w
         ctrl.coverWidth = slotPx
         val miniH = px(76f)
         val inset = px(14f)
@@ -520,11 +518,7 @@ fun PlayerSheet(
         fun pageTarget(page: PlayerPage) = when (page) {
             PlayerPage.MAIN ->
                 if (photo) Rect(0f, 0f, w, h * CoverLayout.PHOTO_SHARE)
-                else if (sphere) {
-                    val r = spherePx / 2f
-                    val cy = statusTop + px(CoverLayout.CARD_BAR_DP) + cardSidePx / 2f
-                    Rect(w / 2f - r, cy - r, w / 2f + r, cy + r)
-                } else if (orbit) {
+                else if (orbit) {
                     val r = orbitCoverPx / 2f
                     Rect(w / 2f - r, orbitCentrePx - r, w / 2f + r, orbitCentrePx + r)
                 } else if (card) {
@@ -537,7 +531,6 @@ fun PlayerSheet(
         }
         fun pageCorners(page: PlayerPage) = when (page) {
             PlayerPage.MAIN -> if (photo) Offset(0f, 0f)
-                else if (sphere) Offset(spherePx / 2f, spherePx / 2f)
                 else if (orbit) Offset(orbitCoverPx / 2f, orbitCoverPx / 2f)
                 else if (card) Offset(px(CoverLayout.CARD_RADIUS_DP), px(CoverLayout.CARD_RADIUS_DP))
                 else Offset(0f, px(46f)) // (top, bottom)
@@ -548,7 +541,7 @@ fun PlayerSheet(
         val pageRadius = remember { Animatable(pageCorners(ctrl.page), Offset.VectorConverter) }
         // Keyed on everything the targets are measured from, Interface size (density) and the cover size included:
         // without them a size or layout change left the cover where the old layout had it.
-        LaunchedEffect(ctrl.page, w, h, card, orbit, sphere, photo, ctrl.density, heroHeightPx, cardSidePx, statusTop) {
+        LaunchedEffect(ctrl.page, w, h, card, orbit, photo, ctrl.density, heroHeightPx, cardSidePx, statusTop) {
             launch { pageRect.animateTo(pageTarget(ctrl.page), Motion.sheet()) }
             launch { pageRadius.animateTo(pageCorners(ctrl.page), Motion.sheet()) }
         }
@@ -736,10 +729,17 @@ fun PlayerSheet(
                             shape = RoundedCornerShape(topStart = t, topEnd = t, bottomStart = bottom, bottomEnd = bottom)
                         }
                         // The card floats a little above the page.
-                        if ((card || orbit || sphere) && ctrl.page == PlayerPage.MAIN) shadowElevation = maxOf(shadowElevation, 16.dp.toPx() * p.coerceIn(0f, 1f))
+                        if ((card || orbit) && ctrl.page == PlayerPage.MAIN) shadowElevation = maxOf(shadowElevation, 16.dp.toPx() * p.coerceIn(0f, 1f))
                         // Neighbours belong to the open player only: gone as soon as it's dragged down.
                         if (offset != 0) alpha = (0.55f + 0.45f * (1f - abs(translationX) / size.width)).coerceIn(0f, 1f) *
                             ((p - 0.97f) / 0.03f).coerceIn(0f, 1f)
+                        // Orbit: the song in the middle is the big one; the neighbours wait smaller at the
+                        // sides and grow as they slide in (and the outgoing one shrinks as it leaves).
+                        if (orbit && ctrl.page == PlayerPage.MAIN) {
+                            val d = (abs(translationX) / ctrl.coverWidth.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                            val k = 1f - 0.32f * d
+                            scaleX = k; scaleY = k
+                        }
                     }
                     .background(c.accent)
                     .drawWithContent {

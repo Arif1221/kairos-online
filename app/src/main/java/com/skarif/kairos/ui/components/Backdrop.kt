@@ -317,14 +317,20 @@ fun rememberBackdrop(
                     // (192 px was blown up into a smear), and a gentler lift in the light theme, so it isn't
                     // washed into the same pale tint as the other looks.
                     val soft = if (dark) dimmed(blurredTiny(art!!, side = 420, radius = 1), DARK_CEILING, DARK_FLOOR)
-                    else lifted(blurredTiny(art!!, side = 420, radius = 1), ARTWORK_LIGHT_FLOOR)
+                    // Light theme: washed toward white, not each pixel brightened (that turned the dark,
+                    // noisy parts of a cover into teal and orange patches, as it did in Blur).
+                    else washed(saturated(blurredTiny(art!!, side = 420, radius = 1), 1.25f), 0.42f)
                     Built(saturated(soft, 1.1f), coverTints(blurredTiny(art)), lumaOf(soft), BackgroundMode.ARTWORK)
                 }
                 // Blur: the cover, softly blurred and still, like the lyric share card: shrunk to 64 px with a
                 // light blur, then spread over the screen, so its shapes stay readable as soft forms.
                 BackgroundMode.BLUR -> {
-                    val soft = blurredTiny(art!!)
-                    val shown = if (dark) dimmed(soft, 0.92f, 0f) else lifted(soft, LIGHT_FLOOR)
+                    // Softer than a 64 px / radius-1 blur: stretched over a whole screen, that showed
+                    // its pixels as blotches. And the light theme washes the cover toward white instead
+                    // of lifting each pixel's brightness: lifting turned the near-black parts of a dark
+                    // cover (whose hue is just noise) into loud teal and orange patches.
+                    val soft = blurredTiny(art!!, side = BLUR_STILL_SIDE, radius = BLUR_STILL_RADIUS)
+                    val shown = if (dark) dimmed(soft, 0.92f, 0f) else washed(saturated(soft, 1.6f), LIGHT_WASH)
                     Built(shown, coverTints(soft), lumaOf(shown), BackgroundMode.BLUR)
                 }
                 else -> blurred(art!!, mode)
@@ -516,7 +522,7 @@ private fun DrawScope.drawSoftCover(img: ImageBitmap, alpha: Float) {
     clipRect {
         drawImage(
             img, dstOffset = IntOffset(((size.width - side) / 2f).toInt(), ((size.height - side) / 2f).toInt()),
-            dstSize = IntSize(side.toInt(), side.toInt()), alpha = alpha, filterQuality = FilterQuality.Medium,
+            dstSize = IntSize(side.toInt(), side.toInt()), alpha = alpha, filterQuality = FilterQuality.High,
         )
     }
 }
@@ -746,6 +752,26 @@ private const val LIGHT_FLOOR = 0.58f
 private const val ARTWORK_LIGHT_FLOOR = 0.30f
 
 /** [img] with HSV value remapped from 0..1 to [floor]..1: hue and saturation stay, darkness goes. */
+/** The still Blur: a small, well-softened cover (see BackgroundMode.BLUR). Shared with the lyric share card. */
+internal const val BLUR_STILL_SIDE = 40
+internal const val BLUR_STILL_RADIUS = 3
+/** Light theme Blur: how far the cover is washed toward white, so dark text reads on it. */
+private const val LIGHT_WASH = 0.5f
+
+/** [img] mixed toward white by [amount], keeping its colours' balance (no hue from dark noise). */
+internal fun washed(img: ImageBitmap, amount: Float): ImageBitmap {
+    val w = img.width
+    val h = img.height
+    val px = IntArray(w * h)
+    img.readPixels(px)
+    for (i in px.indices) {
+        val p = px[i]
+        fun ch(v: Int) = (v + (255 - v) * amount).toInt().coerceIn(0, 255)
+        px[i] = (p and 0xFF000000.toInt()) or (ch((p shr 16) and 255) shl 16) or (ch((p shr 8) and 255) shl 8) or ch(p and 255)
+    }
+    return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
+}
+
 internal fun lifted(img: ImageBitmap, floor: Float): ImageBitmap {
     val w = img.width
     val h = img.height

@@ -576,7 +576,6 @@ private fun LyricsList(
                         fontWeight = when (P.style.template) {
                             com.skarif.kairos.data.AppTemplate.MEADOW -> if (bg) FontWeight.Medium else FontWeight.SemiBold
                             com.skarif.kairos.data.AppTemplate.MIDNIGHT -> if (bg) FontWeight.Light else FontWeight.Normal
-                            com.skarif.kairos.data.AppTemplate.LAVENDER -> if (bg) FontWeight.SemiBold else FontWeight.Bold
                             com.skarif.kairos.data.AppTemplate.KAIROS -> if (bg) FontWeight.Bold else FontWeight.ExtraBold
                         },
                         letterSpacing = if (P.style.template == com.skarif.kairos.data.AppTemplate.MIDNIGHT) (-0.2).sp else (-0.6).sp,

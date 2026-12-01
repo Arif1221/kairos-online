@@ -349,18 +349,6 @@ fun NowPlayingPane(
                     )
                 },
             )
-        } else if (settings.look.layout == PlayerLayout.SPHERE) {
-            SphereFirstPage(
-                vm, ctrl, s, fit, liked, onSkip, hasPrev, hasNext, onLyrics, onQueue,
-                onMenu = { menu = true },
-                toggle = {
-                    if (showToggle) ModeToggle(
-                        videoState, wantsVideo,
-                        onSelect = { video -> if (video) ctrl.vinyl = false; vm.setVideo(video) },
-                        onUnavailable = { st -> videoHelp = st },
-                    )
-                },
-            )
         } else {
         Box(Modifier.fillMaxWidth().height(coverBottom + 16.dp)) {
             Box(Modifier.fillMaxWidth().height(coverBottom).then(if (card) Modifier else Modifier.clip(RoundedCornerShape(bottomStart = 46.dp, bottomEnd = 46.dp)))) {
@@ -1040,8 +1028,18 @@ private fun OrbitFirstPage(
         }
         Spacer(Modifier.height(18.dp))
         OrbitRing(vm, s, ringDp, coverDp, ctrl, onSkip, hasPrev, hasNext)
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.weight(0.6f))
+        // A plain seek bar and volume under the ring, thin lines on black.
+        run {
+            val now by vm.now.collectAsStateWithLifecycle()
+            val duration = (now.durationMs.takeIf { it > 0 } ?: s.durationMs).coerceAtLeast(1L)
+            val position = rememberLivePosition(vm)
+            Box(Modifier.padding(horizontal = 26.dp)) { PhotoProgress(position, duration) { vm.seekTo(it) } }
+        }
+        Spacer(Modifier.weight(0.6f))
         Box(Modifier.padding(horizontal = 22.dp)) { controls() }
+        // The volume under the controls, as its own line.
+        Box(Modifier.padding(horizontal = 34.dp).padding(top = 10.dp)) { SimpleVolume() }
         Spacer(Modifier.weight(0.7f))
         OrbitDock(vm, s, Modifier.padding(horizontal = 18.dp), onHome = { ctrl.collapse() }, onQueue = onQueue, onLyrics = onLyrics, onEqualizer = onEqualizer, onSleep = onSleep)
         Spacer(Modifier.height(16.dp))
@@ -1176,120 +1174,18 @@ private fun OrbitDock(
     ) {
         OrbitIcon(Ic.Home, "Close player", tint = c.text.copy(alpha = 0.75f), onClick = onHome)
         OrbitIcon(Ic.Queue, "Queue", tint = c.text.copy(alpha = 0.75f), onClick = onQueue)
-        // The cover as a glowing orb: opens the lyrics.
+        // The cover as a glowing orb: tap to pause or play.
+        val now by vm.now.collectAsStateWithLifecycle()
         Box(
             Modifier.size(50.dp).drawBehind { drawCircle(c.accent.copy(alpha = 0.45f), size.minDimension * 0.62f) }
                 .clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
-                .clickable(role = Role.Button, onClickLabel = "Lyrics", onClick = onLyrics),
+                .clickable(role = Role.Button, onClickLabel = if (now.isPlaying) "Pause" else "Play") { vm.toggle() },
         ) { SongArt(vm, s, 50.dp, corner = 25.dp) }
-        OrbitIcon(Ic.Wave, "Equalizer", tint = c.text.copy(alpha = 0.75f), onClick = onEqualizer)
+        OrbitIcon(Ic.Lyrics, "Lyrics", tint = c.text.copy(alpha = 0.75f), onClick = onLyrics)
         OrbitIcon(Ic.Clock, "Sleep timer", tint = if (sleep.active) c.accent else c.text.copy(alpha = 0.75f), onClick = onSleep)
     }
 }
 
-
-/**
- * The Sphere player (the Lavender template), after its reference: a bar of soft white tiles with
- * "Now playing" between them, the cover as a glossy sphere, the title in bold with the artist in
- * small capitals, 20-second skips around a dark round play button, a thick rounded progress bar
- * with the times under it, and soft tiles for the heart, lyrics and queue below.
- * The cover is drawn by the sheet; this page adds the gloss over it, where CoverLayout puts it.
- */
-@Composable
-private fun SphereFirstPage(
-    vm: MainViewModel, ctrl: PlayerController, s: SongEntity, fit: CoverLayout.Fit, liked: Boolean,
-    onSkip: (dir: Int, velocityX: Float) -> Unit, hasPrev: Boolean, hasNext: Boolean,
-    onLyrics: () -> Unit, onQueue: () -> Unit, onMenu: () -> Unit, toggle: @Composable () -> Unit,
-) {
-    val c = P.colors
-    val density = LocalDensity.current
-    val statusDp = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
-    val navDp = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
-    val now by vm.now.collectAsStateWithLifecycle()
-    val sideDp = fit.cardSideDp
-    val sphereDp = sideDp * CoverLayout.SPHERE_SHARE
-    val duration = (now.durationMs.takeIf { it > 0 } ?: s.durationMs).coerceAtLeast(1L)
-    val position = rememberLivePosition(vm)
-    Column(
-        Modifier.fillMaxWidth().height((fit.pageDp.dp - navDp).coerceAtLeast(0.dp)),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Spacer(Modifier.height(statusDp))
-        Box(Modifier.fillMaxWidth().height(CoverLayout.CARD_BAR_DP.dp).padding(horizontal = 18.dp)) {
-            CircleButton(Ic.Down, "Close player", { ctrl.collapse() }, Modifier.align(Alignment.CenterStart), size = 50.dp)
-            Box(Modifier.align(Alignment.Center)) {
-                if (vm.onlineName != null && s.volume == ONLINE_VOLUME) toggle()
-                else Text("Now playing", style = T.title.copy(fontWeight = FontWeight.SemiBold), color = c.text)
-            }
-            CircleButton(Ic.More, "More options", onMenu, Modifier.align(Alignment.CenterEnd), size = 50.dp)
-        }
-        // The sphere: gloss and shading over the cover (drawn underneath by the sheet), and its gestures.
-        Box(Modifier.fillMaxWidth().height(sideDp.dp), contentAlignment = Alignment.Center) {
-            Box(
-                Modifier.size(sphereDp.dp).clip(CircleShape)
-                    .drawBehind {
-                        val r = size.minDimension / 2f
-                        // Light from the top left, shade toward the bottom right, a soft rim: a ball, not a disc.
-                        drawCircle(Brush.radialGradient(
-                            0f to Color.White.copy(alpha = 0.38f), 0.35f to Color.White.copy(alpha = 0.08f), 1f to Color.Transparent,
-                            center = Offset(r * 0.62f, r * 0.55f), radius = r * 0.95f,
-                        ))
-                        drawCircle(Brush.radialGradient(
-                            0f to Color.Transparent, 0.7f to Color.Transparent, 1f to Color(0xFF2B2A55).copy(alpha = 0.35f),
-                            center = Offset(r * 0.85f, r * 0.8f), radius = r * 1.25f,
-                        ))
-                        drawCircle(Color.White.copy(alpha = 0.35f), r - 1.dp.toPx(), style = Stroke(1.dp.toPx()))
-                    }
-                    .pointerInput(s.id, hasPrev, hasNext) {
-                        detectSidewaysFirst(
-                            onDrag = { dx ->
-                                val nx = ctrl.skipX.value + dx
-                                val edge = (nx > 0 && !hasPrev) || (nx < 0 && !hasNext)
-                                ctrl.skipX.snapNow(if (edge) ctrl.skipX.value + dx * 0.3f else nx)
-                            },
-                            onEnd = { vx -> onSkip(Swipe.decide(ctrl.skipX.value, vx, density.density), vx) },
-                            onCancel = { onSkip(0, 0f) },
-                        )
-                    },
-            )
-        }
-        Spacer(Modifier.weight(0.6f))
-        Column(Modifier.fillMaxWidth().padding(horizontal = 28.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                s.title, style = T.h2.copy(fontSize = 26.sp, lineHeight = 31.sp, fontWeight = FontWeight.Bold),
-                color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            )
-            Text(s.artist.uppercase(), style = T.kicker.copy(fontSize = 12.sp, letterSpacing = 0.8.sp), color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Spacer(Modifier.weight(0.5f))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(26.dp)) {
-            SkipTwenty(forward = false) { vm.seekTo((position.value - 20_000).coerceAtLeast(0)) }
-            val press = remember { MutableInteractionSource() }
-            Box(
-                Modifier.size(72.dp).then(PressScaleHolder.modifier(press, 0.92f)).clip(CircleShape).background(c.ink)
-                    .clickable(interactionSource = press, indication = ripple(), role = Role.Button, onClickLabel = if (now.isPlaying) "Pause" else "Play") { vm.toggle() },
-                contentAlignment = Alignment.Center,
-            ) {
-                Crossfade(now.isPlaying, label = "spherePlay") { playing ->
-                    Icon(if (playing) Ic.Pause else Ic.Play, null, tint = c.inkFg, modifier = Modifier.size(28.dp))
-                }
-            }
-            SkipTwenty(forward = true) { vm.seekTo((position.value + 20_000).coerceAtMost(duration)) }
-        }
-        Spacer(Modifier.weight(0.5f))
-        SphereProgress(position, duration, Modifier.padding(horizontal = 28.dp)) { vm.seekTo(it) }
-        Spacer(Modifier.weight(0.6f))
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            CircleButton(Ic.Lyrics, "Lyrics", onLyrics, size = 56.dp)
-            CircleButton(
-                if (liked) Ic.HeartFilled else Ic.Heart, if (liked) "Remove from favourites" else "Add to favourites",
-                { vm.toggleFavorite(s.id) }, size = 72.dp, iconSize = 28.dp, content = if (liked) c.accent else c.text,
-            )
-            CircleButton(Ic.Queue, "Queue", onQueue, size = 56.dp)
-        }
-        Spacer(Modifier.height(18.dp))
-    }
-}
 
 /** A circular arrow with "20" in it: back or forward 20 seconds. */
 @Composable
@@ -1312,46 +1208,6 @@ private fun SkipTwenty(forward: Boolean, seconds: Int = 20, tint: Color = P.colo
             },
         contentAlignment = Alignment.Center,
     ) { Text("$seconds", style = T.smallBold.copy(fontSize = 11.sp), color = tint) }
-}
-
-/** A thick rounded progress bar with the time gone on the left and the time left on the right. Drag to seek. */
-@Composable
-private fun SphereProgress(position: State<Long>, duration: Long, modifier: Modifier, onSeek: (Long) -> Unit) {
-    val c = P.colors
-    var scrub by remember { mutableStateOf<Float?>(null) }
-    val shown by remember(duration) { derivedStateOf { scrub?.let { (it * duration).toLong() } ?: position.value } }
-    val seconds by remember { derivedStateOf { shown / 1000 } }
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Canvas(
-            Modifier.fillMaxWidth().height(28.dp).pointerInput(duration) {
-                awaitEachGesture {
-                    val down = awaitFirstDown()
-                    down.consume()
-                    scrub = (down.position.x / size.width).coerceIn(0f, 1f)
-                    while (true) {
-                        val ev = awaitPointerEvent()
-                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!ch.pressed) break
-                        scrub = (ch.position.x / size.width).coerceIn(0f, 1f)
-                        ch.consume()
-                    }
-                    scrub?.let { onSeek((it * duration).toLong()) }
-                    scrub = null
-                }
-            },
-        ) {
-            val th = 8.dp.toPx()
-            val y = (size.height - th) / 2f
-            val f = (shown.toFloat() / duration).coerceIn(0f, 1f)
-            drawRoundRect(c.accent.copy(alpha = 0.35f), Offset(0f, y), Size(size.width, th), CornerRadius(th / 2f))
-            drawRoundRect(Color.White, Offset(0f, y), Size(maxOf(th, size.width * f), th), CornerRadius(th / 2f))
-        }
-        Row(Modifier.fillMaxWidth()) {
-            Text(formatTime(seconds * 1000), style = T.num, color = c.muted)
-            Spacer(Modifier.weight(1f))
-            Text("-" + formatTime((duration / 1000 - seconds).coerceAtLeast(0) * 1000), style = T.num, color = c.muted)
-        }
-    }
 }
 
 
@@ -1565,5 +1421,55 @@ private fun PhotoProgress(position: State<Long>, duration: Long, onSeek: (Long) 
             drawCircle(Color.White, (if (scrub != null) 8.dp else 5.dp).toPx(), Offset(size.width * f, y))
         }
         Text(formatTime(duration), style = T.num, color = Color.White.copy(alpha = 0.85f))
+    }
+}
+
+
+/** A plain volume line between a quiet and a loud speaker: drag or tap along it. */
+@Composable
+private fun SimpleVolume() {
+    val c = P.colors
+    val ctx = LocalContext.current
+    val audio = remember { ctx.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager }
+    val max = remember { audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
+    var level by remember { mutableFloatStateOf(audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat() / max) }
+    var dragging by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            if (!dragging) level = audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat() / max
+            kotlinx.coroutines.delay(500)
+        }
+    }
+    fun set(f: Float) {
+        level = f.coerceIn(0f, 1f)
+        audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, (level * max).roundToInt(), 0)
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Icon(Ic.VolumeLow, "Volume", tint = c.text.copy(alpha = 0.7f), modifier = Modifier.size(18.dp))
+        Canvas(
+            Modifier.weight(1f).height(28.dp).pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    dragging = true
+                    set(down.position.x / size.width)
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!ch.pressed) break
+                        set(ch.position.x / size.width)
+                        ch.consume()
+                    }
+                    dragging = false
+                }
+            },
+        ) {
+            val th = 3.dp.toPx()
+            val y = size.height / 2f
+            drawLine(c.text.copy(alpha = 0.25f), Offset(0f, y), Offset(size.width, y), th, StrokeCap.Round)
+            drawLine(c.text.copy(alpha = 0.9f), Offset(0f, y), Offset(size.width * level, y), th, StrokeCap.Round)
+            drawCircle(c.text, (if (dragging) 8.dp else 5.dp).toPx(), Offset(size.width * level, y))
+        }
+        Icon(Ic.VolumeHigh, null, tint = c.text.copy(alpha = 0.7f), modifier = Modifier.size(18.dp))
     }
 }

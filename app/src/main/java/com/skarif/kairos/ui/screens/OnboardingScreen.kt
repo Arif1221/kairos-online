@@ -542,7 +542,6 @@ private fun ChoicesStep(vm: MainViewModel) {
                     PlayerLayout.CARD -> "The cover floats as a rounded square, with the album under the title."
                     PlayerLayout.CLASSIC -> "The cover fills the top of the player, with the album over it."
                     PlayerLayout.ORBIT -> "A round cover in a glass ring that shows the progress; drag the ring to seek."
-                    PlayerLayout.SPHERE -> "A glossy round cover, 20-second skips and a thick progress bar."
                     PlayerLayout.PHOTO -> "The cover fills the screen, with everything over it on glass."
                 },
                 style = T.small, color = c.muted,

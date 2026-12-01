@@ -79,7 +79,6 @@ internal fun TemplateHomeTop(
     when (template) {
         AppTemplate.MEADOW -> MeadowTop(vm, mixes, recent, onMenu, onSearch, onOpenCollection, onOpenNowPlaying)
         AppTemplate.MIDNIGHT -> MidnightTop(vm, part, recent, onMenu, onSearch, onOpenNowPlaying, onSongMenu)
-        AppTemplate.LAVENDER -> LavenderTop(vm, part, recent, onMenu, onSearch, onOpenNowPlaying, onSongMenu)
         AppTemplate.KAIROS -> Unit
     }
 }
@@ -210,46 +209,6 @@ private fun MidnightTop(
                     Text(s.artist, style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (s.durationMs > 0) Text(formatTime(s.durationMs), style = T.num, color = c.text)
-            }
-        }
-    }
-}
-
-@Composable
-private fun LavenderTop(
-    vm: MainViewModel, part: String, recent: List<SongEntity>,
-    onMenu: () -> Unit, onSearch: () -> Unit, onOpenNowPlaying: () -> Unit, onSongMenu: (SongEntity) -> Unit,
-) {
-    val c = P.colors
-    val favIds by vm.favorites.collectAsStateWithLifecycle()
-    Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            CircleButton(Ic.Menu, "Menu", onMenu, size = 56.dp)
-            Spacer(Modifier.weight(1f))
-            CircleButton(Ic.Search, "Search", onSearch, size = 56.dp)
-            Spacer(Modifier.width(12.dp))
-            NowAvatar(vm, 56.dp, 18.dp, onOpenNowPlaying)
-        }
-        Column(Modifier.padding(top = 18.dp, bottom = 6.dp)) {
-            Text("Good $part", style = T.h2.copy(fontSize = 28.sp, lineHeight = 32.sp, fontWeight = FontWeight.Medium), color = c.text)
-            Text("Played lately", style = T.body, color = c.muted)
-        }
-        recent.take(5).forEachIndexed { i, s ->
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(role = Role.Button, onClickLabel = "Play ${s.title}") { vm.play(recent, i, "Recently played"); onOpenNowPlaying() }
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                SongArt(vm, s, 64.dp, corner = 18.dp)
-                Column(Modifier.weight(1f)) {
-                    Text(s.title, style = T.rowTitle.copy(fontWeight = FontWeight.SemiBold), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(s.artist, style = T.small, color = c.muted.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                val liked = s.id in favIds
-                Box(
-                    Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = if (liked) "Remove from favourites" else "Add to favourites") { vm.toggleFavorite(s.id) },
-                    contentAlignment = Alignment.Center,
-                ) { Icon(if (liked) Ic.HeartFilled else Ic.HeartFilled, null, tint = if (liked) c.accent else c.accent.copy(alpha = 0.35f), modifier = Modifier.size(18.dp)) }
             }
         }
     }

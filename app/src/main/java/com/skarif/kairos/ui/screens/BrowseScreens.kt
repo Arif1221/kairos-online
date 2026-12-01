@@ -318,9 +318,7 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
                 ) { chip ->
                     // The big headline gives way to the results as soon as you type.
                     AnimatedVisibility(visible = q.isEmpty()) {
-                        if (P.style.template == com.skarif.kairos.data.AppTemplate.LAVENDER) Text(
-                            "Search for music\nthat interests you", style = T.h2.copy(fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Medium), color = c.text,
-                        ) else Text(mixedHeadline("Explore " to false, "your music" to true), Modifier, style = T.h1, color = c.text)
+                        Text(mixedHeadline("Explore " to false, "your music" to true), Modifier, style = T.h1, color = c.text)
                     }
                     SearchField(
                         q, vm::setQuery,
@@ -455,23 +453,6 @@ private fun CoverTileFrame(key: String, kicker: String, title: String, onLongCli
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(title, style = T.rowTitle, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                     Text(kicker, style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-                }
-            }
-            return
-        }
-        // Lavender: a white tile on a soft shadow with the cover inset in it and the name below.
-        com.skarif.kairos.data.AppTemplate.LAVENDER -> {
-            val st = P.style
-            val shape = Shapes.card
-            Column(
-                Modifier.fillMaxWidth().shadow(12.dp, shape, ambientColor = st.shadow.copy(alpha = 0.16f), spotColor = st.shadow.copy(alpha = 0.2f))
-                    .clip(shape).background(Color.White).cardClick("Open $title", onLongClick = onLongClick, onClick = onClick).padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(20.dp)).background(c.chip), content = art)
-                Column(Modifier.padding(horizontal = 4.dp, vertical = 2.dp)) {
-                    Text(title, style = T.rowTitle, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(kicker, style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             return

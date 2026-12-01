@@ -1,8 +1,16 @@
 # Changelog
 
+## 0.9.4.13 — 2026-12-01
+
+- Blur background, fixed: softer, and in the light theme the cover is washed toward white instead of each pixel being brightened (that turned the dark parts of a cover into teal and orange blotches). Artwork in the light theme gets the same fix
+- Meadow uses the soft Blur background, so lyrics and pages are readable; the Photo player still shows the full cover. Tap Meadow again in Templates to pick it up
+- Midnight player: the cover in the middle is bigger than its neighbours (they grow as they slide in), a plain seek bar under the ring, the volume under the controls, an outlined play button, and Lyrics in the dock (the cover there plays and pauses)
+- Lavender template removed
+- Spotify import: playlists longer than 100 songs are read through Spotify's playlist API first, then the web player as before
+
 ## 0.9.4.12 — 2026-12-01
 
-- Templates: three whole-app looks besides Kairos, in Settings > Appearance > Templates. Meadow (photo-led, milky glass, white pill buttons, airy type), Midnight (black and glass, thin type, round covers) and Lavender (pale lilac, white tiles on soft shadows, dark buttons). Each has its own player, Home, menus, pop-ups, message bar, lyrics, page tops, dock, cards, tiles, section titles, buttons, song rows and stats. Kairos itself is unchanged
+- Templates: three whole-app looks besides Kairos, in Settings > Appearance > Templates. Meadow (photo-led, milky glass, white pill buttons, airy type) and Midnight (black and glass, thin type, round covers); Lavender was added here and removed in 0.9.4.13. Each has its own player, Home, menus, pop-ups, message bar, lyrics, page tops, dock, cards, tiles, section titles, buttons, song rows and stats. Kairos itself is unchanged
 - New players: Orbit (a round cover in a frosted glass ring that is the seek bar; drag along it), Sphere (a glossy round cover, 20-second skips, a thick progress bar) and Photo (the cover fills the screen, glass volume and buttons over it). Also choosable on their own under Now Playing layout
 - Video: an official upload that is only a still cover (checked from YouTube's preview frames), or a lyric video or visualiser, no longer counts as the song's video; the player stays on audio
 - Audio / Video switch: the highlight slides on a spring, Video breathes while it's looked for, a found video gets a pulsing dot, and with no video the switch shakes and opens what you can do (pick a video, check again, search). Pick a video shows thumbnails and the one playing

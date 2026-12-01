@@ -735,17 +735,15 @@ private fun Dock(
     val template = P.style.template
     val idle = if (c.dark) Color(0x1FFFFFFF) else Color(0xB3FFFFFF)
     // Each template's own dock: Kairos' grey frosted pill, Meadow's milky glass, Midnight's dark
-    // glass, Lavender's white bar on a soft lilac shadow.
+    // glass.
     val dockBase = when (template) {
         com.skarif.kairos.data.AppTemplate.MEADOW -> Color(0xFFF2F4EE)
         com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color(0xFF16131C)
-        com.skarif.kairos.data.AppTemplate.LAVENDER -> Color.White
         com.skarif.kairos.data.AppTemplate.KAIROS -> if (c.dark) Color(0xFF3C3C3A) else Color(0xFFC4C7BE)
     }
-    val dockShape = RoundedCornerShape(if (template == com.skarif.kairos.data.AppTemplate.LAVENDER) 28.dp else 40.dp)
+    val dockShape = RoundedCornerShape(40.dp)
     Row(
         modifier
-            .then(if (template == com.skarif.kairos.data.AppTemplate.LAVENDER) Modifier.shadow(18.dp, dockShape, ambientColor = P.style.shadow.copy(alpha = 0.2f), spotColor = P.style.shadow.copy(alpha = 0.25f)) else Modifier)
             .frosted(dockShape, dockBase, lift = -0.10f, active = frostOn).padding(8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -757,13 +755,11 @@ private fun Dock(
                 icon, label, { onTab(r) },
                 container = when {
                     template == com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.Transparent
-                    template == com.skarif.kairos.data.AppTemplate.LAVENDER -> if (on) c.chip else Color.Transparent
                     on -> if (c.dark) c.ink else Color.White
                     else -> idle
                 },
                 content = when (template) {
                     com.skarif.kairos.data.AppTemplate.MIDNIGHT -> if (on) Color.White else Color.White.copy(alpha = 0.55f)
-                    com.skarif.kairos.data.AppTemplate.LAVENDER -> if (on) c.text else c.muted
                     else -> if (on || !c.dark) Color(0xFF151515) else c.text
                 },
             )
@@ -778,9 +774,9 @@ private fun Dock(
         ) { orb() }
         else CircleButton(
             Ic.Play, "Now playing", onNow, size = 60.dp,
-            // Meadow: a white button; Lavender: the dark ink one; Kairos: the album colour.
-            container = when (template) { com.skarif.kairos.data.AppTemplate.MEADOW -> Color.White; com.skarif.kairos.data.AppTemplate.LAVENDER -> c.ink; else -> c.accent },
-            content = when (template) { com.skarif.kairos.data.AppTemplate.MEADOW -> Color(0xFF161915); com.skarif.kairos.data.AppTemplate.LAVENDER -> c.inkFg; else -> c.onAccent },
+            // Meadow: a white button; Kairos and Midnight: the album colour.
+            container = when (template) { com.skarif.kairos.data.AppTemplate.MEADOW -> Color.White; else -> c.accent },
+            content = when (template) { com.skarif.kairos.data.AppTemplate.MEADOW -> Color(0xFF161915); else -> c.onAccent },
             iconSize = 22.dp,
         )
         if (AppTab.STATS in tabs) tab("stats", Ic.Stats, "Statistics")

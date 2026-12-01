@@ -52,7 +52,7 @@ object ShareCard {
         // Background: the cover, blurred (same blur as the app's backdrop), darkened toward the bottom.
         cv.drawColor(0xFF111112.toInt())
         if (cover != null) {
-            val blurred = blurredTiny(cover).asAndroidBitmap()
+            val blurred = blurredTiny(cover, side = BLUR_STILL_SIDE, radius = BLUR_STILL_RADIUS).asAndroidBitmap()
             val side = maxOf(W, H) * 1.2f
             val dst = RectF((W - side) / 2, (H - side) / 2, (W + side) / 2, (H + side) / 2)
             cv.drawBitmap(blurred, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))

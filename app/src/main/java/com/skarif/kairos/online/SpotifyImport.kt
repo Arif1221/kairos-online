@@ -157,14 +157,55 @@ object SpotifyImport {
         }
     }
 
+    /** One page of the Web API's playlist tracks: (tracks, total). Tolerant of missing fields. */
+    fun parseWebApiPage(body: String): Pair<List<Track>, Int>? = runCatching {
+        val o = JSONObject(body)
+        val items = o.optJSONArray("items") ?: JSONArray()
+        val tracks = (0 until items.length()).mapNotNull { i ->
+            val t = items.optJSONObject(i)?.optJSONObject("track") ?: return@mapNotNull null
+            val title = t.optString("name").trim()
+            if (title.isEmpty()) return@mapNotNull null
+            val artists = t.optJSONArray("artists")
+            val names = (0 until (artists?.length() ?: 0)).mapNotNull { k -> artists?.optJSONObject(k)?.optString("name")?.trim()?.takeIf { it.isNotEmpty() } }
+            Track(title, names.joinToString(", "), t.optLong("duration_ms", 0L))
+        }
+        tracks to o.optInt("total", tracks.size)
+    }.getOrNull()
+
+    /** Every song of playlist [id] through the Web API, 100 a request. Throws on any failure. */
+    private fun viaWebApi(id: String, token: String, onProgress: (Int, Int) -> Unit): List<Track> {
+        val all = ArrayList<Track>()
+        var offset = 0
+        var total = Int.MAX_VALUE
+        var pages = 0
+        val fields = URLEncoder.encode("total,items(track(name,duration_ms,artists(name)))", "UTF-8")
+        while (offset < total && pages < MAX_PAGES) {
+            val body = http("https://api.spotify.com/v1/playlists/$id/tracks?offset=$offset&limit=$PAGE&fields=$fields", token)
+            val (tracks, t) = parseWebApiPage(body) ?: error("Unreadable page")
+            total = t
+            if (tracks.isEmpty()) break
+            all += tracks
+            offset += PAGE
+            pages++
+            onProgress(all.size, total)
+            Thread.sleep(80)
+        }
+        return all
+    }
+
     /**
      * The whole playlist behind [first] (what the embed page gave). Blocking; call it off the main thread.
      * Any failure returns [first] unchanged, so a longer playlist still comes in as its first 100.
      */
     fun fetchAll(id: String, embedHtml: String, first: Source, onProgress: (Int, Int) -> Unit = { _, _ -> }): Source {
         if (first.tracks.size < PAGE) return first.copy(full = true) // the embed held it all
+        val token = accessToken(embedHtml) ?: return first
+        // First the plain Web API with the embed's own token (one simple request per 100 songs, no
+        // query hash to find); then the web player's query as before.
+        runCatching { viaWebApi(id, token, onProgress) }.getOrNull()
+            ?.takeIf { it.size > first.tracks.size }
+            ?.let { return first.copy(tracks = it, full = true) }
         return try {
-            val token = accessToken(embedHtml) ?: return first
             var hash = cachedHash ?: discoverHash()?.also { cachedHash = it } ?: return first
             val all = ArrayList<Track>()
             var total = Int.MAX_VALUE

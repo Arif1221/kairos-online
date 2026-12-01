@@ -319,18 +319,6 @@ private fun StatTile(label: String, value: String, modifier: Modifier) {
             }
             return
         }
-        // Lavender: a white tile with the label in a pale chip.
-        com.skarif.kairos.data.AppTemplate.LAVENDER -> {
-            Column(
-                modifier.cardSurface(Radius.item, Color.White).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(label, style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clip(CircleShape).background(c.chip).padding(horizontal = 10.dp, vertical = 4.dp))
-                Text(value, style = T.big.copy(fontSize = 26.sp, lineHeight = 28.sp, fontFeatureSettings = "tnum"), color = c.text, maxLines = 1)
-            }
-            return
-        }
         // Meadow: a glass tile with a large light number.
         com.skarif.kairos.data.AppTemplate.MEADOW -> {
             Column(

@@ -11,7 +11,7 @@ class AppTemplateTest {
         assertEquals(ThemeMode.DARK, s.themeMode)
         assertEquals(CoverShape.CIRCLE, s.look.coverShape)
         assertTrue(s.pureBlack)
-        val l = AppTemplate.LAVENDER.applyTo(s)
+        val l = AppTemplate.MEADOW.applyTo(s)
         assertEquals(ThemeMode.LIGHT, l.themeMode)
         assertEquals(false, l.pureBlack)
     }

@@ -270,7 +270,6 @@ fun Pill(
     val template = P.style.template
     val bg = when {
         accent && template == com.skarif.kairos.data.AppTemplate.MEADOW -> Color.White
-        accent && template == com.skarif.kairos.data.AppTemplate.LAVENDER -> c.ink
         accent && template == com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.White
         accent -> c.accent
         selected -> c.ink
@@ -280,7 +279,6 @@ fun Pill(
     }
     val fg = when {
         accent && template == com.skarif.kairos.data.AppTemplate.MEADOW -> Color(0xFF161915)
-        accent && template == com.skarif.kairos.data.AppTemplate.LAVENDER -> c.inkFg
         accent && template == com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.Black
         accent -> c.onAccent
         selected -> c.inkFg
@@ -375,15 +373,6 @@ fun PlayShuffleRow(onPlay: () -> Unit, onShuffle: () -> Unit, modifier: Modifier
                         Text(label, style = T.label, color = c.text)
                     }
                 }
-            }
-            return
-        }
-        // Lavender: the dark round play button with a white shuffle tile beside it.
-        com.skarif.kairos.data.AppTemplate.LAVENDER -> {
-            Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                CircleButton(Ic.Play, "Play", onPlay, size = 64.dp, container = c.ink, content = c.inkFg, iconSize = 24.dp)
-                CircleButton(Ic.Shuffle, shuffleLabel, onShuffle, size = 56.dp)
-                Spacer(Modifier.weight(1f))
             }
             return
         }

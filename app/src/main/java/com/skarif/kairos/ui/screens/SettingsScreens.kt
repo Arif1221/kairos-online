@@ -663,7 +663,6 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                         PlayerLayout.CARD -> "The cover is an inset rounded card and the album is under the title. Vinyl mode, video and swiping to change song work the same."
                         PlayerLayout.CLASSIC -> "The cover fills the top of the player with the album over it."
                         PlayerLayout.ORBIT -> "A round cover inside a frosted glass ring. The ring is the seekbar: drag along it. The next and previous covers peek in at the sides."
-                        PlayerLayout.SPHERE -> "A glossy round cover like a sphere, the title under it, 20-second skips around the play button and a thick progress bar."
                         PlayerLayout.PHOTO -> "The cover fills the screen and melts into its colour at the bottom; the title, a glass volume pill and glass buttons sit over it."
                     },
                     style = T.small, color = c.muted,
@@ -1399,11 +1398,6 @@ internal fun IconBadge(icon: ImageVector) {
             Modifier.size(40.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.55f)).border(1.dp, c.line, CircleShape),
             contentAlignment = Alignment.Center,
         ) { Icon(icon, null, tint = c.text, modifier = Modifier.size(20.dp)) }
-        com.skarif.kairos.data.AppTemplate.LAVENDER -> Box(
-            Modifier.size(42.dp).shadow(8.dp, RoundedCornerShape(13.dp), ambientColor = st.shadow.copy(alpha = 0.16f), spotColor = st.shadow.copy(alpha = 0.2f))
-                .clip(RoundedCornerShape(13.dp)).background(Color.White),
-            contentAlignment = Alignment.Center,
-        ) { Icon(icon, null, tint = c.ink, modifier = Modifier.size(20.dp)) }
         com.skarif.kairos.data.AppTemplate.KAIROS -> Box(Modifier.size(40.dp).clip(CircleShape).background(c.tint), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = c.accent, modifier = Modifier.size(22.dp))
         }

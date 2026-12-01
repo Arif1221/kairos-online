@@ -20,13 +20,7 @@ enum class AppTemplate(val label: String, val blurb: String, val dark: Boolean?)
         "Midnight",
         "Black and glass: a round cover in the middle, soft colour glowing from the top, thin type, a floating glass dock",
         true,
-    ),
-    LAVENDER(
-        "Lavender",
-        "Soft and calm: pale lilac pages, white rounded-square buttons with soft shadows, a round cover, a dark play button",
-        false,
     );
-
     /** The settings this template sets. The user's other choices (lyrics, dock buttons, quality…) stay. */
     fun applyTo(s: Settings): Settings {
         val l = s.look.copy(template = this)
@@ -40,7 +34,7 @@ enum class AppTemplate(val label: String, val blurb: String, val dark: Boolean?)
             )
             MEADOW -> s.copy(
                 look = l.copy(
-                    background = BackgroundMode.ARTWORK, layout = PlayerLayout.PHOTO, coverShape = CoverShape.ROUNDED,
+                    background = BackgroundMode.BLUR, layout = PlayerLayout.PHOTO, coverShape = CoverShape.ROUNDED,
                     controls = ControlStyle.CIRCLE, font = AppFont.INTER, colorStyle = ColorStyle.NATURAL, frostedGlass = true,
                     knob = KnobStyle.PILL, lyricsAlign = LyricsAlign.LEFT,
                 ),
@@ -53,14 +47,6 @@ enum class AppTemplate(val label: String, val blurb: String, val dark: Boolean?)
                     knob = KnobStyle.RING, lyricsAlign = LyricsAlign.CENTER,
                 ),
                 themeMode = ThemeMode.DARK, pureBlack = true, colorFromArt = true,
-            )
-            LAVENDER -> s.copy(
-                look = l.copy(
-                    background = BackgroundMode.GRADIENT, layout = PlayerLayout.SPHERE, coverShape = CoverShape.CIRCLE,
-                    controls = ControlStyle.ROUNDED, font = AppFont.MANROPE, colorStyle = ColorStyle.SOFT, frostedGlass = false,
-                    knob = KnobStyle.DOT, lyricsAlign = LyricsAlign.CENTER,
-                ),
-                themeMode = ThemeMode.LIGHT, pureBlack = false,
             )
         }
     }

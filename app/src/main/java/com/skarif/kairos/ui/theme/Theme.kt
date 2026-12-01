@@ -150,14 +150,6 @@ internal fun templatePalette(t: AppTemplate, dark: Boolean, accent: Color, onAcc
         panel = Color(0xD9060509), chip = Color.White.copy(alpha = 0.08f), mini = Color(0xE6141118),
         dots = Color(0x0FFFFFFF), accent = accent, onAccent = onAccent, dark = true,
     )
-    t == AppTemplate.LAVENDER -> PlayerColors(
-        // Pale lilac page, white tiles, a dark ink for the main round button.
-        bg = Color(0xFFF4F3FA), card = Color.White, text = Color(0xFF23222C), muted = Color(0xFF8A889A),
-        ink = Color(0xFF2B2A33), inkFg = Color.White, veil = Color(0x99F4F3FA),
-        line = Color(0x1F6B66A8), sheet = Color(0xFFF7F6FC),
-        panel = Color.White.copy(alpha = 0.94f), chip = Color(0xFFF0EEF8), mini = Color(0xF7FFFFFF),
-        dots = Color(0x22948FC0), accent = accent, onAccent = onAccent, dark = false,
-    )
     else -> null
 }
 
@@ -230,12 +222,12 @@ object T {
      */
     private class Styles(f: FontFamily, tone: AppTemplate) {
         private fun w(kairos: Int, meadow: Int, midnight: Int, lavender: Int) = FontWeight(
-            when (tone) { AppTemplate.KAIROS -> kairos; AppTemplate.MEADOW -> meadow; AppTemplate.MIDNIGHT -> midnight; AppTemplate.LAVENDER -> lavender },
+            when (tone) { AppTemplate.KAIROS -> kairos; AppTemplate.MEADOW -> meadow; AppTemplate.MIDNIGHT -> midnight },
         )
         val base = TextStyle(fontFamily = f)
         val h1 = base.copy(
-            fontSize = if (tone == AppTemplate.MIDNIGHT) 36.sp else if (tone == AppTemplate.LAVENDER) 32.sp else 38.sp,
-            lineHeight = if (tone == AppTemplate.LAVENDER) 37.sp else 41.sp,
+            fontSize = if (tone == AppTemplate.MIDNIGHT) 36.sp else 38.sp,
+            lineHeight = 41.sp,
             letterSpacing = if (tone == AppTemplate.KAIROS) (-0.8).sp else (-0.4).sp, fontWeight = w(400, 400, 300, 500),
         )
         val h2 = base.copy(fontSize = 22.sp, lineHeight = 26.sp, letterSpacing = (-0.3).sp, fontWeight = w(700, 500, 400, 600))
@@ -368,7 +360,6 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
     val strong = when (activeTemplate) {
         AppTemplate.MEADOW -> FontWeight.SemiBold
         AppTemplate.MIDNIGHT -> FontWeight.Medium
-        AppTemplate.LAVENDER -> FontWeight.Bold
         AppTemplate.KAIROS -> FontWeight.ExtraBold
     }
     if (T.strong != strong) T.strong = strong
@@ -388,13 +379,6 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
             surfaces = TemplateSurfaces(
                 scrim = Color(0xA6000000), sheet = Color(0xF70D0B11), rim = Color.White.copy(alpha = 0.16f),
                 group = Color.White.copy(alpha = 0.06f), toast = Color(0xF2181520), toastFg = Color(0xFFF4F2F8), pillToast = true,
-            ),
-        )
-        AppTemplate.LAVENDER -> TemplateStyle(
-            activeTemplate, softTiles = true, shadow = Color(0xFF6B5FD6),
-            surfaces = TemplateSurfaces(
-                scrim = Color(0x593B3570), sheet = Color.White, rim = Color.Transparent,
-                group = Color(0xFFF4F3FA), toast = Color.White, toastFg = Color(0xFF23222C), pillToast = false, softShadow = true,
             ),
         )
         AppTemplate.KAIROS -> TemplateStyle()

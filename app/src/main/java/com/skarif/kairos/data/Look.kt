@@ -32,8 +32,6 @@ enum class VisualizerStyle(val label: String) { OFF("Off"), BARS("Bars"), MIRROR
 enum class PlayerLayout(val label: String) { CLASSIC("Classic"), CARD("Card"),
     /** A round cover inside a frosted glass ring that shows the progress, the neighbours peeking in (Midnight). */
     ORBIT("Orbit"),
-    /** A glossy round cover like a sphere, with the title, 20-second skips and a thick progress bar under it (Lavender). */
-    SPHERE("Sphere"),
     /** The cover fills the screen and melts into its colour, with the title, glass volume and glass buttons over it (Meadow). */
     PHOTO("Photo") }
 
