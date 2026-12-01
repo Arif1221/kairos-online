@@ -77,9 +77,9 @@ object ShareCard {
     }
 
     /**
-     * Lyrics: a frosted glass panel (a light veil with a hairline edge, lighter at the top) holding a
-     * big quote mark in the album colour and the lines in heavy type with a soft white glow, each line
-     * on its own row. The panel is as tall as the lines need and sits centred in the middle block.
+     * Lyrics: straight on the blurred cover (no panel over it), a big quote mark in the album colour
+     * and the lines in heavy type with a soft white glow, each line on its own row, centred in the
+     * middle block.
      */
     private fun drawLyrics(cv: Canvas, font: Typeface, accent: Int, text: String, pad: Float) {
         val top = 290f
@@ -105,15 +105,7 @@ object ShareCard {
         val panelH = inner * 2 + quoteH + layout.height
         val panelTop = top + (bottom - top - panelH) / 2f
         val panel = RectF(pad, panelTop, W - pad, panelTop + panelH)
-        val radius = 56f
-        // Frosted glass: a light veil, brighter at the top, and a hairline edge.
-        cv.drawRoundRect(panel, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(0f, panel.top, 0f, panel.bottom, 0x29FFFFFF, 0x0DFFFFFF, Shader.TileMode.CLAMP)
-        })
-        cv.drawRoundRect(panel, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE; strokeWidth = 2.5f
-            shader = LinearGradient(0f, panel.top, 0f, panel.bottom, 0x47FFFFFF, 0x14FFFFFF, Shader.TileMode.CLAMP)
-        })
+        // No panel: the blurred cover stays untouched behind the lines.
         // The quote mark, in the album colour.
         val quote = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = heavy; color = accent; textSize = 220f }
         cv.drawText("\u201C", panel.left + inner - 8f, panel.top + inner + 150f, quote)

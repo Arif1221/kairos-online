@@ -327,12 +327,11 @@ fun rememberBackdrop(
                 // Blur: the cover, softly blurred and still, like the lyric share card: shrunk to 64 px with a
                 // light blur, then spread over the screen, so its shapes stay readable as soft forms.
                 BackgroundMode.BLUR -> {
-                    // Softer than a 64 px / radius-1 blur: stretched over a whole screen, that showed
-                    // its pixels as blotches. And the light theme washes the cover toward white instead
-                    // of lifting each pixel's brightness: lifting turned the near-black parts of a dark
-                    // cover (whose hue is just noise) into loud teal and orange patches.
+                    // Exactly the share card's blur (64 px, radius 1, spread 1.2x), shaded the same way below.
+                    // The light theme washes the cover toward white instead of lifting each pixel's
+                    // brightness: lifting turned the near-black parts of a dark cover into teal and orange patches.
                     val soft = blurredTiny(art!!, side = BLUR_STILL_SIDE, radius = BLUR_STILL_RADIUS)
-                    val shown = if (dark) dimmed(soft, 0.92f, 0f) else washed(saturated(soft, 1.6f), LIGHT_WASH)
+                    val shown = if (dark) soft else washed(saturated(soft, 1.6f), LIGHT_WASH)
                     Built(shown, coverTints(soft), lumaOf(shown), BackgroundMode.BLUR)
                 }
                 else -> blurred(art!!, mode)
@@ -479,8 +478,8 @@ fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
                     BackgroundMode.ARTWORK, BackgroundMode.IMAGE -> 0.45f
                     BackgroundMode.GRADIENT -> 0.7f
                     BackgroundMode.AURORA -> 0.5f
-                    // Blur darkens toward the bottom like the share card (see below), so less flat veil.
-                    BackgroundMode.BLUR -> 0.55f
+                    // Blur is shaded like the share card (see below), so only a trace of the veil.
+                    BackgroundMode.BLUR -> if (c.dark) 0.15f else 0.55f
                     else -> 1f
                 }
                 if (c.dark) {
@@ -501,7 +500,8 @@ fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
                 } else drawRect(c.veil, alpha = (a * VEIL_LIGHT * lookVeil * (0.15f + 1.7f * (1f - state.glow))).coerceIn(0f, 1f))
                 // Blur in the dark theme: light at the top, deeper toward the bottom (the share card's shading).
                 if (state.mode == BackgroundMode.BLUR && c.dark && hasCover) drawRect(
-                    Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.10f), 1f to Color.Black.copy(alpha = 0.55f)), alpha = a,
+                    // The share card's own shading: 20% black at the top to 80% at the bottom.
+                    Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.20f), 1f to Color.Black.copy(alpha = 0.80f)), alpha = a,
                 )
             }
             // The dot pattern is for the plain looks; over a picture or the ribbons it flattened every
@@ -766,8 +766,8 @@ private const val ARTWORK_LIGHT_FLOOR = 0.30f
 
 /** [img] with HSV value remapped from 0..1 to [floor]..1: hue and saturation stay, darkness goes. */
 /** The still Blur: a small, well-softened cover (see BackgroundMode.BLUR). Shared with the lyric share card. */
-internal const val BLUR_STILL_SIDE = 40
-internal const val BLUR_STILL_RADIUS = 3
+internal const val BLUR_STILL_SIDE = 64
+internal const val BLUR_STILL_RADIUS = 1
 /** Light theme Blur: how far the cover is washed toward white, so dark text reads on it. */
 private const val LIGHT_WASH = 0.5f
 

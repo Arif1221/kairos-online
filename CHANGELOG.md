@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.4.17 — 2026-12-02
+
+- Lyrics share card: the background is back to the original soft blur, with no panel over it
+- Blur background: the same blur and shading as the share card in dark mode
+
 ## 0.9.4.16 — 2026-12-02
 
 - Music folders is back as a Library tile, with a new Add a folder button: pick any folder and its songs are indexed and added
