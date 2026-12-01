@@ -1,5 +1,13 @@
 package com.skarif.kairos.ui.player
 
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.animation.core.FastOutSlowInEasing
 import android.view.TextureView
 import com.skarif.kairos.ui.theme.Shapes
 import androidx.compose.animation.core.animateFloatAsState
@@ -81,7 +89,13 @@ fun VideoLayer(vm: MainViewModel, fill: Boolean, showSubtitles: Boolean = true, 
     // briefly publish the old audio item's identity even while the video decoder is rendering.
     // The first-frame flag is reset by swapStream(), so it cannot reveal a stale previous frame.
     val revealVideo = firstFrame || (active && waited)
-    val fade by animateFloatAsState(if (revealVideo) 1f else 0f, tween(250), label = "videoFade")
+    // Audio -> Video: the cover stays in view (no black) until the first frame, then the picture
+    // fades in over it while settling from a touch larger, so the switch reads as one motion.
+    val fade by animateFloatAsState(if (revealVideo) 1f else 0f, tween(420, easing = FastOutSlowInEasing), label = "videoFade")
+    // A small "Loading video" note, only if it takes a moment (a quick start shouldn't flash it).
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(revealVideo) { slow = false; if (!revealVideo) { delay(450); slow = true } }
+    val noteAlpha by animateFloatAsState(if (slow && !revealVideo) 1f else 0f, tween(220), label = "videoLoadingNote")
 
 
     // The screen stays on while the picture moves, and no longer.
@@ -141,7 +155,8 @@ fun VideoLayer(vm: MainViewModel, fill: Boolean, showSubtitles: Boolean = true, 
         (size.width * size.pixelWidthHeightRatio / size.height).coerceIn(0.25f, 4f)
     } else 16f / 9f
     BoxWithConstraints(
-        Modifier.fillMaxSize().clipToBounds().background(Color(0xFF050609)),
+        // The dark backing comes in with the picture, not before it.
+        Modifier.fillMaxSize().clipToBounds().drawBehind { drawRect(Color(0xFF050609).copy(alpha = fade)) },
         contentAlignment = Alignment.Center,
     ) {
         // The blurred frame is a soft, continuously refreshed extension of the actual video,
@@ -187,8 +202,19 @@ fun VideoLayer(vm: MainViewModel, fill: Boolean, showSubtitles: Boolean = true, 
             factory = { texture },
             modifier = Modifier.requiredSize(width, height).graphicsLayer {
                 alpha = fade
+                val s = 1.04f - 0.04f * fade
+                scaleX = s; scaleY = s
             },
         )
+        if (noteAlpha > 0.01f) Row(
+            Modifier.graphicsLayer { alpha = noteAlpha }.clip(CircleShape).background(Color(0x99000000))
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            CircularProgressIndicator(Modifier.size(14.dp), color = Color.White, strokeWidth = 1.8.dp)
+            Text("Loading video", style = T.smallStrong, color = Color.White)
+        }
         // Subtitles: the current lyric line over the lower part of the picture, on a soft scrim.
         // Only on the full player: this layer is also the mini player's tiny cover, which has no room for overlays.
         if (showSubtitles && syncedLyrics != null && settings.videoSubtitles && revealVideo) {

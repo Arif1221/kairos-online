@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.components.ShelfRow
 import com.skarif.kairos.ui.components.cardClick
 import com.skarif.kairos.ui.theme.Shapes
 import com.skarif.kairos.ui.components.pressScale
@@ -62,6 +63,7 @@ import com.skarif.kairos.ui.LyricsState
 import com.skarif.kairos.ui.MainViewModel
 import com.skarif.kairos.ui.countLabel
 import com.skarif.kairos.ui.components.Pill
+import com.skarif.kairos.ui.components.PillGroup
 import com.skarif.kairos.ui.components.formatTime
 import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.T
@@ -129,17 +131,22 @@ fun PlayerMenu(
     var info by remember { mutableStateOf(false) }
     var quality by remember { mutableStateOf(false) }
     val onlineNav = LocalOnlineNav.current
-    // Always reachable for online songs, from the full player or the mini player's long-press menu.
+    var picker by remember { mutableStateOf(false) }
+    // Always reachable for online songs, from the full player or the mini player's long-press menu:
+    // pick the video right here, look again, or search the Videos tab.
     val findVideo = if (vm.onlineName != null && song.volume == ONLINE_VOLUME) {
-        listOf(SheetAction("Find music video", Ic.Video) {
-            onlineNav.search("${song.title} ${song.artist}".trim(), OnlineKind.VIDEOS)
-        })
+        listOf(SheetAction("Music video", Ic.Video, submenu = listOf(
+            SheetAction("Pick a video", Ic.Search, keepOpen = true) { picker = true },
+            SheetAction("Check again", Ic.Refresh) { vm.retryVideoCheck(song) },
+            SheetAction("Search in Videos", Ic.Video) { onlineNav.search("${song.title} ${song.artist}".trim(), OnlineKind.VIDEOS) },
+        )))
     } else emptyList()
     // Audio and video quality for online songs, here as well as in Settings > Streaming.
     val qualityAction = if (vm.onlineName != null && song.volume == ONLINE_VOLUME) {
         listOf(SheetAction("Quality", Ic.Wave, keepOpen = true) { quality = true })
     } else emptyList()
     when {
+        picker -> VideoPickerDialog(vm, song) { picker = false; onDismiss() }
         speed -> SpeedDialog(vm) { speed = false; onDismiss() }
         quality -> StreamQualityDialog(vm) { quality = false; onDismiss() }
         info -> SongInfoDialog(vm, song) { info = false; onDismiss() }
@@ -195,11 +202,13 @@ fun StreamQualityDialog(vm: MainViewModel, onDismiss: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Audio", style = T.title, color = c.text)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StreamQuality.entries.forEach { q ->
-                        Pill(q.label, { vm.updateSettings { it.copy(streamQuality = q) } }, selected = s.streamQuality == q, modifier = Modifier.weight(1f))
-                    }
-                }
+                // null is Auto.
+                PillGroup(
+                    listOf<StreamQuality?>(null) + StreamQuality.entries, if (s.autoStreamQuality) null else s.streamQuality,
+                    { it?.label ?: "Auto" },
+                    { q -> vm.updateSettings { if (q == null) it.copy(autoStreamQuality = true) else it.copy(autoStreamQuality = false, streamQuality = q) } },
+                    Modifier.fillMaxWidth(), fill = true, small = true, gap = 6.dp,
+                )
                 Text("Video", style = T.title, color = c.text)
                 val vq = VideoQuality.entries
                 vq.chunked(3).forEach { row ->
@@ -418,7 +427,7 @@ fun NowPlayingCards(
                 val more = artist.songs.filter { it.id != song.id }.sortedByDescending { counts[it.id] ?: 0 }.take(12)
                 if (more.isNotEmpty()) {
                     Text("More by ${artist.name}", style = T.smallStrong, color = c.muted)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(0.dp)) {
+                    ShelfRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(0.dp)) {
                         items(more, key = { "mb" + it.id }, contentType = { "song" }) { s ->
                             Column(
                                 Modifier.width(110.dp).clip(Shapes.art)

@@ -1,5 +1,11 @@
 package com.skarif.kairos
 
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.layout.size
+import com.skarif.kairos.ui.screens.SongArt
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import android.app.Activity
 import com.skarif.kairos.ui.components.frosted
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -594,7 +600,8 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     if (song != null) Spacer(Modifier.height(74.dp)) // room for the mini player
-                    Dock(route = route, tabs = settings.look.dockTabs, onTab = { if (it == route) vm.reselectTab(it) else nav.tab(it) }, onNow = openPlayer, frostOn = { player.progress.value < 0.01f })
+                    Dock(route = route, tabs = settings.look.dockTabs, onTab = { if (it == route) vm.reselectTab(it) else nav.tab(it) }, onNow = openPlayer, frostOn = { player.progress.value < 0.01f },
+                        orb = if (settings.look.template == com.skarif.kairos.data.AppTemplate.MIDNIGHT && song != null) ({ SongArt(vm, song, 60.dp, corner = 30.dp) }) else null)
                 }
             }
 
@@ -718,12 +725,28 @@ private fun NavHostController.tab(route: String) = navigate(route) {
 
 /** Design reference: the frosted circle dock with the coloured centre button. */
 @Composable
-private fun Dock(route: String?, tabs: List<AppTab>, onTab: (String) -> Unit, onNow: () -> Unit, modifier: Modifier = Modifier, frostOn: () -> Boolean = { true }) {
+private fun Dock(
+    route: String?, tabs: List<AppTab>, onTab: (String) -> Unit, onNow: () -> Unit, modifier: Modifier = Modifier,
+    frostOn: () -> Boolean = { true },
+    /** Midnight: the playing song's cover as a glowing orb in the middle, instead of the play button. */
+    orb: (@Composable () -> Unit)? = null,
+) {
     val c = P.colors
+    val template = P.style.template
     val idle = if (c.dark) Color(0x1FFFFFFF) else Color(0xB3FFFFFF)
-    val dockBase = if (c.dark) Color(0xFF3C3C3A) else Color(0xFFC4C7BE)
+    // Each template's own dock: Kairos' grey frosted pill, Meadow's milky glass, Midnight's dark
+    // glass, Lavender's white bar on a soft lilac shadow.
+    val dockBase = when (template) {
+        com.skarif.kairos.data.AppTemplate.MEADOW -> Color(0xFFF2F4EE)
+        com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color(0xFF16131C)
+        com.skarif.kairos.data.AppTemplate.LAVENDER -> Color.White
+        com.skarif.kairos.data.AppTemplate.KAIROS -> if (c.dark) Color(0xFF3C3C3A) else Color(0xFFC4C7BE)
+    }
+    val dockShape = RoundedCornerShape(if (template == com.skarif.kairos.data.AppTemplate.LAVENDER) 28.dp else 40.dp)
     Row(
-        modifier.frosted(RoundedCornerShape(40.dp), dockBase, lift = -0.10f, active = frostOn).padding(8.dp),
+        modifier
+            .then(if (template == com.skarif.kairos.data.AppTemplate.LAVENDER) Modifier.shadow(18.dp, dockShape, ambientColor = P.style.shadow.copy(alpha = 0.2f), spotColor = P.style.shadow.copy(alpha = 0.25f)) else Modifier)
+            .frosted(dockShape, dockBase, lift = -0.10f, active = frostOn).padding(8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -732,14 +755,34 @@ private fun Dock(route: String?, tabs: List<AppTab>, onTab: (String) -> Unit, on
             val on = route == r
             CircleButton(
                 icon, label, { onTab(r) },
-                container = if (on) (if (c.dark) c.ink else Color.White) else idle,
-                content = if (on || !c.dark) Color(0xFF151515) else c.text,
+                container = when {
+                    template == com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.Transparent
+                    template == com.skarif.kairos.data.AppTemplate.LAVENDER -> if (on) c.chip else Color.Transparent
+                    on -> if (c.dark) c.ink else Color.White
+                    else -> idle
+                },
+                content = when (template) {
+                    com.skarif.kairos.data.AppTemplate.MIDNIGHT -> if (on) Color.White else Color.White.copy(alpha = 0.55f)
+                    com.skarif.kairos.data.AppTemplate.LAVENDER -> if (on) c.text else c.muted
+                    else -> if (on || !c.dark) Color(0xFF151515) else c.text
+                },
             )
         }
         // Home is always shown; the others can be turned off in Settings > Appearance > Navigation.
         tab("home", Ic.Home, "Home")
         if (AppTab.LIBRARY in tabs) tab("library", Ic.Library, "Library")
-        CircleButton(Ic.Play, "Now playing", onNow, size = 60.dp, container = c.accent, content = c.onAccent, iconSize = 22.dp)
+        if (orb != null) Box(
+            Modifier.size(60.dp).drawBehind { drawCircle(c.accent.copy(alpha = 0.5f), size.minDimension * 0.6f) }
+                .clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Now playing", onClick = onNow),
+        ) { orb() }
+        else CircleButton(
+            Ic.Play, "Now playing", onNow, size = 60.dp,
+            // Meadow: a white button; Lavender: the dark ink one; Kairos: the album colour.
+            container = when (template) { com.skarif.kairos.data.AppTemplate.MEADOW -> Color.White; com.skarif.kairos.data.AppTemplate.LAVENDER -> c.ink; else -> c.accent },
+            content = when (template) { com.skarif.kairos.data.AppTemplate.MEADOW -> Color(0xFF161915); com.skarif.kairos.data.AppTemplate.LAVENDER -> c.inkFg; else -> c.onAccent },
+            iconSize = 22.dp,
+        )
         if (AppTab.STATS in tabs) tab("stats", Ic.Stats, "Statistics")
         if (AppTab.SEARCH in tabs) tab("search", Ic.Search, "Search")
     }

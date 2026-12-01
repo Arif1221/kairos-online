@@ -358,6 +358,13 @@ class PlaybackService : MediaSessionService() {
             updateWidget()
             recordListening()
             currentSongId = mediaItem?.mediaId?.toLongOrNull()
+            // Songs that are no longer current or next may pick their quality afresh when they play
+            // again (the connection may have got better, or worse, since).
+            session?.player?.let { p ->
+                val keep = listOfNotNull(p.currentMediaItem, p.nextMediaItemIndex.takeIf { it >= 0 }?.let { p.getMediaItemAt(it) })
+                    .mapNotNull { it.localConfiguration?.uri?.schemeSpecificPart }.toSet()
+                Flavor.online?.releaseStreamPins(keep)
+            }
             songStartedAt = System.currentTimeMillis()
             listenedMs = 0
             scrobbled = false
@@ -458,7 +465,7 @@ class PlaybackService : MediaSessionService() {
     private fun streamQuality(): StreamQuality {
         val s = container.settings.settings.value
         val metered = getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered == true
-        return if (s.dataSaverOnMobile && metered) StreamQuality.LOW else s.streamQuality
+        return com.skarif.kairos.data.StreamTier.pick(s, metered, Flavor.online?.measuredBitrate())
     }
 
     /** Float output is chosen when the player is built; changing the mode needs a new player. */

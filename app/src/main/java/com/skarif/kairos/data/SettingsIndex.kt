@@ -4,7 +4,10 @@ package com.skarif.kairos.data
  * One searchable setting: what it is called, which Settings page holds it, and extra words people might type
  * for it ("dark" for Pure black, "swipe" for the mini player). Pure data and string matching, so it is tested.
  */
-data class SettingEntry(val title: String, val page: String, val pageLabel: String, val keywords: String = "")
+data class SettingEntry(val title: String, val page: String, val pageLabel: String, val keywords: String = "", val rowTitle: String? = null) {
+    /** The title of the row on the page, for scrolling to it (when it differs from the search title). */
+    val row: String get() = rowTitle ?: title
+}
 
 object SettingsIndex {
     private const val APPEARANCE = "appearance"
@@ -13,43 +16,44 @@ object SettingsIndex {
     private const val LYRICS = "lyrics"
     private const val AUDIO = "audio"
     private const val LIBRARY = "library"
-    private const val CONTENT = "content"
+    private const val ONLINE = "online"
     private const val BACKUP = "backup"
     private const val ABOUT = "about"
 
-    private fun e(title: String, page: String, keywords: String = "") = SettingEntry(title, page, labelOf(page), keywords)
+    private fun e(title: String, page: String, keywords: String = "", row: String? = null) = SettingEntry(title, page, labelOf(page), keywords, row)
 
     fun labelOf(page: String) = when (page) {
-        APPEARANCE -> "Appearance"; PLAYER -> "Seekbar and player"; LYRICS -> "Lyrics"
-        AUDIO -> "Audio and playback"; LIBRARY -> "Library"; CONTENT -> "Content"; BACKUP -> "Backup and data"; GENERAL -> "General"; else -> "About"
+        APPEARANCE -> "Appearance"; PLAYER -> "Player"; LYRICS -> "Lyrics"
+        AUDIO -> "Audio and playback"; LIBRARY -> "Library"; ONLINE -> "Online"; BACKUP -> "Backup and data"; GENERAL -> "General"; else -> "About"
     }
 
     val entries: List<SettingEntry> = listOf(
+        e("Templates", APPEARANCE, "theme look style meadow midnight lavender kairos design whole app preset"),
         e("Theme", APPEARANCE, "light dark system mode night day"),
-        e("Accent colour", APPEARANCE, "color swatch album fixed custom hue"),
+        e("Accent colour", APPEARANCE, "color swatch album fixed custom hue", row = "Colour"),
         e("Colour style", APPEARANCE, "color palette vivid soft mono deep expressive warm cool saturation flavour"),
         e("System colours", APPEARANCE, "material you wallpaper dynamic color"),
         e("Pure black", APPEARANCE, "amoled oled battery dark"),
         e("Cover shape", APPEARANCE, "squircle circle cookie rounded artwork"),
         e("Interface size", APPEARANCE, "scale text size display density zoom compact"),
-        e("Font", APPEARANCE, "typeface urbanist custom text"),
+        e("Font", APPEARANCE, "typeface urbanist custom text", row = "Typeface"),
         e("Album background", APPEARANCE, "blur aurora gradient wallpaper glow picture"),
         e("Start page", GENERAL, "navigation default open tab home library startup"),
         e("Dock buttons", GENERAL, "navigation tabs hide show library statistics search bottom bar"),
-        e("Seekbar style", PLAYER, "seek progress slider wave"),
-        e("Knob", PLAYER, "thumb handle seek"),
-        e("Player buttons", PLAYER, "controls rounded circle outline glyph minimal"),
-        e("Player layout", PLAYER, "classic card cover"),
+        e("Seekbar style", PLAYER, "seek progress slider wave", row = "Seekbar"),
+        e("Knob", PLAYER, "thumb handle seek", row = "Seekbar knob"),
+        e("Player buttons", PLAYER, "controls rounded circle outline glyph minimal", row = "Playback buttons"),
+        e("Player layout", PLAYER, "classic card cover", row = "Now Playing layout"),
         e("Visualizer", PLAYER, "bars mirror curve spectrum"),
         e("Edge lighting", PLAYER, "glow screen chorus"),
         e("Frosted glass", PLAYER, "blur dock mini player transparent"),
         e("Reactive glow", PLAYER, "bass pulse beat"),
         e("Haptics", GENERAL, "vibration vibrate feedback buzz touch"),
-        e("Mini player buttons", PLAYER, "heart favourite like next skip progress line"),
+        e("Mini player buttons", PLAYER, "heart favourite like next skip progress line", row = "Mini player"),
         e("Home card", APPEARANCE, "time of day seekbar"),
-        e("Lyrics size", LYRICS, "text font bigger smaller scale"),
-        e("Lyrics line spacing", LYRICS, "gap lines space height"),
-        e("Lyrics alignment", LYRICS, "left centre center position"),
+        e("Lyrics size", LYRICS, "text font bigger smaller scale", row = "Text size"),
+        e("Lyrics line spacing", LYRICS, "gap lines space height", row = "Line spacing"),
+        e("Lyrics alignment", LYRICS, "left centre center position", row = "Lyrics page"),
         e("Blur other lines", LYRICS, "progressive blur focus sharp soft lyrics"),
         e("Line animations", LYRICS, "animation motion reduce glide fade lyrics"),
         e("Auto-scroll", LYRICS, "follow scroll lyrics list stay"),
@@ -75,14 +79,22 @@ object SettingsIndex {
         e("Minimum song length", LIBRARY, "skip short files minimum duration seconds voice notes ringtones"),
         e("Album and genre columns", LIBRARY, "grid size tiles albums genres layout"),
         e("Folders", LIBRARY, "exclude scan music"),
-        e("Hide explicit songs", CONTENT, "clean profanity parental family filter online"),
-        e("Hide video songs", CONTENT, "music videos youtube uploads official audio filter online"),
-        e("Hide non-musical results", CONTENT, "podcast interview reaction vlog talk filter online"),
-        e("Default content country", CONTENT, "region location charts trending language youtube music online"),
+        e("Hide explicit songs", ONLINE, "clean profanity parental family filter online"),
+        e("Hide video songs", ONLINE, "music videos youtube uploads official audio filter online"),
+        e("Hide non-musical results", ONLINE, "podcast interview reaction vlog talk filter online"),
+        e("Default content country", ONLINE, "region location charts trending language youtube music online"),
         e("Library tiles", LIBRARY, "cards favourites playlists downloads liked artists albums recently played show hide"),
         e("Backup and restore", BACKUP, "export import settings playlists"),
         e("Clear listening history", BACKUP, "stats reset delete"),
         e("Block screenshots", GENERAL, "privacy secure recents screen recording hide app"),
+        e("Offline mode", ONLINE, "no internet airplane local only streaming off"),
+        e("Streaming quality", ONLINE, "audio bitrate kbps auto high normal data saver online", row = "Streaming"),
+        e("Video quality", ONLINE, "1080p 720p 480p 360p picture resolution auto"),
+        e("Data saver on mobile data", ONLINE, "metered cellular 4g 5g wifi"),
+        e("Lyrics as subtitles on videos", ONLINE, "captions video karaoke"),
+        e("Downloads", ONLINE, "offline save m4a storage cache delete", row = "Downloads"),
+        e("Lyrics in the mini player", PLAYER, "mini bar current line artist"),
+        e("Performance log", BACKUP, "lag stutter frames slow jank debug"),
     )
 
     /** Entries where every word typed appears in the title, the page name or the keywords. Title matches come first. */

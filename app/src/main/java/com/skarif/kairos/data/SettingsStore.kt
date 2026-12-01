@@ -36,6 +36,30 @@ enum class OnlineLyricsType { SYNCED, PLAIN }
 enum class ReplayGainMode { OFF, TRACK, ALBUM }
 /** Streaming quality for the online source. [kbps] is what YouTube typically serves at that tier. */
 enum class StreamQuality(val label: String, val kbps: Int) { LOW("Data saver", 50), NORMAL("Normal", 128), HIGH("High", 160) }
+
+/**
+ * Which tier the next online song streams at. Decided per song (a song keeps the tier it started
+ * with, since its bytes are cached under it), so a connection that got better shows up on the next
+ * song, and one that got worse too.
+ *
+ * Auto goes by the measured download speed of the last streams: High needs about 160 kbps, so it is
+ * used from 800 kbps up (room for the cache to stay ahead), Normal from 300 kbps, Data saver below.
+ */
+object StreamTier {
+    fun pick(s: Settings, metered: Boolean, measuredBps: Long?): StreamQuality {
+        if (s.dataSaverOnMobile && metered) return StreamQuality.LOW
+        if (!s.autoStreamQuality) return s.streamQuality
+        val bps = measuredBps ?: return if (metered) StreamQuality.NORMAL else StreamQuality.HIGH
+        return when {
+            bps >= 800_000 -> StreamQuality.HIGH
+            bps >= 300_000 -> StreamQuality.NORMAL
+            else -> StreamQuality.LOW
+        }
+    }
+
+    /** Downloads are kept, so they use the chosen tier, or High with Auto. */
+    fun forDownload(s: Settings): StreamQuality = if (s.autoStreamQuality) StreamQuality.HIGH else s.streamQuality
+}
 /** Picture quality of online videos. [AUTO] follows the stream quality / data saver (about 720p, the smallest on data saver). */
 enum class VideoQuality(val label: String, val maxHeight: Int) { AUTO("Auto", 0), P360("360p", 360), P480("480p", 480), P720("720p", 720), P1080("1080p", 1080) }
 /** What the online Download action should save when the user chooses to remember it. */
@@ -171,8 +195,10 @@ data class Settings(
     val keepScreenOn: KeepScreenOn = KeepScreenOn.LYRICS,
     /** Sort "The Weeknd" under W and "A Day to Remember" under D. */
     val ignoreArticles: Boolean = false,
-    /** Online flavor only. */
+    /** Online flavor only: the tier used when [autoStreamQuality] is off. */
     val streamQuality: StreamQuality = StreamQuality.HIGH,
+    /** Online flavor only: pick the tier for each song from how fast the connection is right now (see [StreamTier]). */
+    val autoStreamQuality: Boolean = true,
     /** Online flavor only: picture quality of videos. */
     val videoQuality: VideoQuality = VideoQuality.AUTO,
     /** Show the song's synced lyrics as subtitles over a playing video. */
@@ -305,6 +331,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         val keepScreenMode = stringPreferencesKey("keep_screen_mode")
         val ignoreArticles = booleanPreferencesKey("ignore_articles")
         val streamQuality = stringPreferencesKey("stream_quality")
+        val autoStreamQuality = booleanPreferencesKey("auto_stream_quality")
         val videoQuality = stringPreferencesKey("video_quality")
         val videoSubtitles = booleanPreferencesKey("video_subtitles")
         val miniLyrics = booleanPreferencesKey("mini_lyrics")
@@ -420,6 +447,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             keepScreenOn = KeepScreenOn.fromStored(p[K.keepScreenMode], p[K.keepScreenOn]),
             ignoreArticles = p[K.ignoreArticles] ?: d.ignoreArticles,
             streamQuality = enumOr(p[K.streamQuality], d.streamQuality),
+            autoStreamQuality = p[K.autoStreamQuality] ?: d.autoStreamQuality,
             videoQuality = enumOr(p[K.videoQuality], d.videoQuality),
             videoSubtitles = p[K.videoSubtitles] ?: d.videoSubtitles,
             miniLyrics = p[K.miniLyrics] ?: d.miniLyrics,
@@ -496,6 +524,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         p[K.keepScreenMode] = s.keepScreenOn.name
         p[K.ignoreArticles] = s.ignoreArticles
         p[K.streamQuality] = s.streamQuality.name
+        p[K.autoStreamQuality] = s.autoStreamQuality
         p[K.videoQuality] = s.videoQuality.name
         p[K.videoSubtitles] = s.videoSubtitles
         p[K.miniLyrics] = s.miniLyrics

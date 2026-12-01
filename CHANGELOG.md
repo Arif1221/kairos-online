@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.9.4.12 — 2026-12-01
+
+- Templates: three whole-app looks besides Kairos, in Settings > Appearance > Templates. Meadow (photo-led, milky glass, white pill buttons, airy type), Midnight (black and glass, thin type, round covers) and Lavender (pale lilac, white tiles on soft shadows, dark buttons). Each has its own player, Home, menus, pop-ups, message bar, lyrics, page tops, dock, cards, tiles, section titles, buttons, song rows and stats. Kairos itself is unchanged
+- New players: Orbit (a round cover in a frosted glass ring that is the seek bar; drag along it), Sphere (a glossy round cover, 20-second skips, a thick progress bar) and Photo (the cover fills the screen, glass volume and buttons over it). Also choosable on their own under Now Playing layout
+- Video: an official upload that is only a still cover (checked from YouTube's preview frames), or a lyric video or visualiser, no longer counts as the song's video; the player stays on audio
+- Audio / Video switch: the highlight slides on a spring, Video breathes while it's looked for, a found video gets a pulsing dot, and with no video the switch shakes and opens what you can do (pick a video, check again, search). Pick a video shows thumbnails and the one playing
+- Sliding highlight for every choice row and switch in the app
+- Auto audio quality (new default): each song picks High, Normal or Data saver from how fast your connection is right now, so quality climbs back as soon as the network gets better
+- Settings: one Online page (offline mode, streaming, downloads, filters, country); searching a setting now scrolls to it and makes it glow
+- Scrolling: a sideways swipe on a shelf or the player cover now works right after a flick of the page, while it's still gliding
+- Download menu: one sheet for a song or a whole list (audio, audio + video, save to phone, remember, stop, remove); one Download button on album and playlist pages
+- App update: remind me tomorrow / in a week / skip this version; cancel or hide a download in progress
+- Audio <-> video: the picture fades in over the cover (and out again) instead of a black flash and a cut, with a note if it takes a moment
+- Backgrounds: Blur is the still, soft cover of the lyric share card; Gradient is a slowly moving frosted wash; Aurora is two glowing orbs circling each other. The lyric share card puts the lines in a frosted panel
+- Fixes: the keyboard closes when you change page or open the player
+
 ## 0.9.4.11 — 2026-12-01
 
 - Fixed a crash in "Pick a video": the app closed as soon as the search results appeared

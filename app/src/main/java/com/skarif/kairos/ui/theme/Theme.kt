@@ -49,6 +49,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import com.skarif.kairos.data.Look
+import com.skarif.kairos.data.AppTemplate
 import java.io.File
 
 /** The design's colour roles. [accent]/[onAccent] come from the album art (or a fixed colour). */
@@ -89,9 +90,83 @@ data class PlayerColors(
 
 val LocalPlayerColors = staticCompositionLocalOf<PlayerColors> { error("PlayerTheme missing") }
 
+/**
+ * Component tokens of the active [AppTemplate], beyond colour: how buttons and cards are built.
+ * Read through [P.style]. Kairos' own look is the default.
+ */
+@Immutable
+data class TemplateStyle(
+    val template: AppTemplate = AppTemplate.KAIROS,
+    /** Cards, chips and round buttons are frosted glass: see-through, with a bright edge (Meadow, Midnight). */
+    val glass: Boolean = false,
+    /** Buttons are rounded squares and cards float on soft coloured shadows (Lavender). */
+    val softTiles: Boolean = false,
+    /** Colour of the soft shadows. */
+    val shadow: Color = Color.Transparent,
+    /** Menus, pop-ups and the message bar, in the template's own look (null: Kairos' own). */
+    val surfaces: TemplateSurfaces? = null,
+)
+
+/**
+ * How a template's floating things look: the dim behind menus and pop-ups, the menu and pop-up
+ * surface with its rim, the rows inside a menu, and the message bar ("toast").
+ */
+@Immutable
+data class TemplateSurfaces(
+    val scrim: Color,
+    val sheet: Color,
+    /** A bright edge (glass), or Transparent for none. */
+    val rim: Color,
+    val group: Color,
+    val toast: Color,
+    val toastFg: Color,
+    /** The message bar as a full pill (Meadow, Midnight) rather than a rounded card. */
+    val pillToast: Boolean,
+    /** Lift menus, pop-ups and the message bar on a soft coloured shadow (Lavender). */
+    val softShadow: Boolean = false,
+)
+
+val LocalTemplateStyle = staticCompositionLocalOf { TemplateStyle() }
+
+/**
+ * Each template's colour roles (see [AppTemplate]); null for Kairos, or when the app is in the
+ * other light/dark mode than the template was made for (then the usual palette applies).
+ */
+internal fun templatePalette(t: AppTemplate, dark: Boolean, accent: Color, onAccent: Color): PlayerColors? = when {
+    t.dark != null && t.dark != dark -> null
+    t == AppTemplate.MEADOW -> PlayerColors(
+        // Sun-washed photo pages: misty sage page, milky glass surfaces, white pill actions with dark text.
+        bg = Color(0xFFE6E9E1), card = Color.White.copy(alpha = 0.58f), text = Color(0xFF161915), muted = Color(0xFF555B52),
+        ink = Color.White, inkFg = Color(0xFF161915), veil = Color(0x66EEF1E8),
+        line = Color(0xB3FFFFFF), sheet = Color(0xFFEEF0EA),
+        panel = Color.White.copy(alpha = 0.46f), chip = Color.White.copy(alpha = 0.42f), mini = Color.White.copy(alpha = 0.72f),
+        dots = Color(0x1A7F7F7F), accent = accent, onAccent = onAccent, dark = false,
+    )
+    t == AppTemplate.MIDNIGHT -> PlayerColors(
+        // Black, with glass a step above it; light comes from the album colour glowing at the top.
+        bg = Color.Black, card = Color(0xFF0E0C12), text = Color(0xFFF4F2F8), muted = Color(0xFF9A96A8),
+        ink = Color(0xFFF4F2F8), inkFg = Color.Black, veil = Color(0xB3000000),
+        line = Color(0x33FFFFFF), sheet = Color(0xFF0C0A10),
+        panel = Color(0xD9060509), chip = Color.White.copy(alpha = 0.08f), mini = Color(0xE6141118),
+        dots = Color(0x0FFFFFFF), accent = accent, onAccent = onAccent, dark = true,
+    )
+    t == AppTemplate.LAVENDER -> PlayerColors(
+        // Pale lilac page, white tiles, a dark ink for the main round button.
+        bg = Color(0xFFF4F3FA), card = Color.White, text = Color(0xFF23222C), muted = Color(0xFF8A889A),
+        ink = Color(0xFF2B2A33), inkFg = Color.White, veil = Color(0x99F4F3FA),
+        line = Color(0x1F6B66A8), sheet = Color(0xFFF7F6FC),
+        panel = Color.White.copy(alpha = 0.94f), chip = Color(0xFFF0EEF8), mini = Color(0xF7FFFFFF),
+        dots = Color(0x22948FC0), accent = accent, onAccent = onAccent, dark = false,
+    )
+    else -> null
+}
+
 object P {
     val colors: PlayerColors
         @Composable @ReadOnlyComposable get() = LocalPlayerColors.current
+    /** The active template's component tokens (glass, soft tiles). */
+    val style: TemplateStyle
+        @Composable @ReadOnlyComposable get() = LocalTemplateStyle.current
 }
 
 /** One variable font file, one instance per weight. */
@@ -146,32 +221,49 @@ fun fontFamilyFor(font: AppFont): FontFamily = when (font) {
 object T {
     /** Set by [PlayerTheme] from Settings > Player look > Font. */
     var family: FontFamily by mutableStateOf(Urbanist)
+    /** The bold half of a headline ("Make it **yours**"): ExtraBold in Kairos, lighter in the airy templates. */
+    var strong: FontWeight by mutableStateOf(FontWeight.ExtraBold)
 
-    private class Styles(f: FontFamily) {
+    /**
+     * Each template has its own voice, not just its own colours: Kairos is bold, Meadow airy and
+     * regular, Midnight thin and quiet, Lavender soft and medium. [tone] picks the weights and sizes.
+     */
+    private class Styles(f: FontFamily, tone: AppTemplate) {
+        private fun w(kairos: Int, meadow: Int, midnight: Int, lavender: Int) = FontWeight(
+            when (tone) { AppTemplate.KAIROS -> kairos; AppTemplate.MEADOW -> meadow; AppTemplate.MIDNIGHT -> midnight; AppTemplate.LAVENDER -> lavender },
+        )
         val base = TextStyle(fontFamily = f)
-        val h1 = base.copy(fontSize = 38.sp, lineHeight = 41.sp, letterSpacing = (-0.8).sp, fontWeight = FontWeight.Normal)
-        val h2 = base.copy(fontSize = 22.sp, lineHeight = 26.sp, letterSpacing = (-0.3).sp, fontWeight = FontWeight.Bold)
-        val big = base.copy(fontSize = 46.sp, lineHeight = 48.sp, letterSpacing = (-1.2).sp, fontWeight = FontWeight.Bold)
-        val title = base.copy(fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
-        val body = base.copy(fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium)
-        val small = base.copy(fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium)
-        val label = base.copy(fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
-        val kicker = base.copy(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-        val num = small.copy(fontFeatureSettings = "tnum", fontWeight = FontWeight.SemiBold)
+        val h1 = base.copy(
+            fontSize = if (tone == AppTemplate.MIDNIGHT) 36.sp else if (tone == AppTemplate.LAVENDER) 32.sp else 38.sp,
+            lineHeight = if (tone == AppTemplate.LAVENDER) 37.sp else 41.sp,
+            letterSpacing = if (tone == AppTemplate.KAIROS) (-0.8).sp else (-0.4).sp, fontWeight = w(400, 400, 300, 500),
+        )
+        val h2 = base.copy(fontSize = 22.sp, lineHeight = 26.sp, letterSpacing = (-0.3).sp, fontWeight = w(700, 500, 400, 600))
+        val big = base.copy(fontSize = 46.sp, lineHeight = 48.sp, letterSpacing = (-1.2).sp, fontWeight = w(700, 500, 300, 600))
+        val title = base.copy(fontSize = 16.sp, lineHeight = 20.sp, fontWeight = w(700, 500, 500, 600))
+        val body = base.copy(fontSize = 15.sp, lineHeight = 21.sp, fontWeight = w(500, 400, 400, 500))
+        val small = base.copy(fontSize = 13.sp, lineHeight = 17.sp, fontWeight = w(500, 400, 400, 500))
+        val label = base.copy(fontSize = 15.sp, lineHeight = 18.sp, fontWeight = w(600, 500, 500, 600))
+        val kicker = base.copy(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = w(700, 500, 500, 600), letterSpacing = 1.sp)
+        val num = small.copy(fontFeatureSettings = "tnum", fontWeight = w(600, 500, 400, 600))
         val hero = big.copy(fontSize = 38.sp, lineHeight = 40.sp)
         val cardTitle = title.copy(fontSize = 17.sp)
         val rowTitle = title.copy(fontSize = 15.sp)
         val bodyLarge = body.copy(fontSize = 16.sp)
-        val smallStrong = small.copy(fontWeight = FontWeight.SemiBold)
-        val smallBold = small.copy(fontWeight = FontWeight.Bold)
+        val smallStrong = small.copy(fontWeight = w(600, 500, 500, 600))
+        val smallBold = small.copy(fontWeight = w(700, 600, 500, 700))
     }
 
-    private var cached: Pair<FontFamily, Styles>? = null
+    /** The active template's type voice (see [Styles]); set by [PlayerTheme]. */
+    var tone: AppTemplate by mutableStateOf(AppTemplate.KAIROS)
+
+    private var cached: Triple<FontFamily, AppTemplate, Styles>? = null
     private val styles: Styles
         get() {
             val f = family
-            cached?.let { if (it.first === f) return it.second }
-            return Styles(f).also { cached = f to it }
+            val t = tone
+            cached?.let { if (it.first === f && it.second == t) return it.third }
+            return Styles(f, t).also { cached = Triple(f, t, it) }
         }
 
     val h1: TextStyle get() = styles.h1
@@ -201,16 +293,21 @@ object T {
 
 /** Corner radii, so cards, tiles and rows match across screens. */
 object Radius {
+    /**
+     * Corner scale of the active template: Meadow's soft photo cards are rounder, Midnight's glass
+     * is tighter. Set by [PlayerTheme]; snapshot state, so every corner follows a template change.
+     */
+    var scale: Float by mutableStateOf(1f)
     /** Big cards and panels. */
-    val card = 30.dp
+    val card get() = 30.dp * scale
     /** Rows, list items and small cards. */
-    val item = 24.dp
+    val item get() = 24.dp * scale
     /** Small panels inside a card, sheet groups, wide tiles. */
-    val medium = 20.dp
+    val medium get() = 20.dp * scale
     /** Cover thumbnails in rows. */
-    val art = 16.dp
+    val art get() = 16.dp * scale
     /** Inner chips, small thumbnails and inputs. */
-    val small = 12.dp
+    val small get() = 12.dp * scale
     /** Tiny marks: progress tracks, skeleton bars, badges. */
     val tiny = 8.dp
 }
@@ -219,18 +316,18 @@ object Radius {
 object Shapes {
     /** Fully rounded ends whatever the height (pills, segmented controls). */
     val pill = androidx.compose.foundation.shape.RoundedCornerShape(percent = 50)
-    val card = androidx.compose.foundation.shape.RoundedCornerShape(Radius.card)
-    val item = androidx.compose.foundation.shape.RoundedCornerShape(Radius.item)
-    val medium = androidx.compose.foundation.shape.RoundedCornerShape(Radius.medium)
-    val art = androidx.compose.foundation.shape.RoundedCornerShape(Radius.art)
-    val small = androidx.compose.foundation.shape.RoundedCornerShape(Radius.small)
+    val card get() = androidx.compose.foundation.shape.RoundedCornerShape(Radius.card)
+    val item get() = androidx.compose.foundation.shape.RoundedCornerShape(Radius.item)
+    val medium get() = androidx.compose.foundation.shape.RoundedCornerShape(Radius.medium)
+    val art get() = androidx.compose.foundation.shape.RoundedCornerShape(Radius.art)
+    val small get() = androidx.compose.foundation.shape.RoundedCornerShape(Radius.small)
     val tiny = androidx.compose.foundation.shape.RoundedCornerShape(Radius.tiny)
 }
 
 /** "Make it **yours**": the design's light/bold headline. Pass pairs of (text, bold). */
 fun mixedHeadline(vararg parts: Pair<String, Boolean>): AnnotatedString = buildAnnotatedString {
     parts.forEach { (s, bold) ->
-        if (bold) withStyle(SpanStyle(fontWeight = FontWeight.ExtraBold)) { append(s) } else append(s)
+        if (bold) withStyle(SpanStyle(fontWeight = T.strong)) { append(s) } else append(s)
     }
 }
 
@@ -265,7 +362,44 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
     val accent = Color(tuned)
     val onAccent = Color(ArtworkRepository.onColorFor(tuned))
 
-    val target = if (dark && settings.pureBlack) {
+    val template = look.template
+    val templated = templatePalette(template, dark, accent, onAccent)
+    val activeTemplate = if (templated != null) template else AppTemplate.KAIROS
+    val strong = when (activeTemplate) {
+        AppTemplate.MEADOW -> FontWeight.SemiBold
+        AppTemplate.MIDNIGHT -> FontWeight.Medium
+        AppTemplate.LAVENDER -> FontWeight.Bold
+        AppTemplate.KAIROS -> FontWeight.ExtraBold
+    }
+    if (T.strong != strong) T.strong = strong
+    if (T.tone != activeTemplate) T.tone = activeTemplate
+    val corner = when (activeTemplate) { AppTemplate.MEADOW -> 1.2f; AppTemplate.MIDNIGHT -> 0.8f; else -> 1f }
+    if (Radius.scale != corner) Radius.scale = corner
+    val style = when (activeTemplate) {
+        AppTemplate.MEADOW -> TemplateStyle(
+            activeTemplate, glass = true,
+            surfaces = TemplateSurfaces(
+                scrim = Color(0x40161915), sheet = Color(0xF2F3F5EF), rim = Color.White.copy(alpha = 0.9f),
+                group = Color.White.copy(alpha = 0.7f), toast = Color.White.copy(alpha = 0.94f), toastFg = Color(0xFF161915), pillToast = true,
+            ),
+        )
+        AppTemplate.MIDNIGHT -> TemplateStyle(
+            activeTemplate, glass = true,
+            surfaces = TemplateSurfaces(
+                scrim = Color(0xA6000000), sheet = Color(0xF70D0B11), rim = Color.White.copy(alpha = 0.16f),
+                group = Color.White.copy(alpha = 0.06f), toast = Color(0xF2181520), toastFg = Color(0xFFF4F2F8), pillToast = true,
+            ),
+        )
+        AppTemplate.LAVENDER -> TemplateStyle(
+            activeTemplate, softTiles = true, shadow = Color(0xFF6B5FD6),
+            surfaces = TemplateSurfaces(
+                scrim = Color(0x593B3570), sheet = Color.White, rim = Color.Transparent,
+                group = Color(0xFFF4F3FA), toast = Color.White, toastFg = Color(0xFF23222C), pillToast = false, softShadow = true,
+            ),
+        )
+        AppTemplate.KAIROS -> TemplateStyle()
+    }
+    val target = if (templated != null) templated else if (dark && settings.pureBlack) {
         // AMOLED: true black everywhere, surfaces only a step above it, so the whole screen goes
         // dark (before, only the page background changed and every card and button stayed grey).
         PlayerColors(
@@ -343,6 +477,7 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
             LocalDensity provides density,
             LocalCoverShape provides look.coverShape,
             LocalPlayerColors provides c,
+            LocalTemplateStyle provides style,
             LocalTextSelectionColors provides selection,
             LocalContentColor provides c.text,
             LocalTextStyle provides T.body,

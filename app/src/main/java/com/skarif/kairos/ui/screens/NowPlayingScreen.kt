@@ -1,8 +1,53 @@
 package com.skarif.kairos.ui.screens
 
+import kotlin.math.roundToInt
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.BoxWithConstraints
+import com.skarif.kairos.ui.theme.LocalPlayerColors
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.animation.Crossfade
+import androidx.compose.runtime.State
+import com.skarif.kairos.data.ControlStyle
+import kotlin.math.sin
+import kotlin.math.cos
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.Path
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.width
+import com.skarif.kairos.ui.components.Pill
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.runtime.produceState
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import com.skarif.kairos.ui.theme.Shapes
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import com.skarif.kairos.ui.components.detectSidewaysFirst
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -195,45 +240,27 @@ fun NowPlayingPane(
     if (speedDialog) SpeedDialog(vm) { speedDialog = false }
     videoHelp?.let { st ->
         val err = st as? VideoState.Error
-        val isError = err != null
-        KairosDialog(
-            onDismissRequest = { videoHelp = null },
-            containerColor = c.sheet,
-            title = {
-                Text(
-                    if (isError) "Couldn't check for video" else "No matching video found",
-                    color = c.text,
-                )
+        // What to do about a song with no video, as the app's usual sheet (it was a plain dialog).
+        ActionSheet(
+            title = if (err != null) "Couldn't check for a video" else "No video for this song",
+            subtitle = err?.reason ?: if (err != null) "YouTube didn't answer. Try again, or pick a video yourself."
+            else "Only official music videos play here: lyric videos and still covers are skipped.",
+            art = {
+                Box(Modifier.size(52.dp).clip(RoundedCornerShape(12.dp)).background(c.accent.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+                    Icon(Ic.Video, null, tint = c.accent, modifier = Modifier.size(24.dp))
+                }
             },
-            text = {
-                Text(
-                    if (err != null) {
-                        "${err.reason ?: "Kairos couldn't check YouTube for a video right now."} You can retry, or pick a video yourself."
-                    } else {
-                        "No music video matched \"${s.title}\" automatically.\n\nPick one yourself from the search results, and Kairos will remember it for this song."
-                    },
-                    color = c.muted,
-                    style = T.body,
-                )
-            },
-            // Pick a video: search right here and choose one, instead of leaving the player.
-            confirmButton = {
-                TextButton({
-                    videoHelp = null
-                    videoPicker = true
-                }) { Text("Pick a video", color = c.accent) }
-            },
-            dismissButton = {
-                TextButton({
-                    videoHelp = null
-                    vm.retryVideoCheck(s)
-                }) { Text("Retry", color = c.muted) }
-                TextButton({
-                    videoHelp = null
+            quick = listOf(
+                SheetAction("Pick a video", Ic.Search) { videoPicker = true },
+                SheetAction(if (err != null) "Retry" else "Check again", Ic.Refresh) { vm.retryVideoCheck(s) },
+            ),
+            groups = listOf(listOf(
+                SheetAction("Search in Videos", Ic.Video) {
                     ctrl.collapse()
                     onlineNav.search("${s.title} ${s.artist}".trim(), OnlineKind.VIDEOS)
-                }) { Text("Search tab", color = c.muted) }
-            },
+                },
+            )),
+            onDismiss = { videoHelp = null },
         )
     }
 
@@ -262,7 +289,79 @@ fun NowPlayingPane(
             }
         }
     }
+    // Previous / play / next with shuffle and repeat, shared by every layout.
+    val transport: @Composable (ControlStyle) -> Unit = { style ->
+            PlayerControls(
+                style, now.isPlaying, vm::previous, vm::toggle, vm::next,
+                // Shuffle and repeat flank the transport. Tap Shuffle: Smart shuffle (with a dot), then
+                // normal shuffle, then off.
+                leading = {
+                    ModeButton(
+                        Ic.Shuffle,
+                        when {
+                            settings.smartShuffle -> "Smart shuffle on. Tap for normal shuffle"
+                            now.shuffle -> "Shuffle on. Tap to turn off"
+                            else -> "Shuffle off. Tap for Smart shuffle"
+                        },
+                        now.shuffle || settings.smartShuffle, vm::cycleShuffle,
+                        badge = settings.smartShuffle, scale = k,
+                    )
+                },
+                scale = k,
+                trailing = {
+                    ModeButton(
+                        if (now.repeatMode == Player.REPEAT_MODE_ONE) Ic.RepeatOne else Ic.Repeat,
+                        when (now.repeatMode) {
+                            Player.REPEAT_MODE_ONE -> "Repeat one song"
+                            Player.REPEAT_MODE_ALL -> "Repeat all"
+                            else -> "Repeat off"
+                        },
+                        now.repeatMode != Player.REPEAT_MODE_OFF, vm::cycleRepeat,
+                        scale = k,
+                    )
+                },
+            )
+    }
+    val orbit = settings.look.layout == PlayerLayout.ORBIT
     Column(Modifier.fillMaxSize().nestedScroll(pullToClose).verticalScroll(ctrl.mainScroll).navigationBarsPadding()) {
+        if (orbit) {
+            OrbitFirstPage(
+                vm, ctrl, s, fit.pageDp, liked, onSkip, hasPrev, hasNext, onLyrics, onQueue, onEqualizer, onSleep,
+                onMenu = { menu = true },
+                toggle = {
+                    if (showToggle) ModeToggle(
+                        videoState, wantsVideo,
+                        onSelect = { video -> if (video) ctrl.vinyl = false; vm.setVideo(video) },
+                        onUnavailable = { st -> videoHelp = st },
+                    )
+                },
+                controls = { transport(ControlStyle.GLYPH) },
+            )
+        } else if (settings.look.layout == PlayerLayout.PHOTO) {
+            PhotoFirstPage(
+                vm, ctrl, s, fit.pageDp, liked, from, onSkip, hasPrev, hasNext, onLyrics, onQueue,
+                onMenu = { menu = true },
+                toggle = {
+                    if (showToggle) ModeToggle(
+                        videoState, wantsVideo,
+                        onSelect = { video -> if (video) ctrl.vinyl = false; vm.setVideo(video) },
+                        onUnavailable = { st -> videoHelp = st },
+                    )
+                },
+            )
+        } else if (settings.look.layout == PlayerLayout.SPHERE) {
+            SphereFirstPage(
+                vm, ctrl, s, fit, liked, onSkip, hasPrev, hasNext, onLyrics, onQueue,
+                onMenu = { menu = true },
+                toggle = {
+                    if (showToggle) ModeToggle(
+                        videoState, wantsVideo,
+                        onSelect = { video -> if (video) ctrl.vinyl = false; vm.setVideo(video) },
+                        onUnavailable = { st -> videoHelp = st },
+                    )
+                },
+            )
+        } else {
         Box(Modifier.fillMaxWidth().height(coverBottom + 16.dp)) {
             Box(Modifier.fillMaxWidth().height(coverBottom).then(if (card) Modifier else Modifier.clip(RoundedCornerShape(bottomStart = 46.dp, bottomEnd = 46.dp)))) {
                 Box(
@@ -309,22 +408,19 @@ fun NowPlayingPane(
                                 }
                                 return@pointerInput
                             }
-                            detectHorizontalDragGestures(
-                                onDragStart = { tracker.resetTracking() },
-                                onDragEnd = {
-                                    // Shared swipe rule: 72 dp or a quick flick, same as everywhere else.
-                                    val vx = tracker.calculateVelocity().x
-                                    onSkip(Swipe.decide(ctrl.skipX.value, vx, density), vx)
+                            // Sideways first: also right after a flick of the page, while it is still gliding
+                            // (the page used to swallow that swipe; see detectSidewaysFirst).
+                            detectSidewaysFirst(
+                                onDrag = { dx ->
+                                    // Resist at the ends of the queue.
+                                    val nx = ctrl.skipX.value + dx
+                                    val edge = (nx > 0 && !hasPrev) || (nx < 0 && !hasNext)
+                                    ctrl.skipX.snapNow(if (edge) ctrl.skipX.value + dx * 0.3f else nx)
                                 },
-                                onDragCancel = { onSkip(0, 0f) },
-                            ) { change, dx ->
-                                change.consume()
-                                tracker.addPosition(change.uptimeMillis, change.position)
-                                // Resist at the ends of the queue.
-                                val nx = ctrl.skipX.value + dx
-                                val edge = (nx > 0 && !hasPrev) || (nx < 0 && !hasNext)
-                                ctrl.skipX.snapNow(if (edge) ctrl.skipX.value + dx * 0.3f else nx)
-                            }
+                                // Shared swipe rule: 72 dp or a quick flick, same as everywhere else.
+                                onEnd = { vx -> onSkip(Swipe.decide(ctrl.skipX.value, vx, density), vx) },
+                                onCancel = { onSkip(0, 0f) },
+                            )
                         },
                 )
                 // Scrims keep the buttons and the title readable on any cover, light or dark.
@@ -516,36 +612,7 @@ fun NowPlayingPane(
                 // The controls and the volume stay together as one block.
                 Spacer(Modifier.weight(0.5f))
                 val repeatMode = now.repeatMode
-                PlayerControls(
-                    settings.look.controls, now.isPlaying, vm::previous, vm::toggle, vm::next,
-                    // Shuffle and repeat flank the transport. Tap Shuffle: Smart shuffle (with a dot), then
-                    // normal shuffle, then off.
-                    leading = {
-                        ModeButton(
-                            Ic.Shuffle,
-                            when {
-                                settings.smartShuffle -> "Smart shuffle on. Tap for normal shuffle"
-                                now.shuffle -> "Shuffle on. Tap to turn off"
-                                else -> "Shuffle off. Tap for Smart shuffle"
-                            },
-                            now.shuffle || settings.smartShuffle, vm::cycleShuffle,
-                            badge = settings.smartShuffle, scale = k,
-                        )
-                    },
-                    scale = k,
-                    trailing = {
-                        ModeButton(
-                            if (repeatMode == Player.REPEAT_MODE_ONE) Ic.RepeatOne else Ic.Repeat,
-                            when (repeatMode) {
-                                Player.REPEAT_MODE_ONE -> "Repeat one song"
-                                Player.REPEAT_MODE_ALL -> "Repeat all"
-                                else -> "Repeat off"
-                            },
-                            repeatMode != Player.REPEAT_MODE_OFF, vm::cycleRepeat,
-                            scale = k,
-                        )
-                    },
-                )
+                transport(settings.look.controls)
                 // The phone's volume, right under the controls it belongs with.
                 VolumeSlider(Modifier.padding(horizontal = 6.dp), scale = k)
                 // The rest of the spare room, so the tools bar (and the details line under it) always sit at the
@@ -595,6 +662,7 @@ fun NowPlayingPane(
                     }
                 }
             }
+        }
             // The cards below the fold are composed after the player has finished opening, so the
             // opening animation's first frames only have the visible part of the player to build.
             var cardsReady by remember { mutableStateOf(false) }
@@ -697,54 +765,124 @@ private fun RowScope.DockDownload(vm: MainViewModel, song: SongEntity, scale: Fl
 }
 
 /**
- * Song | Video, at the top of the cover. Video is greyed out (with a spinner while the video is
- * being looked for) when the song has none, so the switch never jumps in and out.
+ * Audio | Video, at the top of the cover. A white pill slides (on a spring) to the chosen half.
+ * Video is only choosable once a video was found: while it's being looked for its label shimmers;
+ * with no video it stays dimmed, the pill can't go there, and a tap gives a little shake and opens
+ * the options to find one. A found video that isn't showing gets a dot that pulses a few times.
  */
 @Composable
 private fun ModeToggle(state: VideoState, video: Boolean, onSelect: (Boolean) -> Unit, onUnavailable: (VideoState) -> Unit) {
     val videoReady = state is VideoState.Available
+    val checking = state is VideoState.Checking
     val canExplain = state is VideoState.Unavailable || state is VideoState.Error
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    var audioBox by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    var videoBox by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    val target = if (video) videoBox else audioBox
+    val pillSpring = spring<Float>(dampingRatio = 0.72f, stiffness = 480f)
+    val left = remember { Animatable(0f) }
+    val wide = remember { Animatable(0f) }
+    LaunchedEffect(target) {
+        if (target.width <= 0f) return@LaunchedEffect
+        // The first placement lands at once; after that the pill slides.
+        if (wide.value <= 0f) { left.snapTo(target.left); wide.snapTo(target.width); return@LaunchedEffect }
+        launch { wide.animateTo(target.width, pillSpring) }
+        left.animateTo(target.left, pillSpring)
+    }
+    val pillLeft by left.asState()
+    val pillWidth by wide.asState()
+    // The pill stretches a little toward where it's going while it travels, like a drop of liquid.
+    val travel = abs(pillLeft - target.left)
+    val shake = remember { Animatable(0f) }
     Row(
         Modifier.clip(CircleShape)
             .background(Color(0x59000000))
             .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
-            .padding(3.dp),
+            .padding(3.dp)
+            .drawBehind {
+                if (pillWidth <= 0f) return@drawBehind
+                val stretch = (travel * 0.35f).coerceAtMost(size.height * 0.6f)
+                val l = if (target.left > pillLeft) pillLeft else pillLeft - stretch
+                drawRoundRect(
+                    Color.White, topLeft = Offset(l, 0f), size = Size(pillWidth + stretch, size.height),
+                    cornerRadius = CornerRadius(size.height / 2f),
+                )
+            },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ModeSegment("Audio", selected = !video, enabled = true, dimmed = false, busy = false) { onSelect(false) }
         ModeSegment(
-            "Video",
-            selected = video,
-            enabled = videoReady || canExplain,
-            dimmed = !videoReady,
-            busy = state is VideoState.Checking,
-            hint = videoReady && !video,
+            "Audio", Ic.Music, selected = !video, available = true, checking = false, hint = false,
+            modifier = Modifier.onPlaced { audioBox = androidx.compose.ui.geometry.Rect(it.positionInParent(), it.size.toSize()) },
         ) {
-            if (videoReady) onSelect(true) else if (canExplain) onUnavailable(state)
+            if (video) { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onSelect(false) }
+        }
+        ModeSegment(
+            "Video", Ic.Video, selected = video, available = videoReady, checking = checking, hint = videoReady && !video,
+            modifier = Modifier
+                .onPlaced { videoBox = androidx.compose.ui.geometry.Rect(it.positionInParent(), it.size.toSize()) }
+                .graphicsLayer { translationX = shake.value },
+        ) {
+            when {
+                videoReady -> if (!video) { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onSelect(true) }
+                canExplain -> {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    scope.launch {
+                        for (x in listOf(7f, -6f, 4f, -2f, 0f)) shake.animateTo(x, tween(45))
+                    }
+                    onUnavailable(state)
+                }
+                else -> {} // still looking
+            }
         }
     }
 }
 
 @Composable
-private fun ModeSegment(label: String, selected: Boolean, enabled: Boolean, dimmed: Boolean, busy: Boolean, hint: Boolean = false, onClick: () -> Unit) {
+private fun ModeSegment(
+    label: String, icon: ImageVector, selected: Boolean, available: Boolean, checking: Boolean, hint: Boolean,
+    modifier: Modifier = Modifier, onClick: () -> Unit,
+) {
+    val fg by animateColorAsState(
+        when { selected -> Color.Black; available -> Color.White; else -> Color.White.copy(alpha = 0.42f) },
+        tween(220), label = "segmentColor",
+    )
+    // Looking for the video: the label breathes instead of a spinner squeezed next to it.
+    val shimmer = if (checking) {
+        val t = rememberInfiniteTransition(label = "videoCheck")
+        t.animateFloat(0.35f, 0.95f, infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "videoCheckAlpha").value
+    } else 1f
+    val press = remember { MutableInteractionSource() }
     Row(
-        Modifier
+        modifier
+            .then(PressScaleHolder.modifier(press, 0.92f))
             .clip(CircleShape)
-            .background(if (selected) Color.White else Color.Transparent)
-            .selectable(selected = selected, enabled = enabled, role = Role.Tab, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 7.dp),
+            .selectable(selected = selected, interactionSource = press, indication = null, role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp)
+            .graphicsLayer { alpha = shimmer },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(
-            label, style = T.smallStrong,
-            color = if (selected) Color.Black else Color.White.copy(alpha = if (!dimmed) 1f else 0.50f),
-        )
-        // A video exists for this song and isn't showing: a small accent dot says "tap me".
-        if (hint) Box(Modifier.size(6.dp).clip(CircleShape).background(P.colors.accent))
-        if (busy) CircularProgressIndicator(
-            modifier = Modifier.size(11.dp), strokeWidth = 1.5.dp, color = Color.White.copy(alpha = 0.8f),
-        )
+        Icon(icon, null, tint = fg, modifier = Modifier.size(15.dp))
+        Text(label, style = T.smallStrong, color = fg)
+        // A video was found and isn't showing: an accent dot that sends out a few rings, then rests.
+        val dot by animateFloatAsState(if (hint) 1f else 0f, spring(dampingRatio = 0.5f, stiffness = 600f), label = "videoDot")
+        val ring = remember { Animatable(0f) }
+        LaunchedEffect(hint) {
+            ring.snapTo(0f)
+            if (hint) repeat(3) { ring.snapTo(0f); ring.animateTo(1f, tween(1000, easing = LinearOutSlowInEasing)) }
+            ring.snapTo(0f)
+        }
+        if (dot > 0.01f) {
+            val accent = P.colors.accent
+            Box(
+                Modifier.size(6.dp).graphicsLayer { scaleX = dot; scaleY = dot }.drawBehind {
+                    val p = ring.value
+                    if (p > 0f) drawCircle(accent.copy(alpha = 0.6f * (1f - p)), radius = size.minDimension / 2f * (1f + 2.2f * p))
+                    drawCircle(accent)
+                },
+            )
+        }
     }
 }
 
@@ -755,11 +893,16 @@ private fun ModeSegment(label: String, selected: Boolean, enabled: Boolean, dimm
  * for this song and the player switches to Video as soon as it is ready.
  */
 @Composable
-private fun VideoPickerDialog(vm: MainViewModel, song: SongEntity, onDismiss: () -> Unit) {
+internal fun VideoPickerDialog(vm: MainViewModel, song: SongEntity, onDismiss: () -> Unit) {
     val c = P.colors
+    val state by vm.videoState.collectAsStateWithLifecycle()
+    val current = (state as? VideoState.Available)?.takeIf { it.songId == song.id }?.videoId
     var results by remember(song.id) { mutableStateOf<List<SongEntity>?>(null) }
     var failed by remember(song.id) { mutableStateOf(false) }
-    LaunchedEffect(song.id) {
+    var attempt by remember(song.id) { mutableIntStateOf(0) }
+    LaunchedEffect(song.id, attempt) {
+        failed = false
+        results = null
         try {
             results = vm.videoChoices(song)
         } catch (e: CancellationException) {
@@ -771,39 +914,656 @@ private fun VideoPickerDialog(vm: MainViewModel, song: SongEntity, onDismiss: ()
     KairosDialog(
         onDismissRequest = onDismiss,
         containerColor = c.sheet,
-        title = { Text("Pick a video", color = c.text) },
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Pick a video", color = c.text)
+                Text("${song.title} · ${song.artist}", style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        },
         text = {
             val list = results
-            when {
-                failed -> Text("Couldn't search YouTube right now. Check the connection and try again.", color = c.muted, style = T.body)
-                list == null -> CircularProgressIndicator(
-                    modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = c.accent,
-                )
-                list.isEmpty() -> Text("No videos came up for this song.", color = c.muted, style = T.body)
-                // A plain Column: the dialog's text slot already scrolls, and a LazyColumn inside a
-                // scrolling box gets an endless height and crashes the app as soon as results arrive.
-                else -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    val shown = list.take(12)
-                    for (v in shown) {
-                        Column(
+            // A plain Column: the dialog's text slot already scrolls, and a LazyColumn inside a
+            // scrolling box gets an endless height and crashes the app as soon as results arrive.
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                when {
+                    failed -> {
+                        Text("Couldn't search YouTube right now. Check the connection and try again.", color = c.muted, style = T.body)
+                        Pill("Try again", { attempt++ }, icon = Ic.Refresh)
+                    }
+                    list == null -> repeat(4) { k ->
+                        // Placeholder rows while searching, the same shape as the results.
+                        val t = rememberInfiniteTransition(label = "pickerSkeleton")
+                        val a by t.animateFloat(0.35f, 0.75f, infiniteRepeatable(tween(650, delayMillis = k * 90), RepeatMode.Reverse), label = "pickerSkeletonAlpha")
+                        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).graphicsLayer { alpha = a }, verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(width = 84.dp, height = 48.dp).clip(Shapes.small).background(c.chip))
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Box(Modifier.fillMaxWidth(0.9f).height(12.dp).clip(CircleShape).background(c.chip))
+                                Box(Modifier.fillMaxWidth(0.5f).height(10.dp).clip(CircleShape).background(c.chip))
+                            }
+                        }
+                    }
+                    list.isEmpty() -> Text("No videos came up for this song.", color = c.muted, style = T.body)
+                    else -> for (v in list.take(12)) {
+                        val chosen = v.fileName == current
+                        Row(
                             Modifier.fillMaxWidth()
                                 .clip(Shapes.small)
-                                .clickable {
-                                    vm.chooseVideo(song, v.fileName)
+                                .background(if (chosen) c.accent.copy(alpha = 0.16f) else Color.Transparent)
+                                .clickable(role = Role.Button) {
+                                    if (!chosen) vm.chooseVideo(song, v.fileName)
                                     onDismiss()
                                 }
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                .padding(horizontal = 6.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(v.title, color = c.text, style = T.body.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                listOf(v.artist, if (v.durationMs > 0) formatTime(v.durationMs) else "").filter { it.isNotBlank() }.joinToString(" · "),
-                                color = c.muted, style = T.small, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            )
+                            // A wide thumbnail with the length on it, like YouTube's.
+                            Box(Modifier.size(width = 84.dp, height = 48.dp).clip(Shapes.small).background(c.chip)) {
+                                RemoteArtWide(vm, v.artUrl, Modifier.matchParentSize())
+                                if (v.durationMs > 0) Text(
+                                    formatTime(v.durationMs), style = T.small.copy(fontSize = 10.sp), color = Color.White,
+                                    modifier = Modifier.align(Alignment.BottomEnd).padding(3.dp)
+                                        .clip(RoundedCornerShape(4.dp)).background(Color(0xB3000000)).padding(horizontal = 4.dp, vertical = 1.dp),
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(v.title, color = c.text, style = T.body.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(v.artist, color = c.muted, style = T.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (chosen) Icon(Ic.Check, "Playing this video", tint = c.accent, modifier = Modifier.padding(start = 8.dp).size(20.dp))
                         }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onDismiss) { Text("Cancel", color = c.muted) } },
+        confirmButton = { TextButton(onDismiss) { Text("Close", color = c.muted) } },
     )
+}
+
+/** A video thumbnail, kept wide (16:9) instead of cropped to a square like song art. */
+@Composable
+private fun RemoteArtWide(vm: MainViewModel, url: String?, modifier: Modifier) {
+    val bmp by produceState<android.graphics.Bitmap?>(null, url) { value = url?.let { vm.remoteArt(it, 160) } }
+    bmp?.let { Image(remember(it) { it.asImageBitmap() }, null, modifier, contentScale = ContentScale.Crop) }
+}
+
+
+/**
+ * The Orbit player (the Midnight template), laid out like its reference: a plain bar (close, the
+ * Audio | Video switch, menu), the title in light type with the heart, the round cover inside a
+ * frosted glass ring whose arc is the progress (drag along it to seek) with the time under it, the
+ * transport as plain glyphs, and a floating glass dock with the cover in the middle.
+ *
+ * The cover itself is drawn by the player sheet (it moves between pages and the mini player); this
+ * page draws the ring around it and must put it where CoverLayout.orbit* says, as the sheet does.
+ */
+@Composable
+private fun OrbitFirstPage(
+    vm: MainViewModel, ctrl: PlayerController, s: SongEntity, pageDp: Float, liked: Boolean,
+    onSkip: (dir: Int, velocityX: Float) -> Unit, hasPrev: Boolean, hasNext: Boolean,
+    onLyrics: () -> Unit, onQueue: () -> Unit, onEqualizer: () -> Unit, onSleep: () -> Unit,
+    onMenu: () -> Unit, toggle: @Composable () -> Unit, controls: @Composable () -> Unit,
+) {
+    val c = P.colors
+    val density = LocalDensity.current
+    val statusDp = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
+    val navDp = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
+    val wDp = LocalConfiguration.current.screenWidthDp.toFloat()
+    val ringDp = CoverLayout.orbitRingDp(wDp, pageDp)
+    val coverDp = CoverLayout.orbitCoverDp(wDp, pageDp)
+    Column(Modifier.fillMaxWidth().height((pageDp.dp - navDp).coerceAtLeast(0.dp))) {
+        Spacer(Modifier.height(statusDp))
+        Box(Modifier.fillMaxWidth().height(CoverLayout.ORBIT_BAR_DP.dp).padding(horizontal = 10.dp)) {
+            OrbitIcon(Ic.Down, "Close player", Modifier.align(Alignment.CenterStart)) { ctrl.collapse() }
+            Box(Modifier.align(Alignment.Center)) {
+                // The grab handle, with the Audio | Video switch under it for online songs.
+                Box(Modifier.align(Alignment.TopCenter).offset(y = (-6).dp).size(36.dp, 4.dp).clip(CircleShape).background(c.text.copy(alpha = 0.3f)))
+                toggle()
+            }
+            OrbitIcon(Ic.More, "More options", Modifier.align(Alignment.CenterEnd), onClick = onMenu)
+        }
+        Row(
+            Modifier.fillMaxWidth().height(CoverLayout.ORBIT_TITLE_DP.dp).padding(start = 24.dp, end = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    s.title, style = T.h1.copy(fontSize = 34.sp, lineHeight = 38.sp, fontWeight = FontWeight.Light, letterSpacing = (-0.5).sp),
+                    color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Text(s.artist, style = T.bodyLarge.copy(fontWeight = FontWeight.Normal), color = c.text.copy(alpha = 0.78f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            OrbitIcon(if (liked) Ic.HeartFilled else Ic.Heart, if (liked) "Remove from favourites" else "Add to favourites", tint = if (liked) c.accent else c.text) {
+                vm.toggleFavorite(s.id)
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        OrbitRing(vm, s, ringDp, coverDp, ctrl, onSkip, hasPrev, hasNext)
+        Spacer(Modifier.weight(1f))
+        Box(Modifier.padding(horizontal = 22.dp)) { controls() }
+        Spacer(Modifier.weight(0.7f))
+        OrbitDock(vm, s, Modifier.padding(horizontal = 18.dp), onHome = { ctrl.collapse() }, onQueue = onQueue, onLyrics = onLyrics, onEqualizer = onEqualizer, onSleep = onSleep)
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun OrbitIcon(icon: ImageVector, description: String, modifier: Modifier = Modifier, tint: Color = P.colors.text, onClick: () -> Unit) {
+    val press = remember { MutableInteractionSource() }
+    Box(
+        modifier.size(46.dp).then(PressScaleHolder.modifier(press, 0.88f)).clip(CircleShape)
+            .clickable(interactionSource = press, indication = ripple(), role = Role.Button, onClickLabel = description, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, description, tint = tint, modifier = Modifier.size(24.dp)) }
+}
+
+/**
+ * The frosted glass ring round the cover. Its arc is the song's progress, starting at the bottom and
+ * running clockwise, with the time under it. Drag along the ring to seek; swipe the cover sideways to
+ * change song.
+ */
+@Composable
+private fun OrbitRing(
+    vm: MainViewModel, s: SongEntity, ringDp: Float, coverDp: Float, ctrl: PlayerController,
+    onSkip: (dir: Int, velocityX: Float) -> Unit, hasPrev: Boolean, hasNext: Boolean,
+) {
+    val c = P.colors
+    val now by vm.now.collectAsStateWithLifecycle()
+    val duration = (now.durationMs.takeIf { it > 0 } ?: s.durationMs).coerceAtLeast(1L)
+    val position = rememberLivePosition(vm)
+    // While a finger drags the ring: where it is (0..1); the song jumps there on release.
+    var scrub by remember { mutableStateOf<Float?>(null) }
+    val shown by remember(duration) { derivedStateOf { scrub?.let { (it * duration).toLong() } ?: position.value } }
+    val seconds by remember { derivedStateOf { shown / 1000 } }
+    val arcTop = lerp(c.accent, Color.White, 0.55f)
+    val density = LocalDensity.current
+    Box(Modifier.fillMaxWidth().height(ringDp.dp), contentAlignment = Alignment.Center) {
+        Canvas(
+            Modifier.size(ringDp.dp).pointerInput(duration) {
+                val outer = size.width / 2f
+                val inner = with(density) { coverDp.dp.toPx() } / 2f
+                val centre = Offset(size.width / 2f, size.height / 2f)
+                fun frac(p: Offset): Float {
+                    val d = p - centre
+                    // 0 at the bottom, growing clockwise (screen y points down).
+                    val deg = Math.toDegrees(atan2(d.y.toDouble(), d.x.toDouble())).toFloat()
+                    return (((deg - 90f) % 360f + 360f) % 360f) / 360f
+                }
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val dist = (down.position - centre).getDistance()
+                    if (dist < inner || dist > outer + 12.dp.toPx()) return@awaitEachGesture
+                    down.consume()
+                    scrub = frac(down.position)
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!ch.pressed) break
+                        scrub = frac(ch.position)
+                        ch.consume()
+                    }
+                    scrub?.let { vm.seekTo((it * duration).toLong()) }
+                    scrub = null
+                }
+            },
+        ) {
+            val outer = size.minDimension / 2f
+            val inner = coverDp.dp.toPx() / 2f
+            // Frosted glass: a milky fill (brighter at the top-left, where light hits), a fine bright rim.
+            val glass = Path().apply {
+                fillType = PathFillType.EvenOdd
+                addOval(Rect(center, outer))
+                addOval(Rect(center, inner))
+            }
+            drawPath(glass, Color.White.copy(alpha = 0.07f))
+            drawPath(glass, Brush.linearGradient(
+                0f to Color.White.copy(alpha = 0.16f), 0.5f to Color.White.copy(alpha = 0.02f), 1f to Color.White.copy(alpha = 0.08f),
+                start = Offset(0f, 0f), end = Offset(size.width, size.height),
+            ))
+            drawCircle(Color.White.copy(alpha = 0.32f), outer - 0.6.dp.toPx(), style = Stroke(1.2.dp.toPx()))
+            drawCircle(Color.White.copy(alpha = 0.16f), inner + 1.dp.toPx(), style = Stroke(1.dp.toPx()))
+            // The progress, along the ring a little in from its edge.
+            val arcR = outer - (outer - inner) * 0.32f
+            val f = (shown.toFloat() / duration).coerceIn(0f, 1f)
+            drawCircle(Color.White.copy(alpha = 0.07f), arcR, style = Stroke(3.dp.toPx()))
+            if (f > 0f) {
+                drawArc(
+                    Brush.sweepGradient(listOf(c.accent.copy(alpha = 0.5f), arcTop, Color.White, c.accent.copy(alpha = 0.5f)), center),
+                    startAngle = 90f, sweepAngle = 360f * f, useCenter = false,
+                    topLeft = Offset(center.x - arcR, center.y - arcR), size = Size(arcR * 2, arcR * 2),
+                    style = Stroke(3.dp.toPx(), cap = StrokeCap.Round),
+                )
+                val end = Math.toRadians((90f + 360f * f).toDouble())
+                val knob = Offset(center.x + arcR * cos(end).toFloat(), center.y + arcR * sin(end).toFloat())
+                drawCircle(Color.White.copy(alpha = 0.25f), (if (scrub != null) 11.dp else 7.dp).toPx(), knob)
+                drawCircle(Color.White, 3.5.dp.toPx(), knob)
+            }
+        }
+        // The cover's own gestures: a sideways swipe changes song (the sheet draws the cover itself).
+        Box(
+            Modifier.size(coverDp.dp).clip(CircleShape).pointerInput(s.id, hasPrev, hasNext) {
+                detectSidewaysFirst(
+                    onDrag = { dx ->
+                        val nx = ctrl.skipX.value + dx
+                        val edge = (nx > 0 && !hasPrev) || (nx < 0 && !hasNext)
+                        ctrl.skipX.snapNow(if (edge) ctrl.skipX.value + dx * 0.3f else nx)
+                    },
+                    onEnd = { vx -> onSkip(Swipe.decide(ctrl.skipX.value, vx, density.density), vx) },
+                    onCancel = { onSkip(0, 0f) },
+                )
+            },
+        )
+        Text(
+            formatTime(seconds * 1000), style = T.num.copy(fontSize = 13.sp), color = c.text.copy(alpha = 0.9f),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = ((ringDp - coverDp) / 4f - 9f).coerceAtLeast(0f).dp),
+        )
+    }
+}
+
+/** The floating glass dock of the Orbit player: close, queue, the cover (lyrics), equalizer, sleep timer. */
+@Composable
+private fun OrbitDock(
+    vm: MainViewModel, s: SongEntity, modifier: Modifier,
+    onHome: () -> Unit, onQueue: () -> Unit, onLyrics: () -> Unit, onEqualizer: () -> Unit, onSleep: () -> Unit,
+) {
+    val c = P.colors
+    val sleep by vm.sleep.collectAsStateWithLifecycle()
+    Row(
+        modifier.fillMaxWidth().height(68.dp).glassBar(RoundedCornerShape(34.dp)).padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceEvenly,
+    ) {
+        OrbitIcon(Ic.Home, "Close player", tint = c.text.copy(alpha = 0.75f), onClick = onHome)
+        OrbitIcon(Ic.Queue, "Queue", tint = c.text.copy(alpha = 0.75f), onClick = onQueue)
+        // The cover as a glowing orb: opens the lyrics.
+        Box(
+            Modifier.size(50.dp).drawBehind { drawCircle(c.accent.copy(alpha = 0.45f), size.minDimension * 0.62f) }
+                .clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                .clickable(role = Role.Button, onClickLabel = "Lyrics", onClick = onLyrics),
+        ) { SongArt(vm, s, 50.dp, corner = 25.dp) }
+        OrbitIcon(Ic.Wave, "Equalizer", tint = c.text.copy(alpha = 0.75f), onClick = onEqualizer)
+        OrbitIcon(Ic.Clock, "Sleep timer", tint = if (sleep.active) c.accent else c.text.copy(alpha = 0.75f), onClick = onSleep)
+    }
+}
+
+
+/**
+ * The Sphere player (the Lavender template), after its reference: a bar of soft white tiles with
+ * "Now playing" between them, the cover as a glossy sphere, the title in bold with the artist in
+ * small capitals, 20-second skips around a dark round play button, a thick rounded progress bar
+ * with the times under it, and soft tiles for the heart, lyrics and queue below.
+ * The cover is drawn by the sheet; this page adds the gloss over it, where CoverLayout puts it.
+ */
+@Composable
+private fun SphereFirstPage(
+    vm: MainViewModel, ctrl: PlayerController, s: SongEntity, fit: CoverLayout.Fit, liked: Boolean,
+    onSkip: (dir: Int, velocityX: Float) -> Unit, hasPrev: Boolean, hasNext: Boolean,
+    onLyrics: () -> Unit, onQueue: () -> Unit, onMenu: () -> Unit, toggle: @Composable () -> Unit,
+) {
+    val c = P.colors
+    val density = LocalDensity.current
+    val statusDp = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
+    val navDp = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
+    val now by vm.now.collectAsStateWithLifecycle()
+    val sideDp = fit.cardSideDp
+    val sphereDp = sideDp * CoverLayout.SPHERE_SHARE
+    val duration = (now.durationMs.takeIf { it > 0 } ?: s.durationMs).coerceAtLeast(1L)
+    val position = rememberLivePosition(vm)
+    Column(
+        Modifier.fillMaxWidth().height((fit.pageDp.dp - navDp).coerceAtLeast(0.dp)),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.height(statusDp))
+        Box(Modifier.fillMaxWidth().height(CoverLayout.CARD_BAR_DP.dp).padding(horizontal = 18.dp)) {
+            CircleButton(Ic.Down, "Close player", { ctrl.collapse() }, Modifier.align(Alignment.CenterStart), size = 50.dp)
+            Box(Modifier.align(Alignment.Center)) {
+                if (vm.onlineName != null && s.volume == ONLINE_VOLUME) toggle()
+                else Text("Now playing", style = T.title.copy(fontWeight = FontWeight.SemiBold), color = c.text)
+            }
+            CircleButton(Ic.More, "More options", onMenu, Modifier.align(Alignment.CenterEnd), size = 50.dp)
+        }
+        // The sphere: gloss and shading over the cover (drawn underneath by the sheet), and its gestures.
+        Box(Modifier.fillMaxWidth().height(sideDp.dp), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.size(sphereDp.dp).clip(CircleShape)
+                    .drawBehind {
+                        val r = size.minDimension / 2f
+                        // Light from the top left, shade toward the bottom right, a soft rim: a ball, not a disc.
+                        drawCircle(Brush.radialGradient(
+                            0f to Color.White.copy(alpha = 0.38f), 0.35f to Color.White.copy(alpha = 0.08f), 1f to Color.Transparent,
+                            center = Offset(r * 0.62f, r * 0.55f), radius = r * 0.95f,
+                        ))
+                        drawCircle(Brush.radialGradient(
+                            0f to Color.Transparent, 0.7f to Color.Transparent, 1f to Color(0xFF2B2A55).copy(alpha = 0.35f),
+                            center = Offset(r * 0.85f, r * 0.8f), radius = r * 1.25f,
+                        ))
+                        drawCircle(Color.White.copy(alpha = 0.35f), r - 1.dp.toPx(), style = Stroke(1.dp.toPx()))
+                    }
+                    .pointerInput(s.id, hasPrev, hasNext) {
+                        detectSidewaysFirst(
+                            onDrag = { dx ->
+                                val nx = ctrl.skipX.value + dx
+                                val edge = (nx > 0 && !hasPrev) || (nx < 0 && !hasNext)
+                                ctrl.skipX.snapNow(if (edge) ctrl.skipX.value + dx * 0.3f else nx)
+                            },
+                            onEnd = { vx -> onSkip(Swipe.decide(ctrl.skipX.value, vx, density.density), vx) },
+                            onCancel = { onSkip(0, 0f) },
+                        )
+                    },
+            )
+        }
+        Spacer(Modifier.weight(0.6f))
+        Column(Modifier.fillMaxWidth().padding(horizontal = 28.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                s.title, style = T.h2.copy(fontSize = 26.sp, lineHeight = 31.sp, fontWeight = FontWeight.Bold),
+                color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+            Text(s.artist.uppercase(), style = T.kicker.copy(fontSize = 12.sp, letterSpacing = 0.8.sp), color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.weight(0.5f))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(26.dp)) {
+            SkipTwenty(forward = false) { vm.seekTo((position.value - 20_000).coerceAtLeast(0)) }
+            val press = remember { MutableInteractionSource() }
+            Box(
+                Modifier.size(72.dp).then(PressScaleHolder.modifier(press, 0.92f)).clip(CircleShape).background(c.ink)
+                    .clickable(interactionSource = press, indication = ripple(), role = Role.Button, onClickLabel = if (now.isPlaying) "Pause" else "Play") { vm.toggle() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Crossfade(now.isPlaying, label = "spherePlay") { playing ->
+                    Icon(if (playing) Ic.Pause else Ic.Play, null, tint = c.inkFg, modifier = Modifier.size(28.dp))
+                }
+            }
+            SkipTwenty(forward = true) { vm.seekTo((position.value + 20_000).coerceAtMost(duration)) }
+        }
+        Spacer(Modifier.weight(0.5f))
+        SphereProgress(position, duration, Modifier.padding(horizontal = 28.dp)) { vm.seekTo(it) }
+        Spacer(Modifier.weight(0.6f))
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            CircleButton(Ic.Lyrics, "Lyrics", onLyrics, size = 56.dp)
+            CircleButton(
+                if (liked) Ic.HeartFilled else Ic.Heart, if (liked) "Remove from favourites" else "Add to favourites",
+                { vm.toggleFavorite(s.id) }, size = 72.dp, iconSize = 28.dp, content = if (liked) c.accent else c.text,
+            )
+            CircleButton(Ic.Queue, "Queue", onQueue, size = 56.dp)
+        }
+        Spacer(Modifier.height(18.dp))
+    }
+}
+
+/** A circular arrow with "20" in it: back or forward 20 seconds. */
+@Composable
+private fun SkipTwenty(forward: Boolean, seconds: Int = 20, tint: Color = P.colors.text, onClick: () -> Unit) {
+    val c = P.colors
+    val press = remember { MutableInteractionSource() }
+    Box(
+        Modifier.size(52.dp).then(PressScaleHolder.modifier(press, 0.88f)).clip(CircleShape)
+            .clickable(interactionSource = press, indication = ripple(), role = Role.Button, onClickLabel = if (forward) "Forward $seconds seconds" else "Back $seconds seconds", onClick = onClick)
+            .drawBehind {
+                val sw = 1.8.dp.toPx()
+                val r = size.minDimension / 2f - 9.dp.toPx()
+                val tl = Offset(center.x - r, center.y - r)
+                // An open circle with a small arrowhead at the top, turning the way it skips.
+                drawArc(tint, if (forward) -60f else -120f, if (forward) 300f else -300f, false, tl, Size(r * 2, r * 2), style = Stroke(sw, cap = StrokeCap.Round))
+                val tip = Offset(center.x + (if (forward) r * 0.5f else -r * 0.5f), center.y - r * 0.87f)
+                val dir = if (forward) 1f else -1f
+                drawLine(tint, tip, tip + Offset(-5.dp.toPx() * dir, -4.dp.toPx()), sw, StrokeCap.Round)
+                drawLine(tint, tip, tip + Offset(-5.dp.toPx() * dir, 4.dp.toPx()), sw, StrokeCap.Round)
+            },
+        contentAlignment = Alignment.Center,
+    ) { Text("$seconds", style = T.smallBold.copy(fontSize = 11.sp), color = tint) }
+}
+
+/** A thick rounded progress bar with the time gone on the left and the time left on the right. Drag to seek. */
+@Composable
+private fun SphereProgress(position: State<Long>, duration: Long, modifier: Modifier, onSeek: (Long) -> Unit) {
+    val c = P.colors
+    var scrub by remember { mutableStateOf<Float?>(null) }
+    val shown by remember(duration) { derivedStateOf { scrub?.let { (it * duration).toLong() } ?: position.value } }
+    val seconds by remember { derivedStateOf { shown / 1000 } }
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Canvas(
+            Modifier.fillMaxWidth().height(28.dp).pointerInput(duration) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    scrub = (down.position.x / size.width).coerceIn(0f, 1f)
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!ch.pressed) break
+                        scrub = (ch.position.x / size.width).coerceIn(0f, 1f)
+                        ch.consume()
+                    }
+                    scrub?.let { onSeek((it * duration).toLong()) }
+                    scrub = null
+                }
+            },
+        ) {
+            val th = 8.dp.toPx()
+            val y = (size.height - th) / 2f
+            val f = (shown.toFloat() / duration).coerceIn(0f, 1f)
+            drawRoundRect(c.accent.copy(alpha = 0.35f), Offset(0f, y), Size(size.width, th), CornerRadius(th / 2f))
+            drawRoundRect(Color.White, Offset(0f, y), Size(maxOf(th, size.width * f), th), CornerRadius(th / 2f))
+        }
+        Row(Modifier.fillMaxWidth()) {
+            Text(formatTime(seconds * 1000), style = T.num, color = c.muted)
+            Spacer(Modifier.weight(1f))
+            Text("-" + formatTime((duration / 1000 - seconds).coerceAtLeast(0) * 1000), style = T.num, color = c.muted)
+        }
+    }
+}
+
+
+/**
+ * The Photo player (the Meadow template), after its reference: the cover fills the screen and melts
+ * into its own colour toward the bottom; over it, glass round buttons, a glass chip saying where the
+ * music comes from, the title in large light type, a glass volume pill, a thin progress line and
+ * glass 10-second skips around a white play button. Everything over the picture is white.
+ */
+@Composable
+private fun PhotoFirstPage(
+    vm: MainViewModel, ctrl: PlayerController, s: SongEntity, pageDp: Float, liked: Boolean, from: String?,
+    onSkip: (dir: Int, velocityX: Float) -> Unit, hasPrev: Boolean, hasNext: Boolean,
+    onLyrics: () -> Unit, onQueue: () -> Unit, onMenu: () -> Unit, toggle: @Composable () -> Unit,
+) {
+    val base = P.colors
+    // White on the picture, whatever the theme.
+    val c = base.copy(text = Color.White, muted = Color.White.copy(alpha = 0.78f), card = Color.White.copy(alpha = 0.18f), chip = Color.White.copy(alpha = 0.18f), line = Color.White.copy(alpha = 0.55f))
+    val density = LocalDensity.current
+    val statusDp = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
+    val navDp = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
+    val now by vm.now.collectAsStateWithLifecycle()
+    val duration = (now.durationMs.takeIf { it > 0 } ?: s.durationMs).coerceAtLeast(1L)
+    val position = rememberLivePosition(vm)
+    // The album colour, deepened so white text reads on it, is what the picture melts into.
+    val melt = lerp(base.accent, Color.Black, 0.25f)
+    CompositionLocalProvider(LocalPlayerColors provides c) {
+        Box(
+            Modifier.fillMaxWidth().height((pageDp.dp - navDp).coerceAtLeast(0.dp))
+                .drawBehind {
+                    // Over the cover (drawn underneath by the sheet): clear at the top, the album colour at the bottom.
+                    drawRect(Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.18f), 0.16f to Color.Transparent, 0.42f to Color.Transparent,
+                        0.72f to melt.copy(alpha = 0.82f), 1f to melt,
+                    ), size = Size(size.width, size.height + navDp.toPx()))
+                }
+        ) {
+            Column(Modifier.fillMaxSize().padding(horizontal = 22.dp)) {
+                Spacer(Modifier.height(statusDp + 8.dp))
+                Box(Modifier.fillMaxWidth().height(56.dp)) {
+                    CircleButton(Ic.Down, "Close player", { ctrl.collapse() }, Modifier.align(Alignment.CenterStart), size = 52.dp, container = c.chip, content = Color.White)
+                    Box(Modifier.align(Alignment.Center)) { toggle() }
+                    CircleButton(Ic.More, "More options", onMenu, Modifier.align(Alignment.CenterEnd), size = 52.dp, container = c.chip, content = Color.White)
+                }
+                // The open picture: a sideways swipe here changes song (not over the volume or the buttons).
+                Box(Modifier.weight(1f).fillMaxWidth().pointerInput(s.id, hasPrev, hasNext) {
+                    detectSidewaysFirst(
+                        onDrag = { dx ->
+                            val nx = ctrl.skipX.value + dx
+                            val edge = (nx > 0 && !hasPrev) || (nx < 0 && !hasNext)
+                            ctrl.skipX.snapNow(if (edge) ctrl.skipX.value + dx * 0.3f else nx)
+                        },
+                        onEnd = { vx -> onSkip(Swipe.decide(ctrl.skipX.value, vx, density.density), vx) },
+                        onCancel = { onSkip(0, 0f) },
+                    )
+                })
+                // Where it's playing from, as a glass chip.
+                Text(
+                    (from ?: s.album).ifBlank { "Now playing" }, style = T.small, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.16f)).border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape)
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                )
+                Spacer(Modifier.height(14.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(s.title, style = T.h1.copy(fontSize = 34.sp, lineHeight = 38.sp, fontWeight = FontWeight.Normal), color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(s.artist, style = T.body, color = Color.White.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    OrbitIcon(if (liked) Ic.HeartFilled else Ic.Heart, if (liked) "Remove from favourites" else "Add to favourites", tint = Color.White) { vm.toggleFavorite(s.id) }
+                }
+                Spacer(Modifier.height(18.dp))
+                GlassVolume()
+                Spacer(Modifier.height(12.dp))
+                PhotoProgress(position, duration) { vm.seekTo(it) }
+                Spacer(Modifier.height(14.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    OrbitIcon(Ic.Lyrics, "Lyrics", tint = Color.White, onClick = onLyrics)
+                    Spacer(Modifier.weight(1f))
+                    GlassRing { SkipTwenty(forward = false, seconds = 10, tint = Color.White) { vm.seekTo((position.value - 10_000).coerceAtLeast(0)) } }
+                    Spacer(Modifier.width(10.dp))
+                    val press = remember { MutableInteractionSource() }
+                    Box(
+                        Modifier.size(64.dp).then(PressScaleHolder.modifier(press, 0.92f)).clip(CircleShape).background(Color.White)
+                            .clickable(interactionSource = press, indication = ripple(), role = Role.Button, onClickLabel = if (now.isPlaying) "Pause" else "Play") { vm.toggle() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Crossfade(now.isPlaying, label = "photoPlay") { playing ->
+                            Icon(if (playing) Ic.Pause else Ic.Play, null, tint = Color(0xFF161915), modifier = Modifier.size(24.dp))
+                        }
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    GlassRing { SkipTwenty(forward = true, seconds = 10, tint = Color.White) { vm.seekTo((position.value + 10_000).coerceAtMost(duration)) } }
+                    Spacer(Modifier.weight(1f))
+                    OrbitIcon(Ic.Queue, "Queue", tint = Color.White, onClick = onQueue)
+                }
+                Spacer(Modifier.height(18.dp))
+                // The home indicator line, as in the reference.
+                Box(Modifier.align(Alignment.CenterHorizontally).size(120.dp, 4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.6f)))
+                Spacer(Modifier.height(14.dp))
+            }
+        }
+    }
+}
+
+/** A glass circle with a bright rim around a small button. */
+@Composable
+private fun GlassRing(content: @Composable () -> Unit) {
+    Box(
+        Modifier.size(56.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.14f)).border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) { content() }
+}
+
+/**
+ * The phone's volume as a glass pill: "Volume" at the start, a brighter glass part up to the level
+ * with its percentage, dots along the rest and "100%" at the end. Drag or tap along it to set it.
+ */
+@Composable
+private fun GlassVolume() {
+    val ctx = LocalContext.current
+    val audio = remember { ctx.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager }
+    val max = remember { audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
+    var level by remember { mutableFloatStateOf(audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat() / max) }
+    var dragging by remember { mutableStateOf(false) }
+    // Follows the phone's volume keys while it shows (cheap: one number, twice a second).
+    LaunchedEffect(Unit) {
+        while (true) {
+            if (!dragging) level = audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat() / max
+            kotlinx.coroutines.delay(500)
+        }
+    }
+    fun set(f: Float) {
+        level = f.coerceIn(0f, 1f)
+        audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, (level * max).roundToInt(), 0)
+    }
+    val shown by animateFloatAsState(level, tween(120), label = "glassVolume")
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().height(52.dp).clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.12f)).border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    dragging = true
+                    set(down.position.x / size.width)
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!ch.pressed) break
+                        set(ch.position.x / size.width)
+                        ch.consume()
+                    }
+                    dragging = false
+                }
+            },
+    ) {
+        val full = maxWidth
+        val fill = (full * shown).coerceAtLeast(110.dp).coerceAtMost(full)
+        // The level: a brighter glass pill.
+        Box(Modifier.width(fill).fillMaxHeight().clip(CircleShape).background(Color.White.copy(alpha = 0.22f)).border(1.dp, Color.White.copy(alpha = 0.6f), CircleShape))
+        Row(Modifier.fillMaxSize().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Volume", style = T.small, color = Color.White)
+            Spacer(Modifier.weight(1f))
+            Text("100%", style = T.small, color = Color.White)
+        }
+        Text(
+            "${(shown * 100).roundToInt()}%", style = T.small, color = Color.White,
+            modifier = Modifier.align(Alignment.CenterStart).offset(x = (fill - 52.dp).coerceAtLeast(70.dp)),
+        )
+        Canvas(Modifier.fillMaxSize()) {
+            // Dots on the part above the level.
+            val from = fill.toPx() + 12.dp.toPx()
+            val to = size.width - 64.dp.toPx()
+            var x = from
+            while (x < to) { drawCircle(Color.White.copy(alpha = 0.7f), 2.dp.toPx(), Offset(x, size.height / 2f)); x += 22.dp.toPx() }
+        }
+    }
+}
+
+/** A thin white progress line on glass, with the times at its ends. Drag to seek. */
+@Composable
+private fun PhotoProgress(position: State<Long>, duration: Long, onSeek: (Long) -> Unit) {
+    var scrub by remember { mutableStateOf<Float?>(null) }
+    val shown by remember(duration) { derivedStateOf { scrub?.let { (it * duration).toLong() } ?: position.value } }
+    val seconds by remember { derivedStateOf { shown / 1000 } }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(formatTime(seconds * 1000), style = T.num, color = Color.White.copy(alpha = 0.85f))
+        Canvas(
+            Modifier.weight(1f).height(24.dp).pointerInput(duration) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    scrub = (down.position.x / size.width).coerceIn(0f, 1f)
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!ch.pressed) break
+                        scrub = (ch.position.x / size.width).coerceIn(0f, 1f)
+                        ch.consume()
+                    }
+                    scrub?.let { onSeek((it * duration).toLong()) }
+                    scrub = null
+                }
+            },
+        ) {
+            val th = 3.dp.toPx()
+            val y = size.height / 2f
+            val f = (shown.toFloat() / duration).coerceIn(0f, 1f)
+            drawLine(Color.White.copy(alpha = 0.3f), Offset(0f, y), Offset(size.width, y), th, StrokeCap.Round)
+            drawLine(Color.White, Offset(0f, y), Offset(size.width * f, y), th, StrokeCap.Round)
+            drawCircle(Color.White, (if (scrub != null) 8.dp else 5.dp).toPx(), Offset(size.width * f, y))
+        }
+        Text(formatTime(duration), style = T.num, color = Color.White.copy(alpha = 0.85f))
+    }
 }

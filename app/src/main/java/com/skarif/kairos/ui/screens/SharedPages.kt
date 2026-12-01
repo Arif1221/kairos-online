@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.components.ShelfRow
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -120,7 +121,7 @@ fun LazyListScope.onlineArtistGroup(
                 }
                 item(key = "online-rel") {
                     val nav = LocalOnlineNav.current
-                    LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ShelfRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(a.collections, key = { it.id }, contentType = { "onlineCollection" }) { oc ->
                             Column(
                                 Modifier.width(128.dp).cardClick("Open ${oc.title}") { nav.collection(oc.id) },

@@ -1,5 +1,10 @@
 package com.skarif.kairos.ui.screens
 
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.shadow
+import com.skarif.kairos.ui.components.ActionSheet
+import com.skarif.kairos.ui.components.SheetAction
+import com.skarif.kairos.ui.components.ShelfRow
 import com.skarif.kairos.ui.components.cardSurface
 import com.skarif.kairos.ui.theme.Shapes
 import com.skarif.kairos.ui.components.downloadRing
@@ -88,6 +93,7 @@ import com.skarif.kairos.ui.components.Ic
 import com.skarif.kairos.ui.components.cardClick
 import com.skarif.kairos.ui.components.KairosDialog
 import com.skarif.kairos.ui.components.Pill
+import com.skarif.kairos.ui.components.PillGroup
 import com.skarif.kairos.ui.components.ActionRow
 import com.skarif.kairos.ui.components.CoverAction
 import com.skarif.kairos.ui.components.PillMeter
@@ -188,6 +194,52 @@ private fun OnlineCard(vm: MainViewModel, item: OnlineItem, onLongClick: (() -> 
     val c = P.colors
     val round = item is OnlineItem.Artist
     val interaction = remember { MutableInteractionSource() }
+    val template = P.style.template
+    val click = Modifier.combinedClickable(
+        interactionSource = interaction, indication = ripple(),
+        role = Role.Button, onClickLabel = "Open ${item.title()}", onClick = onClick,
+        onLongClickLabel = if (onLongClick != null) "More options" else null, onLongClick = onLongClick,
+    )
+    when (template) {
+        // Meadow: a tall photo card with the name on the picture.
+        com.skarif.kairos.data.AppTemplate.MEADOW -> if (!round) {
+            Box(Modifier.width(size).height(size * 1.25f).pressScale(interaction, 0.96f).clip(Shapes.card).background(c.chip).then(click)) {
+                ItemArt(vm, item, size * 1.25f, corner = 0.dp)
+                Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Transparent, 0.5f to Color.Transparent, 1f to Color(0x99000000))))
+                Column(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
+                    Text(item.title(), style = T.rowTitle, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(item.subtitle(), style = T.small, color = Color.White.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            return
+        }
+        // Midnight: every card a disc with a faint glass ring, the name centred and thin.
+        com.skarif.kairos.data.AppTemplate.MIDNIGHT -> {
+            Column(Modifier.width(size).pressScale(interaction, 0.96f).clip(Shapes.medium).then(click), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.size(size).clip(CircleShape).background(Color.White.copy(alpha = 0.05f)).border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape).padding(8.dp)) {
+                    ItemArt(vm, item, size - 16.dp, corner = size / 2)
+                }
+                Text(item.title(), style = T.rowTitle, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                Text(item.subtitle(), style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+            }
+            return
+        }
+        // Lavender: a white tile on a soft shadow, the cover inset, the name below.
+        com.skarif.kairos.data.AppTemplate.LAVENDER -> {
+            val st = P.style
+            Column(
+                Modifier.width(size + 16.dp).padding(bottom = 10.dp).shadow(10.dp, Shapes.card, ambientColor = st.shadow.copy(alpha = 0.16f), spotColor = st.shadow.copy(alpha = 0.2f))
+                    .clip(Shapes.card).background(Color.White).then(click).padding(8.dp),
+                horizontalAlignment = if (round) Alignment.CenterHorizontally else Alignment.Start, verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ItemArt(vm, item, size, corner = if (round) size / 2 else 18.dp)
+                Text(item.title(), Modifier.padding(horizontal = 4.dp), style = T.rowTitle, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (!round) Text(item.subtitle(), Modifier.padding(horizontal = 4.dp, vertical = 0.dp), style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            return
+        }
+        else -> Unit
+    }
     Column(
         Modifier.width(size).pressScale(interaction, 0.96f).clip(Shapes.medium)
             .combinedClickable(
@@ -305,7 +357,7 @@ private fun PicksShelf(vm: MainViewModel, shelf: Shelf, nowId: Long?, onSong: (S
         // the next one peeking in, so it reads as "more this way" instead of a row cut in half.
         val colW = (LocalConfiguration.current.screenWidthDp - 64).coerceIn(260, 420).dp
         val state = rememberLazyListState()
-        LazyRow(
+        ShelfRow(
             state = state,
             contentPadding = PaddingValues(horizontal = 18.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -356,7 +408,7 @@ private fun CardShelf(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ShelfHeader(title, subtitle, onSeeAll)
-        LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ShelfRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             itemsIndexed(items, key = { _, it -> it.key }) { i, item ->
                 Box(Modifier.staggerIn(i, offsetY = 0.dp, offsetX = 28.dp)) {
                     // One size per kind, the same on every shelf: songs a little smaller than albums and
@@ -466,8 +518,12 @@ fun ExploreScreen(
                         val part = remember(hour) { when (hour) { in 5..11 -> "morning"; in 12..16 -> "afternoon"; in 17..21 -> "evening"; else -> "night" } }
                     Text(mixedHeadline("Good " to false, part to true), Modifier, style = T.h1, color = c.text)
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Pill("For you", { if (moodIndex >= 0) o.selectMood(moodIndex) }, selected = moodIndex < 0, icon = Ic.Discover)
-                        EXPLORE_MOODS.forEachIndexed { i, (label, _) -> Pill(label, { o.selectMood(i) }, selected = moodIndex == i) }
+                        PillGroup(
+                            listOf(-1) + EXPLORE_MOODS.indices, moodIndex.coerceAtLeast(-1),
+                            { if (it < 0) "For you" else EXPLORE_MOODS[it].first },
+                            { i -> if (i < 0) { if (moodIndex >= 0) o.selectMood(moodIndex) } else o.selectMood(i) },
+                            icon = { if (it < 0) Ic.Discover else null },
+                        )
                     }
                 }
             }
@@ -528,7 +584,7 @@ fun ExploreScreen(
                             Box(Modifier.weight(1f)) { ShelfTitle("Your downloads", "${countLabel(downloads.size, "song")} · play offline") }
                             ShelfAction("See all", Ic.Next, onDownloads)
                         }
-                        LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        ShelfRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             itemsIndexed(downloads.take(20), key = { _, s -> "dl${s.id}" }) { i, s ->
                                     Box(Modifier.staggerIn(i, offsetY = 0.dp, offsetX = 28.dp, motion = settings.seekMotion)) {
                                         OnlineCard(vm, OnlineItem.Track(s), onLongClick = { actionsFor = s }, size = 128.dp) { play(downloads, i, "Downloads") }
@@ -541,7 +597,7 @@ fun ExploreScreen(
                 if (own.isNotEmpty()) item(key = "mixes") {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         ShelfTitle("Made for you", "From what you play")
-                        LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ShelfRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             itemsIndexed(own, key = { _, it -> "mx" + it.key }) { mi, m ->
                                     Box(Modifier.staggerIn(mi, offsetY = 0.dp, offsetX = 28.dp, motion = settings.seekMotion).width(190.dp)) {
                                         CoverTile(vm, m.songs.first(), key = m.key, kicker = countLabel(m.songs.size, "song"), title = m.title) { onOpenCollection(m.key) }
@@ -647,7 +703,7 @@ fun LazyGridScope.onlineSearchItems(
     val full: (LazyGridItemSpanScope.() -> GridItemSpan) = { GridItemSpan(maxLineSpan) }
     val fresh = suggestions.filterNot { it.equals(query.trim(), true) }
     if (fresh.isNotEmpty()) item(span = full, key = "o-sugg") {
-        LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ShelfRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(fresh, key = { "sg$it" }) { s -> Pill(s, { onSuggestion(s) }, icon = Ic.Search) }
         }
     }
@@ -741,18 +797,25 @@ internal fun DownloadActions(vm: MainViewModel, songs: List<SongEntity>, modifie
 @Composable
 internal fun RowScope.DownloadCoverActions(vm: MainViewModel, songs: List<SongEntity>) {
     val dl = downloadState(vm, songs)
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    var sheet by remember { mutableStateOf(false) }
+    // One Download action: while it runs, tap stops it; otherwise the choice sheet (Audio, Audio +
+    // video, Save to phone, remove), or straight to the remembered choice. Save to Music was a second
+    // button beside it that did one of those same three things.
     CoverAction(
         if (dl.have == dl.total) Ic.Check else if (dl.going > 0) Ic.Close else Ic.DownArrow,
         if (dl.have == dl.total) "Downloaded" else if (dl.going > 0) "Downloading" else "Download",
-        { if (dl.going > 0) dl.onCancel() else dl.onDownload() },
+        {
+            when {
+                dl.going > 0 -> dl.onCancel()
+                dl.have < dl.total && settings.rememberDownloadChoice -> dl.onDownload()
+                else -> sheet = true
+            }
+        },
         modifier = Modifier.weight(1f), selected = dl.have == dl.total,
         progress = if (dl.going > 0) dl.progress else null,
     )
-    if (dl.going == 0) CoverAction(
-        Ic.Folder, if (dl.onPhone == dl.total) "Saved to Music" else "Save to Music",
-        dl.onSaveToPhone,
-        modifier = Modifier.weight(1f), selected = dl.onPhone == dl.total,
-    )
+    if (sheet) DownloadSheet(vm, songs) { sheet = false }
 }
 
 /** Every downloaded song: plays with no connection. */
@@ -787,7 +850,7 @@ fun DownloadsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenNowPlaying: () 
                             "Audio only keeps the song inside Kairos for offline music. Audio + video also saves the matched music video for offline video playback.",
                             "Save to phone makes an M4A audio file in Music/Kairos that any app can play. It appears in your phone library.",
                             "On a song: ↓ download · ring = downloading (tap to cancel) · ✓ = saved for the selected option.",
-                            "Choose an option from the ↓ button. Turn on Remember my choice in the dialog or Settings > Downloads & storage to skip the prompt next time.",
+                            "Choose an option from the ↓ button. Turn on Remember my choice there (or in Settings > Online) to skip the choice next time. Tap ✓ to save a song another way or remove it.",
                         ),
                         inset = 0.dp,
                     )
@@ -890,15 +953,8 @@ fun DownloadButton(
         }
     } }
     var showChoice by remember(song.id) { mutableStateOf(false) }
-    var rememberChoice by remember(song.id) { mutableStateOf(false) }
     val accent = P.colors.accent
     val ring by animateFloatAsState(progress ?: 0f, animTween(350, easing = LinearEasing), label = "dlRing")
-
-    fun choose(mode: DownloadMode) {
-        vm.updateSettings { it.copy(downloadMode = mode, rememberDownloadChoice = rememberChoice) }
-        o.download(listOf(song), mode)
-        showChoice = false
-    }
 
     Box(contentAlignment = Alignment.Center) {
         CircleButton(
@@ -907,8 +963,10 @@ fun DownloadButton(
             {
                 when {
                     progress != null -> o.cancelDownload(song)
+                    // Already saved: the sheet, to save it another way or remove it.
+                    done -> showChoice = true
                     settings.rememberDownloadChoice -> o.download(listOf(song), settings.downloadMode)
-                    else -> { rememberChoice = false; showChoice = true }
+                    else -> showChoice = true
                 }
             },
             modifier = Modifier.downloadRing(if (progress != null) ring else null, accent),
@@ -916,29 +974,75 @@ fun DownloadButton(
         )
     }
 
-    if (showChoice) {
-        KairosDialog(
-            onDismissRequest = { showChoice = false },
-            containerColor = P.colors.sheet,
-            title = { Text("Download ${song.title}", style = T.h2, color = P.colors.text, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Choose what Kairos should save.", style = T.body, color = P.colors.muted)
-                    Pill("Audio + video · Offline video", { choose(DownloadMode.AUDIO_VIDEO) }, icon = Ic.DownArrow)
-                    Pill("Audio only · Offline music", { choose(DownloadMode.AUDIO_ONLY) }, icon = Ic.Music)
-                    Pill("Save audio to phone · M4A", { choose(DownloadMode.SAVE_TO_PHONE) }, icon = Ic.Folder)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().cardClick("Remember download choice") { rememberChoice = !rememberChoice }.padding(vertical = 4.dp)) {
-                        Checkbox(checked = rememberChoice, onCheckedChange = { rememberChoice = it })
-                        Column(Modifier.weight(1f)) {
-                            Text("Remember for next songs", style = T.title, color = P.colors.text)
-                            Text("Use this option automatically for future Download taps. Change it in Settings.", style = T.small, color = P.colors.muted)
-                        }
-                    }
-                }
-            },
-            confirmButton = { Pill("Cancel", { showChoice = false }) },
-        )
+    if (showChoice) DownloadSheet(vm, listOf(song)) { showChoice = false }
+}
+
+/**
+ * What to save, for one song or a whole list: the app's usual sheet (it was a dialog of three
+ * pills). Each way says where the music ends up; one that's already done for every song is ticked.
+ * "Remember my choice" makes the Download button use it straight away next time. When something
+ * is saved already it can be removed here, and a download that's running can be stopped.
+ */
+@Composable
+internal fun DownloadSheet(vm: MainViewModel, songs: List<SongEntity>, onDismiss: () -> Unit) {
+    val o = vm.onlineUi
+    val c = P.colors
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val done by o.downloadedIds.collectAsStateWithLifecycle()
+    val video by o.downloadedVideoIds.collectAsStateWithLifecycle()
+    val phone by o.savedToPhoneIds.collectAsStateWithLifecycle()
+    val busy by o.downloading.collectAsStateWithLifecycle()
+    var remember by remember { mutableStateOf(settings.rememberDownloadChoice) }
+    val all = songs.isNotEmpty()
+    val audioDone = all && songs.all { it.id in done }
+    val videoDone = all && songs.all { it.id in done && it.id in video }
+    val phoneDone = all && songs.all { it.id in phone }
+    val going = songs.filter { it.id in busy }
+    val anySaved = songs.any { it.id in done }
+    fun pick(mode: DownloadMode) {
+        vm.updateSettings { it.copy(downloadMode = mode, rememberDownloadChoice = remember) }
+        o.download(songs, mode)
     }
+    val one = songs.singleOrNull()
+    ActionSheet(
+        title = if (one != null) one.title else "Download ${songs.size} songs",
+        subtitle = if (one != null) one.artist else "Choose how to keep them",
+        art = {
+            if (one != null) SongArt(vm, one, 52.dp, corner = 12.dp)
+            else Box(Modifier.size(52.dp).clip(RoundedCornerShape(12.dp)).background(c.accent.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+                Icon(Ic.DownArrow, null, tint = c.accent, modifier = Modifier.size(24.dp))
+            }
+        },
+        groups = listOfNotNull(
+            listOf(
+                SheetAction(
+                    "Audio", Ic.Music, selected = audioDone,
+                    subtitle = if (audioDone) "Saved: plays with no connection" else "Inside Kairos, plays with no connection",
+                ) { if (!audioDone) pick(DownloadMode.AUDIO_ONLY) },
+                SheetAction(
+                    "Audio + video", Ic.Video, selected = videoDone,
+                    subtitle = if (videoDone) "Saved, with the music video" else "Also the music video, for Video mode offline",
+                ) { if (!videoDone) pick(DownloadMode.AUDIO_VIDEO) },
+                SheetAction(
+                    "Save to phone", Ic.Folder, selected = phoneDone,
+                    subtitle = if (phoneDone) "In Music/Kairos as M4A" else "An M4A file in Music/Kairos that any app can play",
+                ) { if (!phoneDone) pick(DownloadMode.SAVE_TO_PHONE) },
+            ),
+            listOf(
+                SheetAction(
+                    "Remember my choice", if (remember) Ic.Check else null, selected = remember, keepOpen = true,
+                    subtitle = "The Download button uses it at once next time. Change it in Settings > Online",
+                ) { remember = !remember },
+            ),
+            listOfNotNull(
+                if (going.isNotEmpty()) SheetAction(if (going.size == 1) "Stop downloading" else "Stop ${going.size} downloads", Ic.Close) { going.forEach(o::cancelDownload) } else null,
+                if (anySaved) SheetAction(if (one != null) "Remove download" else "Remove downloads", Ic.Trash, destructive = true) {
+                    songs.filter { it.id in done }.forEach(o::removeDownload)
+                } else null,
+            ).takeIf { it.isNotEmpty() },
+        ),
+        onDismiss = onDismiss,
+    )
 }
 
 /**
@@ -954,9 +1058,16 @@ fun UpdateDialog(vm: MainViewModel) {
     val update by o.update.collectAsStateWithLifecycle()
     val skipped by o.skippedUpdate.collectAsStateWithLifecycle()
     val status by SelfUpdate.status.collectAsStateWithLifecycle()
+    // A "remind me" time that has passed brings the popup back.
+    LaunchedEffect(Unit) { o.liftSnoozeIfDue() }
     val u = update as? UpdateState.Available ?: return
     val busy = status is SelfUpdate.Status.Downloading || status is SelfUpdate.Status.Installing
+    // Hidden while it downloads: it carries on, and installs when it's done.
+    val reopened by o.updateReopened.collectAsStateWithLifecycle()
+    var hidden by remember(u.version, reopened) { mutableStateOf(false) }
+    var later by remember(u.version) { mutableStateOf(false) }
     if (!busy && skipped == u.version) return
+    if (busy && hidden) return
     // Coming back from "Install unknown apps" settings with the permission granted: carry on.
     var waitingForPermission by remember { mutableStateOf(false) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -970,7 +1081,7 @@ fun UpdateDialog(vm: MainViewModel) {
         }
     }
     KairosDialog(
-        onDismissRequest = { if (!busy) o.skipUpdate(u.version) },
+        onDismissRequest = { if (busy) hidden = true else o.skipUpdate(u.version) },
         containerColor = c.sheet,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1022,7 +1133,18 @@ fun UpdateDialog(vm: MainViewModel) {
                         Text("Kairos closes for a moment and the notification opens it again.", style = T.small, color = c.muted)
                     }
                     is SelfUpdate.Status.Failed -> Text(st.message, style = T.small, color = c.accent)
-                    else -> Text(
+                    else -> if (later) {
+                        // Later: when to ask again.
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Remind me", style = T.smallStrong, color = c.text)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Pill("Tomorrow", { o.snoozeUpdate(24L * 3600_000) }, small = true, icon = Ic.Clock)
+                                Pill("In a week", { o.snoozeUpdate(7L * 24 * 3600_000) }, small = true)
+                            }
+                            Pill("Skip ${u.version}", { o.skipUpdate(u.version) }, small = true, icon = Ic.Close)
+                            Text("Skipped, it stays on the Home banner and in Settings > About; a newer version asks again.", style = T.small, color = c.muted)
+                        }
+                    } else Text(
                         if (SelfUpdate.canInstall(ctx)) "Installs right here, over this version. Your music, playlists and settings stay."
                         else "The first time, Android asks you to let Kairos install updates. After that, updates install in one tap.",
                         style = T.small, color = c.muted,
@@ -1031,7 +1153,8 @@ fun UpdateDialog(vm: MainViewModel) {
             }
         },
         confirmButton = {
-            if (!busy) Pill(if (status is SelfUpdate.Status.Failed) "Try again" else "Update now", {
+            if (status is SelfUpdate.Status.Downloading) Pill("Hide", { hidden = true })
+            else if (!busy) Pill(if (status is SelfUpdate.Status.Failed) "Try again" else "Update now", {
                 when {
                     u.apkUrl == null -> uri.openUri(u.url)
                     !SelfUpdate.canInstall(ctx) -> {
@@ -1042,7 +1165,12 @@ fun UpdateDialog(vm: MainViewModel) {
                 }
             }, accent = true, icon = Ic.DownArrow)
         },
-        dismissButton = { if (!busy) Pill("Later", { o.skipUpdate(u.version) }) },
+        dismissButton = {
+            when {
+                status is SelfUpdate.Status.Downloading -> Pill("Cancel", { o.cancelUpdate() })
+                !busy -> Pill(if (later) "Back" else "Later", { later = !later })
+            }
+        },
     )
 }
 

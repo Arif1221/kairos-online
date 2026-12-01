@@ -1,5 +1,11 @@
 package com.skarif.kairos.ui.screens
 
+import androidx.compose.ui.draw.shadow
+import com.skarif.kairos.ui.components.TemplatePicker
+import androidx.compose.runtime.CompositionLocalProvider
+import com.skarif.kairos.ui.components.settingAnchor
+import com.skarif.kairos.ui.components.LocalSettingTarget
+import com.skarif.kairos.ui.components.SettingTarget
 import androidx.compose.foundation.horizontalScroll
 import com.skarif.kairos.ui.components.ChoiceRow
 import com.skarif.kairos.ui.components.bleed
@@ -168,9 +174,7 @@ internal fun HubRow(icon: ImageVector, title: String, summary: String, onClick: 
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Box(Modifier.size(40.dp).clip(CircleShape).background(c.tint), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = c.accent, modifier = Modifier.size(22.dp))
-        }
+        IconBadge(icon)
         Column(Modifier.weight(1f)) {
             Text(title, style = T.label, color = c.text, maxLines = 1)
             Text(summary, style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -260,6 +264,9 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
     val picking = remember { mutableStateOf(false) }
     var page by rememberSaveable { mutableStateOf<String?>(null) }
     var settingsQuery by rememberSaveable { mutableStateOf("") }
+    // A search result opens its page and points at the setting itself (see settingAnchor).
+    var target by remember { mutableStateOf<SettingTarget?>(null) }
+    LaunchedEffect(page) { if (page == null) target = null }
     var pickingSeek by remember { mutableStateOf(false) }
     if (pickingSeek) SeekStyleSheet(s, { st -> vm.updateSettings { it.copy(seekStyle = st) } }, { pickingSeek = false })
     val seedHsv = remember { FloatArray(3).also { android.graphics.Color.colorToHSV(s.fixedColor, it) } }
@@ -284,6 +291,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
         onConfirm = { vm.clearHistory(); confirmClear = false }, onDismiss = { confirmClear = false },
     )
 
+    CompositionLocalProvider(LocalSettingTarget provides target) {
     PageColumn {
             // Going into a page slides it in from the right, going back slides it out the same way.
             AnimatedContent(
@@ -305,34 +313,34 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 }
                 if (settingsQuery.isNotBlank()) {
                     // The Content page only exists in the online build.
-                    val found = SettingsIndex.search(settingsQuery).filter { it.page != "content" || vm.onlineAvailable }
+                    val found = SettingsIndex.search(settingsQuery).filter { it.page != "online" || vm.onlineAvailable }
                     if (found.isEmpty()) Text("Nothing matches \"${settingsQuery.trim()}\". Try a shorter word, like \"lyrics\" or \"dark\".", style = T.small, color = c.muted)
                     else HubGroup {
-                        found.forEach { en -> HubRow(Ic.Search, en.title, en.pageLabel) { page = en.page; settingsQuery = "" } }
+                        found.forEach { en -> HubRow(Ic.Search, en.title, en.pageLabel) { target = SettingTarget(en.row); page = en.page; settingsQuery = "" } }
                     }
                 }
                 if (settingsQuery.isBlank()) {
-                if (vm.onlineAvailable) HubGroup {
-                    ToggleRow(
-                        "Offline mode", s.offlineMode, { v -> vm.setOfflineMode(v) },
-                        if (s.offlineMode) "On: only the music on this phone and your downloads. No streaming, no online search, no lyrics or update lookups."
-                        else "Off: streaming and online search are available alongside the music on this phone.",
-                    )
-                }
                 val kind = if (s.colorFromArt) "album colours" else "fixed colour"
+                // Online first (it decides what the rest of the app can do), then how it looks, how it
+                // plays, and your music and data.
+                if (vm.onlineAvailable) HubGroup {
+                    HubRow(
+                        Ic.Discover, "Online",
+                        if (s.offlineMode) "Offline mode is on" else "${if (s.autoStreamQuality) "Auto" else s.streamQuality.label} quality, downloads, filters, country",
+                    ) { page = "online" }
+                }
                 HubGroup {
-                    HubRow(Ic.Palette, "Appearance", "${s.themeMode.name.lowercase().replaceFirstChar { it.uppercase() }} theme, $kind") { page = "appearance" }
-                    HubRow(Ic.Wave, "Seekbar and player", "${s.seekStyle.label}, ${s.look.knob.label.lowercase()} knob, ${s.look.controls.label.lowercase()} buttons") { page = "player" }
+                    HubRow(Ic.Palette, "Appearance", "${s.themeMode.name.lowercase().replaceFirstChar { it.uppercase() }} theme, $kind, background") { page = "appearance" }
+                    HubRow(Ic.Wave, "Player", "${s.seekStyle.label} seekbar, ${s.look.controls.label.lowercase()} buttons, mini player") { page = "player" }
+                    HubRow(Ic.Lyrics, "Lyrics", "Sources, word by word, translation, look") { page = "lyrics" }
+                }
+                HubGroup {
+                    HubRow(Ic.Speed, "Audio and playback", "Output, fades, autoplay, shuffle") { page = "audio" }
+                    HubRow(Ic.Sliders, "Equalizer", "Bands and presets", onClick = onEqualizer)
                     HubRow(Ic.Settings, "General", "Start page, dock buttons, haptics, screenshots") { page = "general" }
                 }
                 HubGroup {
-                    HubRow(Ic.Lyrics, "Lyrics", if (s.readEmbeddedLyrics) "Embedded and .lrc files" else "Lyrics sources") { page = "lyrics" }
-                    HubRow(Ic.Speed, "Audio and playback", "Quality, shuffle and suggestions") { page = "audio" }
-                    if (vm.onlineAvailable) HubRow(Ic.Sliders, "Content", "Hide explicit and video songs, country") { page = "content" }
-                    HubRow(Ic.Sliders, "Equalizer", "Bands and presets", onClick = onEqualizer)
-                }
-                HubGroup {
-                    HubRow(Ic.Library, "Library", "${java.text.NumberFormat.getIntegerInstance().format(songs.size)} songs, ${playlists.size} playlists") { page = "library" }
+                    HubRow(Ic.Library, "Library", "${java.text.NumberFormat.getIntegerInstance().format(songs.size)} songs, ${playlists.size} playlists, folders") { page = "library" }
                     HubRow(Ic.Folder, "Backup and data", "Backup, restore, history, performance log") { page = "backup" }
                 }
                 HubGroup {
@@ -341,14 +349,19 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 }
             } else {
                 val title = when (pg) {
-                    "appearance" -> "Appearance"; "player" -> "Seekbar and player"; "lyrics" -> "Lyrics"
-                    "audio" -> "Audio and playback"; "library" -> "Library"; "content" -> "Content"; "backup" -> "Backup and data"; "general" -> "General"; else -> "About"
+                    "appearance" -> "Appearance"; "player" -> "Player"; "lyrics" -> "Lyrics"
+                    "audio" -> "Audio and playback"; "library" -> "Library"; "online" -> "Online"; "backup" -> "Backup and data"; "general" -> "General"; else -> "About"
                 }
                 Header(title, { page = null })
                 BackHandler { page = null }
             }
 
             if (pg == "appearance") {
+            Card(Modifier) {
+                SectionHeading("Templates")
+                Text("A whole look in one tap: colours, buttons, type, background, player and cover shape. Everything stays adjustable below.", style = T.small, color = c.muted)
+                TemplatePicker(s.look.template) { t -> vm.updateSettings { t.applyTo(it) } }
+            }
             Card(Modifier) {
                 SectionHeading("Theme")
                 Segmented(listOf("Light", "Dark", "System"), s.themeMode.ordinal, { i ->
@@ -474,12 +487,12 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     }
                     Text(
                         when (s.look.background) {
-                            BackgroundMode.BLUR -> "The cover, softened and drifting: faster while music plays, a gentle sway otherwise."
-                            BackgroundMode.GRADIENT -> "The cover's colours as bold bands from top to bottom, still. The lightest on battery."
+                            BackgroundMode.BLUR -> "The cover, softly blurred and still, like the lyric share card. Costs nothing while it shows."
+                            BackgroundMode.GRADIENT -> "The cover's colours as a slowly moving frosted wash, with a fine grain like frosted glass."
                             BackgroundMode.ARTWORK -> "The cover itself, sharp enough to recognise, and still."
                             BackgroundMode.IMAGE -> "Your own picture, still. A copy is kept inside the app and isn't part of backups."
                             BackgroundMode.SOLID -> "No cover: the plain theme colour. The calmest, and the lightest on battery."
-                            BackgroundMode.AURORA -> "Ribbons of the cover's colours swaying across the page like the northern lights (faster while music plays)."
+                            BackgroundMode.AURORA -> "Two glowing orbs in the cover's colours circling each other like stars, their light reflected from below (faster while music plays)."
                         },
                         style = T.small, color = c.muted,
                     )
@@ -649,6 +662,9 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     when (s.look.layout) {
                         PlayerLayout.CARD -> "The cover is an inset rounded card and the album is under the title. Vinyl mode, video and swiping to change song work the same."
                         PlayerLayout.CLASSIC -> "The cover fills the top of the player with the album over it."
+                        PlayerLayout.ORBIT -> "A round cover inside a frosted glass ring. The ring is the seekbar: drag along it. The next and previous covers peek in at the sides."
+                        PlayerLayout.SPHERE -> "A glossy round cover like a sphere, the title under it, 20-second skips around the play button and a thick progress bar."
+                        PlayerLayout.PHOTO -> "The cover fills the screen and melts into its colour at the bottom; the title, a glass volume pill and glass buttons sit over it."
                     },
                     style = T.small, color = c.muted,
                 )
@@ -682,6 +698,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 ToggleRow("Favourite button", s.look.miniLike, { v -> vm.updateSettings { it.copy(look = it.look.copy(miniLike = v)) } })
                 ToggleRow("Next button", s.look.miniNext, { v -> vm.updateSettings { it.copy(look = it.look.copy(miniNext = v)) } })
                 ToggleRow("Progress line", s.look.miniProgress, { v -> vm.updateSettings { it.copy(look = it.look.copy(miniProgress = v)) } }, "The thin line along the bottom edge")
+                ToggleRow("Lyrics in the mini player", s.miniLyrics, { v -> vm.updateSettings { it.copy(miniLyrics = v) } }, "The current synced line replaces the artist name")
             }
 
             }
@@ -957,9 +974,6 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
             }
 
 
-            vm.onlineName?.let { source ->
-                StreamingCard(vm, source)
-            }
 
             }
 
@@ -1020,11 +1034,19 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     )
                 }
             }
-            vm.onlineName?.let { DownloadsCard(vm) }
 
             }
 
-            if (pg == "content" && vm.onlineAvailable) {
+            if (pg == "online" && vm.onlineAvailable) {
+            Card(Modifier) {
+                ToggleRow(
+                    "Offline mode", s.offlineMode, { v -> vm.setOfflineMode(v) },
+                    if (s.offlineMode) "On: only the music on this phone and your downloads. No streaming, no online search, no lyrics or update lookups."
+                    else "Off: streaming and online search are available alongside the music on this phone.",
+                )
+            }
+            vm.onlineName?.let { source -> StreamingCard(vm, source) }
+            vm.onlineName?.let { DownloadsCard(vm) }
             Card(Modifier) {
                 SectionHeading("Hide from online results")
                 Text("Songs on this phone are never hidden. Applies to search, playlists, radio and Explore.", style = T.small, color = c.muted)
@@ -1084,6 +1106,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
             }
             }
             }
+    }
     }
 }
 
@@ -1190,11 +1213,12 @@ private fun StreamingCard(vm: MainViewModel, source: String) {
     Card(Modifier) {
         SectionHeading("Streaming")
         Text("$source songs play as audio; videos are shown on the player's Video switch.", style = T.small, color = c.muted)
-        Segmented(StreamQuality.entries.map { it.label }, s.streamQuality.ordinal, { i ->
-            vm.updateSettings { it.copy(streamQuality = StreamQuality.entries[i]) }
+        Segmented(listOf("Auto") + StreamQuality.entries.map { it.label }, if (s.autoStreamQuality) 0 else s.streamQuality.ordinal + 1, { i ->
+            vm.updateSettings { if (i == 0) it.copy(autoStreamQuality = true) else it.copy(autoStreamQuality = false, streamQuality = StreamQuality.entries[i - 1]) }
         })
         Text(
-            "About ${s.streamQuality.kbps} kbps, roughly ${"%.1f".format(s.streamQuality.kbps * 60 / 8 / 1000.0)} MB a minute. Applies from the next song.",
+            if (s.autoStreamQuality) "Auto: each song picks High, Normal or Data saver from how fast your connection is right now, so it climbs back up as soon as the network gets better. Downloads use High."
+            else "About ${s.streamQuality.kbps} kbps, roughly ${"%.1f".format(s.streamQuality.kbps * 60 / 8 / 1000.0)} MB a minute. Applies from the next song.",
             style = T.small, color = c.muted,
         )
         Text("Video quality", style = T.title, color = c.text)
@@ -1207,7 +1231,6 @@ private fun StreamingCard(vm: MainViewModel, source: String) {
             style = T.small, color = c.muted,
         )
         ToggleRow("Lyrics as subtitles on videos", s.videoSubtitles, { v -> vm.updateSettings { it.copy(videoSubtitles = v) } }, "Synced lyrics, when the song has them")
-        ToggleRow("Lyrics in the mini player", s.miniLyrics, { v -> vm.updateSettings { it.copy(miniLyrics = v) } }, "The current line replaces the artist name")
         ToggleRow(
             "Data saver on mobile data", s.dataSaverOnMobile, { v -> vm.updateSettings { it.copy(dataSaverOnMobile = v) } },
             "Uses ${com.skarif.kairos.data.StreamQuality.LOW.label} quality when you're not on Wi-Fi",
@@ -1329,7 +1352,7 @@ private fun KairosSlider(
 @Composable
 private fun LookSlider(label: String, valueText: String, value: Float, range: ClosedFloatingPointRange<Float>, steps: Int = 0, onChange: (Float) -> Unit) {
     val c = P.colors
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.settingAnchor(label).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = T.title, color = c.text)
         Text(valueText, style = T.num, color = c.accent)
     }
@@ -1357,4 +1380,32 @@ private fun MinSongLength(vm: MainViewModel, seconds: Int, hint: String) {
         vm.updateSettings { it.copy(minSongSeconds = Math.round(v / 5f) * 5) }
     }
     Text(hint, style = T.small, color = P.colors.muted)
+}
+
+
+/**
+ * A settings row's icon, in each template's own way: Kairos' tinted circle, Meadow's glass circle
+ * with a bright rim, Midnight's bare thin icon, Lavender's white tile on a soft shadow.
+ */
+@Composable
+internal fun IconBadge(icon: ImageVector) {
+    val c = P.colors
+    val st = P.style
+    when (st.template) {
+        com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = c.text.copy(alpha = 0.8f), modifier = Modifier.size(22.dp))
+        }
+        com.skarif.kairos.data.AppTemplate.MEADOW -> Box(
+            Modifier.size(40.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.55f)).border(1.dp, c.line, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { Icon(icon, null, tint = c.text, modifier = Modifier.size(20.dp)) }
+        com.skarif.kairos.data.AppTemplate.LAVENDER -> Box(
+            Modifier.size(42.dp).shadow(8.dp, RoundedCornerShape(13.dp), ambientColor = st.shadow.copy(alpha = 0.16f), spotColor = st.shadow.copy(alpha = 0.2f))
+                .clip(RoundedCornerShape(13.dp)).background(Color.White),
+            contentAlignment = Alignment.Center,
+        ) { Icon(icon, null, tint = c.ink, modifier = Modifier.size(20.dp)) }
+        com.skarif.kairos.data.AppTemplate.KAIROS -> Box(Modifier.size(40.dp).clip(CircleShape).background(c.tint), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = c.accent, modifier = Modifier.size(22.dp))
+        }
+    }
 }

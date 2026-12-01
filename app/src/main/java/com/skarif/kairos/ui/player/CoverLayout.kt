@@ -16,6 +16,27 @@ object CoverLayout {
     const val CARD_GAP_DP = 16f
     const val CARD_RADIUS_DP = 30f
 
+    // ---- Orbit (the Midnight template): title on top, a round cover in a glass ring, glyph controls. ----
+    /** The bar with close, the switch and the menu. */
+    const val ORBIT_BAR_DP = 56f
+    /** Title and artist, with the heart. */
+    const val ORBIT_TITLE_DP = 86f
+    /** Outer diameter of the glass ring. */
+    fun orbitRingDp(widthDp: Float, windowDp: Float): Float = minOf(widthDp * 0.66f, windowDp * 0.36f).coerceIn(200f, 330f)
+    /** Diameter of the round cover inside the ring. */
+    fun orbitCoverDp(widthDp: Float, windowDp: Float): Float = orbitRingDp(widthDp, windowDp) * 0.62f
+    /** Where the ring's centre is, from the top of the screen. */
+    fun orbitCentreDp(statusDp: Float, widthDp: Float, windowDp: Float): Float =
+        statusDp + ORBIT_BAR_DP + ORBIT_TITLE_DP + 18f + orbitRingDp(widthDp, windowDp) / 2f
+    /** How far apart the covers sit while swiping: the neighbours peek in at the screen's edges. */
+    fun orbitSlotDp(widthDp: Float): Float = widthDp * 0.47f
+
+    /** Photo (the Meadow template): the cover's height, as a share of the screen. */
+    const val PHOTO_SHARE = 0.86f
+
+    /** Sphere (the Lavender template): the round cover's share of the card's square. */
+    const val SPHERE_SHARE = 0.84f
+
     /** Side of the square card: as wide as fits, but never taller than 42% of the screen. */
     fun cardSideDp(screenWidthDp: Float, screenHeightDp: Float): Float =
         minOf(screenWidthDp - 2f * CARD_MARGIN_DP, screenHeightDp * 0.42f).coerceAtLeast(160f)

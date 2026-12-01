@@ -1,5 +1,8 @@
 package com.skarif.kairos.ui.components
 
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Path
 import android.graphics.Bitmap
 import androidx.compose.animation.core.Animatable
@@ -88,7 +91,6 @@ import kotlin.math.abs
  */
 
 /** How strongly the Gradient background shows the song's colours (1 = full). */
-private const val GRADIENT_STRENGTH = 0.75f
 
 /** The current and previous blurred covers, shared by every page and the player. */
 @Stable
@@ -241,8 +243,8 @@ fun rememberBackdrop(
     // The living background: ticks at about 30 fps while music plays (15 when paused), and the frame
     // clock stops when the app isn't visible, so this costs nothing in the background.
     LaunchedEffect(playing, enabled, art, mode, reactive) {
-        // Only Blur and Aurora drift; the others are still, so they cost no frames at all.
-        if (!enabled || (mode != BackgroundMode.BLUR && mode != BackgroundMode.AURORA)) { state.speed = 0f; state.pulse = 0f; return@LaunchedEffect }
+        // Only Gradient and Aurora move; Blur and the others are still, so they cost no frames at all.
+        if (!enabled || (mode != BackgroundMode.GRADIENT && mode != BackgroundMode.AURORA)) { state.speed = 0f; state.pulse = 0f; return@LaunchedEffect }
         // Paused, and already at rest: nothing to animate.
         if (!playing && IDLE_SPEED == 0f && state.speed == 0f && state.pulse == 0f) return@LaunchedEffect
         val live = reactive && playing
@@ -305,7 +307,7 @@ fun rememberBackdrop(
                 }
                 // No picture to prepare: the page is the plain theme colour.
                 BackgroundMode.SOLID -> Built(ImageBitmap(1, 1), ambientTints(Color.Gray), 0.5f, BackgroundMode.SOLID)
-                // Only the cover's colours are read; the soft blobs are drawn live (see drawAurora).
+                // Only the cover's colours are read; the soft blobs are drawn live (see drawOrbit).
                 BackgroundMode.AURORA -> {
                     val tiny = blurredTiny(art!!)
                     Built(ImageBitmap(1, 1), coverTints(tiny), lumaOf(tiny), BackgroundMode.AURORA)
@@ -317,6 +319,13 @@ fun rememberBackdrop(
                     val soft = if (dark) dimmed(blurredTiny(art!!, side = 420, radius = 1), DARK_CEILING, DARK_FLOOR)
                     else lifted(blurredTiny(art!!, side = 420, radius = 1), ARTWORK_LIGHT_FLOOR)
                     Built(saturated(soft, 1.1f), coverTints(blurredTiny(art)), lumaOf(soft), BackgroundMode.ARTWORK)
+                }
+                // Blur: the cover, softly blurred and still, like the lyric share card: shrunk to 64 px with a
+                // light blur, then spread over the screen, so its shapes stay readable as soft forms.
+                BackgroundMode.BLUR -> {
+                    val soft = blurredTiny(art!!)
+                    val shown = if (dark) dimmed(soft, 0.92f, 0f) else lifted(soft, LIGHT_FLOOR)
+                    Built(shown, coverTints(soft), lumaOf(shown), BackgroundMode.BLUR)
                 }
                 else -> blurred(art!!, mode)
             }
@@ -397,6 +406,8 @@ fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
         // Light dots on dark, grey on light: the old grey dots read as noise on a dark page.
         val tile = dotTile(step, 1.1.dp.toPx(), c.dots)
         val dots = ShaderBrush(ImageShader(tile, TileMode.Repeated, TileMode.Repeated))
+        // Fine grain for the frosted Gradient: what makes it read as frosted glass, not flat colour.
+        val grain = ShaderBrush(ImageShader(grainTile(c.dark), TileMode.Repeated, TileMode.Repeated))
         // (The saturation boost that keeps the cover colours vivid under the theme wash is baked
         // into the cover bitmap, see rememberBackdrop.)
         // Pure black is the theme with the darkest wash; keep enough contrast while letting colour waves show.
@@ -423,26 +434,21 @@ fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
                             cur?.let { drawStill(it, a * f) }
                         }
                         BackgroundMode.GRADIENT -> {
-                            // Toned down: the song's colours at three quarters strength.
-                            state.previousTints?.let { drawTintGradient(it, a * state.previousBase * GRADIENT_STRENGTH, c.dark) }
-                            state.tints?.let { drawTintGradient(it, a * f * GRADIENT_STRENGTH, c.dark) }
+                            state.previousTints?.let { drawFrostedGradient(it, a * state.previousBase * (1f - f), t, c.dark, state.glow) }
+                            state.tints?.let { drawFrostedGradient(it, a * f, t, c.dark, state.glow) }
+                            drawRect(grain, alpha = a * (if (c.dark) 0.55f else 0.4f))
                         }
                         BackgroundMode.AURORA -> {
-                            if (f < 1f && state.older == null && (state.previous == null || state.previousBase < 1f) && !pure) drawTints(ambient, a, t, c.dark, state.glow, 0.75f)
-                            state.previousTints?.let { drawAurora(it, a * state.previousBase * (1f - f), t, c.dark, state.glow, state.pulse) }
-                            state.tints?.let { drawAurora(it, a * f, t, c.dark, state.glow, state.pulse) }
+                            state.previousTints?.let { drawOrbit(it, a * state.previousBase * (1f - f), t, c.dark, state.glow, state.pulse) }
+                            state.tints?.let { drawOrbit(it, a * f, t, c.dark, state.glow, state.pulse) }
                         }
                         // Solid has nothing to draw over the page colour (and the branch above skips it).
                         BackgroundMode.SOLID -> Unit
                         BackgroundMode.BLUR -> {
-                            // The first cover fades in over the idle glow instead of the glow vanishing first.
-                            if (f < 1f && state.older == null && (state.previous == null || state.previousBase < 1f) && !pure) drawTints(ambient, a, t, c.dark, state.glow, 0.75f)
-                            state.older?.let { drawCover(it, a, t) }
-                            state.previous?.let { drawCover(it, a * state.previousBase, t) }
-                            cur?.let { drawCover(it, a * f, t) }
-                            // Soft colour glows from the cover, drifting slowly, under the veil so text stays readable.
-                            state.previousTints?.let { drawTints(it, a * state.previousBase * (1f - f), t, c.dark, state.glow, pulse = state.pulse) }
-                            state.tints?.let { drawTints(it, a * f, t, c.dark, state.glow, pulse = state.pulse) }
+                            // Still, no drift: the soft cover spread a little past the screen, as on the share card.
+                            state.older?.let { drawSoftCover(it, a) }
+                            state.previous?.let { drawSoftCover(it, a * state.previousBase) }
+                            cur?.let { drawSoftCover(it, a * f) }
                         }
                     }
                 } else {
@@ -453,7 +459,9 @@ fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
                 val lookVeil = when (state.mode) {
                     BackgroundMode.ARTWORK, BackgroundMode.IMAGE -> 0.45f
                     BackgroundMode.GRADIENT -> 0.7f
-                    BackgroundMode.AURORA -> 0.7f
+                    BackgroundMode.AURORA -> 0.5f
+                    // Blur darkens toward the bottom like the share card (see below), so less flat veil.
+                    BackgroundMode.BLUR -> 0.55f
                     else -> 1f
                 }
                 if (c.dark) {
@@ -472,61 +480,14 @@ fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
                         alpha = a,
                     )
                 } else drawRect(c.veil, alpha = (a * VEIL_LIGHT * lookVeil * (0.15f + 1.7f * (1f - state.glow))).coerceIn(0f, 1f))
+                // Blur in the dark theme: light at the top, deeper toward the bottom (the share card's shading).
+                if (state.mode == BackgroundMode.BLUR && c.dark && hasCover) drawRect(
+                    Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.10f), 1f to Color.Black.copy(alpha = 0.55f)), alpha = a,
+                )
             }
             // The dot pattern is for the plain looks; over a picture or the ribbons it flattened every
             // look into the same dotted wash.
-            if (state.mode == BackgroundMode.BLUR || state.mode == BackgroundMode.GRADIENT || state.mode == BackgroundMode.SOLID || !state.enabled) drawRect(dots, alpha = a)
-        }
-    }
-}
-
-/**
- * One copy of the blurred cover in the "liquid" background: where its centre sits (as a share of the screen,
- * from the middle), how long it takes to turn once, which way, how opaque it is, and how fast it breathes and drifts.
- */
-private class LiquidLayer(
-    val ox: Float, val oy: Float, val turnSeconds: Float, val clockwise: Boolean,
-    val alpha: Float, val breathSeconds: Float, val driftSeconds: Float, val phase: Float,
-)
-
-/**
- * Three copies at different turning speeds (32 to 60 s per full turn, two one way, one the other). Stacked,
- * their colour patches slide over each other all the time and never fall into a repeating pattern, which is what
- * makes the background look liquid. This is our own drawing code: no per-frame blur, the cover was blurred once already, so a frame is
- * just three textured rectangles.
- */
-private val LiquidLayers = listOf(
-    LiquidLayer(0.00f, 0.00f, 60f, false, 1.00f, 7.0f, 11f, 0.0f),
-    LiquidLayer(-0.10f, -0.08f, 42f, true, 0.65f, 6.0f, 9f, 2.1f),
-    LiquidLayer(0.10f, 0.09f, 32f, true, 0.50f, 5.0f, 7f, 4.2f),
-)
-
-/** Each copy is this many times the screen's longer side, so a turning square always covers the whole screen. */
-private const val LIQUID_REACH = 1.6f
-
-/**
- * The cover as slowly turning, overlapping layers (see [LiquidLayers]). [t] is the motion clock in seconds: it
- * advances only while music plays, so everything stands still on pause. Every copy is big enough that its corners
- * never come into view, however it is turned.
- */
-private fun DrawScope.drawCover(img: ImageBitmap, alpha: Float, t: Float = 0f, filter: ColorFilter? = null) {
-    if (alpha <= 0f) return
-    val tau = 2f * PI.toFloat()
-    val reach = maxOf(size.width, size.height) * LIQUID_REACH
-    clipRect {
-        for (l in LiquidLayers) {
-            val side = reach * (1f + 0.08f * sin(t * tau / l.breathSeconds + l.phase))
-            val cx = size.width * (0.5f + l.ox) + size.width * 0.14f * sin(t * tau / l.driftSeconds + l.phase)
-            val cy = size.height * (0.5f + l.oy) + size.height * 0.10f * sin(t * tau / (l.driftSeconds * 0.8f) + l.phase * 1.3f)
-            // t modulo one turn keeps the angle exact however long the music has been playing.
-            val turn = (t % l.turnSeconds) / l.turnSeconds * 360f
-            rotate(if (l.clockwise) turn else -turn, pivot = Offset(cx, cy)) {
-                drawImage(
-                    img, dstOffset = IntOffset((cx - side / 2f).toInt(), (cy - side / 2f).toInt()),
-                    dstSize = IntSize(side.toInt(), side.toInt()), alpha = alpha * l.alpha,
-                    colorFilter = filter, filterQuality = FilterQuality.Low,
-                )
-            }
+            if (state.mode == BackgroundMode.SOLID || !state.enabled) drawRect(dots, alpha = a)
         }
     }
 }
@@ -548,19 +509,95 @@ private fun DrawScope.drawStill(img: ImageBitmap, alpha: Float) {
     }
 }
 
-/**
- * The cover's colours as one bold, still gradient from the top of the screen to the bottom: clean
- * bands of colour, no picture and no motion. Strong on purpose, so it can't be mistaken for the
- * soft drifting glow of Blur or Aurora.
- */
-private fun DrawScope.drawTintGradient(t: CoverTints, alpha: Float, dark: Boolean) {
+/** Blur: the softened cover, square-cropped and spread 1.2x past the longer side of the screen (still). */
+private fun DrawScope.drawSoftCover(img: ImageBitmap, alpha: Float) {
     if (alpha <= 0f) return
-    val k = (if (dark) 0.85f else 0.9f) * alpha
-    drawRect(
-        Brush.verticalGradient(
-            0f to t.a.copy(alpha = k), 0.55f to t.b.copy(alpha = k), 1f to t.c.copy(alpha = k),
-        ),
+    val side = maxOf(size.width, size.height) * 1.2f
+    clipRect {
+        drawImage(
+            img, dstOffset = IntOffset(((size.width - side) / 2f).toInt(), ((size.height - side) / 2f).toInt()),
+            dstSize = IntSize(side.toInt(), side.toInt()), alpha = alpha, filterQuality = FilterQuality.Medium,
+        )
+    }
+}
+
+/**
+ * Gradient: the cover's colours as a slowly moving frosted wash. A soft top-to-bottom gradient with
+ * three large colour pools drifting over it on long, unrelated loops (so it never visibly repeats),
+ * and a fine grain on top (drawn by the caller) that gives it the look of frosted glass.
+ */
+private fun DrawScope.drawFrostedGradient(t: CoverTints, alpha: Float, time: Float, dark: Boolean, glow: Float) {
+    if (alpha <= 0f) return
+    val tau = 2f * PI.toFloat()
+    val k = (if (dark) 0.72f else 0.8f) * alpha * (0.6f + 0.4f * glow)
+    drawRect(Brush.verticalGradient(0f to t.a.copy(alpha = k * 0.85f), 0.55f to t.b.copy(alpha = k * 0.7f), 1f to t.c.copy(alpha = k * 0.85f)))
+    val w = size.width
+    val h = size.height
+    val r = maxOf(w, h) * 0.62f
+    val pools = listOf(
+        Triple(t.a, Offset(w * (0.25f + 0.22f * sin(time * tau / 23f)), h * (0.25f + 0.15f * sin(time * tau / 17f + 1f))), 1f),
+        Triple(t.b, Offset(w * (0.78f + 0.18f * sin(time * tau / 19f + 2f)), h * (0.55f + 0.2f * sin(time * tau / 29f + 0.5f))), 0.9f),
+        Triple(lerp(t.a, t.b, 0.5f), Offset(w * (0.4f + 0.25f * sin(time * tau / 31f + 4f)), h * (0.88f + 0.08f * sin(time * tau / 13f + 3f))), 0.8f),
     )
+    for ((color, centre, weight) in pools) {
+        drawCircle(Brush.radialGradient(listOf(color.copy(alpha = k * weight), Color.Transparent), centre, r), r, centre)
+    }
+    // A faint milky haze: frosted glass lifts the darks a touch.
+    drawRect(Color.White.copy(alpha = (if (dark) 0.035f else 0.10f) * alpha))
+}
+
+/**
+ * Aurora: two glowing orbs circling each other like a pair of stars, seen a little from above (so
+ * the orbit is an ellipse and the nearer orb is bigger and brighter), with their light reflected
+ * from beneath: wide soft pools of each orb's colour along the bottom of the screen that follow
+ * them as they go round. One turn takes 36 s at full speed; the beat makes them swell slightly.
+ */
+private fun DrawScope.drawOrbit(t: CoverTints, alpha: Float, time: Float, dark: Boolean, glow: Float, pulse: Float) {
+    if (alpha <= 0f) return
+    val tau = 2f * PI.toFloat()
+    val w = size.width
+    val h = size.height
+    val strength = (if (dark) 0.9f else 0.65f) * (0.5f + 0.5f * glow) * alpha * (1f + PULSE_GAIN * pulse)
+    val centre = Offset(w * 0.5f, h * 0.42f)
+    val orbitX = w * 0.30f
+    val orbitY = h * 0.07f
+    val angle = time * tau / 36f
+    // In the dark theme light adds up (like light in space); in the light theme it's a gentle wash.
+    val blend = if (dark) BlendMode.Plus else BlendMode.SrcOver
+    val core = minOf(w, h) * 0.34f
+    for ((i, color) in listOf(t.a, t.b).withIndex()) {
+        val a = angle + i * PI.toFloat()
+        val depth = (sin(a) + 1f) / 2f // 1 = in front, 0 = behind
+        val p = Offset(centre.x + orbitX * kotlin.math.cos(a), centre.y + orbitY * sin(a))
+        val size = core * (0.78f + 0.32f * depth) * (1f + 0.06f * pulse)
+        val bright = strength * (0.6f + 0.4f * depth)
+        // Wide halo, then the bright body of the orb.
+        drawCircle(Brush.radialGradient(listOf(color.copy(alpha = bright * 0.35f), Color.Transparent), p, size * 2.6f), size * 2.6f, p, blendMode = blend)
+        drawCircle(
+            Brush.radialGradient(0f to color.copy(alpha = bright), 0.45f to color.copy(alpha = bright * 0.55f), 1f to Color.Transparent, center = p, radius = size),
+            size, p, blendMode = blend,
+        )
+        // Its light on the "floor": a flattened pool at the bottom, under the orb.
+        val floor = Offset(p.x, h * 1.02f)
+        val fr = w * 0.75f
+        drawOval(
+            Brush.radialGradient(listOf(color.copy(alpha = bright * 0.55f), Color.Transparent), floor, fr),
+            topLeft = Offset(floor.x - fr, floor.y - fr * 0.45f), size = Size(fr * 2f, fr * 0.9f), blendMode = blend,
+        )
+    }
+}
+
+/** A small tile of random grain: light specks in the dark theme, dark ones in the light theme. */
+private fun grainTile(dark: Boolean): ImageBitmap {
+    val side = 96
+    val px = IntArray(side * side)
+    val rnd = java.util.Random(7)
+    for (i in px.indices) {
+        val v = rnd.nextInt(256)
+        val a = (rnd.nextFloat() * rnd.nextFloat() * 38).toInt()
+        px[i] = if (dark) android.graphics.Color.argb(a, 255, 255, 255) else android.graphics.Color.argb(a, v / 4, v / 4, v / 4)
+    }
+    return Bitmap.createBitmap(px, side, side, Bitmap.Config.ARGB_8888).asImageBitmap()
 }
 
 /** Three glow colours: the cover's main hue, a second and a third. */
@@ -654,50 +691,6 @@ private fun DrawScope.drawTints(tints: CoverTints, alpha: Float, t: Float, dark:
     val c2 = Offset(size.width * (0.74f + 0.28f * sin(t * tau / 7f + 2.3f)), size.height * (0.78f + 0.20f * sin(t * tau / 5f + 0.4f)))
     drawCircle(brush = Brush.radialGradient(listOf(tints.a.copy(alpha = strength), Color.Transparent), center = c1, radius = r), radius = r, center = c1)
     drawCircle(brush = Brush.radialGradient(listOf(tints.b.copy(alpha = strength), Color.Transparent), center = c2, radius = r), radius = r, center = c2)
-}
-
-/**
- * The Aurora look: three big soft blobs of the cover's colours (its two glow colours and a mix of them) on slow
- * looping paths, so the page seems to breathe. Bigger and brighter than [drawTints], and no picture behind.
- * Each blob moves on its own period, so the pattern takes minutes to repeat.
- */
-private fun DrawScope.drawAurora(tints: CoverTints, alpha: Float, t: Float, dark: Boolean, glow: Float, pulse: Float = 0f) {
-    if (alpha <= 0f) return
-    // Ribbons of light that sway across the page, like the northern lights: three long curved bands in
-    // the cover's colours, soft at both edges. Its own shape, so it can't be mistaken for Blur's
-    // drifting cover or Gradient's still bands (it used to be three round glows, much like Blur).
-    val tau = 2f * PI.toFloat()
-    val strength = (if (dark) 0.8f else 0.7f) * (0.45f + 0.55f * glow) * alpha * (1f + PULSE_GAIN * pulse)
-    val w = size.width
-    val h = size.height
-    val ribbons = listOf(
-        Triple(tints.a, 0.22f, 0f),
-        Triple(tints.b, 0.50f, 2.2f),
-        Triple(lerp(tints.a, tints.c, 0.5f), 0.78f, 4.1f),
-    )
-    val steps = 24
-    for ((i, r) in ribbons.withIndex()) {
-        val (color, yRel, phase) = r
-        val thick = h * (0.16f + 0.04f * sin(t * tau / (9f + i) + phase))
-        fun centre(x: Float) = h * yRel +
-            h * 0.07f * sin(x / w * tau * 0.9f + t * tau / (13f + 2 * i) + phase) +
-            h * 0.03f * sin(x / w * tau * 2.1f - t * tau / (7f + i) + phase * 1.7f)
-        val path = Path().apply {
-            moveTo(0f, centre(0f) - thick / 2f)
-            for (k in 1..steps) { val x = w * k / steps; lineTo(x, centre(x) - thick / 2f) }
-            for (k in steps downTo 0) { val x = w * k / steps; lineTo(x, centre(x) + thick / 2f) }
-            close()
-        }
-        val top = h * yRel - h * 0.12f - thick
-        val bottom = h * yRel + h * 0.12f + thick
-        drawPath(
-            path,
-            Brush.verticalGradient(
-                0f to Color.Transparent, 0.5f to color.copy(alpha = strength), 1f to Color.Transparent,
-                startY = top, endY = bottom,
-            ),
-        )
-    }
 }
 
 /** Shortest angular distance between two hues, 0..180 degrees. */

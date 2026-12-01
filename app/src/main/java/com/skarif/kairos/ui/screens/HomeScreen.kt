@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.components.ShelfRow
 import com.skarif.kairos.ui.motion.staggerIn
 import com.skarif.kairos.ui.theme.Shapes
 import com.skarif.kairos.ui.components.cardSurface
@@ -139,6 +140,20 @@ fun HomeScreen(
                 .padding(bottom = LocalBottomClearance.current + 100.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
+            val template = P.style.template
+            if (template != com.skarif.kairos.data.AppTemplate.KAIROS) {
+                TemplateHomeTop(
+                    template, vm, part, mixes.filter { it.key !in SHELVED_ELSEWHERE || it.key == "favourites" },
+                    byKey["lastplayed"]?.songs.orEmpty().take(15),
+                    onMenu, onSearch, onOpenCollection, onOpenNowPlaying, onSongMenu = { songMenu = it },
+                )
+                if (songs.isEmpty() && mixesReady) {
+                    EmptyState(
+                        Ic.Music, "No music yet", "Add a music folder and your songs, mixes and recent plays will show up here.",
+                        action = "Open library", onAction = onLibrary,
+                    )
+                }
+            } else {
             // The same header as Library, Search and Statistics.
             TabHeader(
                 "Home",
@@ -249,11 +264,12 @@ fun HomeScreen(
                 }
             }
 
+            }
             // Jump back in: what you played lately.
             val recent = byKey["lastplayed"]?.songs.orEmpty().take(15)
             if (recent.isNotEmpty()) {
                 Section("Jump back in", "See all", 3) { onOpenCollection("lastplayed") }
-                LazyRow(
+                ShelfRow(
                     modifier = Modifier,
                     contentPadding = PaddingValues(horizontal = 18.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -264,7 +280,7 @@ fun HomeScreen(
                             Modifier.staggerIn(i, offsetY = 0.dp, offsetX = 24.dp, motion = settings.seekMotion).width(150.dp).cardClick("Play ${s2.title}", onLongClick = { songMenu = s2 }) { vm.play(recent, i, "Recently played"); onOpenNowPlaying() },
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Box(Modifier.clip(Shapes.card).border(c.hairlineWidth, hairline, Shapes.card)) {
+                            Box(Modifier.clip(Shapes.card).border(c.hairlineWidth, c.hairline, Shapes.card)) {
                                 SongArt(vm, s2, 150.dp, corner = 30.dp)
                             }
                             Column(Modifier.padding(horizontal = 4.dp)) {
@@ -280,7 +296,7 @@ fun HomeScreen(
             val more = mixes.filter { it.songs.isNotEmpty() && it.key !in SHELVED_ELSEWHERE }
             if (more.isNotEmpty()) {
                 Section("Made for you", "All", 5) { onPlaylists() }
-                LazyRow(
+                ShelfRow(
                     modifier = Modifier,
                     contentPadding = PaddingValues(horizontal = 18.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -298,7 +314,7 @@ fun HomeScreen(
             val fresh = remember(byKey["recent"]) { byKey["recent"]?.songs.orEmpty().distinctBy { it.albumId }.take(12) }
             if (fresh.isNotEmpty()) {
                 Section("Fresh in your library", "Library", 7) { onLibrary() }
-                LazyRow(
+                ShelfRow(
                     modifier = Modifier,
                     contentPadding = PaddingValues(horizontal = 18.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),

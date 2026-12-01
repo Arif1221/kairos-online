@@ -1,5 +1,7 @@
 package com.skarif.kairos.ui.components
 
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.shadow
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.runtime.remember
@@ -51,7 +53,11 @@ import com.skarif.kairos.ui.theme.T
 @Composable
 fun Modifier.cardSurface(radius: Dp = Radius.card, color: Color = P.colors.cardSoft): Modifier {
     val shape = RoundedCornerShape(radius)
-    return this.clip(shape).background(color).border(P.colors.hairlineWidth, P.colors.hairline, shape)
+    val st = P.style
+    // Lavender: cards float on a soft lilac shadow. Glass templates: a brighter edge, like light on glass.
+    val lifted = if (st.softTiles) this.shadow(14.dp, shape, ambientColor = st.shadow.copy(alpha = 0.18f), spotColor = st.shadow.copy(alpha = 0.22f)) else this
+    val edge = if (st.glass) P.colors.line else P.colors.hairline
+    return lifted.clip(shape).background(color).border(P.colors.hairlineWidth, edge, shape)
 }
 
 /**
@@ -67,6 +73,41 @@ fun SectionTitle(
     count: Int? = null,
 ) {
     val c = P.colors
+    when (P.style.template) {
+        // Midnight: a small spaced-out label and a plain "See all".
+        com.skarif.kairos.data.AppTemplate.MIDNIGHT -> {
+            Row(modifier.fillMaxWidth().padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    (if (count != null) "$title · $count" else title).uppercase(), Modifier.weight(1f).semantics { heading() },
+                    style = T.kicker.copy(letterSpacing = 2.sp), color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                if (action != null) Text(action, Modifier.padding(vertical = 10.dp).cardClick(action, onClick = onAction).padding(horizontal = 6.dp, vertical = 4.dp), style = T.small, color = c.text)
+            }
+            return
+        }
+        // Meadow: a large light title and a glass chip.
+        com.skarif.kairos.data.AppTemplate.MEADOW -> {
+            Row(modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f).semantics { heading() }, style = T.h2.copy(fontSize = 24.sp), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (action != null) Text(
+                    action,
+                    Modifier.padding(vertical = 8.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.5f)).border(1.dp, c.line, CircleShape)
+                        .cardClick(action, onClick = onAction).padding(horizontal = 14.dp, vertical = 7.dp),
+                    style = T.small, color = c.text,
+                )
+            }
+            return
+        }
+        // Lavender: a calm medium title and "See all" in the soft accent.
+        com.skarif.kairos.data.AppTemplate.LAVENDER -> {
+            Row(modifier.fillMaxWidth().padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f).semantics { heading() }, style = T.h2.copy(fontSize = 20.sp), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (action != null) Text(action, Modifier.padding(vertical = 10.dp).cardClick(action, onClick = onAction).padding(horizontal = 6.dp, vertical = 4.dp), style = T.smallStrong, color = c.accent)
+            }
+            return
+        }
+        else -> Unit
+    }
     Row(
         modifier.fillMaxWidth().padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -97,7 +138,7 @@ fun SectionTitle(
 /** The heading of a card or a settings group: the same type as [SectionTitle], and a heading for screen readers. */
 @Composable
 fun SectionHeading(text: String, modifier: Modifier = Modifier) {
-    Text(text, modifier.semantics { heading() }, style = T.h2, color = P.colors.text)
+    Text(text, modifier.settingAnchor(text).semantics { heading() }, style = T.h2, color = P.colors.text)
 }
 
 /**

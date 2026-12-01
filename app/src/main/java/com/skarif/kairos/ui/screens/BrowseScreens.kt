@@ -1,5 +1,8 @@
 package com.skarif.kairos.ui.screens
 
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.draw.shadow
+import com.skarif.kairos.ui.components.ShelfRow
 import com.skarif.kairos.ui.components.bleed
 import com.skarif.kairos.ui.components.BackTabHeader
 import com.skarif.kairos.ui.components.cardSurface
@@ -84,6 +87,7 @@ import com.skarif.kairos.ui.components.GroupLabel
 import com.skarif.kairos.ui.countLabel
 import com.skarif.kairos.ui.components.Ic
 import com.skarif.kairos.ui.components.Pill
+import com.skarif.kairos.ui.components.PillGroup
 import com.skarif.kairos.ui.components.PlayShuffleRow
 import com.skarif.kairos.ui.components.ActionRow
 import com.skarif.kairos.ui.components.CoverAction
@@ -236,7 +240,7 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
                 if (hits.artists.isNotEmpty() && (t == LocalType.ALL || t == LocalType.ARTISTS)) {
                     item(span = { GridItemSpan(2) }, key = "h-artists") { SearchSection("Artists", hits.artists.size) }
                     item(span = { GridItemSpan(2) }, key = "artists") {
-                        LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        ShelfRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                             itemsIndexed(hits.artists, key = { _, it -> "sa" + it.name.lowercase() }, contentType = { _, _ -> "artist" }) { ai, a ->
                                 Column(
                                     Modifier.staggerIn(ai, offsetY = 0.dp, offsetX = 24.dp).width(92.dp).cardClick("Open ${a.name}", onLongClick = { menu("artist:${a.name}") }) { onOpenCollection("artist:${a.name}") },
@@ -253,7 +257,7 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
                 if (hits.albums.isNotEmpty() && (t == LocalType.ALL || t == LocalType.ALBUMS)) {
                     item(span = { GridItemSpan(2) }, key = "h-albums") { SearchSection("Albums", hits.albums.size) }
                     item(span = { GridItemSpan(2) }, key = "albums") {
-                        LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ShelfRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             itemsIndexed(hits.albums, key = { _, it -> "sal" + it.id }, contentType = { _, _ -> "album" }) { gi, g ->
                                 Box(Modifier.staggerIn(gi, offsetY = 0.dp, offsetX = 24.dp).size(width = 160.dp, height = 214.dp)) {
                                     CoverTile(vm, g.songs.first(), key = "album:${g.id}", kicker = g.artist, title = g.title) { onOpenCollection("album:${g.id}") }
@@ -265,7 +269,7 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
                 if (hits.genres.isNotEmpty() && (t == LocalType.ALL || t == LocalType.GENRES)) {
                     item(span = { GridItemSpan(2) }, key = "h-genres") { SearchSection("Genres", hits.genres.size) }
                     item(span = { GridItemSpan(2) }, key = "genres") {
-                        LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ShelfRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(hits.genres, key = { "sg" + it.name.lowercase() }, contentType = { "genre" }) { g ->
                                 Pill("${g.name} · ${g.songs.size}", { onOpenCollection("genre:${g.name}") })
                             }
@@ -314,7 +318,9 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
                 ) { chip ->
                     // The big headline gives way to the results as soon as you type.
                     AnimatedVisibility(visible = q.isEmpty()) {
-                        Text(mixedHeadline("Explore " to false, "your music" to true), Modifier, style = T.h1, color = c.text)
+                        if (P.style.template == com.skarif.kairos.data.AppTemplate.LAVENDER) Text(
+                            "Search for music\nthat interests you", style = T.h2.copy(fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Medium), color = c.text,
+                        ) else Text(mixedHeadline("Explore " to false, "your music" to true), Modifier, style = T.h1, color = c.text)
                     }
                     SearchField(
                         q, vm::setQuery,
@@ -324,11 +330,8 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
                     // One row of type pills for the side that is showing; it scrolls sideways, so none is cut off.
                     AnimatedVisibility(visible = q.isNotEmpty()) {
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (showOnline) OnlineKind.entries.forEach { k ->
-                                Pill(k.label, { vm.onlineUi.setKind(k) }, selected = onlineKind == k)
-                            } else LocalType.entries.forEach { lt ->
-                                Pill(lt.label, { localType = lt }, selected = localType == lt)
-                            }
+                            if (showOnline) PillGroup(OnlineKind.entries, onlineKind, { it.label }, { vm.onlineUi.setKind(it) })
+                            else PillGroup(LocalType.entries, localType, { it.label }, { localType = it })
                         }
                     }
                     if (q.isEmpty() && onlineName != null) {
@@ -343,11 +346,10 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
                         )
                     }
                     if (q.isEmpty()) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Pill("Albums", { tab = 0 }, selected = tab == 0, icon = Ic.Disc)
-                            Pill("Artists", { tab = 1 }, selected = tab == 1, icon = Ic.Person)
-                            Pill("Genres", { tab = 2 }, selected = tab == 2, icon = Ic.Wave)
-                        }
+                        PillGroup(
+                            listOf(0, 1, 2), tab, { listOf("Albums", "Artists", "Genres")[it] }, { tab = it },
+                            icon = { listOf(Ic.Disc, Ic.Person, Ic.Wave)[it] },
+                        )
                     }
                 }
             }
@@ -419,6 +421,63 @@ fun RemoteCoverTile(vm: MainViewModel, art: String?, key: String, kicker: String
 @Composable
 private fun CoverTileFrame(key: String, kicker: String, title: String, onLongClick: (() -> Unit)?, onClick: () -> Unit, art: @Composable BoxScope.() -> Unit) {
     val c = P.colors
+    when (P.style.template) {
+        // Meadow: a tall photo card, the name in light type on the picture over a glass chip.
+        com.skarif.kairos.data.AppTemplate.MEADOW -> {
+            val shape = Shapes.card
+            Box(
+                Modifier.fillMaxWidth().height(250.dp).sharedCard("col-$key", shape)
+                    .cardClick("Open $title", onLongClick = onLongClick, onClick = onClick).clip(shape).background(c.chip),
+            ) {
+                art()
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.55f to Color.Transparent, 1f to Color(0x8C000000))))
+                Column(Modifier.align(Alignment.BottomStart).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        kicker, style = T.small, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.18f)).border(1.dp, Color.White.copy(alpha = 0.55f), CircleShape).padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                    Text(title, style = T.title.copy(fontSize = 19.sp, lineHeight = 23.sp), color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            return
+        }
+        // Midnight: the cover as a round disc with a faint glass ring, the name small and thin under it.
+        com.skarif.kairos.data.AppTemplate.MIDNIGHT -> {
+            Column(
+                Modifier.fillMaxWidth().cardClick("Open $title", onLongClick = onLongClick, onClick = onClick).padding(vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    Modifier.fillMaxWidth(0.86f).aspectRatio(1f).clip(CircleShape).background(Color.White.copy(alpha = 0.06f))
+                        .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape).padding(10.dp).clip(CircleShape).background(c.card),
+                    content = art,
+                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(title, style = T.rowTitle, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                    Text(kicker, style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                }
+            }
+            return
+        }
+        // Lavender: a white tile on a soft shadow with the cover inset in it and the name below.
+        com.skarif.kairos.data.AppTemplate.LAVENDER -> {
+            val st = P.style
+            val shape = Shapes.card
+            Column(
+                Modifier.fillMaxWidth().shadow(12.dp, shape, ambientColor = st.shadow.copy(alpha = 0.16f), spotColor = st.shadow.copy(alpha = 0.2f))
+                    .clip(shape).background(Color.White).cardClick("Open $title", onLongClick = onLongClick, onClick = onClick).padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(20.dp)).background(c.chip), content = art)
+                Column(Modifier.padding(horizontal = 4.dp, vertical = 2.dp)) {
+                    Text(title, style = T.rowTitle, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(kicker, style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            return
+        }
+        else -> Unit
+    }
     val shape = Shapes.card
     Box(
         Modifier.fillMaxWidth().height(214.dp)
@@ -491,10 +550,7 @@ fun PlaylistsScreen(vm: MainViewModel, onBack: () -> Unit, onNew: () -> Unit, on
                             selected = missing == 0, icon = if (missing == 0) Ic.Check else Ic.DownArrow,
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Pill("Made by you · $ownCount", { smart = false }, selected = !smart)
-                        Pill("Smart · ${smartMixes.size}", { smart = true }, selected = smart)
-                    }
+                    PillGroup(listOf(false, true), smart, { if (it) "Smart · ${smartMixes.size}" else "Made by you · $ownCount" }, { smart = it }, gap = 6.dp)
                     if (smart) Text("Made from what you play. They change every day: open one and use Save as playlist to keep it.", style = T.small, color = c.muted)
                     if (tiles.isEmpty() && smart) EmptyState(Ic.Wave, "Nothing here yet", "Play a few songs and mixes made for you will show up.", inset = 0.dp)
                     else if (tiles.isEmpty()) EmptyState(Ic.PlaylistAdd, "No playlists yet", "Tap New to make one, or import an .m3u file.", inset = 0.dp, action = "New playlist", onAction = onNew)
@@ -933,7 +989,7 @@ fun CollectionScreen(
             // just the artist's tags, not a filter anyone asked for.
             if (!isArtist && genreChoices.size >= 2) {
                 item(key = "genres") {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ShelfRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         item { Pill("All", { genreFilter = null }, selected = genreFilter == null) }
                         items(genreChoices, key = { "gf$it" }, contentType = { "chip" }) { g -> Pill(g, { genreFilter = if (genreFilter == g) null else g }, selected = genreFilter == g) }
                     }
@@ -962,7 +1018,7 @@ fun CollectionScreen(
                     if (isGenre && pageArtists.isNotEmpty()) {
                         item(key = "ga-h") { PageSection("Artists") }
                         item(key = "ga") {
-                            LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ShelfRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(pageArtists, key = { "ga$it" }, contentType = { "chip" }) { name -> Pill(name, { onOpenCollection("artist:$name") }) }
                             }
                         }
@@ -995,7 +1051,7 @@ fun CollectionScreen(
                 if ((isArtist || isGenre) && (pageAlbums.size > 1 || (pageAlbums.size == 1 && isGenre))) {
                     item(key = "pa-h") { PageSection(if (isArtist) "Albums" else "Albums in ${col?.title}") }
                     item(key = "pa") {
-                        LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ShelfRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             itemsIndexed(pageAlbums, key = { _, it -> "pa" + it.id }, contentType = { _, _ -> "album" }) { gi, g ->
                                 Box(Modifier.staggerIn(gi, offsetY = 0.dp, offsetX = 24.dp).size(width = 160.dp, height = 214.dp)) {
                                     CoverTile(vm, g.songs.first(), key = "album:${g.id}", kicker = if (g.year > 0) "${g.year}" else countLabel(g.songs.size, "song"), title = g.title) {

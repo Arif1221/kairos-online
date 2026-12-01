@@ -424,7 +424,9 @@ fun QueuePane(vm: MainViewModel, onBack: () -> Unit, onSaveAsPlaylist: () -> Uni
                                                 color = c.muted, maxLines = 1,
                                             )
                                         }
-                                        SongArt(vm, song, 44.dp, corner = 12.dp)
+                                        // Midnight: bigger covers, as in its reference's list.
+                                        val midnight = P.style.template == com.skarif.kairos.data.AppTemplate.MIDNIGHT
+                                        SongArt(vm, song, if (midnight) 56.dp else 44.dp, corner = if (midnight) 14.dp else 12.dp)
                                         Column(Modifier.weight(1f)) {
                                             Text(
                                                 song?.title ?: e.title.ifBlank { "Unavailable track" }, style = T.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -499,7 +501,7 @@ fun QueuePane(vm: MainViewModel, onBack: () -> Unit, onSaveAsPlaylist: () -> Uni
 
 /** Three bars that dance while the song plays and rest while it is paused: marks the current queue row. */
 @Composable
-private fun NowPlayingBars(color: Color, playing: Boolean) {
+internal fun NowPlayingBars(color: Color, playing: Boolean) {
     if (playing) {
         val t = rememberInfiniteTransition(label = "queueBars")
         fun bar(ms: Int) = infiniteRepeatable<Float>(

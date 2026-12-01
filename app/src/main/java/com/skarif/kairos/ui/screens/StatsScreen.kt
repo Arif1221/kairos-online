@@ -1,5 +1,8 @@
 package com.skarif.kairos.ui.screens
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.animation.animateColorAsState
 import com.skarif.kairos.ui.theme.Shapes
 import androidx.compose.animation.core.tween
@@ -304,6 +307,43 @@ private fun RecapLine(label: String, value: String) {
 private fun StatTile(label: String, value: String, modifier: Modifier) {
     val c = P.colors
     val hairline = c.hairline
+    when (P.style.template) {
+        // Midnight: a big thin number in a glass ring, the label under it.
+        com.skarif.kairos.data.AppTemplate.MIDNIGHT -> {
+            Column(modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(
+                    Modifier.size(104.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.05f)).border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) { Text(value, style = T.big.copy(fontSize = 24.sp, lineHeight = 26.sp, fontFeatureSettings = "tnum"), color = c.text, maxLines = 1) }
+                Text(label, style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            return
+        }
+        // Lavender: a white tile with the label in a pale chip.
+        com.skarif.kairos.data.AppTemplate.LAVENDER -> {
+            Column(
+                modifier.cardSurface(Radius.item, Color.White).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(label, style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clip(CircleShape).background(c.chip).padding(horizontal = 10.dp, vertical = 4.dp))
+                Text(value, style = T.big.copy(fontSize = 26.sp, lineHeight = 28.sp, fontFeatureSettings = "tnum"), color = c.text, maxLines = 1)
+            }
+            return
+        }
+        // Meadow: a glass tile with a large light number.
+        com.skarif.kairos.data.AppTemplate.MEADOW -> {
+            Column(
+                modifier.clip(Shapes.card).background(Color.White.copy(alpha = 0.5f)).border(1.dp, c.line, Shapes.card).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(value, style = T.h1.copy(fontSize = 30.sp, lineHeight = 32.sp, fontFeatureSettings = "tnum"), color = c.text, maxLines = 1)
+                Text(label, style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            return
+        }
+        else -> Unit
+    }
     Column(
         modifier.cardSurface(Radius.item)
             .padding(14.dp),

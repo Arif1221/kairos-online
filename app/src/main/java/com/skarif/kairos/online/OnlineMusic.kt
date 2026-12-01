@@ -141,6 +141,12 @@ interface OnlineMusic {
     /** Resolve and cache a small startup range for the current song's video while audio continues. */
     suspend fun prefetchVideo(context: Context, song: SongEntity, quality: StreamQuality) {}
 
+    /** Recent streaming speed in bits per second, measured on the streams themselves; null before any. */
+    fun measuredBitrate(): Long? = null
+
+    /** Lets every song but those in [keep] choose its stream quality again next time it plays. */
+    fun releaseStreamPins(keep: Set<String>) {}
+
     /** Resolve the next song's video match and stream metadata without downloading media bytes. */
     suspend fun prefetchVideoMetadata(song: SongEntity, quality: StreamQuality) {}
 

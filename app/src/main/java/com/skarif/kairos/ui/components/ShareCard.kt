@@ -42,6 +42,8 @@ object ShareCard {
         headline: String,
         title: String,
         subtitle: String,
+        /** Lyrics: the lines sit in a frosted panel under a big quote mark, with a soft glow. */
+        lyrics: Boolean = false,
     ): Bitmap {
         val out = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
         val cv = Canvas(out)
@@ -67,6 +69,61 @@ object ShareCard {
         }
         cv.drawText(kicker.uppercase(), pad, 230f, small)
 
+        if (lyrics) drawLyrics(cv, font, accent, headline, pad) else drawHeadline(cv, font, headline, pad)
+
+        // Footer: cover thumbnail, title and subtitle, and the app's name.
+        drawFooter(cv, font, cover, accent, title, subtitle, pad)
+        return out
+    }
+
+    /**
+     * Lyrics: a frosted glass panel (a light veil with a hairline edge, lighter at the top) holding a
+     * big quote mark in the album colour and the lines in heavy type with a soft white glow, each line
+     * on its own row. The panel is as tall as the lines need and sits centred in the middle block.
+     */
+    private fun drawLyrics(cv: Canvas, font: Typeface, accent: Int, text: String, pad: Float) {
+        val top = 290f
+        val bottom = H - pad - 132f - 64f
+        val inner = 64f
+        val boxW = (W - 2 * pad - 2 * inner).toInt()
+        val quoteH = 118f
+        val maxTextH = (bottom - top - 2 * inner - quoteH).toInt()
+        val heavy = runCatching { Typeface.create(font, 800, false) }.getOrDefault(Typeface.create(font, Typeface.BOLD))
+        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = heavy; color = 0xFFFFFFFF.toInt(); letterSpacing = -0.01f
+            setShadowLayer(26f, 0f, 0f, 0x59FFFFFF)
+        }
+        var size = 92f
+        var layout: StaticLayout
+        do {
+            paint.textSize = size
+            layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, boxW)
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(0f, 1.12f).setMaxLines(10)
+                .setEllipsize(TextUtils.TruncateAt.END).build()
+            size -= 4f
+        } while (layout.height > maxTextH && size > 38f)
+        val panelH = inner * 2 + quoteH + layout.height
+        val panelTop = top + (bottom - top - panelH) / 2f
+        val panel = RectF(pad, panelTop, W - pad, panelTop + panelH)
+        val radius = 56f
+        // Frosted glass: a light veil, brighter at the top, and a hairline edge.
+        cv.drawRoundRect(panel, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(0f, panel.top, 0f, panel.bottom, 0x29FFFFFF, 0x0DFFFFFF, Shader.TileMode.CLAMP)
+        })
+        cv.drawRoundRect(panel, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = 2.5f
+            shader = LinearGradient(0f, panel.top, 0f, panel.bottom, 0x47FFFFFF, 0x14FFFFFF, Shader.TileMode.CLAMP)
+        })
+        // The quote mark, in the album colour.
+        val quote = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = heavy; color = accent; textSize = 220f }
+        cv.drawText("\u201C", panel.left + inner - 8f, panel.top + inner + 150f, quote)
+        cv.save()
+        cv.translate(panel.left + inner, panel.top + inner + quoteH)
+        layout.draw(cv)
+        cv.restore()
+    }
+
+    private fun drawHeadline(cv: Canvas, font: Typeface, headline: String, pad: Float) {
         // Headline: as big as fits in the middle block.
         val big = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create(font, Typeface.BOLD); color = 0xFFFFFFFF.toInt() }
         val boxW = (W - 2 * pad).toInt()
@@ -83,8 +140,9 @@ object ShareCard {
         cv.translate(pad, 300f + (boxH - layout.height) / 2f)
         layout.draw(cv)
         cv.restore()
+    }
 
-        // Footer: cover thumbnail, title and subtitle, and the app's name.
+    private fun drawFooter(cv: Canvas, font: Typeface, cover: Bitmap?, accent: Int, title: String, subtitle: String, pad: Float) {
         val thumb = 132f
         val ty = H - pad - thumb
         if (cover != null) {
@@ -103,7 +161,6 @@ object ShareCard {
         cv.drawText(ellipsize(subtitle, sub, maxTextW), tx, ty + 108f, sub)
         val brand = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create(font, Typeface.BOLD); color = accent; textSize = 38f }
         cv.drawText("Kairos", W - pad - brand.measureText("Kairos"), ty + 108f, brand)
-        return out
     }
 
     private fun ellipsize(text: String, paint: TextPaint, width: Float): String =

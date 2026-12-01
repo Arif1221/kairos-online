@@ -354,6 +354,9 @@ fun PlayerSheet(
     // Classic: the cover is a full-width hero. Card: an inset rounded square (see CoverLayout).
     val playerSettings by vm.settings.collectAsStateWithLifecycle()
     val card = playerSettings.look.layout == PlayerLayout.CARD
+    val orbit = playerSettings.look.layout == PlayerLayout.ORBIT
+    val sphere = playerSettings.look.layout == PlayerLayout.SPHERE
+    val photo = playerSettings.look.layout == PlayerLayout.PHOTO
     val screenCfg = LocalConfiguration.current
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
@@ -490,7 +493,7 @@ fun PlayerSheet(
         val fit = CoverLayout.fit(
             windowDp = h / density.density, widthDp = w / density.density,
             statusDp = statusTop / density.density, navDp = WindowInsets.navigationBars.getBottom(density) / density.density,
-            card = card, seekSettingDp = playerSettings.look.seekHeightDp.toFloat(),
+            card = card || sphere, seekSettingDp = playerSettings.look.seekHeightDp.toFloat(),
             barsStyle = playerSettings.seekStyle == SeekStyle.BARS,
             controlsDp = CoverLayout.controlsDp(playerSettings.look.controls),
             visualizer = playerSettings.look.visualizer != VisualizerStyle.OFF,
@@ -498,7 +501,12 @@ fun PlayerSheet(
         )
         val heroHeightPx = px(fit.heroDp)
         val cardSidePx = px(fit.cardSideDp)
-        val slotPx = if (card) cardSidePx + px(CoverLayout.CARD_GAP_DP) else w
+        val wDp = w / density.density
+        val hDp = h / density.density
+        val orbitCoverPx = px(CoverLayout.orbitCoverDp(wDp, hDp))
+        val orbitCentrePx = px(CoverLayout.orbitCentreDp(statusTop / density.density, wDp, hDp))
+        val spherePx = cardSidePx * CoverLayout.SPHERE_SHARE
+        val slotPx = if (sphere) spherePx + px(CoverLayout.CARD_GAP_DP * 2) else if (orbit) px(CoverLayout.orbitSlotDp(wDp)) else if (card) cardSidePx + px(CoverLayout.CARD_GAP_DP) else w
         ctrl.coverWidth = slotPx
         val miniH = px(76f)
         val inset = px(14f)
@@ -511,7 +519,15 @@ fun PlayerSheet(
         // Where the cover sits on each page of the full player; animated when the page changes.
         fun pageTarget(page: PlayerPage) = when (page) {
             PlayerPage.MAIN ->
-                if (card) {
+                if (photo) Rect(0f, 0f, w, h * CoverLayout.PHOTO_SHARE)
+                else if (sphere) {
+                    val r = spherePx / 2f
+                    val cy = statusTop + px(CoverLayout.CARD_BAR_DP) + cardSidePx / 2f
+                    Rect(w / 2f - r, cy - r, w / 2f + r, cy + r)
+                } else if (orbit) {
+                    val r = orbitCoverPx / 2f
+                    Rect(w / 2f - r, orbitCentrePx - r, w / 2f + r, orbitCentrePx + r)
+                } else if (card) {
                     val left = (w - cardSidePx) / 2f
                     val top = statusTop + px(CoverLayout.CARD_BAR_DP)
                     Rect(left, top, left + cardSidePx, top + cardSidePx)
@@ -520,7 +536,10 @@ fun PlayerSheet(
             PlayerPage.QUEUE -> Rect(px(30f), statusTop + px(82f), px(30f + 56f), statusTop + px(138f))
         }
         fun pageCorners(page: PlayerPage) = when (page) {
-            PlayerPage.MAIN -> if (card) Offset(px(CoverLayout.CARD_RADIUS_DP), px(CoverLayout.CARD_RADIUS_DP))
+            PlayerPage.MAIN -> if (photo) Offset(0f, 0f)
+                else if (sphere) Offset(spherePx / 2f, spherePx / 2f)
+                else if (orbit) Offset(orbitCoverPx / 2f, orbitCoverPx / 2f)
+                else if (card) Offset(px(CoverLayout.CARD_RADIUS_DP), px(CoverLayout.CARD_RADIUS_DP))
                 else Offset(0f, px(46f)) // (top, bottom)
             PlayerPage.LYRICS -> Offset(px(12f), px(12f))
             PlayerPage.QUEUE -> Offset(px(18f), px(18f))
@@ -529,7 +548,7 @@ fun PlayerSheet(
         val pageRadius = remember { Animatable(pageCorners(ctrl.page), Offset.VectorConverter) }
         // Keyed on everything the targets are measured from, Interface size (density) and the cover size included:
         // without them a size or layout change left the cover where the old layout had it.
-        LaunchedEffect(ctrl.page, w, h, card, ctrl.density, heroHeightPx, cardSidePx, statusTop) {
+        LaunchedEffect(ctrl.page, w, h, card, orbit, sphere, photo, ctrl.density, heroHeightPx, cardSidePx, statusTop) {
             launch { pageRect.animateTo(pageTarget(ctrl.page), Motion.sheet()) }
             launch { pageRadius.animateTo(pageCorners(ctrl.page), Motion.sheet()) }
         }
@@ -717,7 +736,7 @@ fun PlayerSheet(
                             shape = RoundedCornerShape(topStart = t, topEnd = t, bottomStart = bottom, bottomEnd = bottom)
                         }
                         // The card floats a little above the page.
-                        if (card && ctrl.page == PlayerPage.MAIN) shadowElevation = maxOf(shadowElevation, 16.dp.toPx() * p.coerceIn(0f, 1f))
+                        if ((card || orbit || sphere) && ctrl.page == PlayerPage.MAIN) shadowElevation = maxOf(shadowElevation, 16.dp.toPx() * p.coerceIn(0f, 1f))
                         // Neighbours belong to the open player only: gone as soon as it's dragged down.
                         if (offset != 0) alpha = (0.55f + 0.45f * (1f - abs(translationX) / size.width)).coerceIn(0f, 1f) *
                             ((p - 0.97f) / 0.03f).coerceIn(0f, 1f)
@@ -730,7 +749,13 @@ fun PlayerSheet(
             ) {
                 if (img != null) Image(img, desc, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 // Video mode: the video over the cover, on the hero only (not the small thumbnails of the other pages).
-                if (offset == 0 && ctrl.page == PlayerPage.MAIN && wantsVideo) VideoLayer(vm, ctrl.videoFill, showSubtitles = ctrl.isOpen) { ctrl.videoFill = !ctrl.videoFill }
+                // Video -> Audio: the picture fades out over the cover (its last frame stays on the
+                // texture meanwhile) instead of being cut away.
+                if (offset == 0) androidx.compose.animation.AnimatedVisibility(
+                    visible = ctrl.page == PlayerPage.MAIN && wantsVideo,
+                    enter = androidx.compose.animation.EnterTransition.None,
+                    exit = fadeOut(tween(320)),
+                ) { VideoLayer(vm, ctrl.videoFill, showSubtitles = ctrl.isOpen) { ctrl.videoFill = !ctrl.videoFill } }
             }
         }
         // Neighbours only once the cover has settled in the hero; during the move between pages

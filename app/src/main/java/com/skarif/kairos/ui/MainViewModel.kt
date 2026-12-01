@@ -1083,7 +1083,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val metered = getApplication<Application>()
             .getSystemService(ConnectivityManager::class.java)
             ?.isActiveNetworkMetered == true
-        return if (s.dataSaverOnMobile && metered) StreamQuality.LOW else s.streamQuality
+        return com.skarif.kairos.data.StreamTier.pick(s, metered, activeOnline?.measuredBitrate())
     }
 
     /**

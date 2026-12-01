@@ -29,7 +29,13 @@ enum class VisualizerStyle(val label: String) { OFF("Off"), BARS("Bars"), MIRROR
  * How the full player's main page is laid out. [CLASSIC]: the cover is a full-width hero with the song's
  * album over it. [CARD]: the cover is an inset rounded square, and the album sits under the title.
  */
-enum class PlayerLayout(val label: String) { CLASSIC("Classic"), CARD("Card") }
+enum class PlayerLayout(val label: String) { CLASSIC("Classic"), CARD("Card"),
+    /** A round cover inside a frosted glass ring that shows the progress, the neighbours peeking in (Midnight). */
+    ORBIT("Orbit"),
+    /** A glossy round cover like a sphere, with the title, 20-second skips and a thick progress bar under it (Lavender). */
+    SPHERE("Sphere"),
+    /** The cover fills the screen and melts into its colour, with the title, glass volume and glass buttons over it (Meadow). */
+    PHOTO("Photo") }
 
 /** Name of the saved background picture inside the app's private files folder. */
 const val BACKGROUND_IMAGE_FILE = "background.jpg"
@@ -61,7 +67,7 @@ enum class BackgroundMode(val label: String) {
     BLUR("Blur"), GRADIENT("Gradient"), ARTWORK("Artwork"), IMAGE("Image"),
     /** No cover at all: the plain theme colour. The calmest and the lightest on battery. */
     SOLID("Solid"),
-    /** Big soft blobs of the cover's colours drifting while music plays, with no picture behind them. */
+    /** Two glowing orbs of the cover's colours circling each other, their light reflected from below. */
     AURORA("Aurora"),
 }
 
@@ -142,6 +148,8 @@ data class Look(
     val haptics: Boolean = true,
     /** Columns in the library's album and genre grids. Songs and artists stay one per row. */
     val libraryColumns: Int = DEFAULT_LIBRARY_COLUMNS,
+    /** The whole-app template last applied (see [AppTemplate]); its colours and component styles follow it. */
+    val template: AppTemplate = AppTemplate.KAIROS,
 ) {
     /** The dock's buttons in order, without the ones turned off. */
     val dockTabs: List<AppTab> get() = AppTab.entries.filter { it !in hiddenTabs }
@@ -183,6 +191,7 @@ data class Look(
         .put("lyricsAutoScroll", lyricsAutoScroll)
         .put("haptics", haptics)
         .put("libraryColumns", libraryColumns)
+        .put("template", template.name)
         .toString()
 
     companion object {
@@ -250,6 +259,7 @@ data class Look(
                 lyricsAutoScroll = o.optBoolean("lyricsAutoScroll", d.lyricsAutoScroll),
                 haptics = o.optBoolean("haptics", d.haptics),
                 libraryColumns = o.optInt("libraryColumns", d.libraryColumns).coerceIn(MIN_LIBRARY_COLUMNS, MAX_LIBRARY_COLUMNS),
+                template = AppTemplate.entries.firstOrNull { it.name == o.optString("template") } ?: d.template,
             ).let { l -> if (l.startTab in l.hiddenTabs) l.copy(startTab = AppTab.HOME) else l }
         }
     }

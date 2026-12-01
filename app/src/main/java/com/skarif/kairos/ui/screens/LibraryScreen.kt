@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.screens
 
+import androidx.compose.material3.HorizontalDivider
 import com.skarif.kairos.ui.components.cardSurface
 import com.skarif.kairos.ui.theme.Shapes
 import androidx.compose.animation.animateColorAsState
@@ -617,6 +618,24 @@ private fun LibrarySections(
     )
     if (tiles.isEmpty()) return
     val c = P.colors
+    // Midnight: a plain list on black (thin icon, name, count on the right, hairlines between).
+    if (P.style.template == com.skarif.kairos.data.AppTemplate.MIDNIGHT) {
+        Column(Modifier.padding(top = 10.dp)) {
+            tiles.forEachIndexed { i, t ->
+                if (i > 0) HorizontalDivider(Modifier.padding(start = 72.dp), thickness = 0.5.dp, color = c.line)
+                Row(
+                    Modifier.fillMaxWidth().cardClick("Open ${t.label}", onClick = t.go).padding(horizontal = 18.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    IconBadge(t.icon)
+                    Text(t.label, Modifier.weight(1f), style = T.rowTitle, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(t.count, style = T.num, color = c.muted, maxLines = 1)
+                }
+            }
+        }
+        return
+    }
+    val templated = P.style.template != com.skarif.kairos.data.AppTemplate.KAIROS
     Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         tiles.chunked(2).forEachIndexed { rowIndex, row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -628,7 +647,8 @@ private fun LibrarySections(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Box(Modifier.size(44.dp).clip(Shapes.small).background(c.accent.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                        if (templated) IconBadge(t.icon)
+                        else Box(Modifier.size(44.dp).clip(Shapes.small).background(c.accent.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
                             Icon(t.icon, null, tint = c.accent, modifier = Modifier.size(22.dp))
                         }
                         Column(Modifier.weight(1f)) {

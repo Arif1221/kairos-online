@@ -370,7 +370,7 @@ private fun LyricsList(
         scope.launch {
             val cover = vm.cover(song)
             val bmp = withContext(Dispatchers.Default) {
-                ShareCard.render(ctx, cover, accent.toArgb(), "Lyrics", text, song.title, song.artist)
+                ShareCard.render(ctx, cover, accent.toArgb(), "Lyrics", text, song.title, song.artist, lyrics = true)
             }
             ShareCard.share(ctx, bmp, "${song.title} lyrics")
         }
@@ -572,7 +572,14 @@ private fun LyricsList(
                     style = T.h1.copy(
                         fontSize = (if (big) 46.sp else 34.sp) * (if (bg) 0.72f else 1f) * lyricsLook.lyricsScale,
                         lineHeight = (if (big) 52.sp else 40.sp) * (if (bg) 0.72f else 1f) * lyricsLook.lyricsScale,
-                        fontWeight = if (bg) FontWeight.Bold else FontWeight.ExtraBold, letterSpacing = (-0.6).sp,
+                        // Each template's voice: Kairos heavy, Meadow semi-bold, Midnight light and airy, Lavender bold.
+                        fontWeight = when (P.style.template) {
+                            com.skarif.kairos.data.AppTemplate.MEADOW -> if (bg) FontWeight.Medium else FontWeight.SemiBold
+                            com.skarif.kairos.data.AppTemplate.MIDNIGHT -> if (bg) FontWeight.Light else FontWeight.Normal
+                            com.skarif.kairos.data.AppTemplate.LAVENDER -> if (bg) FontWeight.SemiBold else FontWeight.Bold
+                            com.skarif.kairos.data.AppTemplate.KAIROS -> if (bg) FontWeight.Bold else FontWeight.ExtraBold
+                        },
+                        letterSpacing = if (P.style.template == com.skarif.kairos.data.AppTemplate.MIDNIGHT) (-0.2).sp else (-0.6).sp,
                         textAlign = align,
                         shadow = if (isCur && P.colors.dark) Shadow(Color.White.copy(alpha = 0.55f), blurRadius = 10f) else null,
                     ),

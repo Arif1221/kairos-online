@@ -1,5 +1,7 @@
 package com.skarif.kairos.ui.components
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -54,6 +56,10 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.material3.Icon
@@ -209,13 +215,17 @@ fun CircleButton(
     val bg by animateColorAsState(container, tween(250), label = "circleBg")
     val fg by animateColorAsState(content, tween(250), label = "circleFg")
     val needsBorder = container == c.card || container == c.chip
+    val st = P.style
+    // Lavender: rounded squares on a soft shadow; the others: circles. Glass: a bright edge.
+    val shape = if (st.softTiles) RoundedCornerShape(size * 0.3f) else CircleShape
     Box(
         modifier
             .size(size)
             .pressScale(interaction)
-            .clip(CircleShape)
+            .then(if (st.softTiles && needsBorder) Modifier.shadow(10.dp, shape, ambientColor = st.shadow.copy(alpha = 0.16f), spotColor = st.shadow.copy(alpha = 0.20f)) else Modifier)
+            .clip(shape)
             .background(bg)
-            .then(if (needsBorder) Modifier.border(c.hairlineWidth, c.hairlineSoft, CircleShape) else Modifier)
+            .then(if (needsBorder) Modifier.border(c.hairlineWidth, if (st.glass) c.line else c.hairlineSoft, shape) else Modifier)
             .clickable(interactionSource = interaction, indication = ripple(), role = Role.Button) { view.tick(); onClick() },
         contentAlignment = Alignment.Center,
     ) {
@@ -257,12 +267,21 @@ fun Pill(
     icon: ImageVector? = null,
 ) {
     val c = P.colors
+    val template = P.style.template
     val bg = when {
+        accent && template == com.skarif.kairos.data.AppTemplate.MEADOW -> Color.White
+        accent && template == com.skarif.kairos.data.AppTemplate.LAVENDER -> c.ink
+        accent && template == com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.White
         accent -> c.accent
         selected -> c.ink
+        template == com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.Transparent
+        template == com.skarif.kairos.data.AppTemplate.MEADOW -> Color.White.copy(alpha = 0.45f)
         else -> LocalPillContainer.current ?: if (c.dark) c.chip else c.card
     }
     val fg = when {
+        accent && template == com.skarif.kairos.data.AppTemplate.MEADOW -> Color(0xFF161915)
+        accent && template == com.skarif.kairos.data.AppTemplate.LAVENDER -> c.inkFg
+        accent && template == com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.Black
         accent -> c.onAccent
         selected -> c.inkFg
         else -> c.text
@@ -271,13 +290,30 @@ fun Pill(
     val view = LocalView.current
     val bgA by animateColorAsState(bg, tween(250), label = "pillBg")
     val fgA by animateColorAsState(fg, tween(250), label = "pillFg")
+    // Turning on (a filter, a toggle): a small springy pop, so the change is felt, not just seen.
+    val pop = remember { Animatable(1f) }
+    var wasSelected by remember { mutableStateOf(selected) }
+    LaunchedEffect(selected) {
+        if (selected && !wasSelected) {
+            pop.animateTo(1.06f, tween(90, easing = FastOutSlowInEasing))
+            pop.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = 500f))
+        }
+        wasSelected = selected
+    }
     Row(
         modifier
             .height(when { big -> 60.dp; small -> 34.dp; else -> 44.dp })
+            .graphicsLayer { scaleX = pop.value; scaleY = pop.value }
             .pressScale(interaction, 0.96f)
             .clip(RoundedCornerShape(50))
             .background(bgA)
-            .then(if (!accent && !selected) Modifier.border(c.hairlineWidth, c.hairlineSoft, RoundedCornerShape(50)) else Modifier)
+            .then(
+                if (!accent && !selected) Modifier.border(
+                    if (template == com.skarif.kairos.data.AppTemplate.KAIROS) c.hairlineWidth else 1.dp,
+                    when (template) { com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.White.copy(alpha = 0.3f); com.skarif.kairos.data.AppTemplate.MEADOW -> c.line; else -> c.hairlineSoft },
+                    RoundedCornerShape(50),
+                ) else Modifier,
+            )
             .clickable(interactionSource = interaction, indication = ripple(), role = Role.Button) { view.tick(); onClick() }
             .padding(horizontal = if (small) 14.dp else 18.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -316,6 +352,43 @@ fun ActionRow(modifier: Modifier = Modifier, content: @Composable RowScope.() ->
 /** The hero pair on every cover page: Play (accent) and Shuffle, same size, same place. */
 @Composable
 fun PlayShuffleRow(onPlay: () -> Unit, onShuffle: () -> Unit, modifier: Modifier = Modifier, shuffleLabel: String = "Shuffle") {
+    val c = P.colors
+    when (P.style.template) {
+        // Meadow: a white "Play now" pill and a glass round shuffle.
+        com.skarif.kairos.data.AppTemplate.MEADOW -> {
+            Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Pill("Play now", onPlay, icon = Ic.Play, big = true, selected = true, modifier = Modifier.weight(1f))
+                CircleButton(Ic.Shuffle, shuffleLabel, onShuffle, size = 60.dp)
+            }
+            return
+        }
+        // Midnight: thin outlined pills on black.
+        com.skarif.kairos.data.AppTemplate.MIDNIGHT -> {
+            Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                listOf(Triple("Play", Ic.Play, onPlay), Triple(shuffleLabel, Ic.Shuffle, onShuffle)).forEach { (label, icon, go) ->
+                    Row(
+                        Modifier.weight(1f).height(52.dp).clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape)
+                            .clickable(role = Role.Button, onClick = go),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(icon, null, tint = c.text, modifier = Modifier.size(18.dp))
+                        Text(label, style = T.label, color = c.text)
+                    }
+                }
+            }
+            return
+        }
+        // Lavender: the dark round play button with a white shuffle tile beside it.
+        com.skarif.kairos.data.AppTemplate.LAVENDER -> {
+            Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                CircleButton(Ic.Play, "Play", onPlay, size = 64.dp, container = c.ink, content = c.inkFg, iconSize = 24.dp)
+                CircleButton(Ic.Shuffle, shuffleLabel, onShuffle, size = 56.dp)
+                Spacer(Modifier.weight(1f))
+            }
+            return
+        }
+        else -> Unit
+    }
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         Pill("Play", onPlay, accent = true, big = true, icon = Ic.Play, modifier = Modifier.weight(1f))
         Pill(shuffleLabel, onShuffle, big = true, icon = Ic.Shuffle, modifier = Modifier.weight(1f))
@@ -373,6 +446,16 @@ fun CoverAction(
 /** Rounded content card from the design. */
 @Composable
 fun Card(modifier: Modifier = Modifier, color: Color = P.colors.card, content: @Composable ColumnScope.() -> Unit) {
+    // Midnight has no boxes: each group is a flat section on black, set off by a thin line above it.
+    if (P.style.template == com.skarif.kairos.data.AppTemplate.MIDNIGHT) {
+        val line = P.colors.line
+        Column(
+            modifier.fillMaxWidth().drawBehind { drawLine(line, Offset(0f, 0f), Offset(size.width, 0f), 0.5.dp.toPx()) }.padding(horizontal = 4.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            content = content,
+        )
+        return
+    }
     Column(
         modifier
             .fillMaxWidth()
@@ -521,6 +604,7 @@ fun ToggleRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit, subt
     val c = P.colors
     Row(
         Modifier
+            .settingAnchor(title)
             .fillMaxWidth()
             .heightIn(min = 52.dp)
             .toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
@@ -545,12 +629,30 @@ fun ToggleRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit, subt
 @Composable
 fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val c = P.colors
+    val n = options.size.coerceAtLeast(1)
+    // One highlight that slides to the chosen option on a spring, stretching a little toward where
+    // it's going (the same motion as the player's Audio | Video switch), instead of a colour swap.
+    val at = remember { Animatable(selected.toFloat()) }
+    LaunchedEffect(selected) { at.animateTo(selected.toFloat(), spring(dampingRatio = 0.72f, stiffness = 480f)) }
+    val accent = c.accent
     Row(
         modifier
             .fillMaxWidth()
             .clip(Shapes.item)
             .background(if (c.dark) c.chip else c.line.copy(alpha = 0.5f))
-            .padding(4.dp),
+            .padding(4.dp)
+            .drawBehind {
+                val gap = 4.dp.toPx()
+                val w = (size.width - gap * (n - 1)) / n
+                val inset = 3.dp.toPx()
+                val pos = at.value
+                val stretch = (abs(pos - selected) * w * 0.35f).coerceAtMost(w * 0.3f)
+                val x = pos * (w + gap) - if (pos > selected) stretch else 0f
+                drawRoundRect(
+                    accent, topLeft = Offset(x, inset), size = Size(w + stretch, size.height - inset * 2),
+                    cornerRadius = CornerRadius((size.height - inset * 2) / 2f),
+                )
+            },
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         options.forEachIndexed { i, label ->
@@ -564,12 +666,115 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
                     .height(42.dp)
                     .pressScale(press, 0.95f)
                     .clip(Shapes.pill)
-                    // The chosen option wears the album's colour, like the rest of the controls.
-                    .background(animateColorAsState(if (on) c.accent else Color.Transparent, tween(250), label = "seg").value)
                     .selectable(selected = on, interactionSource = press, indication = ripple(), role = Role.RadioButton) { onSelect(i) },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, style = T.label.copy(fontSize = 14.sp), color = animateColorAsState(if (on) c.onAccent else c.text, tween(250), label = "segT").value, maxLines = 1)
+                Text(label, style = T.label.copy(fontSize = 14.sp), color = animateColorAsState(if (on) c.onAccent else c.text, tween(220), label = "segT").value, maxLines = 1)
+            }
+        }
+    }
+}
+
+/**
+ * One-of-several pills in a row (search types, tabs, quality). The chosen one is marked by a single
+ * highlight that slides to it on a spring and stretches a little toward where it's going, as in the
+ * player's Audio | Video switch, instead of one pill turning dark while another turns light.
+ * Works inside a sideways-scrolling row. [fill] gives every pill an equal share of the width.
+ */
+@Composable
+fun <T> PillGroup(
+    options: List<T>,
+    selected: T,
+    label: (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    icon: (T) -> ImageVector? = { null },
+    fill: Boolean = false,
+    small: Boolean = false,
+    gap: Dp = 8.dp,
+) {
+    val c = P.colors
+    val view = LocalView.current
+    val boxes = remember { mutableStateMapOf<Int, androidx.compose.ui.geometry.Rect>() }
+    val index = options.indexOf(selected)
+    val target = boxes[index]
+    val left = remember { Animatable(0f) }
+    val wide = remember { Animatable(0f) }
+    val spec = spring<Float>(dampingRatio = 0.72f, stiffness = 480f)
+    LaunchedEffect(target) {
+        if (target == null || target.width <= 0f) return@LaunchedEffect
+        if (wide.value <= 0f) { left.snapTo(target.left); wide.snapTo(target.width); return@LaunchedEffect }
+        launch { wide.animateTo(target.width, spec) }
+        left.animateTo(target.left, spec)
+    }
+    // Lavender: plain text tabs with a small dot under the chosen one (the dot slides), as in its reference.
+    if (P.style.softTiles) {
+        val dotX = remember { Animatable(0f) }
+        LaunchedEffect(target) {
+            if (target == null) return@LaunchedEffect
+            val cx = target.center.x
+            if (dotX.value == 0f) dotX.snapTo(cx) else dotX.animateTo(cx, spec)
+        }
+        val dotColor = c.accent
+        Row(
+            modifier.drawBehind {
+                if (target != null) drawCircle(dotColor, 2.5.dp.toPx(), Offset(dotX.value, target.bottom - 4.dp.toPx()))
+            },
+            horizontalArrangement = Arrangement.spacedBy(gap + 10.dp),
+        ) {
+            options.forEachIndexed { i, o ->
+                val on = i == index
+                val fg by animateColorAsState(if (on) c.text else c.muted, tween(220), label = "tabFg")
+                Text(
+                    label(o), color = fg, style = T.body.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium), maxLines = 1,
+                    modifier = (if (fill) Modifier.weight(1f) else Modifier)
+                        .onPlaced { boxes[i] = androidx.compose.ui.geometry.Rect(it.positionInParent(), it.size.toSize()) }
+                        .clip(RoundedCornerShape(8.dp))
+                        .selectable(selected = on, role = Role.Tab) { view.tick(); onSelect(o) }
+                        .padding(top = 6.dp, bottom = 16.dp),
+                )
+            }
+        }
+        return
+    }
+    val rest = LocalPillContainer.current ?: if (c.dark) c.chip else c.card
+    val ink = c.ink
+    val hair = c.hairlineSoft
+    val hairW = c.hairlineWidth
+    Row(
+        modifier.drawBehind {
+            for ((k, b) in boxes) {
+                if (k >= options.size) continue
+                drawRoundRect(rest, topLeft = b.topLeft, size = b.size, cornerRadius = CornerRadius(b.height / 2f))
+                drawRoundRect(hair, topLeft = b.topLeft, size = b.size, cornerRadius = CornerRadius(b.height / 2f), style = androidx.compose.ui.graphics.drawscope.Stroke(hairW.toPx()))
+            }
+            val t = target ?: return@drawBehind
+            if (wide.value <= 0f) return@drawBehind
+            val travel = abs(left.value - t.left)
+            val stretch = (travel * 0.35f).coerceAtMost(t.height * 0.8f)
+            val x = if (t.left > left.value) left.value else left.value - stretch
+            drawRoundRect(ink, topLeft = Offset(x, t.top), size = Size(wide.value + stretch, t.height), cornerRadius = CornerRadius(t.height / 2f))
+        },
+        horizontalArrangement = Arrangement.spacedBy(gap),
+    ) {
+        options.forEachIndexed { i, o ->
+            val on = i == index
+            val press = remember { MutableInteractionSource() }
+            val fg by animateColorAsState(if (on) c.inkFg else c.text, tween(220), label = "groupFg")
+            val ic = icon(o)
+            Row(
+                (if (fill) Modifier.weight(1f) else Modifier)
+                    .onPlaced { boxes[i] = androidx.compose.ui.geometry.Rect(it.positionInParent(), it.size.toSize()) }
+                    .height(if (small) 34.dp else 44.dp)
+                    .pressScale(press, 0.95f)
+                    .clip(RoundedCornerShape(50))
+                    .selectable(selected = on, interactionSource = press, indication = ripple(), role = Role.Tab) { view.tick(); onSelect(o) }
+                    .padding(horizontal = if (small) 14.dp else 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (small) 6.dp else 8.dp, Alignment.CenterHorizontally),
+            ) {
+                if (ic != null) Icon(ic, null, tint = fg, modifier = Modifier.size(if (small) 16.dp else 18.dp))
+                Text(label(o), color = fg, style = T.label, maxLines = 1)
             }
         }
     }
@@ -912,6 +1117,10 @@ fun KairosDialog(
     text: (@Composable () -> Unit)? = null,
     containerColor: Color = P.colors.sheet,
 ) {
+    val look = P.style.surfaces
+    val st = P.style
+    // A template's own pop-up surface replaces the plain sheet colour (callers pass that by default).
+    val surface = if (look != null && containerColor == P.colors.sheet) look.sheet else containerColor
     val appear = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     var leaving by remember { mutableStateOf(false) }
@@ -939,7 +1148,7 @@ fun KairosDialog(
             Box(
                 Modifier.fillMaxSize()
                     .graphicsLayer { alpha = appear.value.coerceIn(0f, 1f) }
-                    .background(Color.Black.copy(alpha = 0.5f))
+                    .background(look?.scrim ?: Color.Black.copy(alpha = 0.5f))
                     .clickable(interactionSource = null, indication = null, onClickLabel = "Close") { leave() },
             )
             Column(
@@ -956,9 +1165,11 @@ fun KairosDialog(
                         shape = Shapes.card
                     }
                     .heightIn(max = (LocalConfiguration.current.screenHeightDp - 72).coerceIn(260, 620).dp)
-                    .clip(Shapes.card).background(containerColor)
+                    .then(if (look?.softShadow == true) Modifier.shadow(24.dp, Shapes.card, ambientColor = st.shadow.copy(alpha = 0.25f), spotColor = st.shadow.copy(alpha = 0.3f)) else Modifier)
+                    .clip(Shapes.card).background(surface)
                     // The same hairline the cards and buttons have, so a popup reads as part of the app (more so in dark mode).
-                    .border(P.colors.hairlineWidth, P.colors.hairlineSoft, Shapes.card)
+                    // Glass templates: a bright rim instead.
+                    .border(if (look != null && look.rim.alpha > 0f) 1.dp else P.colors.hairlineWidth, if (look != null && look.rim.alpha > 0f) look.rim else P.colors.hairlineSoft, Shapes.card)
                     // Swallow taps on the card so they don't reach the dim behind it.
                     .pointerInput(Unit) { detectTapGestures { } }
                     .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 16.dp),
@@ -1044,10 +1255,14 @@ fun TabHeader(
     content: @Composable ColumnScope.(chip: Color) -> Unit = {},
 ) {
     val c = P.colors
-    val chip = c.chip
+    val template = P.style.template
+    // Midnight's top bars are plain icons on black; the others keep their (glass or tile) buttons.
+    val chip = if (template == com.skarif.kairos.data.AppTemplate.MIDNIGHT) Color.Transparent else c.chip
     Column(
-        modifier.headerPanel(pull),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        // Kairos: the frosted header slab. Templates: no slab, the page runs to the top like their references.
+        if (template == com.skarif.kairos.data.AppTemplate.KAIROS) modifier.headerPanel(pull)
+        else modifier.fillMaxWidth().statusBarsPadding().padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(if (template == com.skarif.kairos.data.AppTemplate.KAIROS) 14.dp else 18.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             left(chip)

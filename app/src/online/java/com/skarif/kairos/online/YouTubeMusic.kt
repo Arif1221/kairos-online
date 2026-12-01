@@ -454,18 +454,46 @@ internal object YouTubeMusic : OnlineMusic {
      * Null when it couldn't be asked. Remembered per id.
      */
     /**
-     * True when the upload is a still picture over the audio, as many official "videos" are
-     * (Cigarettes After Sex's, for one). YouTube encodes a picture that never changes at a tiny
-     * bitrate: a real 720p video needs about 1-2 bits per pixel each second, a still one a tenth
-     * of that. Measured on the upload's own picture streams (the extraction is kept and reused if
-     * the video is then played). Unknown (no bitrates, or the lookup failed) counts as moving.
+     * True when the upload isn't really a video: a still picture over the audio (many artists'
+     * official uploads, like Cigarettes After Sex's or The 1975's "About You"), or a lyric video or
+     * visualiser, even an animated one. Lyric videos and visualisers are told by their title.
+     * Pictures are told by YouTube's storyboard, the strip of small frames it keeps for the seek-bar
+     * preview: in a real video about a tenth or more of the pixels change from one frame to the next;
+     * in a still upload almost none do (measured: still uploads 0.00-0.03, real videos 0.10-0.18).
+     * The storyboard is a few small images, and the extraction it comes from is reused for playback.
+     * Unknown (no storyboard, or the lookup failed) counts as a real video.
      */
-    private fun isStillPicture(videoId: String): Boolean = runCatching {
-        val streams = infoFor(videoId).videoOnlyStreams.filter { it.width >= 320 && it.height >= 320 && it.bitrate > 0 }
-        if (streams.isEmpty()) return@runCatching false
-        val perPixel = streams.map { it.bitrate.toDouble() / (it.width.toDouble() * it.height) }.sorted()
-        perPixel[perPixel.size / 2] < STILL_BITS_PER_PIXEL
-    }.getOrDefault(false)
+    private fun isStillPicture(videoId: String, title: String? = null): Boolean {
+        if (title != null && NOT_A_VIDEO.containsMatchIn(title)) return true
+        val info = runCatching { infoFor(videoId) }.getOrNull() ?: return false
+        if (NOT_A_VIDEO.containsMatchIn(info.name)) return true
+        return runCatching {
+            val f = info.previewFrames.filter { it.frameWidth > 0 && it.frameHeight > 0 && it.totalCount > 4 }
+                .minByOrNull { it.frameWidth } ?: return@runCatching false
+            val w = f.frameWidth
+            val h = f.frameHeight
+            val frames = ArrayList<IntArray>()
+            for (url in f.urls.take(4)) {
+                val sheet = java.net.URL(url).openStream().use { android.graphics.BitmapFactory.decodeStream(it) } ?: continue
+                try {
+                    val px = IntArray(w * h)
+                    for (y in 0 until f.framesPerPageY) for (x in 0 until f.framesPerPageX) {
+                        if (frames.size >= f.totalCount || (x + 1) * w > sheet.width || (y + 1) * h > sheet.height) continue
+                        sheet.getPixels(px, 0, w, x * w, y * h, w, h)
+                        frames.add(IntArray(px.size) { k -> val c = px[k]; ((c shr 16 and 255) * 3 + (c shr 8 and 255) * 6 + (c and 255)) / 10 })
+                    }
+                } finally { sheet.recycle() }
+            }
+            // The first and last few frames are often a title card or a fade; leave them out.
+            val core = frames.subList(frames.size / 20, frames.size - frames.size / 20)
+            if (core.size < 5) return@runCatching false
+            val changed = (1 until core.size).map { k ->
+                val a = core[k - 1]; val b = core[k]
+                a.indices.count { i -> kotlin.math.abs(a[i] - b[i]) > 24 }.toDouble() / a.size
+            }.sorted()
+            changed[changed.size / 2] < STILL_CHANGE
+        }.getOrDefault(false)
+    }
 
     private fun musicVideoType(videoId: String): String? {
         videoTypes.get(videoId)?.let { return it }
@@ -746,7 +774,7 @@ internal object YouTubeMusic : OnlineMusic {
         // video only when YouTube says it is an official music video. Most such uploads are lyric
         // videos or a still picture over the audio, which made the player "play" a picture.
         // Anything else falls through to the normal search for the song's real video.
-        if (song.album == VIDEO_ALBUM && musicVideoType(song.fileName) == "MUSIC_VIDEO_TYPE_OMV" && !isStillPicture(song.fileName)) {
+        if (song.album == VIDEO_ALBUM && musicVideoType(song.fileName) == "MUSIC_VIDEO_TYPE_OMV" && !isStillPicture(song.fileName, song.title)) {
             videos.put(song.fileName, song.fileName)
             prefs?.edit()?.putString(song.fileName, song.fileName)?.apply()
             return@withContext song.fileName
@@ -796,7 +824,7 @@ internal object YouTubeMusic : OnlineMusic {
             val vid = runCatching { YoutubeStreamLinkHandlerFactory.getInstance().getId(usable[i].url) }.getOrNull() ?: continue
             when (musicVideoType(vid)) {
                 // Many artists' official uploads are still the cover over the audio; those don't count.
-                "MUSIC_VIDEO_TYPE_OMV" -> if (!isStillPicture(vid)) { best = i; break }
+                "MUSIC_VIDEO_TYPE_OMV" -> if (!isStillPicture(vid, usable[i].name)) { best = i; break }
                 null -> unsure = true // couldn't ask: not evidence either way
                 else -> {}
             }
@@ -985,6 +1013,21 @@ internal object YouTubeMusic : OnlineMusic {
         DefaultHttpDataSource.Factory()
             .setUserAgent(NewPipeDownloader.USER_AGENT)
             .setAllowCrossProtocolRedirects(true)
+            // Every stream's download speed feeds the estimate Auto quality goes by.
+            .apply { appContext?.let { setTransferListener(meter(it)) } }
+    }
+
+    private fun meter(context: Context) = androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.getSingletonInstance(context)
+
+    override fun measuredBitrate(): Long? {
+        val m = appContext?.let(::meter) ?: return null
+        // Before any stream has been measured the meter returns a guess for the network type; that
+        // guess is fine as a start, so it's used as is.
+        return m.bitrateEstimate.takeIf { it > 0 }
+    }
+
+    override fun releaseStreamPins(keep: Set<String>) {
+        pinned.keys.retainAll(keep)
     }
 
     /** Our Uris become the real stream URL only when bytes are actually fetched, so URLs are always fresh. */
@@ -1120,6 +1163,8 @@ internal object YouTubeMusic : OnlineMusic {
  * rejected: many of them are a song's own audio over its cover, which made Video show a still
  * picture and never fall back. v2 starts clean, so every song is looked up again with the fixed picker.
  */
-private const val VIDEO_MATCH_PREFS = "video_matches_v5"
-/** Below this many bits per pixel per second, an upload is taken for a still picture (see isStillPicture). */
-private const val STILL_BITS_PER_PIXEL = 0.2
+private const val VIDEO_MATCH_PREFS = "video_matches_v6"
+/** Below this share of pixels changing between storyboard frames, an upload is a still picture (see isStillPicture). */
+private const val STILL_CHANGE = 0.06
+/** Titles of uploads that are the song over lyrics or a visualiser, not a music video. */
+private val NOT_A_VIDEO = Regex("""\b(lyrics?|lyric video|visuali[sz]er|official audio|audio only|letra|testo)\b""", RegexOption.IGNORE_CASE)

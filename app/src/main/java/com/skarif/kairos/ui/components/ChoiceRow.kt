@@ -42,7 +42,7 @@ fun <T> ChoiceRow(
 ) {
     val c = P.colors
     if (options.size <= 3) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.settingAnchor(title).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, style = T.title, color = c.text)
             Segmented(options.map(label), options.indexOf(selected).coerceAtLeast(0), { onSelect(options[it]) })
             if (note != null) Text(note, style = T.small, color = c.muted)
@@ -50,7 +50,7 @@ fun <T> ChoiceRow(
         return
     }
     var open by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.settingAnchor(title).fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button, onClickLabel = "Choose $title") { open = true },
             verticalAlignment = Alignment.CenterVertically,

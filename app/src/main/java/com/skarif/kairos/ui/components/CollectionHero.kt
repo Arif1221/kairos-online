@@ -1,5 +1,8 @@
 package com.skarif.kairos.ui.components
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -69,6 +72,10 @@ fun CollectionHero(
     topCenter: @Composable () -> Unit = {},
     art: @Composable BoxScope.() -> Unit,
 ) {
+    if (P.style.template == com.skarif.kairos.data.AppTemplate.LAVENDER) {
+        LavenderHero(title, subtitle, onBack, onMore, moreLabel, topCenter, art)
+        return
+    }
     Box(Modifier.fillMaxWidth().height(HERO_HEIGHT + HERO_SLACK)) {
         Box(
             modifier.fillMaxWidth().height(HERO_HEIGHT)
@@ -126,4 +133,38 @@ fun CollectionHero(
 @Composable
 fun HeroKicker(text: String) {
     Text(text, style = T.kicker, color = HeroColors.subtitle)
+}
+
+
+/**
+ * Lavender's playlist header, after its reference: no big picture. A soft back tile on the left and
+ * the cover as a small rounded tile on the right (with the options tile when there is a menu), then
+ * the name large and calm, with the kind or count in pale grey under it.
+ */
+@Composable
+private fun LavenderHero(
+    title: String, subtitle: String, onBack: () -> Unit, onMore: (() -> Unit)?, moreLabel: String,
+    topCenter: @Composable () -> Unit, art: @Composable BoxScope.() -> Unit,
+) {
+    val c = P.colors
+    Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 22.dp).padding(top = 8.dp, bottom = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CircleButton(Ic.Back, "Back", onBack, size = 56.dp)
+            Spacer(Modifier.weight(1f))
+            topCenter()
+            Spacer(Modifier.weight(1f))
+            if (onMore != null) {
+                CircleButton(Ic.More, moreLabel, onMore, size = 56.dp)
+                Spacer(Modifier.size(12.dp))
+            }
+            Box(
+                Modifier.size(64.dp).shadow(10.dp, RoundedCornerShape(18.dp), ambientColor = P.style.shadow.copy(alpha = 0.18f), spotColor = P.style.shadow.copy(alpha = 0.22f))
+                    .clip(RoundedCornerShape(18.dp)).background(c.chip),
+                content = art,
+            )
+        }
+        Spacer(Modifier.height(30.dp))
+        Text(title, Modifier.semantics { heading() }, style = T.h2.copy(fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.Medium), color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (subtitle.isNotBlank()) Text(subtitle, style = T.body, color = c.muted.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 }

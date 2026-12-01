@@ -404,12 +404,12 @@ class OnlineFeatures(
                             } finally { tmp.delete() }
                         }
                         DownloadMode.AUDIO_ONLY, DownloadMode.AUDIO_VIDEO -> {
-                            if (!s.isDownloaded(app, song)) s.download(app, song, ct.settings.settings.value.streamQuality) { p ->
+                            if (!s.isDownloaded(app, song)) s.download(app, song, com.skarif.kairos.data.StreamTier.forDownload(ct.settings.settings.value)) { p ->
                                 report(if (task.mode == DownloadMode.AUDIO_VIDEO) p * 0.45f else p)
                             }
                             if (task.mode == DownloadMode.AUDIO_VIDEO && song.fileName !in _downloadedVideo.value) {
                                 try {
-                                    s.downloadVideo(app, song, ct.settings.settings.value.streamQuality) { p -> report(0.45f + p * 0.55f) }
+                                    s.downloadVideo(app, song, com.skarif.kairos.data.StreamTier.forDownload(ct.settings.settings.value)) { p -> report(0.45f + p * 0.55f) }
                                 } catch (e: CancellationException) { throw e }
                                 catch (e: Exception) { partialFailure = e }
                             }
@@ -1003,7 +1003,17 @@ class OnlineFeatures(
     fun installUpdate() {
         val u = _update.value as? UpdateState.Available ?: return
         val apk = u.apkUrl ?: return
-        scope.launch { SelfUpdate.downloadAndInstall(app, apk) }
+        updateJob?.cancel()
+        updateJob = scope.launch { SelfUpdate.downloadAndInstall(app, apk) }
+    }
+
+    private var updateJob: kotlinx.coroutines.Job? = null
+
+    /** Stops an update download part-way; nothing is installed and the popup can start it again. */
+    fun cancelUpdate() {
+        updateJob?.cancel()
+        updateJob = null
+        SelfUpdate.reset()
     }
 
     private val updatePrefs = app.getSharedPreferences("updates", Context.MODE_PRIVATE)
@@ -1011,7 +1021,11 @@ class OnlineFeatures(
     /** The version the user said "Later" to; its popup isn't shown again (the banner stays). */
     val skippedUpdate: StateFlow<String?> = _skipped.asStateFlow()
     /** Shows the update popup again (from the Home banner or Settings). */
+    /** Bumped by [showUpdate], so a popup hidden mid-download opens again. */
+    val updateReopened = MutableStateFlow(0)
+
     fun showUpdate() {
+        updateReopened.value++
         _skipped.value = null
         updatePrefs.edit().remove("skipped").apply()
     }
@@ -1019,6 +1033,30 @@ class OnlineFeatures(
     fun skipUpdate(version: String) {
         _skipped.value = version
         updatePrefs.edit().putString("skipped", version).apply()
+    }
+
+    private val _snoozedUntil = MutableStateFlow(updatePrefs.getLong("snoozed_until", 0L))
+    /** Until when the update popup stays away ("Remind me tomorrow / in a week"); the banner stays. */
+    val updateSnoozedUntil: StateFlow<Long> = _snoozedUntil.asStateFlow()
+
+    /** Ask again about this update after [ms]; a newer version still shows at once. */
+    fun snoozeUpdate(ms: Long) {
+        val until = System.currentTimeMillis() + ms
+        _snoozedUntil.value = until
+        updatePrefs.edit().putLong("snoozed_until", until).apply()
+        // The popup is hidden by the same flag "Later" used; the snooze lifts it again (see UpdateDialog).
+        (_update.value as? UpdateState.Available)?.let { skipUpdate(it.version) }
+        updatePrefs.edit().putString("snoozed_version", (_update.value as? UpdateState.Available)?.version).apply()
+    }
+
+    /** A snooze that has run out brings the popup back for that version. */
+    fun liftSnoozeIfDue() {
+        val until = _snoozedUntil.value
+        if (until == 0L || System.currentTimeMillis() < until) return
+        val v = updatePrefs.getString("snoozed_version", null)
+        _snoozedUntil.value = 0L
+        updatePrefs.edit().remove("snoozed_until").remove("snoozed_version").apply()
+        if (v != null && _skipped.value == v) showUpdate()
     }
 
     private fun String.version() = removePrefix("v").removeSuffix("-online")

@@ -1,5 +1,8 @@
 package com.skarif.kairos.ui.screens
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.togetherWith
@@ -199,10 +202,19 @@ fun SongRow(
 @Composable
 private fun SongRowContent(song: SongEntity, playing: Boolean, vm: MainViewModel, number: Int?, onLongClick: (() -> Unit)?, onClick: () -> Unit) {
     val c = P.colors
+    if (P.style.template == com.skarif.kairos.data.AppTemplate.LAVENDER && number == null) {
+        LavenderSongRow(song, playing, vm, onLongClick, onClick)
+        return
+    }
     // The highlight and its text colours ease in and out as the song starts and stops.
-    val fg by animateColorAsState(if (playing) c.onAccent else c.text, tween(260), label = "rowFg")
-    val sub by animateColorAsState(if (playing) c.onAccent.copy(alpha = 0.8f) else c.muted, tween(260), label = "rowSub")
-    val rowBg by animateColorAsState(if (playing) c.accent else c.accent.copy(alpha = 0f), tween(260), label = "rowBg")
+    // The playing song: Kairos fills it with the album colour; Meadow lifts it as milky glass;
+    // Midnight only lights its title in the album colour, on black.
+    val template = P.style.template
+    val playFg = when (template) { com.skarif.kairos.data.AppTemplate.MIDNIGHT -> c.accent; com.skarif.kairos.data.AppTemplate.MEADOW -> c.text; else -> c.onAccent }
+    val playBg = when (template) { com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.Transparent; com.skarif.kairos.data.AppTemplate.MEADOW -> Color.White.copy(alpha = 0.7f); else -> c.accent }
+    val fg by animateColorAsState(if (playing) playFg else c.text, tween(260), label = "rowFg")
+    val sub by animateColorAsState(if (playing) playFg.copy(alpha = 0.8f) else c.muted, tween(260), label = "rowSub")
+    val rowBg by animateColorAsState(if (playing) playBg else playBg.copy(alpha = 0f), tween(260), label = "rowBg")
     // Same press as buttons and cards (down instantly, bounce back), a little smaller for a full-width row.
     val interaction = remember { MutableInteractionSource() }
     Row(
@@ -649,6 +661,10 @@ fun NoticeBar(vm: MainViewModel, modifier: Modifier = Modifier) {
 @Composable
 private fun NoticeContent(vm: MainViewModel, m: Notice, life: Animatable<Float, *>, onHold: (Boolean) -> Unit) {
     val c = P.colors
+    // The template's own message bar (Meadow milky pill, Midnight dark glass pill, Lavender white card).
+    val toastLook = P.style.surfaces
+    val toastBg = toastLook?.toast ?: c.ink
+    val toastFg = toastLook?.toastFg ?: c.inkFg
     val scope = rememberCoroutineScope()
     val dragX = remember(m.group) { Animatable(0f) }
     val density = LocalDensity.current
@@ -660,10 +676,10 @@ private fun NoticeContent(vm: MainViewModel, m: Notice, life: Animatable<Float, 
                 translationX = dragX.value
                 alpha = 1f - (kotlin.math.abs(dragX.value) / far).coerceIn(0f, 0.9f)
                 shadowElevation = 10.dp.toPx()
-                shape = Shapes.item
+                shape = if (toastLook?.pillToast == true) CircleShape else Shapes.item
                 clip = true
             }
-            .background(c.ink)
+            .background(toastBg)
             .pointerInput(m.group) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -710,7 +726,7 @@ private fun NoticeContent(vm: MainViewModel, m: Notice, life: Animatable<Float, 
                     Icon(Ic.Info, null, tint = c.accent, modifier = Modifier.size(16.dp))
                 }
             }
-            Text(m.text, Modifier.weight(1f).padding(vertical = 10.dp), style = T.body, color = c.inkFg, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(m.text, Modifier.weight(1f).padding(vertical = 10.dp), style = T.body, color = toastFg, maxLines = 3, overflow = TextOverflow.Ellipsis)
             if (m.count > 1) {
                 // Counts up in place: the number rolls instead of the whole bar flashing.
                 androidx.compose.animation.AnimatedContent(
@@ -718,8 +734,8 @@ private fun NoticeContent(vm: MainViewModel, m: Notice, life: Animatable<Float, 
                     transitionSpec = { (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut()) },
                     label = "noticeCount",
                 ) { k ->
-                    Text("×$k", Modifier.clip(CircleShape).background(c.inkFg.copy(alpha = 0.14f)).padding(horizontal = 8.dp, vertical = 3.dp),
-                        style = T.smallStrong, color = c.inkFg)
+                    Text("×$k", Modifier.clip(CircleShape).background(toastFg.copy(alpha = 0.14f)).padding(horizontal = 8.dp, vertical = 3.dp),
+                        style = T.smallStrong, color = toastFg)
                 }
             }
             val undo = m.undo
@@ -974,3 +990,53 @@ val LocalOpenPlayer = staticCompositionLocalOf<() -> Unit> { {} }
 
 /** A row swipe needs this much more sideways than vertical movement; anything steeper is the list's scroll. */
 private const val SWIPE_ANGLE = 1.5f
+
+
+/**
+ * Lavender's song row, after its reference: a rounded cover tile, the title with the artist in pale
+ * grey, and on the right a small dark play button with "more" dots. The song that's playing lifts
+ * out as a white card on a soft shadow, with moving bars and a pause button.
+ */
+@Composable
+private fun LavenderSongRow(song: SongEntity, playing: Boolean, vm: MainViewModel, onLongClick: (() -> Unit)?, onClick: () -> Unit) {
+    val c = P.colors
+    val st = P.style
+    val now by vm.now.collectAsStateWithLifecycle()
+    val lift by animateFloatAsState(if (playing) 1f else 0f, tween(260), label = "lavenderLift")
+    val shape = RoundedCornerShape(22.dp)
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = (18f - 8f * lift).dp, vertical = 3.dp)
+            .pressScale(interaction, 0.97f)
+            .then(if (lift > 0.01f) Modifier.shadow((16f * lift).dp, shape, ambientColor = st.shadow.copy(alpha = 0.2f), spotColor = st.shadow.copy(alpha = 0.25f)) else Modifier)
+            .clip(shape).background(Color.White.copy(alpha = lift))
+            .combinedClickable(
+                interactionSource = interaction, indication = ripple(),
+                role = Role.Button, onClickLabel = "Play", onClick = onClick,
+                onLongClickLabel = "More options", onLongClick = onLongClick,
+            )
+            .padding(horizontal = (8f * lift).dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        SongArt(vm, song, 56.dp, corner = 16.dp)
+        Column(Modifier.weight(1f)) {
+            Text(song.title, style = T.rowTitle.copy(fontWeight = FontWeight.SemiBold), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(song.artist, style = T.small, color = c.muted.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (playing) NowPlayingBars(c.accent, now.isPlaying)
+        Box(
+            Modifier.size(30.dp).clip(CircleShape).background(c.ink)
+                .clickable(role = Role.Button, onClickLabel = if (playing && now.isPlaying) "Pause" else "Play") { if (playing) vm.toggle() else onClick() },
+            contentAlignment = Alignment.Center,
+        ) { Icon(if (playing && now.isPlaying) Ic.Pause else Ic.Play, null, tint = c.inkFg, modifier = Modifier.size(13.dp)) }
+        if (onLongClick != null) Box(
+            Modifier.size(width = 26.dp, height = 36.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "More options", onClick = onLongClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                repeat(2) { Box(Modifier.size(5.dp).clip(CircleShape).background(c.text)) }
+            }
+        }
+    }
+}

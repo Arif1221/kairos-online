@@ -1,5 +1,7 @@
 package com.skarif.kairos.ui.components
 
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.shadow
 import androidx.activity.compose.BackHandler
 import com.skarif.kairos.ui.theme.Shapes
 import androidx.compose.animation.AnimatedContent
@@ -91,6 +93,8 @@ class SheetAction(
     val selected: Boolean = false,
     val submenu: List<SheetAction>? = null,
     val keepOpen: Boolean = false,
+    /** A short second line under the label (rows only). */
+    val subtitle: String? = null,
     val onClick: () -> Unit = {},
 )
 
@@ -120,7 +124,8 @@ fun ActionSheet(
     var sub by remember { mutableStateOf<SheetAction?>(null) }
     val density = LocalDensity.current
     // Rows sit one step above the sheet: in dark themes the card colour equals the sheet's.
-    val rowBg = if (c.dark) c.chip else c.card
+    val look = P.style.surfaces
+    val rowBg = look?.group ?: if (c.dark) c.chip else c.card
 
     fun close() {
         if (closing) return
@@ -190,7 +195,7 @@ fun ActionSheet(
             Box(
                 Modifier.fillMaxSize()
                     .graphicsLayer { alpha = shown.value.coerceIn(0f, 1f) * (1f - (drag / 1200f).coerceIn(0f, 1f)) }
-                    .background(Color.Black.copy(alpha = 0.45f))
+                    .background(look?.scrim ?: Color.Black.copy(alpha = 0.45f))
                     .clickable(interactionSource = null, indication = null, onClickLabel = "Close menu") { close() },
             )
             Column(
@@ -206,8 +211,10 @@ fun ActionSheet(
                         val k = 1f - (drag / 6000f).coerceIn(0f, 0.04f)
                         scaleX = k; scaleY = k
                     }
+                    .then(if (look?.softShadow == true) Modifier.shadow(24.dp, Shapes.card, ambientColor = P.style.shadow.copy(alpha = 0.25f), spotColor = P.style.shadow.copy(alpha = 0.3f)) else Modifier)
                     .clip(Shapes.card)
-                    .background(c.sheet)
+                    .background(look?.sheet ?: c.sheet)
+                    .then(if (look != null && look.rim.alpha > 0f) Modifier.border(1.dp, look.rim, Shapes.card) else Modifier)
                     // Pull down on the header to close; on the list, once it's at the top (see [pull]).
                     .draggable(
                         rememberDraggableState { d -> if (!closing) drag = (drag + d).coerceAtLeast(0f) },
@@ -217,7 +224,7 @@ fun ActionSheet(
                     .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Box(Modifier.align(Alignment.CenterHorizontally).width(36.dp).height(5.dp).clip(RoundedCornerShape(3.dp)).background(c.line))
+                Box(Modifier.align(Alignment.CenterHorizontally).width(36.dp).height(5.dp).clip(RoundedCornerShape(3.dp)).background(if (look != null) c.muted.copy(alpha = 0.4f) else c.line))
 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     art?.invoke()
@@ -284,11 +291,16 @@ private fun QuickTile(a: SheetAction, bg: Color, modifier: Modifier, onClick: ()
     val c = P.colors
     val tint = when { a.destructive -> Destructive; a.selected -> c.accent; else -> c.text }
     val press = remember { MutableInteractionSource() }
+    val st = P.style
+    val tileShape = RoundedCornerShape(18.dp * com.skarif.kairos.ui.theme.Radius.scale)
     Column(
         modifier
             .pressScale(press, 0.94f)
-            .clip(RoundedCornerShape(18.dp))
-            .background(bg)
+            // Lavender: white tiles on a soft shadow; glass templates: a bright rim.
+            .then(if (st.softTiles) Modifier.shadow(10.dp, tileShape, ambientColor = st.shadow.copy(alpha = 0.16f), spotColor = st.shadow.copy(alpha = 0.2f)) else Modifier)
+            .clip(tileShape)
+            .background(if (st.softTiles) Color.White else bg)
+            .then(if (st.glass) Modifier.border(1.dp, c.line, tileShape) else Modifier)
             .clickable(interactionSource = press, indication = ripple(), role = Role.Button, onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -306,7 +318,10 @@ private fun QuickTile(a: SheetAction, bg: Color, modifier: Modifier, onClick: ()
 @Composable
 private fun Group(items: List<SheetAction>, bg: Color, iconFirst: Boolean = false, onClick: (SheetAction) -> Unit) {
     val c = P.colors
-    Column(Modifier.fillMaxWidth().clip(Shapes.medium).background(bg)) {
+    Column(
+        Modifier.fillMaxWidth().clip(Shapes.medium).background(bg)
+            .then(if (P.style.glass) Modifier.border(1.dp, c.line, Shapes.medium) else Modifier),
+    ) {
         items.forEachIndexed { i, a ->
             if (i > 0) HorizontalDivider(Modifier.padding(start = 18.dp), thickness = 0.5.dp, color = c.line)
             val fg = if (a.destructive) Destructive else c.text
@@ -319,7 +334,10 @@ private fun Group(items: List<SheetAction>, bg: Color, iconFirst: Boolean = fals
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (iconFirst && a.icon != null) Icon(a.icon, null, Modifier.size(20.dp), tint = iconTint)
-                Text(a.label, Modifier.weight(1f), style = T.title, color = fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Column(Modifier.weight(1f)) {
+                    Text(a.label, style = T.title, color = fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (a.subtitle != null) Text(a.subtitle, style = T.small, color = c.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
                 when {
                     iconFirst -> Unit
                     a.submenu != null -> {
