@@ -16,6 +16,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import android.util.Log
+import com.skarif.kairos.online.Flavor
+import java.io.File
+import kotlinx.coroutines.delay
 
 class PlayerApp : Application() {
     lateinit var container: AppContainer
@@ -28,15 +32,15 @@ class PlayerApp : Application() {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             runCatching {
-                java.io.File(filesDir, CRASH_FILE).writeText(
+                File(filesDir, CRASH_FILE).writeText(
                     "Kairos ${packageManager.getPackageInfo(packageName, 0).versionName}\n" +
                         "Android ${android.os.Build.VERSION.RELEASE}, ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}\n\n" +
-                        android.util.Log.getStackTraceString(error),
+                        Log.getStackTraceString(error),
                 )
             }
             previous?.uncaughtException(thread, error)
         }
-        com.skarif.kairos.online.Flavor.online?.init(this)
+        Flavor.online?.init(this)
         container = AppContainer(this)
     }
 
@@ -72,6 +76,6 @@ class AppContainer(app: Application) {
 
     init {
         // Listens kept from an offline stretch go out soon after the app starts.
-        scope.launch { kotlinx.coroutines.delay(8_000); scrobbler.flush() }
+        scope.launch { delay(8_000); scrobbler.flush() }
     }
 }

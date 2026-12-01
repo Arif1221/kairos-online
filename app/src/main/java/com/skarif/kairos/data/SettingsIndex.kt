@@ -8,6 +8,7 @@ data class SettingEntry(val title: String, val page: String, val pageLabel: Stri
 
 object SettingsIndex {
     private const val APPEARANCE = "appearance"
+    private const val GENERAL = "general"
     private const val PLAYER = "player"
     private const val LYRICS = "lyrics"
     private const val AUDIO = "audio"
@@ -20,7 +21,7 @@ object SettingsIndex {
 
     fun labelOf(page: String) = when (page) {
         APPEARANCE -> "Appearance"; PLAYER -> "Seekbar and player"; LYRICS -> "Lyrics"
-        AUDIO -> "Audio and playback"; LIBRARY -> "Library"; CONTENT -> "Content"; BACKUP -> "Backup and data"; else -> "About"
+        AUDIO -> "Audio and playback"; LIBRARY -> "Library"; CONTENT -> "Content"; BACKUP -> "Backup and data"; GENERAL -> "General"; else -> "About"
     }
 
     val entries: List<SettingEntry> = listOf(
@@ -33,8 +34,8 @@ object SettingsIndex {
         e("Interface size", APPEARANCE, "scale text size display density zoom compact"),
         e("Font", APPEARANCE, "typeface urbanist custom text"),
         e("Album background", APPEARANCE, "blur aurora gradient wallpaper glow picture"),
-        e("Start page", APPEARANCE, "navigation default open tab home library startup"),
-        e("Dock buttons", APPEARANCE, "navigation tabs hide show library statistics search bottom bar"),
+        e("Start page", GENERAL, "navigation default open tab home library startup"),
+        e("Dock buttons", GENERAL, "navigation tabs hide show library statistics search bottom bar"),
         e("Seekbar style", PLAYER, "seek progress slider wave"),
         e("Knob", PLAYER, "thumb handle seek"),
         e("Player buttons", PLAYER, "controls rounded circle outline glyph minimal"),
@@ -43,9 +44,9 @@ object SettingsIndex {
         e("Edge lighting", PLAYER, "glow screen chorus"),
         e("Frosted glass", PLAYER, "blur dock mini player transparent"),
         e("Reactive glow", PLAYER, "bass pulse beat"),
-        e("Haptics", PLAYER, "vibration vibrate feedback buzz touch"),
+        e("Haptics", GENERAL, "vibration vibrate feedback buzz touch"),
         e("Mini player buttons", PLAYER, "heart favourite like next skip progress line"),
-        e("Home card", PLAYER, "time of day seekbar"),
+        e("Home card", APPEARANCE, "time of day seekbar"),
         e("Lyrics size", LYRICS, "text font bigger smaller scale"),
         e("Lyrics line spacing", LYRICS, "gap lines space height"),
         e("Lyrics alignment", LYRICS, "left centre center position"),
@@ -70,7 +71,7 @@ object SettingsIndex {
         e("Song fade", AUDIO, "crossfade transition seconds"),
         e("Pause when muted", AUDIO, "volume zero"),
         e("Resume when headphones reconnect", AUDIO, "bluetooth car device"),
-        e("Scrobbling", AUDIO, "listenbrainz token listens"),
+        e("Scrobbling", ABOUT, "listenbrainz token listens"),
         e("Minimum song length", LIBRARY, "skip short files minimum duration seconds voice notes ringtones"),
         e("Album and genre columns", LIBRARY, "grid size tiles albums genres layout"),
         e("Folders", LIBRARY, "exclude scan music"),
@@ -78,10 +79,10 @@ object SettingsIndex {
         e("Hide video songs", CONTENT, "music videos youtube uploads official audio filter online"),
         e("Hide non-musical results", CONTENT, "podcast interview reaction vlog talk filter online"),
         e("Default content country", CONTENT, "region location charts trending language youtube music online"),
-        e("Library tiles", CONTENT, "cards favourites playlists downloads liked artists albums recently played show hide"),
+        e("Library tiles", LIBRARY, "cards favourites playlists downloads liked artists albums recently played show hide"),
         e("Backup and restore", BACKUP, "export import settings playlists"),
         e("Clear listening history", BACKUP, "stats reset delete"),
-        e("Block screenshots", ABOUT, "privacy secure recents screen recording hide app"),
+        e("Block screenshots", GENERAL, "privacy secure recents screen recording hide app"),
     )
 
     /** Entries where every word typed appears in the title, the page name or the keywords. Title matches come first. */

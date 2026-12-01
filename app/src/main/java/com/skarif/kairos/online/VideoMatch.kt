@@ -1,5 +1,7 @@
 package com.skarif.kairos.online
 
+import kotlin.math.abs
+import kotlin.math.log10
 /**
  * Finds the music video that goes with a song. A song from YouTube Music is an auto-generated
  * "Topic" upload with only a still picture; the real video is a different video id, so it has
@@ -39,6 +41,15 @@ object VideoMatch {
      * Index of the best match in [candidates], or null when none is good enough (better no
      * video than the wrong one). [durationSec] of 0 means unknown.
      */
+    /** An upload that is only the song's audio over a picture: a "… - Topic" channel, or "(Official Audio)" and the like. */
+    fun isAudioOnly(c: Candidate): Boolean {
+        val up = c.uploader.trim().lowercase()
+        if (up.endsWith(" - topic") || up.endsWith("- topic") || up == "topic") return true
+        val t = c.title.lowercase()
+        return Regex("""[(\[]\s*(official\s+)?(audio|art\s*track|audio\s+only)\s*[)\]]""").containsMatchIn(t) ||
+            "official audio" in t
+    }
+
     fun pick(title: String, artist: String, durationSec: Long, candidates: List<Candidate>, relaxed: Boolean = false): Int? {
         val want = words(coreTitle(title)).filter { it.length > 1 }
         if (want.isEmpty()) return null
@@ -48,6 +59,10 @@ object VideoMatch {
         var bestScore = Double.NEGATIVE_INFINITY
         candidates.forEachIndexed { i, c ->
             val t = c.title.lowercase()
+            // Never a video: a "Topic" upload is the song's own audio over a still cover (YouTube's
+            // auto-generated art track), and an "official audio" upload is the same. Picking one made a
+            // song with no music video look like it had one: Video "played" the cover, so nothing fell back.
+            if (isAudioOnly(c)) return@forEachIndexed
             val hay = words(c.title + " " + c.uploader).toSet()
             // Every word of the song's title must show up (allow one miss in a long title).
             val hits = want.count { it in hay }
@@ -59,7 +74,7 @@ object VideoMatch {
             if (OFF.any { mentions(t, it) && !mentions(songTitle, it) }) return@forEachIndexed
             var score = 3.0 * hits / want.size
             if (durationSec > 0 && c.durationSec > 0) {
-                val diff = kotlin.math.abs(c.durationSec - durationSec)
+                val diff = abs(c.durationSec - durationSec)
                 // A video has an intro or an outro now and then; a different song is far off.
                 val limit = if (relaxed) maxOf(75L, durationSec / 3) else maxOf(45L, durationSec / 4)
                 if (diff > limit) return@forEachIndexed
@@ -72,7 +87,7 @@ object VideoMatch {
             // A "video" that is only the audio over a picture is what the Topic upload already is.
             if (mentions(t, "audio") && !mentions(t, "video")) score -= 1.5
             if (mentions(t, "lyric") || mentions(t, "lyrics")) score -= 0.5
-            if (c.views > 0) score += 0.3 * kotlin.math.log10(c.views.toDouble())
+            if (c.views > 0) score += 0.3 * log10(c.views.toDouble())
             if (score > bestScore) { bestScore = score; best = i }
         }
         return if (best >= 0 && bestScore >= (if (relaxed) 1.4 else 2.0)) best else null

@@ -1,6 +1,21 @@
 package com.skarif.kairos.ui.screens
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.animation.togetherWith
+import com.skarif.kairos.ui.Notice
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import com.skarif.kairos.ui.motion.rememberRubberBand
+import com.skarif.kairos.ui.components.LocalHeaderPull
 import androidx.compose.foundation.basicMarquee
+import com.skarif.kairos.ui.theme.Shapes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
@@ -10,7 +25,6 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.draggable
@@ -24,9 +38,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,7 +56,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
@@ -57,7 +68,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.skarif.kairos.data.ArtworkRepository
 import com.skarif.kairos.data.db.SongEntity
 import com.skarif.kairos.ui.MainViewModel
 import com.skarif.kairos.ui.components.ScreenBackground
@@ -72,6 +82,54 @@ import com.skarif.kairos.ui.components.formatTime
 import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.T
 import com.skarif.kairos.ui.theme.toShape
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.text.style.TextAlign
+import com.skarif.kairos.data.SeekStyle
+import com.skarif.kairos.data.db.ONLINE_VOLUME
+import com.skarif.kairos.data.splitArtists
+import com.skarif.kairos.online.OnlineKind
+import com.skarif.kairos.ui.PlaylistSort
+import com.skarif.kairos.ui.PlaylistUi
+import com.skarif.kairos.ui.components.SceneSeek
+import com.skarif.kairos.ui.components.WaveformSeek
+import com.skarif.kairos.ui.motion.Motion
+import com.skarif.kairos.ui.motion.Swipe
+import com.skarif.kairos.ui.motion.rememberIosFling
+import com.skarif.kairos.ui.theme.LocalCoverShape
+import com.skarif.kairos.ui.theme.Radius
+import kotlin.math.abs
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.delay
 
 /** Album art for a song, loaded off the main thread and cached. */
 @Composable
@@ -84,8 +142,8 @@ fun SongArt(vm: MainViewModel, song: SongEntity?, size: Dp, modifier: Modifier =
     }
     // The picture fades in over the placeholder (and between covers) instead of popping in.
     // A cached picture is there on the first frame, so it never animates.
-    val shape = com.skarif.kairos.ui.theme.LocalCoverShape.current.toShape(corner)
-    androidx.compose.animation.Crossfade(
+    val shape = LocalCoverShape.current.toShape(corner)
+    Crossfade(
         bmp, modifier.size(size).clip(shape),
         animationSpec = tween(220), label = "songArt",
     ) { img ->
@@ -104,7 +162,7 @@ fun SongArt(vm: MainViewModel, song: SongEntity?, size: Dp, modifier: Modifier =
 fun rememberCoverNow(vm: MainViewModel, song: SongEntity?): ImageBitmap? {
     val loaded by produceState<Pair<Long, Bitmap?>?>(null, song?.id) { value = song?.let { it.id to vm.cover(it) } }
     val bmp = song?.let { vm.cachedCover(it) ?: loaded?.takeIf { l -> l.first == it.id }?.second }
-    return androidx.compose.runtime.remember(bmp) { bmp?.asImageBitmap() }
+    return remember(bmp) { bmp?.asImageBitmap() }
 }
 
 /** Large cover image used by heroes. */
@@ -147,16 +205,16 @@ private fun SongRowContent(song: SongEntity, playing: Boolean, vm: MainViewModel
     val sub by animateColorAsState(if (playing) c.onAccent.copy(alpha = 0.8f) else c.muted, tween(260), label = "rowSub")
     val rowBg by animateColorAsState(if (playing) c.accent else c.accent.copy(alpha = 0f), tween(260), label = "rowBg")
     // Same press as buttons and cards (down instantly, bounce back), a little smaller for a full-width row.
-    val interaction = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val interaction = remember { MutableInteractionSource() }
     Row(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 2.dp)
             .pressScale(interaction, 0.97f)
-            .clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.item))
+            .clip(Shapes.item)
             .background(rowBg)
             .combinedClickable(
-                interactionSource = interaction, indication = androidx.compose.material3.ripple(),
+                interactionSource = interaction, indication = ripple(),
                 role = Role.Button, onClickLabel = "Play", onClick = onClick,
                 onLongClickLabel = "More options", onLongClick = onLongClick,
             )
@@ -173,7 +231,7 @@ private fun SongRowContent(song: SongEntity, playing: Boolean, vm: MainViewModel
             Text(song.title, style = T.title, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val tag = when {
                 vm.onlineName == null -> null
-                song.volume != com.skarif.kairos.data.db.ONLINE_VOLUME -> "Offline"
+                song.volume != ONLINE_VOLUME -> "Offline"
                 song.album == "YouTube" -> "Online · Video"
                 else -> "Online · Audio"
             }
@@ -183,7 +241,7 @@ private fun SongRowContent(song: SongEntity, playing: Boolean, vm: MainViewModel
             )
         }
         Text(formatTime(song.durationMs), style = T.num, color = if (playing) fg else c.muted)
-        if (song.volume == com.skarif.kairos.data.db.ONLINE_VOLUME && vm.onlineName != null) {
+        if (song.volume == ONLINE_VOLUME && vm.onlineName != null) {
             DownloadButton(vm, song, 36.dp, content = if (playing) fg else c.muted)
         }
     }
@@ -204,7 +262,7 @@ fun SongActionsDialog(
     extra: List<SheetAction> = emptyList(),
     onDismiss: () -> Unit,
 ) {
-    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val ctx = LocalContext.current
     val onlineNav = LocalOnlineNav.current
     val playlists by vm.playlists.collectAsStateWithLifecycle()
     val favs by vm.favorites.collectAsStateWithLifecycle()
@@ -213,7 +271,7 @@ fun SongActionsDialog(
     val excluded by vm.tasteExcluded.collectAsStateWithLifecycle()
     // Only the shuffle flag matters here; reading all of `now` rebuilt the menu on every play/pause or queue change.
     val nowState = vm.now.collectAsStateWithLifecycle()
-    val shuffleOn by androidx.compose.runtime.remember { androidx.compose.runtime.derivedStateOf { nowState.value.shuffle } }
+    val shuffleOn by remember { derivedStateOf { nowState.value.shuffle } }
     val fav = song.id in favs
 
     val favAction = SheetAction(
@@ -221,7 +279,7 @@ fun SongActionsDialog(
     ) { vm.toggleFavorite(song.id) }
     val shareAction = SheetAction("Share", Ic.Share) { shareSong(ctx, song) }
     // Online songs: download to keep on the phone (the online build only).
-    val online = song.volume == com.skarif.kairos.data.db.ONLINE_VOLUME && vm.onlineName != null
+    val online = song.volume == ONLINE_VOLUME && vm.onlineName != null
     // Download progress ticks many times a second; an offline song's menu doesn't need to hear it.
     val downloaded = if (online) vm.onlineUi.downloadedIds.collectAsStateWithLifecycle().value else emptySet<Long>()
     val downloading = if (online) vm.onlineUi.downloading.collectAsStateWithLifecycle().value else emptyMap<Long, Float>()
@@ -270,14 +328,14 @@ fun SongActionsDialog(
         if (online && !onPhone && song.id !in downloading) {
             add(SheetAction("Save to phone (M4A)", Ic.Folder) { vm.onlineUi.saveToPhone(listOf(song)) })
         }
-        if (song.volume == com.skarif.kairos.data.db.ONLINE_VOLUME) {
+        if (song.volume == ONLINE_VOLUME) {
             // Online songs have no album or artist page in the library: open the artist's online page.
-            com.skarif.kairos.data.splitArtists(song.artist).take(3).forEach { a ->
+            splitArtists(song.artist).take(3).forEach { a ->
                 add(SheetAction("Go to $a", Ic.Person) { onlineNav.artist("_", a) })
             }
         } else {
             add(SheetAction("Go to album", Ic.Disc) { onOpenAlbum(song.albumId) })
-            if (onOpenArtist != null) com.skarif.kairos.data.splitArtists(song.artist).forEach { a ->
+            if (onOpenArtist != null) splitArtists(song.artist).forEach { a ->
                 add(SheetAction("Go to $a", Ic.Person) { onOpenArtist(a) })
             }
         }
@@ -306,7 +364,7 @@ fun SongActionsDialog(
 /** "Add to playlist" with every playlist as a second page; the songs go to the end. */
 fun addToPlaylistAction(
     vm: MainViewModel,
-    playlists: List<com.skarif.kairos.ui.PlaylistUi>,
+    playlists: List<PlaylistUi>,
     songIds: List<Long>,
     exceptId: Long? = null,
 ) = SheetAction(
@@ -318,26 +376,19 @@ fun addToPlaylistAction(
     },
 )
 
-@Composable
-fun DialogItem(text: String, onClick: () -> Unit) {
-    TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        Text(text, Modifier.fillMaxWidth(), style = T.title, color = P.colors.text)
-    }
-}
-
 /**
  * Room to leave at the bottom of a pushed page (not a tab) so its last item can scroll clear of
  * the mini player and its fade. 0 when no song is loaded. Provided by MainActivity.
  */
-val LocalBottomClearance = androidx.compose.runtime.compositionLocalOf { 0.dp }
+val LocalBottomClearance = compositionLocalOf { 0.dp }
 
 /** The navigation bar's height, for lists that draw edge to edge instead of padding the screen. */
 @Composable
 fun navBarBottom(): Dp =
-    androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
 /** Whether the full player is on screen (false while it is built but hidden). */
-val LocalPlayerVisible = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.State<Boolean>> { androidx.compose.runtime.mutableStateOf(true) }
+val LocalPlayerVisible = staticCompositionLocalOf<State<Boolean>> { mutableStateOf(true) }
 
 /**
  * Scrolls a long title, but only while the player is on screen. A marquee asks for a frame every
@@ -352,30 +403,34 @@ fun Modifier.liveMarquee(): Modifier =
  * in between it is extrapolated from the frame clock, so anything driven by it glides.
  */
 @Composable
-fun rememberLivePosition(vm: MainViewModel): androidx.compose.runtime.State<Long> {
+fun rememberLivePosition(vm: MainViewModel): State<Long> {
+    // Nothing here is read during composition except "playing" and "visible": the position (five
+    // reports a second) is only read inside effects and by whoever draws with the returned State.
+    // Reading it here used to recompose the caller (the whole lyrics list) on every report.
     val reported = vm.position.collectAsStateWithLifecycle()
-    val now by vm.now.collectAsStateWithLifecycle()
+    val playing by vm.isPlaying.collectAsStateWithLifecycle()
     // When the player last reported, in the frame clock's time base (System.nanoTime).
-    val reportedAt = androidx.compose.runtime.remember { longArrayOf(System.nanoTime()) }
-    LaunchedEffect(reported.value) { reportedAt[0] = System.nanoTime() }
+    val reportedAt = remember { longArrayOf(System.nanoTime()) }
+    LaunchedEffect(reported) { snapshotFlow { reported.value }.collect { reportedAt[0] = System.nanoTime() } }
     // The player is built ahead of time while hidden; don't run a per-frame clock for it then.
     val visible = LocalPlayerVisible.current.value
-    return produceState(reported.value, now.isPlaying, visible) {
-        if (!now.isPlaying || !visible) {
-            androidx.compose.runtime.snapshotFlow { reported.value }.collect { value = it }
+    val initial = remember { androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { reported.value } }
+    return produceState(initial, playing, visible) {
+        if (!playing || !visible) {
+            snapshotFlow { reported.value }.collect { value = it }
             return@produceState
         }
         // A steady clock that runs at real speed and is nudged gently towards the player's
         // reports, so it never stalls or jumps between them. Big gaps (a seek) snap.
-        var shown = value.toDouble()
-        var last: Long = androidx.compose.runtime.withFrameNanos { it }
+        var shown = reported.value.toDouble().takeIf { abs(it - value) > 500 } ?: value.toDouble()
+        var last: Long = withFrameNanos { it }
         while (true) {
-            androidx.compose.runtime.withFrameNanos { t: Long ->
+            withFrameNanos { t: Long ->
                 shown += (t - last) / 1_000_000.0
                 last = t
                 val truth = reported.value + (t - reportedAt[0]) / 1_000_000.0
                 val err = truth - shown
-                shown = if (kotlin.math.abs(err) > 500) truth else shown + err * 0.06
+                shown = if (abs(err) > 500) truth else shown + err * 0.06
                 value = shown.toLong()
             }
         }
@@ -390,11 +445,11 @@ fun LiveWaveformSeek(vm: MainViewModel, durationMs: Long, seed: Long, modifier: 
     // The bars move only while playing *and* on screen; otherwise their frame clock stops.
     val visible = LocalPlayerVisible.current.value
     val settings by vm.settings.collectAsStateWithLifecycle()
-    if (settings.seekStyle == com.skarif.kairos.data.SeekStyle.BARS) {
-        com.skarif.kairos.ui.components.WaveformSeek(pos, durationMs, seed, vm::seekTo, modifier, barsHeight, bars, playing = now.isPlaying && visible)
+    if (settings.seekStyle == SeekStyle.BARS) {
+        WaveformSeek(pos, durationMs, seed, vm::seekTo, modifier, barsHeight, bars, playing = now.isPlaying && visible)
     } else {
         // The lyrics page asks for a thin bar (28 dp of bars); the scene bar goes compact there.
-        com.skarif.kairos.ui.components.SceneSeek(
+        SceneSeek(
             pos, durationMs, seed, vm::seekTo, settings.seekStyle, settings.seekMotion, modifier,
             playing = now.isPlaying && visible, compact = barsHeight < 40.dp,
             halfRate = now.videoActive,
@@ -411,7 +466,7 @@ fun LiveWaveformSeek(vm: MainViewModel, durationMs: Long, seed: Long, modifier: 
 @Composable
 fun LiveTime(vm: MainViewModel, durationMs: Long, color: Color) {
     val pos by vm.position.collectAsStateWithLifecycle()
-    Text("${formatTime(pos)} / ${formatTime(durationMs)}", style = T.small.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), color = color)
+    Text("${formatTime(pos)} / ${formatTime(durationMs)}", style = T.smallBold, color = color)
 }
 
 /**
@@ -423,38 +478,38 @@ fun LiveTime(vm: MainViewModel, durationMs: Long, color: Color) {
 @Composable
 fun SwipeActions(
     rightLabel: String?,
-    rightIcon: androidx.compose.ui.graphics.vector.ImageVector?,
+    rightIcon: ImageVector?,
     onRight: (() -> Unit)?,
     leftLabel: String?,
-    leftIcon: androidx.compose.ui.graphics.vector.ImageVector?,
+    leftIcon: ImageVector?,
     onLeft: (() -> Unit)?,
     content: @Composable () -> Unit,
 ) {
     val c = P.colors
-    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val offset = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
-    val distancePx = com.skarif.kairos.ui.motion.Swipe.DISTANCE_DP * density.density
+    val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val offset = remember { Animatable(0f) }
+    val distancePx = Swipe.DISTANCE_DP * density.density
     // A tick under the finger the moment the swipe passes the point where it will act.
-    val armed = kotlin.math.abs(offset.value) >= distancePx
-    LaunchedEffect(armed) { if (armed) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) }
-    val dragState = androidx.compose.foundation.gestures.rememberDraggableState { d ->
+    val armed = abs(offset.value) >= distancePx
+    LaunchedEffect(armed) { if (armed) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+    val dragState = rememberDraggableState { d ->
         val next = offset.value + d
         // Only towards sides that have an action; resist past the commit point.
         val allowed = when {
             next > 0 && onRight == null -> 0f
             next < 0 && onLeft == null -> 0f
-            kotlin.math.abs(next) > distancePx * 1.6f -> offset.value + d * 0.25f
+            abs(next) > distancePx * 1.6f -> offset.value + d * 0.25f
             else -> next
         }
-        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { offset.snapTo(allowed) }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { offset.snapTo(allowed) }
     }
     Box(
         Modifier.semantics {
             customActions = listOfNotNull(
-                if (onRight != null && rightLabel != null) androidx.compose.ui.semantics.CustomAccessibilityAction(rightLabel) { onRight(); true } else null,
-                if (onLeft != null && leftLabel != null) androidx.compose.ui.semantics.CustomAccessibilityAction(leftLabel) { onLeft(); true } else null,
+                if (onRight != null && rightLabel != null) CustomAccessibilityAction(rightLabel) { onRight(); true } else null,
+                if (onLeft != null && leftLabel != null) CustomAccessibilityAction(leftLabel) { onLeft(); true } else null,
             )
         },
     ) {
@@ -462,18 +517,18 @@ fun SwipeActions(
         val o = offset.value
         if (o != 0f) {
             val right = o > 0
-            val strip = with(density) { kotlin.math.abs(o).toDp() }
+            val strip = with(density) { abs(o).toDp() }
             Box(Modifier.matchParentSize().padding(horizontal = 12.dp, vertical = 2.dp)) {
                 val icon = if (right) rightIcon else leftIcon
                 Box(
                     Modifier.align(if (right) Alignment.CenterStart else Alignment.CenterEnd)
-                        .width(strip).fillMaxHeight().clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.item))
+                        .width(strip).fillMaxHeight().clip(Shapes.item)
                         .background(if (right) c.accent else c.ink),
                     contentAlignment = Alignment.Center,
                 ) {
-                    val iconScale by androidx.compose.animation.core.animateFloatAsState(
-                        if (armed) 1.25f else (0.6f + kotlin.math.abs(o) / distancePx * 0.4f).coerceAtMost(1f),
-                        androidx.compose.animation.core.spring(dampingRatio = 0.5f, stiffness = 500f), label = "swipeIcon",
+                    val iconScale by animateFloatAsState(
+                        if (armed) 1.25f else (0.6f + abs(o) / distancePx * 0.4f).coerceAtMost(1f),
+                        spring(dampingRatio = 0.5f, stiffness = 500f), label = "swipeIcon",
                     )
                     // Icon first; the action's name appears once there is room, so you know what a swipe will do.
                     val fg = if (right) c.onAccent else c.inkFg
@@ -490,66 +545,198 @@ fun SwipeActions(
         Box(
             Modifier
                 .graphicsLayer { translationX = offset.value }
-                .draggable(
-                    dragState, androidx.compose.foundation.gestures.Orientation.Horizontal,
-                    enabled = onRight != null || onLeft != null,
-                    onDragStopped = { v ->
-                        when (com.skarif.kairos.ui.motion.Swipe.decide(offset.value, v, density.density)) {
-                            1 -> onRight?.invoke()
-                            -1 -> onLeft?.invoke()
+                // Not Modifier.draggable: that starts the row's swipe as soon as the finger has moved 8 dp
+                // sideways, whatever it did vertically, and the row sees the touch before the list. So a
+                // quick vertical flick (which always drifts a little sideways) swiped the row instead of
+                // scrolling the list. Here the row only takes a clearly sideways swipe; anything steeper
+                // is left to the list.
+                .pointerInput(onRight != null || onLeft != null) {
+                    if (onRight == null && onLeft == null) return@pointerInput
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val slop = viewConfiguration.touchSlop
+                        val tracker = VelocityTracker().apply { addPosition(down.uptimeMillis, down.position) }
+                        var total = Offset.Zero
+                        var dragging = false
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!ch.pressed) break
+                            // The list (or anything else) took the gesture first: not ours.
+                            if (!dragging && ch.isConsumed) return@awaitEachGesture
+                            val d = ch.positionChange()
+                            tracker.addPosition(ch.uptimeMillis, ch.position)
+                            if (!dragging) {
+                                total += d
+                                if (total.getDistance() < slop) continue
+                                if (abs(total.x) < abs(total.y) * SWIPE_ANGLE) return@awaitEachGesture
+                                dragging = true
+                            } else {
+                                dragState.dispatchRawDelta(d.x)
+                            }
+                            ch.consume()
                         }
-                        offset.animateTo(0f, com.skarif.kairos.ui.motion.Motion.spatial(), initialVelocity = v)
-                    },
-                ),
+                        if (dragging) {
+                            val v = tracker.calculateVelocity().x
+                            scope.launch {
+                                when (Swipe.decide(offset.value, v, density.density)) {
+                                    1 -> onRight?.invoke()
+                                    -1 -> onLeft?.invoke()
+                                }
+                                offset.animateTo(0f, Motion.spatial(), initialVelocity = v)
+                            }
+                        }
+                    }
+                },
         ) { content() }
     }
 }
 
 /**
- * The message bar: what just happened, with Undo when it can be undone. Disappears after
- * 4 seconds (6 with Undo), or when swiped away or tapped.
+ * The message bar ("toast"): what just happened, with Undo when it can be undone.
+ * - Rises in on a spring; a new message replaces the old one in place (the old one sinks
+ *   away, the new one rises), so two quick messages never flash the bar off and on.
+ * - The same message again while it shows counts up ("×3") instead of flashing.
+ * - Stays 4 s (6 s with Undo). Holding it pauses the clock; a thin line shows the time left to undo.
+ * - Tap to dismiss, or fling it sideways.
  */
 @Composable
 fun NoticeBar(vm: MainViewModel, modifier: Modifier = Modifier) {
     val c = P.colors
     val notice by vm.notice.collectAsStateWithLifecycle()
     val n = notice
-    LaunchedEffect(n?.id) {
-        if (n != null) { kotlinx.coroutines.delay(n.durationMs ?: if (n.undo != null) 6_000 else 4_000); vm.dismissNotice(n.id) }
+    var held by remember { mutableStateOf(false) }
+    val life = remember { Animatable(1f) }
+    var lastId by remember { mutableStateOf(0L) }
+    LaunchedEffect(n?.id, held) {
+        val m = n ?: return@LaunchedEffect
+        if (m.id != lastId) { lastId = m.id; life.snapTo(1f) }
+        if (held) return@LaunchedEffect
+        val total = m.durationMs ?: if (m.undo != null) 6_000L else 4_000L
+        life.animateTo(0f, tween((life.value * total).toInt().coerceAtLeast(1), easing = androidx.compose.animation.core.LinearEasing))
+        vm.dismissNotice(m.id)
     }
-    androidx.compose.animation.AnimatedVisibility(
+    AnimatedVisibility(
         n != null, modifier,
-        enter = androidx.compose.animation.slideInVertically(com.skarif.kairos.ui.motion.Motion.spatial()) { it } + androidx.compose.animation.fadeIn(),
-        exit = androidx.compose.animation.slideOutVertically(com.skarif.kairos.ui.motion.Motion.spatial()) { it } + androidx.compose.animation.fadeOut(),
+        enter = slideInVertically(Motion.spatial()) { it } + fadeIn(tween(180)) +
+            androidx.compose.animation.scaleIn(Motion.spatial(), initialScale = 0.9f),
+        exit = slideOutVertically(tween(220)) { it / 2 } + fadeOut(tween(180)) +
+            androidx.compose.animation.scaleOut(tween(220), targetScale = 0.94f),
     ) {
         // Keep showing the last message while it animates out.
-        val shown = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(n) }
+        val shown = remember { mutableStateOf(n) }
         if (n != null) shown.value = n
-        val m = shown.value ?: return@AnimatedVisibility
+        val current = shown.value ?: return@AnimatedVisibility
+        androidx.compose.animation.AnimatedContent(
+            current,
+            contentKey = { it.group },
+            transitionSpec = {
+                ((slideInVertically(Motion.spatial()) { it / 2 } + fadeIn(tween(200, delayMillis = 60))) togetherWith
+                    (slideOutVertically(tween(180)) { -it / 3 } + fadeOut(tween(140))))
+                    .using(androidx.compose.animation.SizeTransform(clip = false))
+            },
+            label = "notice",
+        ) { m -> NoticeContent(vm, m, life, onHold = { held = it }) }
+    }
+}
+
+@Composable
+private fun NoticeContent(vm: MainViewModel, m: Notice, life: Animatable<Float, *>, onHold: (Boolean) -> Unit) {
+    val c = P.colors
+    val scope = rememberCoroutineScope()
+    val dragX = remember(m.group) { Animatable(0f) }
+    val density = LocalDensity.current
+    val far = with(density) { 420.dp.toPx() }
+    val fling = with(density) { 96.dp.toPx() }
+    Box(
+        Modifier.padding(horizontal = 14.dp).fillMaxWidth()
+            .graphicsLayer {
+                translationX = dragX.value
+                alpha = 1f - (kotlin.math.abs(dragX.value) / far).coerceIn(0f, 0.9f)
+                shadowElevation = 10.dp.toPx()
+                shape = Shapes.item
+                clip = true
+            }
+            .background(c.ink)
+            .pointerInput(m.group) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    onHold(true)
+                    val vt = VelocityTracker()
+                    var moved = false
+                    var dx = 0f
+                    var released: androidx.compose.ui.input.pointer.PointerInputChange? = null
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        vt.addPosition(ch.uptimeMillis, ch.position)
+                        if (!ch.pressed) { released = ch; break }
+                        val d = ch.positionChange().x
+                        dx += d
+                        if (!moved && kotlin.math.abs(dx) > viewConfiguration.touchSlop) moved = true
+                        if (moved) { ch.consume(); scope.launch { dragX.snapTo(dragX.value + d) } }
+                    }
+                    onHold(false)
+                    if (!moved) {
+                        // A tap on the bar (not on Undo) dismisses it.
+                        if (released != null && !released.isConsumed) vm.dismissNotice(m.id)
+                    } else {
+                        val v = vt.calculateVelocity().x
+                        scope.launch {
+                            if (kotlin.math.abs(dragX.value) > fling || kotlin.math.abs(v) > 1200f) {
+                                val dir = if ((dragX.value + v * 0.1f) >= 0f) 1f else -1f
+                                dragX.animateTo(dir * far, tween(180))
+                                vm.dismissNotice(m.id)
+                            } else dragX.animateTo(0f, Motion.spatial())
+                        }
+                    }
+                }
+            }
+            .androidx_semantics_live(),
+    ) {
         Row(
-            Modifier.padding(horizontal = 18.dp).fillMaxWidth()
-                .clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.item)).background(c.ink)
-                .clickable(onClickLabel = "Dismiss") { vm.dismissNotice(m.id) }
-                .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
-                .androidx_semantics_live(),
+            Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (m.isError) Icon(Ic.Info, null, tint = c.accent, modifier = Modifier.size(18.dp))
-            Text(m.text, Modifier.weight(1f).padding(vertical = 10.dp), style = T.body, color = c.inkFg, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            val undo = m.undo
-            if (undo != null) {
-                TextButton(onClick = { undo(); vm.dismissNotice(m.id) }) {
-                    Text("Undo", style = T.label, color = c.accent)
+            if (m.isError) {
+                Box(Modifier.size(26.dp).clip(CircleShape).background(c.accent.copy(alpha = 0.22f)), contentAlignment = Alignment.Center) {
+                    Icon(Ic.Info, null, tint = c.accent, modifier = Modifier.size(16.dp))
                 }
             }
+            Text(m.text, Modifier.weight(1f).padding(vertical = 10.dp), style = T.body, color = c.inkFg, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            if (m.count > 1) {
+                // Counts up in place: the number rolls instead of the whole bar flashing.
+                androidx.compose.animation.AnimatedContent(
+                    m.count,
+                    transitionSpec = { (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut()) },
+                    label = "noticeCount",
+                ) { k ->
+                    Text("×$k", Modifier.clip(CircleShape).background(c.inkFg.copy(alpha = 0.14f)).padding(horizontal = 8.dp, vertical = 3.dp),
+                        style = T.smallStrong, color = c.inkFg)
+                }
+            }
+            val undo = m.undo
+            if (undo != null) {
+                Text(
+                    "Undo",
+                    Modifier.clip(CircleShape).clickable(role = Role.Button) { undo(); vm.dismissNotice(m.id) }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    style = T.label, color = c.accent,
+                )
+            } else Spacer(Modifier.width(10.dp))
         }
+        // The time left to undo, as a hairline along the bottom edge.
+        if (m.undo != null) Box(
+            Modifier.align(Alignment.BottomStart).fillMaxWidth().height(2.dp)
+                .drawBehind { drawRect(c.accent.copy(alpha = 0.8f), size = androidx.compose.ui.geometry.Size(size.width * life.value, size.height)) },
+        )
     }
 }
 
 /** Screen readers announce the message when it appears. */
 private fun Modifier.androidx_semantics_live(): Modifier =
-    semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }
+    semantics { liveRegion = LiveRegionMode.Polite }
 
 /**
  * Opens the menu for a collection key ("album:12", "artist:Name", "genre:Pop", "playlist:3", a mix).
@@ -558,14 +745,14 @@ private fun Modifier.androidx_semantics_live(): Modifier =
  */
 /** Opens online pages (online flavor); set by MainActivity. */
 class OnlineNav(
-    val search: (query: String, kind: com.skarif.kairos.online.OnlineKind) -> Unit = { _, _ -> },
+    val search: (query: String, kind: OnlineKind) -> Unit = { _, _ -> },
     val collection: (id: String) -> Unit = {},
     val artist: (id: String, name: String) -> Unit = { _, _ -> },
 )
 
-val LocalOnlineNav = androidx.compose.runtime.staticCompositionLocalOf { OnlineNav() }
+val LocalOnlineNav = staticCompositionLocalOf { OnlineNav() }
 
-val LocalCollectionMenu = androidx.compose.runtime.staticCompositionLocalOf<(String) -> Unit> { {} }
+val LocalCollectionMenu = staticCompositionLocalOf<(String) -> Unit> { {} }
 
 /**
  * The menu for an album, artist, genre, playlist or mix: play, shuffle, queue, add to a playlist,
@@ -584,27 +771,28 @@ fun CollectionActionsSheet(
 ) {
     val c = P.colors
     val playlists by vm.playlists.collectAsStateWithLifecycle()
-    val col = androidx.compose.runtime.remember(key, playlists) { vm.collection(key) }
-    if (col == null || col.songs.isEmpty() && col.playlistId == null) { androidx.compose.runtime.LaunchedEffect(Unit) { onDismiss() }; return }
+    val col = remember(key, playlists) { vm.collection(key) }
+    if (col == null || col.songs.isEmpty() && col.playlistId == null) { LaunchedEffect(Unit) { onDismiss() }; return }
     val songs = col.songs
     val pid = col.playlistId
-    var renaming by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    var deleting by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    val openPlayer = LocalOpenPlayer.current
 
     when {
         renaming && pid != null -> {
-            var name by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(col.title) }
+            var name by remember { mutableStateOf(col.title) }
             KairosDialog(
                 onDismissRequest = onDismiss,
                 containerColor = c.sheet,
                 title = { Text("Rename playlist", style = T.h2, color = c.text) },
                 text = {
-                    androidx.compose.material3.OutlinedTextField(
+                    OutlinedTextField(
                         name, { name = it }, singleLine = true, textStyle = T.body.copy(color = c.text),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 },
-                confirmButton = { Pill("Save", { if (name.isNotBlank()) vm.renamePlaylist(pid, name.trim()); onDismiss() }, selected = true) },
+                confirmButton = { Pill("Save", { if (name.isNotBlank()) vm.renamePlaylist(pid, name.trim()); onDismiss() }, accent = true) },
                 dismissButton = { Pill("Cancel", onDismiss) },
             )
         }
@@ -616,8 +804,9 @@ fun CollectionActionsSheet(
         else -> {
             val isArtist = key.startsWith("artist:")
             val quick = listOf(
-                SheetAction("Play", Ic.Play) { vm.play(songs, 0, col.title) },
-                SheetAction("Shuffle", Ic.Shuffle) { vm.shuffle(songs, from = col.title) },
+                // Like every other Play and Shuffle: start, then show the player.
+                SheetAction("Play", Ic.Play) { vm.play(songs, 0, col.title); openPlayer() },
+                SheetAction("Shuffle", Ic.Shuffle) { vm.shuffle(songs, from = col.title); openPlayer() },
                 SheetAction("Play next", Ic.Queue) {
                     vm.playNext(songs)
                 },
@@ -629,7 +818,7 @@ fun CollectionActionsSheet(
                 if (key.startsWith("album:")) {
                     val first = songs.first()
                     val albumArtist = vm.albumGroup(first.albumId)?.artist ?: first.artist
-                    com.skarif.kairos.data.splitArtists(albumArtist).forEach { a ->
+                    splitArtists(albumArtist).forEach { a ->
                         add(SheetAction("Go to $a", Ic.Person) { onOpenCollection("artist:$a") })
                     }
                 }
@@ -640,7 +829,7 @@ fun CollectionActionsSheet(
                 SheetAction("Save as playlist", Ic.PlaylistAdd) { vm.createPlaylist(col.title, songs.map { it.id }) },
             ) else if (pid == null) emptyList() else listOf(
                 SheetAction("Rename", Ic.Edit, keepOpen = true) { renaming = true },
-                SheetAction("Sort by", Ic.Sort, submenu = com.skarif.kairos.ui.PlaylistSort.entries.map { o -> SheetAction(o.label) { vm.sortPlaylist(pid, o) } }),
+                SheetAction("Sort by", Ic.Sort, submenu = PlaylistSort.entries.map { o -> SheetAction(o.label) { vm.sortPlaylist(pid, o) } }),
                 SheetAction("Duplicate playlist", Ic.PlaylistAdd) { vm.duplicatePlaylist(pid) },
             ) + (if (songs.map { it.id }.distinct().size < songs.size) listOf(
                 SheetAction("Remove duplicate songs", Ic.Trash) { vm.removePlaylistDuplicates(pid) },
@@ -664,16 +853,24 @@ fun CollectionActionsSheet(
  * iOS scrolling, status and navigation bar insets, page padding, and room for the mini player.
  */
 @Composable
-fun PageColumn(spacing: Dp = 18.dp, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+fun PageColumn(spacing: Dp = 18.dp, content: @Composable ColumnScope.() -> Unit) {
+    // Its own rubber band, handed to the header panel (LocalHeaderPull) so the panel stretches with
+    // the pull. With the app-wide one the content moved down and left the panel behind: a gap opened
+    // between the header and the page when pulled down.
+    val band = rememberRubberBand()
     ScreenBackground {
+        // The first child is a header panel (BackTabHeader with Modifier.bleed): it pads for the
+        // status bar itself and reaches past the side padding, like the main tabs' headers.
+        androidx.compose.runtime.CompositionLocalProvider(LocalHeaderPull provides { band.pull }) {
         Column(
             Modifier.fillMaxSize()
-                .verticalScroll(androidx.compose.foundation.rememberScrollState(), flingBehavior = com.skarif.kairos.ui.motion.rememberIosFling())
-                .statusBarsPadding().navigationBarsPadding()
-                .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 40.dp + LocalBottomClearance.current),
+                .verticalScroll(rememberScrollState(), overscrollEffect = band, flingBehavior = rememberIosFling())
+                .navigationBarsPadding()
+                .padding(start = 18.dp, end = 18.dp, bottom = 40.dp + LocalBottomClearance.current),
             verticalArrangement = Arrangement.spacedBy(spacing),
             content = content,
         )
+        }
     }
 }
 
@@ -683,7 +880,7 @@ fun PageColumn(spacing: Dp = 18.dp, content: @Composable androidx.compose.founda
  */
 @Composable
 fun EmptyState(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     title: String,
     message: String,
     modifier: Modifier = Modifier,
@@ -693,24 +890,25 @@ fun EmptyState(
     inset: Dp = 18.dp,
 ) {
     val c = P.colors
-    val pop = androidx.compose.runtime.remember { Animatable(0.5f) }
-    LaunchedEffect(Unit) { kotlinx.coroutines.delay(140); pop.animateTo(1f, com.skarif.kairos.ui.motion.Motion.bouncy()) }
+    val pop = remember { Animatable(0.5f) }
+    LaunchedEffect(Unit) { delay(140); pop.animateTo(1f, Motion.bouncy()) }
     Column(
         modifier.staggerIn(0, offsetY = 18.dp).fillMaxWidth().padding(horizontal = inset, vertical = 8.dp)
-            .cardSurface(com.skarif.kairos.ui.theme.Radius.card)
+            .cardSurface(Radius.card)
             .padding(horizontal = 20.dp, vertical = 26.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(
             Modifier.size(56.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }
-                .clip(androidx.compose.foundation.shape.CircleShape).background(c.tint),
+                .clip(CircleShape).background(c.tint),
             contentAlignment = Alignment.Center,
         ) { Icon(icon, null, Modifier.size(26.dp), tint = c.accent) }
-        Text(title, style = T.title.copy(fontSize = 17.sp), color = c.text, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        Text(message, style = T.small, color = c.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text(title, style = T.cardTitle, color = c.text, textAlign = TextAlign.Center)
+        Text(message, style = T.small, color = c.muted, textAlign = TextAlign.Center)
         if (action != null) {
-            Box(Modifier.padding(top = 4.dp)) { Pill(action, onAction, accent = true) }
+            // 48 dp to tap; the pill itself stays 44 dp.
+            Box(Modifier.padding(top = 4.dp)) { Pill(action, onAction, accent = true, modifier = Modifier.padding(vertical = 2.dp)) }
         }
     }
 }
@@ -745,7 +943,29 @@ fun ConfirmDialog(
         containerColor = c.sheet,
         title = { Text(title, style = T.h2, color = c.text) },
         text = { Text(text, style = T.body, color = c.muted) },
-        confirmButton = { Pill(confirm, onConfirm, selected = true) },
+        confirmButton = { Pill(confirm, onConfirm, accent = true) },
         dismissButton = { Pill(dismiss, onDismiss) },
     )
 }
+
+/**
+ * The app-wide Offline / Online view, shared by every page that has the switch (artist, album,
+ * playlist, Artists, Albums), so moving it on one page moves it on all. [available] is false in
+ * offline mode and in the offline build: no switch then, only the songs on this phone.
+ */
+class SourceView(val available: Boolean, val online: Boolean, val set: (Boolean) -> Unit)
+
+@Composable
+fun rememberSourceView(vm: MainViewModel): SourceView {
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val available = vm.onlineName != null && !settings.offlineMode
+    return SourceView(available, available && settings.collectionSource != 0) { on ->
+        vm.updateSettings { it.copy(collectionSource = if (on) 1 else 0) }
+    }
+}
+
+/** Opens the full player. Provided once by the app, so a menu deep in a page can show the player after Play, like every other Play button. */
+val LocalOpenPlayer = staticCompositionLocalOf<() -> Unit> { {} }
+
+/** A row swipe needs this much more sideways than vertical movement; anything steeper is the list's scroll. */
+private const val SWIPE_ANGLE = 1.5f

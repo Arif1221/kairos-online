@@ -19,6 +19,7 @@ import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
 import com.skarif.kairos.R
 import java.io.File
+import android.text.TextUtils
 
 /**
  * Shareable images (a lyric line, a Wrapped card), drawn with plain android.graphics: no extra
@@ -106,7 +107,7 @@ object ShareCard {
     }
 
     private fun ellipsize(text: String, paint: TextPaint, width: Float): String =
-        android.text.TextUtils.ellipsize(text, paint, width, android.text.TextUtils.TruncateAt.END).toString()
+        TextUtils.ellipsize(text, paint, width, TextUtils.TruncateAt.END).toString()
 
     /** Saves [bmp] to the app's share folder and opens the system share sheet. */
     fun share(context: Context, bmp: Bitmap, fileName: String) {

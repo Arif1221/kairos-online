@@ -1,6 +1,7 @@
 package com.skarif.kairos.ui.player
 
 import android.view.TextureView
+import com.skarif.kairos.ui.theme.Shapes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -28,17 +29,23 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.ImageBitmap
 import com.skarif.kairos.ui.components.blurredTiny
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skarif.kairos.ui.LyricsState
 import com.skarif.kairos.ui.MainViewModel
-import com.skarif.kairos.ui.components.CircleButton
-import com.skarif.kairos.ui.components.Ic
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import android.graphics.Bitmap
+import androidx.compose.material3.Text
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import com.skarif.kairos.lyrics.Lyrics
+import com.skarif.kairos.ui.screens.rememberLivePosition
+import com.skarif.kairos.ui.theme.T
+import kotlinx.coroutines.CancellationException
 
 /**
  * The video, drawn inside the cover. The cover's own picture stays underneath until the first
@@ -106,14 +113,14 @@ fun VideoLayer(vm: MainViewModel, fill: Boolean, showSubtitles: Boolean = true, 
         if (fill) return@LaunchedEffect
         // One 72 px bitmap reused for every read: getBitmap runs on the UI thread, so it should not
         // also allocate each time. It is only read again after the blur has finished with it.
-        val buffer = android.graphics.Bitmap.createBitmap(72, 72, android.graphics.Bitmap.Config.ARGB_8888)
+        val buffer = Bitmap.createBitmap(72, 72, Bitmap.Config.ARGB_8888)
         do {
             if (texture.isAvailable && texture.width > 0 && texture.height > 0) {
                 val frame = runCatching { texture.getBitmap(buffer) }.getOrNull()
                 if (frame != null) {
                     val blurred = try {
                         withContext(Dispatchers.Default) { blurredTiny(frame, side = 72, radius = 2) }
-                    } catch (e: kotlinx.coroutines.CancellationException) {
+                    } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
                         null
@@ -157,8 +164,8 @@ fun VideoLayer(vm: MainViewModel, fill: Boolean, showSubtitles: Boolean = true, 
         val boxRatio = if (maxHeight.value > 0f) maxWidth.value / maxHeight.value else 1f
         // Fit keeps the whole frame inside the cover. Fill deliberately makes one dimension
         // larger than the cover so the parent clips the excess (centre-crop).
-        val width: androidx.compose.ui.unit.Dp
-        val height: androidx.compose.ui.unit.Dp
+        val width: Dp
+        val height: Dp
         if (fill) {
             if (boxRatio >= ratio) {
                 width = maxWidth
@@ -201,8 +208,8 @@ fun VideoLayer(vm: MainViewModel, fill: Boolean, showSubtitles: Boolean = true, 
  * itself changes, not on every position tick.
  */
 @Composable
-private fun VideoSubtitle(vm: MainViewModel, lyrics: com.skarif.kairos.lyrics.Lyrics, offsetMs: Long, modifier: Modifier) {
-    val position = com.skarif.kairos.ui.screens.rememberLivePosition(vm)
+private fun VideoSubtitle(vm: MainViewModel, lyrics: Lyrics, offsetMs: Long, modifier: Modifier) {
+    val position = rememberLivePosition(vm)
     val line by remember(lyrics, offsetMs) {
         derivedStateOf {
             // Same rule as the lyrics page: a positive offset shows lyrics later.
@@ -211,16 +218,16 @@ private fun VideoSubtitle(vm: MainViewModel, lyrics: com.skarif.kairos.lyrics.Ly
         }
     }
     if (line.isNotEmpty()) {
-        androidx.compose.material3.Text(
+        Text(
             line,
             color = Color.White,
-            style = com.skarif.kairos.ui.theme.T.body.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            style = T.body.copy(fontWeight = FontWeight.SemiBold),
+            textAlign = TextAlign.Center,
             maxLines = 3,
             modifier = modifier
                 // Side margins clear the fit / subtitles buttons at the cover's lower left.
                 .padding(start = 64.dp, end = 64.dp, bottom = 16.dp)
-                .background(Color.Black.copy(alpha = 0.55f), androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                .background(Color.Black.copy(alpha = 0.55f), Shapes.tiny)
                 .padding(horizontal = 10.dp, vertical = 5.dp),
         )
     }

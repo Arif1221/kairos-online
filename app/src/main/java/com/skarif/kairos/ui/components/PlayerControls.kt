@@ -1,6 +1,7 @@
 package com.skarif.kairos.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import com.skarif.kairos.ui.theme.Shapes
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
@@ -33,10 +33,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.skarif.kairos.data.ControlStyle
 import com.skarif.kairos.ui.theme.P
-import com.skarif.kairos.ui.theme.Radius
 import com.skarif.kairos.ui.theme.T
 
 /**
@@ -78,7 +76,7 @@ private fun RoundedControls(
                 .weight(1f)
                 .height(76.dp * k)
                 .then(PressScaleHolder.modifier(playPress, 0.95f))
-                .clip(RoundedCornerShape(Radius.card))
+                .clip(Shapes.card)
                 .background(c.ink)
                 .clickable(interactionSource = playPress, indication = ripple(), role = Role.Button, onClick = onToggle),
             verticalAlignment = Alignment.CenterVertically,
@@ -91,7 +89,7 @@ private fun RoundedControls(
             ) { isPlaying ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Icon(if (isPlaying) Ic.Pause else Ic.Play, null, tint = c.inkFg, modifier = Modifier.size(26.dp))
-                    Text(if (isPlaying) "Pause" else "Play", color = c.inkFg, style = T.title.copy(fontSize = 17.sp))
+                    Text(if (isPlaying) "Pause" else "Play", color = c.inkFg, style = T.cardTitle)
                 }
             }
         }
@@ -113,7 +111,7 @@ private fun IconControls(
     val play: ButtonLook
     when (style) {
         ControlStyle.CIRCLE -> {
-            side = ButtonLook(60.dp, 24.dp, if (c.dark) c.chip else c.card, c.hairlineSoft, 1.dp, c.text)
+            side = ButtonLook(60.dp, 24.dp, if (c.dark) c.chip else c.card, c.hairlineSoft, c.hairlineWidth, c.text)
             play = ButtonLook(104.dp, 42.dp, c.ink, null, 0.dp, c.inkFg)
         }
         ControlStyle.OUTLINE -> {

@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
@@ -21,6 +22,7 @@ import androidx.compose.ui.unit.sp
 import com.skarif.kairos.R
 import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.T
+import androidx.compose.ui.unit.Dp
 
 /** Who makes Kairos, and where to find him. One place, so Settings and the welcome screens agree. */
 object Developer {
@@ -34,7 +36,7 @@ object Developer {
 }
 
 @Composable
-private fun DeveloperPhoto(size: androidx.compose.ui.unit.Dp) {
+private fun DeveloperPhoto(size: Dp) {
     Image(painterResource(R.drawable.developer), Developer.NAME, Modifier.size(size).clip(CircleShape), contentScale = ContentScale.Crop)
 }
 
@@ -48,7 +50,7 @@ fun DeveloperCard() {
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
             DeveloperPhoto(60.dp)
             Column(Modifier.weight(1f)) {
-                Text("MADE BY", style = T.small.copy(fontSize = 11.sp, letterSpacing = 1.sp), color = c.muted)
+                Text("MADE BY", style = T.kicker, color = c.muted)
                 Text(Developer.NAME, style = T.h2, color = c.text)
                 Text(Developer.ROLE, style = T.small, color = c.muted)
             }
@@ -76,7 +78,18 @@ fun MadeBy(modifier: Modifier = Modifier) {
         DeveloperPhoto(36.dp)
         Column {
             Text("Made by", style = T.small.copy(fontSize = 11.sp), color = c.muted)
-            Text(Developer.NAME, style = T.title.copy(fontSize = 15.sp), color = c.text)
+            Text(Developer.NAME, style = T.rowTitle, color = c.text)
         }
+    }
+}
+
+/** The app's own mark (the launcher icon's layers), round, for the menu and About. */
+@Composable
+fun KairosLogo(size: Dp, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.layout.Box(modifier.size(size).clip(CircleShape)) {
+        // The icon is drawn on a 108 grid with the mark in the middle 66: scale up so it fills the circle.
+        val scale = Modifier.size(size).scale(108f / 72f)
+        Image(painterResource(R.drawable.ic_launcher_background), null, scale, contentScale = ContentScale.Crop)
+        Image(painterResource(R.drawable.ic_launcher_foreground), "Kairos Music", scale, contentScale = ContentScale.Fit)
     }
 }

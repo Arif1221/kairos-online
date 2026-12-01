@@ -19,6 +19,9 @@ import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
+import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 /** One audio file. The id is MediaStore's id, so it stays stable across rescans. */
 @Entity(tableName = "songs", indices = [Index("albumId"), Index("folder")])
@@ -110,10 +113,6 @@ interface SongDao {
     @Query("SELECT * FROM songs ORDER BY title COLLATE NOCASE")
     fun observeAll(): Flow<List<SongEntity>>
 
-    /** Songs on this device: the library. */
-    @Query("SELECT * FROM songs WHERE volume != '$ONLINE_VOLUME' ORDER BY title COLLATE NOCASE")
-    fun observeLocal(): Flow<List<SongEntity>>
-
     @Query("SELECT * FROM songs WHERE id = :id")
     fun observe(id: Long): Flow<SongEntity?>
 
@@ -204,7 +203,7 @@ interface PlayEventDao {
     @Insert
     suspend fun insert(e: PlayEventEntity): Long
 
-    @androidx.room.Update
+    @Update
     suspend fun update(e: PlayEventEntity)
 
     @Query("SELECT * FROM play_events ORDER BY startedAt")
@@ -271,22 +270,22 @@ abstract class PlayerDatabase : RoomDatabase() {
                 .build()
 
         /** 0.6.0 adds genres. The next scan fills the column in. */
-        private val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
-            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE songs ADD COLUMN genre TEXT NOT NULL DEFAULT ''")
             }
         }
 
         /** v3: songs.artUrl, for online songs (online flavor). */
-        private val MIGRATION_2_3 = object : androidx.room.migration.Migration(2, 3) {
-            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE songs ADD COLUMN artUrl TEXT")
             }
         }
 
         /** v4: edited_lyrics, for lyrics the user edited (Lyrics screen > Edit lyrics). */
-        private val MIGRATION_3_4 = object : androidx.room.migration.Migration(3, 4) {
-            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `edited_lyrics` (`songId` INTEGER NOT NULL, `lrcText` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`songId`))")
             }
         }

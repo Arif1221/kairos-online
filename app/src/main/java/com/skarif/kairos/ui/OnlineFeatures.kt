@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui
 
+import com.skarif.kairos.util.runCatchingCancellable
 import android.app.Application
 import android.net.ConnectivityManager
 import android.net.Network
@@ -56,6 +57,23 @@ import java.net.URL
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import com.skarif.kairos.online.DeezerImport
+import com.skarif.kairos.online.FilteredOnlineMusic
+import com.skarif.kairos.online.OnlineMusic
+import com.skarif.kairos.online.PlaylistLink
+import com.skarif.kairos.online.PlaylistLinks
+import com.skarif.kairos.online.SelfUpdate
+import com.skarif.kairos.online.SpotifyImport
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.sync.Semaphore
 
 /** How a shelf is drawn on Explore. */
 enum class ShelfStyle { PICKS, CARDS, ARTISTS }
@@ -100,7 +118,7 @@ sealed interface Loadable<out T> {
 
 const val REPO = "Arif1221/kairos-online"
 
-/** Kairos Online ships only on GitHub, so the app checks there for a newer release itself. */
+/** Kairos Music (the online build) ships only on GitHub, so the app checks there for a newer release itself. */
 sealed interface UpdateState {
     data object Idle : UpdateState
     data object Checking : UpdateState
@@ -130,8 +148,8 @@ class OnlineFeatures(
     private val offline: StateFlow<Boolean> = MutableStateFlow(false),
 ) {
     /** What browsing shows: the online source with the user's content settings (hide explicit, ...) applied. */
-    private val source: com.skarif.kairos.online.OnlineMusic? =
-        Flavor.online?.let { com.skarif.kairos.online.FilteredOnlineMusic(it) { ct.settings.settings.value.contentPrefs } }
+    private val source: OnlineMusic? =
+        Flavor.online?.let { FilteredOnlineMusic(it) { ct.settings.settings.value.contentPrefs } }
 
     /** True while the phone has a working connection. Always false in the play build. */
     val networkUp: StateFlow<Boolean> = (if (source == null) flowOf(false) else combine(networkFlow(), offline) { net, off -> net && !off })
@@ -160,9 +178,9 @@ class OnlineFeatures(
             val name = t.javaClass.simpleName
             val msg = t.message.orEmpty()
             when {
-                t is java.net.UnknownHostException || t is java.net.ConnectException ->
+                t is UnknownHostException || t is ConnectException ->
                     return "No internet connection. Check your network and try again."
-                t is java.net.SocketTimeoutException ->
+                t is SocketTimeoutException ->
                     return "Connection timed out. Try again in a moment."
                 name == "ReCaptchaException" || "429" in msg ->
                     return "Too many requests right now. Wait a moment and try again."
@@ -227,6 +245,11 @@ class OnlineFeatures(
     private val _downloading = MutableStateFlow<Map<Long, Float>>(emptyMap())
     val downloading: StateFlow<Map<Long, Float>> = _downloading.asStateFlow()
 
+    /** The songs behind [downloading], in queue order, so the Downloads page can list them. */
+    private val taskSongs = ConcurrentHashMap<Long, SongEntity>()
+    val downloadingSongs: StateFlow<List<SongEntity>> = _downloading.map { m -> m.keys.mapNotNull { taskSongs[it] } }
+        .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
     /** Video ids of finished downloads. */
     private val _downloaded = MutableStateFlow<Set<String>>(emptySet())
     private val _downloadedVideo = MutableStateFlow<Set<String>>(emptySet())
@@ -244,7 +267,7 @@ class OnlineFeatures(
     val downloadBytes: StateFlow<Long> = _downloadBytes.asStateFlow()
 
     /** Video ids saved to the phone as files (kept across launches). */
-    private val phonePrefs = app.getSharedPreferences("saved_to_phone", android.content.Context.MODE_PRIVATE)
+    private val phonePrefs = app.getSharedPreferences("saved_to_phone", Context.MODE_PRIVATE)
     private val _savedToPhone = MutableStateFlow(phonePrefs.getStringSet("ids", emptySet()).orEmpty())
     val savedToPhoneIds: StateFlow<Set<Long>> = _savedToPhone.map { ids -> ids.mapTo(HashSet(), ::onlineId) }
         .stateIn(scope, SharingStarted.Eagerly, emptySet())
@@ -255,12 +278,12 @@ class OnlineFeatures(
     }
 
     /** Fires when Android 9 needs the storage permission before saving files; MainActivity asks for it. */
-    private val _askStorage = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    val askStorage: kotlinx.coroutines.flow.SharedFlow<Unit> = _askStorage
+    private val _askStorage = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val askStorage: SharedFlow<Unit> = _askStorage
 
     private class Task(val song: SongEntity, val mode: DownloadMode)
     private val queue = Channel<Task>(Channel.UNLIMITED)
-    private val jobs = java.util.concurrent.ConcurrentHashMap<Long, Job>()
+    private val jobs = ConcurrentHashMap<Long, Job>()
 
     private fun refreshDownloads() {
         val s = source ?: return
@@ -304,12 +327,13 @@ class OnlineFeatures(
         }
         if (!networkUp.value) { notify("Downloading needs a connection"); return }
         if (toPhone && PhoneSaver.needsPermission &&
-            app.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED
+            app.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
         ) {
             _askStorage.tryEmit(Unit)
             notify("Allow storage access, then try again")
             return
         }
+        todo.forEach { taskSongs[it.id] = it }
         _downloading.update { m -> m + todo.associate { it.id to 0f } }
         scope.launch {
             // Downloads need their rows, so they show up offline under Downloads.
@@ -323,6 +347,7 @@ class OnlineFeatures(
     /** Stops a download (or takes it out of the queue) and deletes what was saved of it. */
     fun cancelDownload(song: SongEntity) {
         _downloading.update { it - song.id }
+        taskSongs.remove(song.id)
         jobs.remove(song.id)?.cancel()
         scope.launch(Dispatchers.IO) {
             if (song.fileName in _downloaded.value) source?.removeVideoDownload(app, song.fileName)
@@ -344,6 +369,7 @@ class OnlineFeatures(
         val s = source ?: return
         _downloading.value.keys.forEach { jobs.remove(it)?.cancel() }
         _downloading.value = emptyMap()
+        taskSongs.clear()
         scope.launch(Dispatchers.IO) {
             s.downloadedIds(app).forEach { s.removeDownload(app, it) }
             refreshDownloads()
@@ -400,6 +426,7 @@ class OnlineFeatures(
             jobs.remove(song.id)
             val wasCancelled = song.id !in _downloading.value
             _downloading.update { it - song.id }
+            taskSongs.remove(song.id)
             refreshDownloads()
             cacheChanged.value++
             when {
@@ -410,7 +437,7 @@ class OnlineFeatures(
                 )
                 task.mode == DownloadMode.SAVE_TO_PHONE && _downloading.value.isEmpty() -> notify("Saved to Music/${PhoneSaver.FOLDER}")
                 partialFailure != null && _downloading.value.isEmpty() -> notify(
-                    if (partialFailure?.message?.startsWith("No matching video") == true) "Audio downloaded; no matching video for ${song.title}"
+                    if (partialFailure.message?.startsWith("No matching video") == true) "Audio downloaded; no matching video for ${song.title}"
                     else "Audio downloaded; video download failed for ${song.title}"
                 )
                 _downloading.value.isEmpty() -> notify(if (task.mode == DownloadMode.AUDIO_VIDEO) "Downloaded audio and video for ${song.title}" else "Downloaded ${song.title}")
@@ -422,7 +449,7 @@ class OnlineFeatures(
     // ---- Liked artists, albums and playlists -----------------------------------------------------
 
     /** Saved as JSON on the phone, newest first, so the Library tiles work offline. */
-    private val likesPrefs = app.getSharedPreferences("liked_online", android.content.Context.MODE_PRIVATE)
+    private val likesPrefs = app.getSharedPreferences("liked_online", Context.MODE_PRIVATE)
 
     private fun loadLikes(key: String): List<OnlineItem> = runCatching {
         val arr = JSONArray(likesPrefs.getString(key, "[]"))
@@ -466,7 +493,7 @@ class OnlineFeatures(
         data class Matching(val name: String, val done: Int, val total: Int, val found: Int) : ImportState
         data class Done(
             val name: String, val playlistId: Long, val found: Int, val total: Int,
-            val missing: List<com.skarif.kairos.online.SpotifyImport.Track>, val maybeCut: Boolean,
+            val missing: List<SpotifyImport.Track>, val maybeCut: Boolean,
             /** "Spotify", "YouTube Music" or "Deezer". */
             val provider: String = "",
         ) : ImportState
@@ -480,12 +507,12 @@ class OnlineFeatures(
     fun resetImport() { importJob?.cancel(); _import.value = ImportState.Idle }
 
     /** A playlist as read from its service. [direct] is index-aligned with the tracks when the songs are already online songs (YouTube). */
-    private class Fetched(val provider: String, val list: com.skarif.kairos.online.SpotifyImport.Source, val direct: List<SongEntity>? = null)
+    private class Fetched(val provider: String, val list: SpotifyImport.Source, val direct: List<SongEntity>? = null)
 
     /** Reads the playlist behind [t]. Blocking network work: run on IO. */
-    private suspend fun fetchPlaylist(s: com.skarif.kairos.online.OnlineMusic, t: com.skarif.kairos.online.PlaylistLink): Fetched = when (t) {
-        is com.skarif.kairos.online.PlaylistLink.Spotify -> {
-            val conn = URL(com.skarif.kairos.online.SpotifyImport.embedUrl(t.kind, t.id)).openConnection() as HttpURLConnection
+    private suspend fun fetchPlaylist(s: OnlineMusic, t: PlaylistLink): Fetched = when (t) {
+        is PlaylistLink.Spotify -> {
+            val conn = URL(SpotifyImport.embedUrl(t.kind, t.id)).openConnection() as HttpURLConnection
             val html = try {
                 conn.connectTimeout = 15_000
                 conn.readTimeout = 20_000
@@ -495,26 +522,26 @@ class OnlineFeatures(
             } finally {
                 conn.disconnect()
             }
-            val first = com.skarif.kairos.online.SpotifyImport.parse(html)
+            val first = SpotifyImport.parse(html)
             // Playlists past the embed's 100: read the rest with the page's own anonymous token.
             Fetched("Spotify", if (t.kind == "playlist") {
-                com.skarif.kairos.online.SpotifyImport.fetchAll(t.id, html, first) { n, total -> _import.value = ImportState.Reading2(n, total) }
+                SpotifyImport.fetchAll(t.id, html, first) { n, total -> _import.value = ImportState.Reading2(n, total) }
             } else first)
         }
-        is com.skarif.kairos.online.PlaylistLink.Deezer ->
-            Fetched("Deezer", com.skarif.kairos.online.DeezerImport.fetch(t.kind, t.id) { n, total -> _import.value = ImportState.Reading2(n, total) })
-        is com.skarif.kairos.online.PlaylistLink.DeezerShort -> fetchPlaylist(
+        is PlaylistLink.Deezer ->
+            Fetched("Deezer", DeezerImport.fetch(t.kind, t.id) { n, total -> _import.value = ImportState.Reading2(n, total) })
+        is PlaylistLink.DeezerShort -> fetchPlaylist(
             s,
-            com.skarif.kairos.online.PlaylistLinks.parse(com.skarif.kairos.online.DeezerImport.resolve(t.url))
+            PlaylistLinks.parse(DeezerImport.resolve(t.url))
                 ?: error("That Deezer link doesn't lead to a playlist or album."),
         )
-        is com.skarif.kairos.online.PlaylistLink.YouTube -> {
+        is PlaylistLink.YouTube -> {
             // Already YouTube songs: nothing to search for, so the match is exact.
             val col = s.playlist("https://www.youtube.com/playlist?list=${t.listId}") { n -> _import.value = ImportState.Reading2(n, 0) }
-            val tracks = col.songs.map { com.skarif.kairos.online.SpotifyImport.Track(it.title, it.artist, it.durationMs) }
-            Fetched("YouTube Music", com.skarif.kairos.online.SpotifyImport.Source(col.title, col.owner, col.art, tracks, full = true), col.songs)
+            val tracks = col.songs.map { SpotifyImport.Track(it.title, it.artist, it.durationMs) }
+            Fetched("YouTube Music", SpotifyImport.Source(col.title, col.owner, col.art, tracks, full = true), col.songs)
         }
-        com.skarif.kairos.online.PlaylistLink.AppleMusic -> error("Apple Music links aren't supported yet.")
+        PlaylistLink.AppleMusic -> error("Apple Music links aren't supported yet.")
     }
 
     /**
@@ -524,12 +551,12 @@ class OnlineFeatures(
      */
     fun importPlaylist(link: String) {
         val s = source ?: return
-        val target = com.skarif.kairos.online.PlaylistLinks.parse(link)
+        val target = PlaylistLinks.parse(link)
         if (target == null) {
             _import.value = ImportState.Failed("That isn't a link I can read. Paste a Spotify, YouTube Music or Deezer playlist or album link.")
             return
         }
-        if (target == com.skarif.kairos.online.PlaylistLink.AppleMusic) {
+        if (target == PlaylistLink.AppleMusic) {
             _import.value = ImportState.Failed("Apple Music links aren't supported yet.")
             return
         }
@@ -543,24 +570,24 @@ class OnlineFeatures(
                 if (list.tracks.isEmpty()) error("That playlist is empty, or private.")
                 // Songs on this phone, by matching key, for the first pass.
                 val local = ct.db.songs().observeAll().first().filterNot { it.isOnline }
-                    .groupBy { com.skarif.kairos.online.SpotifyImport.key(it.title) }
+                    .groupBy { SpotifyImport.key(it.title) }
                 val found = arrayOfNulls<SongEntity>(list.tracks.size)
                 var done = 0
                 var hits = 0
-                val gate = kotlinx.coroutines.sync.Semaphore(4)
+                val gate = Semaphore(4)
                 coroutineScope {
                     list.tracks.forEachIndexed { i, t ->
                         launch {
                             gate.acquire()
                             try {
                                 val direct = fetched.direct?.getOrNull(i)
-                                val artist = com.skarif.kairos.online.SpotifyImport.firstArtist(t.artist).lowercase()
-                                val mine = if (direct != null) null else local[com.skarif.kairos.online.SpotifyImport.key(t.title)]
+                                val artist = SpotifyImport.firstArtist(t.artist).lowercase()
+                                val mine = if (direct != null) null else local[SpotifyImport.key(t.title)]
                                     ?.firstOrNull { artist.isEmpty() || artist in it.artist.lowercase() }
-                                found[i] = direct ?: mine ?: runCatching {
+                                found[i] = direct ?: mine ?: runCatchingCancellable {
                                     // "(feat. …)" and "[From …]" make the search worse, not better.
                                     val plain = t.title.replace(Regex("""\s*[(\[][^)\]]*[)\]]"""), "").trim().ifEmpty { t.title }
-                                    withTimeoutOrNull(20_000) { s.findSong(plain, com.skarif.kairos.online.SpotifyImport.firstArtist(t.artist)) }
+                                    withTimeoutOrNull(20_000) { s.findSong(plain, SpotifyImport.firstArtist(t.artist)) }
                                 }.getOrNull()
                             } finally {
                                 gate.release()
@@ -678,6 +705,23 @@ class OnlineFeatures(
         catch (e: CancellationException) { throw e } catch (e: Exception) { Loadable.Failed(failMessage(e)) }
     }
 
+    /**
+     * The online album that matches a local one, or null when there is none. Searches
+     * "Albums & playlists" for the title and artist, prefers an exact title match, then
+     * loads the first album match. Best effort, like [findSong].
+     */
+    suspend fun findAlbum(title: String, artist: String): Loadable<OnlineCollection?> {
+        val s = source ?: return Loadable.Failed("Not available")
+        return try {
+            val albums = s.search("$title $artist".trim(), OnlineKind.PLAYLISTS).items
+                .filterIsInstance<OnlineItem.Collection>().filter { it.isAlbum }
+            val hit = albums.firstOrNull { it.title.equals(title, ignoreCase = true) }
+                ?: albums.firstOrNull { it.owner?.equals(artist, ignoreCase = true) == true }
+                ?: albums.firstOrNull()
+            Loadable.Ready(hit?.let { s.collection(it.id).also { c -> seen(c.songs) } })
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { Loadable.Failed(failMessage(e)) }
+    }
+
     /** Songs for radio and autoplay after [song]; empty when offline or on failure. */
     suspend fun radio(song: SongEntity): List<SongEntity> {
         val s = source ?: return emptyList()
@@ -757,7 +801,7 @@ class OnlineFeatures(
         val picks = safe {
             // Mixes of what you play most (local songs are matched online first), woven together.
             val seeds = (topSongs.take(3) + recentlyStreamed.value.take(1)).distinctBy { it.title.lowercase() }.take(3)
-            val mixes = seeds.map { seed -> async { runCatching { s.radio(seed) }.getOrDefault(emptyList()) } }.awaitAll()
+            val mixes = seeds.map { seed -> async { runCatchingCancellable { s.radio(seed) }.getOrDefault(emptyList()) } }.awaitAll()
             val woven = mixes.flatMap { it.withIndex() }.sortedBy { it.index }.map { it.value }
                 .distinctBy { it.fileName }.filter { m -> seeds.none { it.title.equals(m.title, true) } }
             val list = woven.ifEmpty { tracks("top hits ${now.year}", 20).map { it.song } }.take(20)
@@ -773,7 +817,7 @@ class OnlineFeatures(
             val liked = _likedArtists.value
             val names = topArtists.filter { n -> liked.none { it.name.equals(n, true) } }
                 .ifEmpty { if (liked.isEmpty()) listOf("Arijit Singh", "Taylor Swift", "Diljit Dosanjh", "The Weeknd") else emptyList() }
-            val found = names.map { n -> async { runCatching { s.search(n, OnlineKind.ARTISTS).items.firstOrNull() }.getOrNull() } }.awaitAll()
+            val found = names.map { n -> async { runCatchingCancellable { s.search(n, OnlineKind.ARTISTS).items.firstOrNull() }.getOrNull() } }.awaitAll()
             (liked + found.filterNotNull()).distinctBy { it.key }.takeIf { it.size >= 2 }
                 ?.let { Shelf("artists", if (topArtists.isEmpty() && liked.isEmpty()) "Artists to try" else "Your artists", null, ShelfStyle.ARTISTS, it) }
         }
@@ -813,8 +857,8 @@ class OnlineFeatures(
             _mood.value = Loadable.Loading
             _mood.value = if (!networkUp.value) Loadable.Failed(offlineMessage()) else try {
                 coroutineScope {
-                    val lists = async { runCatching { s.search("$words playlist", OnlineKind.PLAYLISTS).items }.getOrDefault(emptyList()) }
-                    val songs = async { runCatching { s.search("$words songs", OnlineKind.SONGS).items }.getOrDefault(emptyList()) }
+                    val lists = async { runCatchingCancellable { s.search("$words playlist", OnlineKind.PLAYLISTS).items }.getOrDefault(emptyList()) }
+                    val songs = async { runCatchingCancellable { s.search("$words songs", OnlineKind.SONGS).items }.getOrDefault(emptyList()) }
                     val page = MoodPage(
                         label,
                         lists.await().filterIsInstance<OnlineItem.Collection>().take(12),
@@ -933,18 +977,17 @@ class OnlineFeatures(
     /** "What's new" for [version]: its section of CHANGELOG.md on GitHub, as bullet lines. */
     private fun changelogFor(version: String): List<String> = runCatching {
         val text = URL("https://raw.githubusercontent.com/$REPO/main/CHANGELOG.md").readText()
-        text.substringAfter("## Online $version\n", "").substringBefore("\n## ")
-            .lines().map { it.trim() }.filter { it.startsWith("- ") }.map { it.removePrefix("- ") }.take(8)
+        changelogSection(text, version)
     }.getOrDefault(emptyList())
 
     /** Downloads the update and installs it over this version (see [com.skarif.kairos.online.SelfUpdate]). */
     fun installUpdate() {
         val u = _update.value as? UpdateState.Available ?: return
         val apk = u.apkUrl ?: return
-        scope.launch { com.skarif.kairos.online.SelfUpdate.downloadAndInstall(app, apk) }
+        scope.launch { SelfUpdate.downloadAndInstall(app, apk) }
     }
 
-    private val updatePrefs = app.getSharedPreferences("updates", android.content.Context.MODE_PRIVATE)
+    private val updatePrefs = app.getSharedPreferences("updates", Context.MODE_PRIVATE)
     private val _skipped = MutableStateFlow(updatePrefs.getString("skipped", null))
     /** The version the user said "Later" to; its popup isn't shown again (the banner stays). */
     val skippedUpdate: StateFlow<String?> = _skipped.asStateFlow()
@@ -1010,4 +1053,15 @@ class OnlineFeatures(
     private companion object {
         const val EXPLORE_TTL_MS = 6 * 3600_000L
     }
+}
+
+/**
+ * The bullet lines under [version]'s heading in CHANGELOG.md. Headings have been written as
+ * "## Online 0.9.3.7" and as "## 0.9.4.5 — 2026-11-30", so both are matched; a heading for
+ * 0.9.4.50 doesn't match 0.9.4.5.
+ */
+internal fun changelogSection(text: String, version: String): List<String> {
+    val head = Regex("""^## (?:Online )?v?${Regex.escape(version)}(?![\d.])[^\n]*$""", RegexOption.MULTILINE).find(text) ?: return emptyList()
+    return text.substring(head.range.last + 1).substringBefore("\n## ")
+        .lines().map { it.trim() }.filter { it.startsWith("- ") }.map { it.removePrefix("- ") }
 }

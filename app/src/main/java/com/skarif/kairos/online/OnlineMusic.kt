@@ -5,6 +5,8 @@ import android.net.Uri
 import androidx.media3.datasource.DataSource
 import com.skarif.kairos.data.StreamQuality
 import com.skarif.kairos.data.db.SongEntity
+import com.skarif.kairos.data.VideoQuality
+import java.io.File
 
 /** Search tabs. */
 enum class OnlineKind(val label: String) {
@@ -106,6 +108,12 @@ interface OnlineMusic {
     /** The best online match for a local song, or null. Used to seed radio and Explore from the library. */
     suspend fun findSong(title: String, artist: String): SongEntity?
 
+    /**
+     * The song's plain lyrics from the service, or null when it has none. Blocking (call on IO);
+     * [videoId] when the song is already one of the service's, else it is searched by title and artist.
+     */
+    fun lyricsFor(title: String, artist: String, videoId: String?): String? = null
+
     /** Tries each kind of request once and reports what works on this network. */
     suspend fun diagnose(): List<OnlineCheck>
 
@@ -119,7 +127,7 @@ interface OnlineMusic {
     suspend fun videoFor(song: SongEntity): String?
 
     /** Where the player reads the picture quality setting from (set once by the playback service). */
-    fun setVideoQualityProvider(provider: () -> com.skarif.kairos.data.VideoQuality)
+    fun setVideoQualityProvider(provider: () -> VideoQuality)
 
     /** Forgets a remembered "no video found" for [song] so the next [videoFor] searches again. */
     fun forgetVideoMatch(song: SongEntity)
@@ -189,7 +197,7 @@ interface OnlineMusic {
      * Fetches the song as an M4A (AAC) file into [into], untagged, for saving to the phone.
      * [progress] runs on a background thread (0..1). Cancelling the coroutine stops it.
      */
-    suspend fun fetchM4a(song: SongEntity, into: java.io.File, progress: (Float) -> Unit)
+    suspend fun fetchM4a(song: SongEntity, into: File, progress: (Float) -> Unit)
 
     /**
      * Plays both local files and this source's Uris. [quality] is asked each time a stream is

@@ -1,6 +1,12 @@
 package com.skarif.kairos.ui.components
 
-import android.graphics.Bitmap
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.animation.core.FastOutLinearInEasing
+import com.skarif.kairos.ui.theme.Shapes
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import com.skarif.kairos.ui.motion.Motion
@@ -14,21 +20,21 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.ripple
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import android.os.Build
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -62,10 +68,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.launch
-import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
@@ -75,22 +81,21 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -99,6 +104,49 @@ import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.T
 import kotlin.math.roundToInt
 import kotlin.random.Random
+import android.view.HapticFeedbackConstants
+import android.view.View
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.style.TextAlign
+import com.skarif.kairos.ui.theme.Radius
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
+import kotlin.math.sin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 
 fun formatTime(ms: Long): String {
     val s = (ms / 1000).coerceAtLeast(0)
@@ -114,22 +162,22 @@ fun formatTime(ms: Long): String {
  */
 @Composable
 fun Modifier.pressScale(interaction: MutableInteractionSource, pressed: Float = 0.93f): Modifier {
-    val scale = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(1f) }
-    androidx.compose.runtime.LaunchedEffect(interaction, pressed) {
-        kotlinx.coroutines.coroutineScope {
+    val scale = remember { Animatable(1f) }
+    LaunchedEffect(interaction, pressed) {
+        coroutineScope {
             interaction.interactions.collect { i ->
                 when (i) {
-                    is androidx.compose.foundation.interaction.PressInteraction.Press -> launch {
-                        scale.animateTo(pressed, androidx.compose.animation.core.tween(90, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                    is PressInteraction.Press -> launch {
+                        scale.animateTo(pressed, tween(90, easing = FastOutSlowInEasing))
                     }
-                    is androidx.compose.foundation.interaction.PressInteraction.Release,
-                    is androidx.compose.foundation.interaction.PressInteraction.Cancel -> launch {
+                    is PressInteraction.Release,
+                    is PressInteraction.Cancel -> launch {
                         // Not down far enough yet (a fast tap): finish the dip so it's felt.
                         if (scale.value > pressed + (1f - pressed) * 0.4f) {
-                            scale.animateTo(pressed, androidx.compose.animation.core.tween(70, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
+                            scale.animateTo(pressed, tween(70, easing = LinearOutSlowInEasing))
                         }
                         // Spring back past 1 a touch and settle: lively, never wobbly.
-                        scale.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.5f, stiffness = 520f))
+                        scale.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 520f))
                     }
                 }
             }
@@ -157,7 +205,7 @@ fun CircleButton(
 ) {
     val c = P.colors
     val interaction = remember { MutableInteractionSource() }
-    val view = androidx.compose.ui.platform.LocalView.current
+    val view = LocalView.current
     val bg by animateColorAsState(container, tween(250), label = "circleBg")
     val fg by animateColorAsState(content, tween(250), label = "circleFg")
     val needsBorder = container == c.card || container == c.chip
@@ -167,7 +215,7 @@ fun CircleButton(
             .pressScale(interaction)
             .clip(CircleShape)
             .background(bg)
-            .then(if (needsBorder) Modifier.border(1.dp, c.hairlineSoft, CircleShape) else Modifier)
+            .then(if (needsBorder) Modifier.border(c.hairlineWidth, c.hairlineSoft, CircleShape) else Modifier)
             .clickable(interactionSource = interaction, indication = ripple(), role = Role.Button) { view.tick(); onClick() },
         contentAlignment = Alignment.Center,
     ) {
@@ -183,13 +231,13 @@ object Haptics {
 }
 
 /** Stands in for the system haptics when the user turned vibration off: every Compose call does nothing. */
-object NoHaptics : androidx.compose.ui.hapticfeedback.HapticFeedback {
-    override fun performHapticFeedback(hapticFeedbackType: androidx.compose.ui.hapticfeedback.HapticFeedbackType) = Unit
+object NoHaptics : HapticFeedback {
+    override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit
 }
 
 /** A light tick under the finger, so a tap feels answered (it follows the phone's touch-feedback setting and Kairos's Haptics switch). */
-fun android.view.View.tick() {
-    if (Haptics.enabled) performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
+fun View.tick() {
+    if (Haptics.enabled) performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
 }
 
 /**
@@ -220,7 +268,7 @@ fun Pill(
         else -> c.text
     }
     val interaction = remember { MutableInteractionSource() }
-    val view = androidx.compose.ui.platform.LocalView.current
+    val view = LocalView.current
     val bgA by animateColorAsState(bg, tween(250), label = "pillBg")
     val fgA by animateColorAsState(fg, tween(250), label = "pillFg")
     Row(
@@ -229,7 +277,7 @@ fun Pill(
             .pressScale(interaction, 0.96f)
             .clip(RoundedCornerShape(50))
             .background(bgA)
-            .then(if (!accent && !selected) Modifier.border(1.dp, c.hairlineSoft, RoundedCornerShape(50)) else Modifier)
+            .then(if (!accent && !selected) Modifier.border(c.hairlineWidth, c.hairlineSoft, RoundedCornerShape(50)) else Modifier)
             .clickable(interactionSource = interaction, indication = ripple(), role = Role.Button) { view.tick(); onClick() }
             .padding(horizontal = if (small) 14.dp else 18.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -237,9 +285,88 @@ fun Pill(
     ) {
         if (icon != null) Icon(icon, null, tint = fgA, modifier = Modifier.size(if (small) 16.dp else 18.dp))
         // A label that changes ("Scan again" to "Scanning…", "Update now" to "Try again") fades across.
-        androidx.compose.animation.Crossfade(text, animationSpec = tween(160), label = "pillLabel") { label ->
-            Text(label, color = fgA, style = if (big) T.title.copy(fontSize = 17.sp) else T.label, maxLines = 1)
+        Crossfade(text, animationSpec = tween(160), label = "pillLabel") { label ->
+            Text(label, color = fgA, style = if (big) T.cardTitle else T.label, maxLines = 1)
         }
+    }
+}
+
+/*
+ * Where buttons go (one rule per kind of place, so a page never invents its own):
+ *  - Primary action: `accent = true`. One per row, one per card. `selected` only means "this toggle/chip is on".
+ *  - Hero pages (cover on top: album, playlist, artist): [PlayShuffleRow], then one [ActionRow] of secondary pills.
+ *  - List pages (Back, then the title): one [ActionRow] under the title, primary first.
+ *  - Inside a card or settings group: one [ActionRow] at the bottom, primary first; destructive ones last.
+ *  - Full-screen steps (onboarding, new playlist, scan): a single big full-width accent pill at the bottom.
+ *  - Dialogs and sheets: cancel on the left, confirm on the right ([KairosDialog] already does this).
+ *  - Pills are always left-aligned and 8 dp apart, never centred.
+ */
+
+/** One row of pills: left-aligned, 8 dp apart, scrolls sideways instead of squeezing or wrapping when it doesn't fit. */
+@Composable
+fun ActionRow(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    Row(
+        modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
+/** The hero pair on every cover page: Play (accent) and Shuffle, same size, same place. */
+@Composable
+fun PlayShuffleRow(onPlay: () -> Unit, onShuffle: () -> Unit, modifier: Modifier = Modifier, shuffleLabel: String = "Shuffle") {
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Pill("Play", onPlay, accent = true, big = true, icon = Ic.Play, modifier = Modifier.weight(1f))
+        Pill(shuffleLabel, onShuffle, big = true, icon = Ic.Shuffle, modifier = Modifier.weight(1f))
+    }
+}
+
+/**
+ * The download progress arc, drawn around a button: the same ring the per-song
+ * DownloadButton has. Null progress draws nothing.
+ */
+fun Modifier.downloadRing(progress: Float?, accent: Color): Modifier =
+    if (progress == null) this
+    else this.drawBehind {
+        val stroke = 2.5.dp.toPx()
+        drawArc(
+            accent, -90f, 360f * progress.coerceAtLeast(0.03f), false,
+            topLeft = Offset(stroke / 2, stroke / 2),
+            size = Size(size.width - stroke, size.height - stroke),
+            style = Stroke(stroke, cap = StrokeCap.Round),
+        )
+    }
+
+/**
+ * Small icon-above-label action for the row under Play/Shuffle on cover pages
+ * (YouTube Music style: Like, Radio, Copy, Download). One word for the label;
+ * `selected` tints it accent, the way a filled pill would.
+ */
+@Composable
+fun CoverAction(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    /** While downloading: the progress ring around the icon, like the per-song download button. */
+    progress: Float? = null,
+) {
+    val c = P.colors
+    val view = LocalView.current
+    val ring by animateFloatAsState(progress ?: 0f, tween(350, easing = LinearEasing), label = "coverDlRing")
+    Column(
+        modifier
+            .clickable(role = Role.Button, onClickLabel = label) { view.tick(); onClick() }
+            .padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(Modifier.size(28.dp).downloadRing(if (progress != null) ring else null, c.accent), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = if (selected) c.accent else c.text, modifier = Modifier.size(24.dp))
+        }
+        Text(label, style = T.small, color = if (selected) c.accent else c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -249,7 +376,7 @@ fun Card(modifier: Modifier = Modifier, color: Color = P.colors.card, content: @
     Column(
         modifier
             .fillMaxWidth()
-            .cardSurface(com.skarif.kairos.ui.theme.Radius.card, color)
+            .cardSurface(Radius.card, color)
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
         content = content,
@@ -264,7 +391,7 @@ fun Card(modifier: Modifier = Modifier, color: Color = P.colors.card, content: @
  */
 @Composable
 fun WaveformSeek(
-    position: androidx.compose.runtime.State<Long>,
+    position: State<Long>,
     durationMs: Long,
     seed: Long,
     onSeek: (Long) -> Unit,
@@ -276,13 +403,13 @@ fun WaveformSeek(
     val c = P.colors
     val heights = remember(seed, bars) { val r = Random(seed); List(bars) { 0.25f + r.nextFloat() * 0.75f } }
     // New song: the bars grow up from the baseline one after another, left to right.
-    val appear = remember { androidx.compose.animation.core.Animatable(0f) }
+    val appear = remember { Animatable(0f) }
     LaunchedEffect(seed) { appear.snapTo(0f); appear.animateTo(1f, tween(700, easing = FastOutSlowInEasing)) }
     // Frame clock for the bars' motion; only ticks while playing.
-    val clock = androidx.compose.runtime.produceState(0f, playing) {
+    val clock = produceState(0f, playing) {
         if (!playing) return@produceState
-        val t0 = androidx.compose.runtime.withFrameMillis { it } - (value * 1000).toLong()
-        while (true) androidx.compose.runtime.withFrameMillis { t -> value = (t - t0) / 1000f }
+        val t0 = withFrameMillis { it } - (value * 1000).toLong()
+        while (true) withFrameMillis { t -> value = (t - t0) / 1000f }
     }
     val motion by animateFloatAsState(if (playing) 1f else 0f, tween(600), label = "motion")
     // While scrubbing, the bar shows where your finger is and seeks once, when you let go.
@@ -290,7 +417,7 @@ fun WaveformSeek(
     val lens by animateFloatAsState(if (scrub != null) 1f else 0f, spring(dampingRatio = 0.7f, stiffness = 500f), label = "lens")
     fun frac(): Float = scrub ?: if (durationMs > 0) (position.value.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     val shownSec by remember(durationMs) {
-        androidx.compose.runtime.derivedStateOf { (scrub?.let { (it * durationMs).toLong() } ?: position.value) / 1000 }
+        derivedStateOf { (scrub?.let { (it * durationMs).toLong() } ?: position.value) / 1000 }
     }
     var widthPx by remember { mutableIntStateOf(0) }
     var tipW by remember { mutableIntStateOf(0) }
@@ -299,9 +426,9 @@ fun WaveformSeek(
     Column(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.card))
+            .clip(Shapes.card)
             .background(c.card.copy(alpha = if (c.dark) 0.72f else 0.88f))
-            .border(1.dp, c.hairline, RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.card))
+            .border(c.hairlineWidth, c.hairline, Shapes.card)
             .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -337,11 +464,11 @@ fun WaveformSeek(
                     val left = i * (w + gap)
                     val cx = left + w / 2
                     val grow = ((a * 1.6f) - i.toFloat() / bars * 0.6f).coerceIn(0f, 1f)
-                    val near = (1f - kotlin.math.abs(cx - playX) / (w * 4.5f)).coerceIn(0f, 1f)
+                    val near = (1f - abs(cx - playX) / (w * 4.5f)).coerceIn(0f, 1f)
                     val played = cx < playX
-                    val wave = if (played) 0.06f * kotlin.math.sin(t * 4.2f - i * 0.55f) else 0.02f * kotlin.math.sin(t * 1.4f + i * 0.4f)
-                    val beat = 0.5f + 0.5f * kotlin.math.sin(t * 9.1f + i * 1.3f) * kotlin.math.sin(t * 2.7f + i * 0.8f)
-                    val lensK = lens * (1f - (kotlin.math.abs(cx - playX) / (w * 3f)).coerceIn(0f, 1f))
+                    val wave = if (played) 0.06f * sin(t * 4.2f - i * 0.55f) else 0.02f * sin(t * 1.4f + i * 0.4f)
+                    val beat = 0.5f + 0.5f * sin(t * 9.1f + i * 1.3f) * sin(t * 2.7f + i * 0.8f)
+                    val lensK = lens * (1f - (abs(cx - playX) / (w * 3f)).coerceIn(0f, 1f))
                     val scale = 1f + motion * (wave + near * near * (beat * 0.28f - 0.06f)) + lensK * 0.35f
                     val bh = (size.height * h * scale * grow).coerceIn(w, size.height)
                     // Center-aligned bars look cleaner and more modern than bottom-aligned bars.
@@ -353,7 +480,7 @@ fun WaveformSeek(
                     rects.forEach { r -> drawPath(Path().apply { addRoundRect(r) }, playedColor) }
                 }
                 val ph = 3.dp.toPx()
-                val halo = (5.dp.toPx() + motion * 3.dp.toPx() * (0.5f + 0.5f * kotlin.math.sin(t * 3f))) * (1f + lens)
+                val halo = (5.dp.toPx() + motion * 3.dp.toPx() * (0.5f + 0.5f * sin(t * 3f))) * (1f + lens)
                 drawRoundRect(
                     c.accent.copy(alpha = 0.26f), Offset((playX - halo).coerceIn(0f, size.width - 2 * halo), 0f),
                     Size(2 * halo, size.height), CornerRadius(halo),
@@ -374,16 +501,17 @@ fun WaveformSeek(
                             val tipX = ((frac() * widthPx) - tipW / 2f).roundToInt().coerceIn(0, (widthPx - tipW).coerceAtLeast(0))
                             IntOffset(tipX, (-28).dp.roundToPx())
                         }
-                        .graphicsLayer { scaleX = tipScale; scaleY = tipScale; alpha = tipScale.coerceIn(0f, 1f); transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f) }
+                        .graphicsLayer { scaleX = tipScale; scaleY = tipScale; alpha = tipScale.coerceIn(0f, 1f); transformOrigin = TransformOrigin(0.5f, 1f) }
                         .clip(RoundedCornerShape(50))
                         .background(c.accent)
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                 )
             }
         }
+        // Aligned by baseline: the minus sign comes from a fallback font, which sat the remaining time lower.
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(formatTime(shownSec * 1000), style = T.num, color = c.text)
-            Text("−" + formatTime((durationMs - shownSec * 1000).coerceAtLeast(0)), style = T.num, color = c.muted)
+            Text(formatTime(shownSec * 1000), Modifier.alignByBaseline(), style = T.num, color = c.text)
+            Text("−" + formatTime((durationMs - shownSec * 1000).coerceAtLeast(0)), Modifier.alignByBaseline(), style = T.num, color = c.muted)
         }
     }
 }
@@ -420,7 +548,7 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
     Row(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.item))
+            .clip(Shapes.item)
             .background(if (c.dark) c.chip else c.line.copy(alpha = 0.5f))
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -431,9 +559,11 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
             Box(
                 Modifier
                     .weight(1f)
+                    // 48 dp to tap; the pill itself stays 42 dp.
+                    .padding(vertical = 3.dp)
                     .height(42.dp)
                     .pressScale(press, 0.95f)
-                    .clip(RoundedCornerShape(21.dp))
+                    .clip(Shapes.pill)
                     // The chosen option wears the album's colour, like the rest of the controls.
                     .background(animateColorAsState(if (on) c.accent else Color.Transparent, tween(250), label = "seg").value)
                     .selectable(selected = on, interactionSource = press, indication = ripple(), role = Role.RadioButton) { onSelect(i) },
@@ -451,14 +581,14 @@ fun RadioCard(title: String, description: String, selected: Boolean, onClick: ()
     val bg by animateColorAsState(if (selected) c.tint else c.card, tween(200), label = "radioBg")
     val edge by animateColorAsState(if (selected) c.accent else c.hairline, tween(200), label = "radioEdge")
     val ring by animateColorAsState(if (selected) c.accent else c.line, tween(200), label = "radioRing")
-    val edgeW by androidx.compose.animation.core.animateDpAsState(if (selected) 2.dp else 1.dp, tween(200), label = "radioEdgeW")
+    val edgeW by animateDpAsState(if (selected) 2.dp else c.hairlineWidth, tween(200), label = "radioEdgeW")
     val dot by animateFloatAsState(if (selected) 1f else 0f, Motion.bouncy(), label = "radioDot")
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.item))
+            .clip(Shapes.item)
             .background(bg)
-            .border(edgeW, edge, RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.item))
+            .border(edgeW, edge, Shapes.item)
             .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -474,16 +604,6 @@ fun RadioCard(title: String, description: String, selected: Boolean, onClick: ()
             Text(title, style = T.title, color = if (enabled) c.text else c.muted)
             Text(description, style = T.small, color = c.muted)
         }
-    }
-}
-
-/** Back button, centred title, optional action on the right (52 dp each side). */
-@Composable
-fun ScreenHeader(title: String, onBack: () -> Unit, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        CircleButton(Ic.Back, "Back", onBack)
-        Text(title, Modifier.weight(1f), style = T.title, color = P.colors.text, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        if (action != null) action() else Box(Modifier.size(52.dp))
     }
 }
 
@@ -513,7 +633,7 @@ private fun Modifier.drawMeterPill(color: Color, fill: () -> Float): Modifier = 
     if (f < 1f) drawRoundRect(
         color.copy(alpha = 0.45f * (1f - f)),
         topLeft = Offset(w / 2, w / 2), size = Size(size.width - w, size.height - w),
-        cornerRadius = CornerRadius(11.dp.toPx() - w / 2), style = androidx.compose.ui.graphics.drawscope.Stroke(w),
+        cornerRadius = CornerRadius(11.dp.toPx() - w / 2), style = Stroke(w),
     )
 }
 
@@ -527,10 +647,42 @@ fun HatchedBars(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     chartHeight: Dp = 150.dp,
+    /** When set, dragging on the chart paints values: the bar under the finger follows its height (0 bottom, 1 top). */
+    onValueChange: ((index: Int, fraction: Float) -> Unit)? = null,
+    onValueChangeFinished: (() -> Unit)? = null,
 ) {
     val c = P.colors
+    val change by rememberUpdatedState(onValueChange)
+    val finished by rememberUpdatedState(onValueChangeFinished)
+    val select by rememberUpdatedState(onSelect)
+    // While a finger is painting, bars follow it at once instead of easing, or they would trail behind it.
+    var painting by remember { mutableStateOf(false) }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth().height(chartHeight), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
+        Row(
+            Modifier.fillMaxWidth().height(chartHeight).then(
+                if (onValueChange == null) Modifier else Modifier.pointerInput(values.size) {
+                    awaitEachGesture {
+                        val n = values.size.coerceAtLeast(1)
+                        fun band(x: Float) = (x / size.width * n).toInt().coerceIn(0, n - 1)
+                        fun level(y: Float) = (1f - y / size.height).coerceIn(0f, 1f)
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        // A tap only selects the bar; the value changes once the finger really drags.
+                        select(band(down.position.x))
+                        val first = awaitTouchSlopOrCancellation(down.id) { ch, _ -> ch.consume() }
+                            ?: return@awaitEachGesture
+                        painting = true
+                        change?.invoke(band(first.position.x), level(first.position.y))
+                        drag(first.id) { ch ->
+                            ch.consume()
+                            change?.invoke(band(ch.position.x), level(ch.position.y))
+                        }
+                        painting = false
+                        finished?.invoke()
+                    }
+                },
+            ),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom,
+        ) {
             values.forEachIndexed { i, v ->
                 val on = i == selected
                 Box(
@@ -541,7 +693,8 @@ fun HatchedBars(
                     // Bars grow up from the baseline, left to right the first time; after that they ease to new values.
                     val grow = remember { Animatable(0f) }
                     LaunchedEffect(v) {
-                        if (grow.value == 0f) kotlinx.coroutines.delay(i.coerceAtMost(12) * 25L)
+                        if (painting) { grow.snapTo(v.coerceIn(0.04f, 1f)); return@LaunchedEffect }
+                        if (grow.value == 0f) delay(i.coerceAtMost(12) * 25L)
                         grow.animateTo(v.coerceIn(0.04f, 1f), Motion.spatial())
                     }
                     // Hatched and solid fade across each other as the selection moves.
@@ -564,7 +717,7 @@ fun HatchedBars(
                     }
                     if (on && tooltip != null) {
                         Text(
-                            tooltip, style = T.small.copy(fontWeight = FontWeight.Bold), color = Color(0xFF151515),
+                            tooltip, style = T.smallBold, color = Color(0xFF151515),
                             modifier = Modifier.align(Alignment.TopCenter).clip(RoundedCornerShape(50)).background(Color.White)
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                             maxLines = 1,
@@ -577,7 +730,7 @@ fun HatchedBars(
             labels.forEachIndexed { i, l ->
                 Text(
                     l, Modifier.weight(1f), style = T.small.copy(fontWeight = if (i == selected) FontWeight.ExtraBold else FontWeight.Medium),
-                    color = c.onAccent, textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1,
+                    color = c.onAccent, textAlign = TextAlign.Center, maxLines = 1,
                 )
             }
         }
@@ -588,23 +741,23 @@ fun HatchedBars(
  * A real bottom sheet: drag it down to close, tap outside to close, and the page behind stays
  * put. [content] gets a `close` that slides the sheet away before [onDismiss] runs.
  */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun KairosSheet(onDismiss: () -> Unit, content: @Composable androidx.compose.foundation.layout.ColumnScope.(close: () -> Unit) -> Unit) {
+fun KairosSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.(close: () -> Unit) -> Unit) {
     val c = P.colors
-    val state = androidx.compose.material3.rememberBottomSheetState(
-        androidx.compose.material3.SheetValue.Hidden,
-        setOf(androidx.compose.material3.SheetValue.Hidden, androidx.compose.material3.SheetValue.Expanded),
+    val state = rememberBottomSheetState(
+        SheetValue.Hidden,
+        setOf(SheetValue.Hidden, SheetValue.Expanded),
     )
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val closing = androidx.compose.runtime.remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    val scope = rememberCoroutineScope()
+    val closing = remember { AtomicBoolean(false) }
     val close: () -> Unit = {
         // Once only: a double tap on Done used to call onDismiss twice.
         if (closing.compareAndSet(false, true)) {
             scope.launch { state.hide() }.invokeOnCompletion { if (!state.isVisible) onDismiss() else closing.set(false) }
         }
     }
-    androidx.compose.material3.ModalBottomSheet(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = state,
         containerColor = c.sheet,
@@ -621,10 +774,10 @@ fun KairosSheet(onDismiss: () -> Unit, content: @Composable androidx.compose.fou
  * into [source] and draws the bar itself, so the bar can draw a blurred copy of what scrolls behind
  * it. [CompactTitleBar] only tells this state what to show.
  */
-@androidx.compose.runtime.Stable
+@Stable
 class GlassState(
-    val source: androidx.compose.ui.graphics.layer.GraphicsLayer,
-    val frost: androidx.compose.ui.graphics.layer.GraphicsLayer,
+    val source: GraphicsLayer,
+    val frost: GraphicsLayer,
 ) {
     /** Null while the page has no small title bar. */
     var title by mutableStateOf<String?>(null)
@@ -632,7 +785,7 @@ class GlassState(
     var onTop: () -> Unit = {}
 }
 
-val LocalGlass = androidx.compose.runtime.staticCompositionLocalOf<GlassState?> { null }
+val LocalGlass = staticCompositionLocalOf<GlassState?> { null }
 
 /**
  * iOS large-title behaviour: once the page's big title has scrolled away, a small frosted bar with
@@ -645,23 +798,23 @@ fun BoxScope.CompactTitleBar(title: String, visible: Boolean, onTop: () -> Unit)
     if (glass != null) {
         // Hand over to ScreenBackground, which draws the bar above the recorded page. Written only
         // when something changed, so this never loops.
-        androidx.compose.runtime.SideEffect {
+        SideEffect {
             if (glass.title != title) glass.title = title
             if (glass.showBar != visible) glass.showBar = visible
             glass.onTop = onTop
         }
-        androidx.compose.runtime.DisposableEffect(glass) { onDispose { glass.title = null; glass.showBar = false } }
+        DisposableEffect(glass) { onDispose { glass.title = null; glass.showBar = false } }
         return
     }
     val c = P.colors
-    androidx.compose.animation.AnimatedVisibility(
+    AnimatedVisibility(
         visible,
         modifier = Modifier.align(Alignment.TopCenter),
-        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180)),
-        exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140)),
+        enter = fadeIn(tween(180)),
+        exit = fadeOut(tween(140)),
     ) {
         Column(Modifier.fillMaxWidth().background(c.panel).clickable(onClickLabel = "Scroll to top", role = Role.Button, onClick = onTop).statusBarsPadding()) {
-            Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) { Text(title, style = T.title, color = c.text, maxLines = 1) }
+            Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) { Text(title, Modifier.padding(horizontal = 24.dp), style = T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
     }
 }
@@ -670,15 +823,15 @@ fun BoxScope.CompactTitleBar(title: String, visible: Boolean, onTop: () -> Unit)
 @Composable
 internal fun BoxScope.GlassTitleBar(glass: GlassState) {
     val c = P.colors
-    val blur = android.os.Build.VERSION.SDK_INT >= 31
+    val blur = Build.VERSION.SDK_INT >= 31
     // With a real blur the bar can be mostly see-through; without one it needs to stay readable.
     val tint = frostTint(c.panel, blur)
     val shape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
-    androidx.compose.animation.AnimatedVisibility(
+    AnimatedVisibility(
         glass.showBar,
         modifier = Modifier.align(Alignment.TopCenter),
-        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180)),
-        exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140)),
+        enter = fadeIn(tween(180)),
+        exit = fadeOut(tween(140)),
     ) {
         Column(
             Modifier.fillMaxWidth()
@@ -696,7 +849,7 @@ internal fun BoxScope.GlassTitleBar(glass: GlassState) {
                 .statusBarsPadding(),
         ) {
             Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                Text(glass.title.orEmpty(), style = T.title, color = c.text, maxLines = 1)
+                Text(glass.title.orEmpty(), Modifier.padding(horizontal = 24.dp), style = T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -727,25 +880,28 @@ fun Modifier.headerPanel(pull: () -> Float = { 0f }): Modifier = this
 
 fun Modifier.stretchPanel(
     color: Color,
-    shape: androidx.compose.ui.graphics.Shape = HeaderShape,
+    shape: Shape = HeaderShape,
     pull: () -> Float,
 ): Modifier = drawBehind {
     val p = pull().coerceAtLeast(0f)
-    val outline = shape.createOutline(androidx.compose.ui.geometry.Size(size.width, size.height + p), layoutDirection, this)
+    val outline = shape.createOutline(Size(size.width, size.height + p), layoutDirection, this)
     translate(top = -p) { drawOutline(outline, color) }
 }
 
 fun Modifier.stretchTitle(pull: () -> Float): Modifier = graphicsLayer {
     val s = 1f + (pull().coerceAtLeast(0f) / 1400f).coerceAtMost(0.1f)
     scaleX = s; scaleY = s
-    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+    transformOrigin = TransformOrigin(0f, 0.5f)
 }
 
 /**
  * Every dialog in the app. Same slots as Material's AlertDialog, but it pops in like an iOS
- * alert: from slightly larger and transparent to its size, on a spring with a touch of life.
+ * alert: from slightly larger and transparent to its size, on a spring with a touch of life,
+ * over a dim that fades with it (not the window's, which pops). Tapping outside or Back plays
+ * it out (a quick shrink and fade) before [onDismissRequest] runs. Buttons wrap onto a second
+ * line when they don't fit side by side.
  */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun KairosDialog(
     onDismissRequest: () -> Unit,
@@ -756,30 +912,69 @@ fun KairosDialog(
     text: (@Composable () -> Unit)? = null,
     containerColor: Color = P.colors.sheet,
 ) {
-    androidx.compose.material3.BasicAlertDialog(onDismissRequest = onDismissRequest, modifier = modifier) {
-        val appear = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
-        androidx.compose.runtime.LaunchedEffect(Unit) { appear.animateTo(1f, com.skarif.kairos.ui.motion.Motion.ios(0.38f, 0.78f)) }
-        Column(
-            Modifier
-                .graphicsLayer {
-                    val v = appear.value
-                    val s = 1.1f - 0.1f * v
-                    scaleX = s; scaleY = s
-                    alpha = v.coerceIn(0f, 1f)
+    val appear = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    var leaving by remember { mutableStateOf(false) }
+    val dismiss by rememberUpdatedState(onDismissRequest)
+    fun leave() {
+        if (leaving) return
+        leaving = true
+        scope.launch {
+            appear.animateTo(0f, tween(150, easing = FastOutLinearInEasing))
+            dismiss()
+            // Still here: the caller refused to close (an update installing). Come back.
+            withFrameNanos { }
+            leaving = false
+            appear.animateTo(1f, Motion.ios(0.38f, 0.78f))
+        }
+    }
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = { leave() },
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        val view = androidx.compose.ui.platform.LocalView.current
+        SideEffect { (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.setDimAmount(0f) }
+        LaunchedEffect(Unit) { appear.animateTo(1f, Motion.ios(0.38f, 0.78f)) }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.fillMaxSize()
+                    .graphicsLayer { alpha = appear.value.coerceIn(0f, 1f) }
+                    .background(Color.Black.copy(alpha = 0.5f))
+                    .clickable(interactionSource = null, indication = null, onClickLabel = "Close") { leave() },
+            )
+            Column(
+                modifier
+                    .padding(horizontal = 28.dp)
+                    .widthIn(max = 440.dp)
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        val v = appear.value
+                        val s = 1.1f - 0.1f * v
+                        scaleX = s; scaleY = s
+                        alpha = v.coerceIn(0f, 1f)
+                        shadowElevation = 24.dp.toPx() * v.coerceIn(0f, 1f)
+                        shape = Shapes.card
+                    }
+                    .heightIn(max = (LocalConfiguration.current.screenHeightDp - 72).coerceIn(260, 620).dp)
+                    .clip(Shapes.card).background(containerColor)
+                    // The same hairline the cards and buttons have, so a popup reads as part of the app (more so in dark mode).
+                    .border(P.colors.hairlineWidth, P.colors.hairlineSoft, Shapes.card)
+                    // Swallow taps on the card so they don't reach the dim behind it.
+                    .pointerInput(Unit) { detectTapGestures { } }
+                    .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                title?.invoke()
+                // Long text scrolls inside the dialog; the buttons stay in view.
+                if (text != null) Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { text() }
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    dismissButton?.invoke()
+                    confirmButton()
                 }
-                .heightIn(max = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp - 72).coerceIn(260, 620).dp)
-                .clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.card)).background(containerColor)
-                // The same hairline the cards and buttons have, so a popup reads as part of the app (more so in dark mode).
-                .border(1.dp, P.colors.hairlineSoft, RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.card))
-                .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            title?.invoke()
-            // Long text scrolls inside the dialog; the buttons stay in view.
-            if (text != null) Box(Modifier.weight(1f, fill = false).verticalScroll(androidx.compose.foundation.rememberScrollState())) { text() }
-            Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                dismissButton?.invoke()
-                confirmButton()
             }
         }
     }
@@ -792,15 +987,15 @@ fun KairosDialog(
 @Composable
 fun SmoothProgressBar(progress: Float?, modifier: Modifier = Modifier, height: Dp = 10.dp) {
     val c = P.colors
-    val shown by androidx.compose.animation.core.animateFloatAsState(
+    val shown by animateFloatAsState(
         progress?.coerceIn(0f, 1f) ?: 0f,
-        androidx.compose.animation.core.tween(280, easing = androidx.compose.animation.core.LinearEasing),
+        tween(280, easing = LinearEasing),
         label = "progressFill",
     )
     val sweep = if (progress == null) {
-        androidx.compose.animation.core.rememberInfiniteTransition(label = "progressSweep").animateFloat(
+        rememberInfiniteTransition(label = "progressSweep").animateFloat(
             0f, 1f,
-            androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1200, easing = androidx.compose.animation.core.LinearEasing)),
+            infiniteRepeatable(tween(1200, easing = LinearEasing)),
             label = "progressSweepX",
         )
     } else null
@@ -811,14 +1006,14 @@ fun SmoothProgressBar(progress: Float?, modifier: Modifier = Modifier, height: D
         Box(
             Modifier.matchParentSize().drawBehind {
                 val r = CornerRadius(size.height / 2f)
-                val head = androidx.compose.ui.graphics.lerp(c.accent, Color.White, if (c.dark) 0.22f else 0.12f)
+                val head = lerp(c.accent, Color.White, if (c.dark) 0.22f else 0.12f)
                 if (sweep == null) {
                     val w = (size.width * shown).coerceAtLeast(if (shown > 0f) size.height else 0f)
-                    if (w > 0f) drawRoundRect(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(c.accent, head), endX = w), size = Size(w, size.height), cornerRadius = r)
+                    if (w > 0f) drawRoundRect(Brush.horizontalGradient(listOf(c.accent, head), endX = w), size = Size(w, size.height), cornerRadius = r)
                 } else {
                     val seg = size.width * 0.34f
                     val x = -seg + (size.width + seg) * sweep.value
-                    drawRoundRect(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(c.accent, head), startX = x, endX = x + seg), Offset(x, 0f), Size(seg, size.height), r)
+                    drawRoundRect(Brush.horizontalGradient(listOf(c.accent, head), startX = x, endX = x + seg), Offset(x, 0f), Size(seg, size.height), r)
                 }
             },
         )
@@ -844,7 +1039,9 @@ fun TabHeader(
     modifier: Modifier = Modifier,
     /** The list's [com.skarif.kairos.ui.motion.RubberBand.pull], so the panel stretches with it. */
     pull: () -> Float = { 0f },
-    content: @Composable ColumnScope.(chip: Color) -> Unit,
+    /** Replaces the centred page name (the Offline / Online switch, like the player's Audio / Video). */
+    center: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.(chip: Color) -> Unit = {},
 ) {
     val c = P.colors
     val chip = c.chip
@@ -854,12 +1051,51 @@ fun TabHeader(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             left(chip)
-            Text(title, Modifier.weight(1f), color = c.text, style = T.title, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Box(Modifier.weight(1f).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
+                if (center != null) center()
+                else Text(title, Modifier.semantics { heading() }, color = c.text, style = T.title, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             right(chip)
         }
-        androidx.compose.runtime.CompositionLocalProvider(LocalPillContainer provides chip) { content(chip) }
+        CompositionLocalProvider(LocalPillContainer provides chip) { content(chip) }
     }
 }
 
+/** The pull of the page a header sits on (its rubber band), for pages that scroll in [com.skarif.kairos.ui.screens.PageColumn]. */
+val LocalHeaderPull = androidx.compose.runtime.staticCompositionLocalOf<() -> Float> { { 0f } }
+
+/**
+ * [TabHeader] for a page reached with Back: the same panel, Back on the left, the page name in the
+ * middle (or [center]), [right] or an empty slot of the same size so the name stays centred.
+ */
+@Composable
+fun BackTabHeader(
+    title: String,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    pull: () -> Float = LocalHeaderPull.current,
+    center: (@Composable () -> Unit)? = null,
+    right: (@Composable (chip: Color) -> Unit)? = null,
+    content: @Composable ColumnScope.(chip: Color) -> Unit = {},
+) {
+    TabHeader(
+        title,
+        left = { chip -> CircleButton(Ic.Back, "Back", onBack, container = chip, content = P.colors.text) },
+        right = { chip -> if (right != null) right(chip) else Box(Modifier.size(52.dp)) },
+        modifier = modifier, pull = pull, center = center, content = content,
+    )
+}
+
+/**
+ * Lets a full-width piece (a header panel) reach past its parent's side padding of [inset], so a
+ * header can sit at the top of a padded column or grid and still span the screen.
+ */
+fun Modifier.bleed(inset: Dp): Modifier = layout { measurable, constraints ->
+    val px = inset.roundToPx()
+    val wide = if (constraints.hasBoundedWidth) constraints.copy(minWidth = constraints.maxWidth + 2 * px, maxWidth = constraints.maxWidth + 2 * px) else constraints
+    val p = measurable.measure(wide)
+    layout(p.width - 2 * px, p.height) { p.place(-px, 0) }
+}
+
 /** Unselected pills inside a header panel use the panel's chip colour, so they don't vanish into it. */
-val LocalPillContainer = androidx.compose.runtime.staticCompositionLocalOf<Color?> { null }
+val LocalPillContainer = staticCompositionLocalOf<Color?> { null }

@@ -6,7 +6,6 @@ import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -19,6 +18,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.ui.geometry.Rect
+import com.skarif.kairos.ui.motion.Motion
 
 /** The app-wide shared-transition scope (set once around the NavHost). */
 val LocalSharedScope = staticCompositionLocalOf<SharedTransitionScope?> { null }
@@ -31,7 +33,7 @@ fun ProvideNavScope(scope: AnimatedVisibilityScope, content: @Composable () -> U
     CompositionLocalProvider(LocalNavScope provides scope, content = content)
 
 /** Same response as page pushes (Motion), with a hint of overshoot so the card lands. */
-private val CardSpring = BoundsTransform { _, _ -> com.skarif.kairos.ui.motion.Motion.ios(0.42f, 0.88f, androidx.compose.ui.geometry.Rect(0.5f, 0.5f, 0.5f, 0.5f)) }
+private val CardSpring = BoundsTransform { _, _ -> Motion.ios(0.42f, 0.88f, Rect(0.5f, 0.5f, 0.5f, 0.5f)) }
 
 /**
  * Container transform: an element with the same [key] on the old and the new screen morphs
@@ -54,7 +56,7 @@ fun Modifier.sharedCard(key: String, shape: Shape = RectangleShape): Modifier {
 }
 
 /** Tappable card: shrinks a little under the finger, ripples, then runs [onClick]. [onLongClick] opens its menu. */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Modifier.cardClick(label: String, onLongClick: (() -> Unit)? = null, onClick: () -> Unit): Modifier {
     val interaction = remember { MutableInteractionSource() }

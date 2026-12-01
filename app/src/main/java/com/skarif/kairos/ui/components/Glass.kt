@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.skarif.kairos.ui.theme.P
+import java.util.WeakHashMap
 
 /*
  * Frosted glass for surfaces that float over the app: the dock, the mini player, the small title bar.
@@ -46,7 +47,7 @@ import com.skarif.kairos.ui.theme.P
 val LocalAppLayer = staticCompositionLocalOf<GraphicsLayer?> { null }
 
 /** Last blur radius set per layer ([BlurEffect.radiusX] is private, so it can't be read back). */
-private val lastBlur = java.util.WeakHashMap<GraphicsLayer, Float>()
+private val lastBlur = WeakHashMap<GraphicsLayer, Float>()
 
 /** Sets a Clamp blur of [px] on this layer, skipping the write when it is unchanged (a new effect makes the layer re-validate). */
 internal fun GraphicsLayer.setBlur(px: Float) {
@@ -117,11 +118,11 @@ fun Modifier.frosted(
         .clip(shape)
         .drawBehind {
             if (active()) {
-                drawFrost(app!!, frost, origin.x, origin.y, 0f, 0f, size.width, size.height, blur.toPx())
+                drawFrost(app, frost, origin.x, origin.y, 0f, 0f, size.width, size.height, blur.toPx())
                 drawRect(tint)
             } else drawRect(tint.copy(alpha = 0.95f))
         }
-        .then(if (edge) Modifier.border(0.75.dp, edgeColor, shape) else Modifier)
+        .then(if (edge) Modifier.border(if (dark) 0.5.dp else 0.75.dp, edgeColor, shape) else Modifier)
 }
 
 /**
@@ -144,5 +145,5 @@ fun Modifier.glassBar(shape: Shape): Modifier {
     val top = if (dark) 0.40f else 1f
     val bottom = if (dark) 0.06f else 0.35f
     val edge = Brush.verticalGradient(listOf(Color.White.copy(alpha = top), Color.White.copy(alpha = bottom)))
-    return this.clip(shape).background(fill).border(1.dp, edge, shape)
+    return this.clip(shape).background(fill).border(if (dark) 0.5.dp else 1.dp, edge, shape)
 }

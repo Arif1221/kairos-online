@@ -70,15 +70,31 @@ class LookTest {
     }
 
     @Test fun aPresetChangesTheLookButNotTheUsersToggles() {
-        val before = Settings(look = Look(edgeLighting = false, frostedGlass = false), pureBlack = true)
-        val after = LookPreset.NIGHT_DRIVE.applyTo(before)
-        assertEquals(SeekStyle.HIGHWAY, after.seekStyle)
-        assertEquals(KnobStyle.CRYSTAL, after.look.knob)
+        val before = Settings(look = Look(edgeLighting = false, frostedGlass = false, background = BackgroundMode.AURORA), pureBlack = true)
+        val after = LookPreset.MINIMAL.applyTo(before)
+        assertEquals(KnobStyle.DOT, after.look.knob)
+        assertEquals(ControlStyle.MINIMAL, after.look.controls)
         assertFalse(after.look.edgeLighting)
         assertFalse(after.look.frostedGlass)
+        assertEquals(BackgroundMode.AURORA, after.look.background)
         assertTrue(after.pureBlack)
-        assertTrue(LookPreset.NIGHT_DRIVE.matches(after))
-        assertFalse(LookPreset.SAKURA.matches(after))
+        assertTrue(LookPreset.MINIMAL.matches(after))
+        assertFalse(LookPreset.DEFAULT.matches(after))
+    }
+
+    @Test fun defaultIsTheShippedPlayer() {
+        assertTrue(LookPreset.DEFAULT.matches(Settings()))
+    }
+
+    @Test fun powerSavingStopsEverythingThatMovesOnItsOwn() {
+        val busy = Settings(look = Look(visualizer = VisualizerStyle.BARS, background = BackgroundMode.BLUR, reactiveGlow = true, frostedGlass = true))
+        val after = LookPreset.POWER_SAVING.applyTo(busy)
+        assertEquals(SeekMotion.STILL, after.seekMotion)
+        assertEquals(VisualizerStyle.OFF, after.look.visualizer)
+        assertEquals(BackgroundMode.GRADIENT, after.look.background)
+        assertFalse(after.look.reactiveGlow)
+        assertFalse(after.look.frostedGlass)
+        assertTrue(LookPreset.POWER_SAVING.matches(after))
     }
 
     @Test fun everyPresetIsInRangeAndMatchesItself() {

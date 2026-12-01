@@ -4,6 +4,15 @@ import com.skarif.kairos.data.db.SongEntity
 import java.text.Normalizer
 import kotlin.math.ln
 import kotlin.random.Random
+import android.graphics.Bitmap
+import android.graphics.Color
+import com.skarif.kairos.data.db.PlayEventEntity
+import java.time.Instant
+import java.time.ZoneId
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
 
 /*
  * Pure library logic: grouping, search, genre cleanup, mixes and shuffle.
@@ -60,14 +69,6 @@ fun searchSongs(all: List<SongEntity>, query: String, limit: Int = 300): List<So
         }
         .sortedWith(compareBy({ it.second }, { it.third.length }, { it.third }))
         .take(limit).map { it.first }.toList()
-}
-
-/** True when every typed word appears in [text]. For filtering albums, artists and genres. */
-fun matchesQuery(text: String, query: String): Boolean {
-    val q = normalize(query)
-    if (q.isEmpty()) return true
-    val hay = normalize(text)
-    return q.split(' ').all { it in hay }
 }
 
 // ---------------------------------------------------------------- albums
@@ -334,7 +335,7 @@ fun similarSongs(
         val a = splitArtists(s.artist).maxOf { artistW[normalize(it)] ?: 0.0 } / maxA
         val g = (splitGenres(s.genre).maxOfOrNull { genreW[genreKey(it)] ?: 0.0 } ?: 0.0) / maxG
         val t = (togetherW[s.id] ?: 0.0) / maxT
-        val y = if (year > 0 && s.year > 0) (1.0 - kotlin.math.abs(s.year - year) / 15.0).coerceAtLeast(0.0) else 0.0
+        val y = if (year > 0 && s.year > 0) (1.0 - abs(s.year - year) / 15.0).coerceAtLeast(0.0) else 0.0
         val sim = 3.0 * t + 2.0 * a + 1.2 * g + 0.4 * y
         if (sim > 0.4) s to sim else null
     }
@@ -439,11 +440,11 @@ data class Recap(
 /** Your year in music, from play events (each with the local date it started on). */
 fun yearRecap(
     year: Int,
-    events: List<com.skarif.kairos.data.db.PlayEventEntity>,
+    events: List<PlayEventEntity>,
     byId: Map<Long, SongEntity>,
-    zone: java.time.ZoneId,
+    zone: ZoneId,
 ): Recap? {
-    fun date(e: com.skarif.kairos.data.db.PlayEventEntity) = java.time.Instant.ofEpochMilli(e.startedAt).atZone(zone).toLocalDate()
+    fun date(e: PlayEventEntity) = Instant.ofEpochMilli(e.startedAt).atZone(zone).toLocalDate()
     val (thisYear, before) = events.filter { date(it).year <= year }.partition { date(it).year == year }
     val inYear = thisYear.filter { it.songId in byId }
     if (inYear.isEmpty()) return null
@@ -588,7 +589,7 @@ class SongMatcher(all: List<SongEntity>) {
 
     fun find(path: String, title: String, artist: String, durationMs: Long): SongEntity? {
         byPath[path.lowercase()]?.let { return it }
-        val close = { s: SongEntity -> durationMs <= 0 || kotlin.math.abs(s.durationMs - durationMs) <= 3_000 }
+        val close = { s: SongEntity -> durationMs <= 0 || abs(s.durationMs - durationMs) <= 3_000 }
         byTag[normalize("$artist $title")]?.firstOrNull(close)?.let { return it }
         return byTitle[normalize(title)]?.filter(close)?.singleOrNull()
     }
@@ -633,18 +634,18 @@ enum class CoverColour(val label: String, val swatch: Long, private val from: Fl
  * A cover's main hue: the vivid pixels of an 8x8 copy, averaged around the colour wheel and
  * weighted by how vivid they are. Null for a grey, black or white cover.
  */
-fun coverHue(bmp: android.graphics.Bitmap): Float? {
-    val small = android.graphics.Bitmap.createScaledBitmap(bmp, 8, 8, true)
+fun coverHue(bmp: Bitmap): Float? {
+    val small = Bitmap.createScaledBitmap(bmp, 8, 8, true)
     val hsv = FloatArray(3)
     var x = 0.0; var y = 0.0; var weight = 0.0
     for (px in 0 until 8) for (py in 0 until 8) {
-        android.graphics.Color.colorToHSV(small.getPixel(px, py), hsv)
+        Color.colorToHSV(small.getPixel(px, py), hsv)
         val w = (hsv[1] * hsv[2]).toDouble()
         if (w < 0.12) continue
         val rad = Math.toRadians(hsv[0].toDouble())
-        x += kotlin.math.cos(rad) * w; y += kotlin.math.sin(rad) * w; weight += w
+        x += cos(rad) * w; y += sin(rad) * w; weight += w
     }
     if (small !== bmp) small.recycle()
     if (weight < 1.5) return null
-    return ((Math.toDegrees(kotlin.math.atan2(y, x)) + 360.0) % 360.0).toFloat()
+    return ((Math.toDegrees(atan2(y, x)) + 360.0) % 360.0).toFloat()
 }

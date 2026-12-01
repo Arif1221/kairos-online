@@ -43,6 +43,27 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlin.math.pow
+import android.database.ContentObserver
+import android.net.ConnectivityManager
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Tracks
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.LoadEventInfo
+import androidx.media3.exoplayer.source.MediaLoadData
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import com.skarif.kairos.data.StreamQuality
+import com.skarif.kairos.online.Flavor
+import com.skarif.kairos.widget.KairosWidget
+import java.io.IOException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
 
 /**
  * Owns the ExoPlayer. Runs in the background, shows the media notification and lock-screen
@@ -65,8 +86,8 @@ class PlaybackService : MediaSessionService() {
     private var songStartedAt = 0L
     /** Row id of the current song's play event once saved, so later saves update the same row. */
     private var eventRow = EventRow()
-    private val saveLock = kotlinx.coroutines.sync.Mutex()
-    private var tickJob: kotlinx.coroutines.Job? = null
+    private val saveLock = Mutex()
+    private var tickJob: Job? = null
 
     // Device behaviours (see DeviceBehaviours.kt) and the soft fade between songs (see SongFade).
     private val audio by lazy { getSystemService(AudioManager::class.java) }
@@ -76,7 +97,7 @@ class PlaybackService : MediaSessionService() {
     /** Our own pause/play calls come back through the listener as "user requests"; this tells them apart. */
     private var ownChangeTo: Boolean? = null
     private var ownChangeUntil = 0L
-    private var fadeJob: kotlinx.coroutines.Job? = null
+    private var fadeJob: Job? = null
     private var fadeMsApplied = -1L
     private var fadeInThisSong = false
     private var lastAlbum: String? = null
@@ -103,7 +124,7 @@ class PlaybackService : MediaSessionService() {
         // pressure and GC pauses during playback. A 1080p stream needs ~25 MB for 50 s, so 48 MB loses
         // nothing for songs or video and cuts the memory. Playback also starts after 1.5 s of data
         // (default 2.5 s) and resumes after a stall at 3.5 s (default 5 s).
-        val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
+        val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(50_000, 50_000, 1_500, 3_500)
             .setTargetBufferBytes(48 * 1024 * 1024)
             .setPrioritizeTimeOverSizeThresholds(false)
@@ -117,29 +138,29 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true) // pause when headphones are unplugged
             // Online flavor: a data source that also understands streamed songs' Uris.
             .apply {
-                com.skarif.kairos.online.Flavor.online?.let { online ->
+                Flavor.online?.let { online ->
                     online.setVideoQualityProvider { container.settings.settings.value.videoQuality }
                     val data = online.dataSourceFactory(this@PlaybackService, ::streamQuality)
-                    val default = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(data)
+                    val default = DefaultMediaSourceFactory(data)
                     // Video mode: the picture-only stream merged with the song's own audio.
-                    setMediaSourceFactory(object : androidx.media3.exoplayer.source.MediaSource.Factory by default {
-                        override fun createMediaSource(mediaItem: MediaItem): androidx.media3.exoplayer.source.MediaSource {
+                    setMediaSourceFactory(object : MediaSource.Factory by default {
+                        override fun createMediaSource(mediaItem: MediaItem): MediaSource {
                             val uri = mediaItem.localConfiguration?.uri
                             if (uri?.scheme != VIDEO_SCHEME) return default.createMediaSource(mediaItem)
                             val videoId = uri.schemeSpecificPart.orEmpty()
                             if (videoId.isBlank()) {
-                                android.util.Log.w("KairosVideo", "Empty video id in $uri; falling back to default source")
+                                Log.w("KairosVideo", "Empty video id in $uri; falling back to default source")
                                 return default.createMediaSource(mediaItem)
                             }
                             return try {
-                                val progressive = androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(data)
-                                androidx.media3.exoplayer.source.MergingMediaSource(
+                                val progressive = ProgressiveMediaSource.Factory(data)
+                                MergingMediaSource(
                                     // Pass the original mediaItem so MergingMediaSource preserves mediaId and mediaMetadata in the Timeline.
                                     progressive.createMediaSource(mediaItem),
                                     progressive.createMediaSource(MediaItem.fromUri(online.audioUri(videoId))),
                                 )
                             } catch (e: Exception) {
-                                android.util.Log.w("KairosVideo", "Failed to build MergingMediaSource for $videoId; falling back to audio", e)
+                                Log.w("KairosVideo", "Failed to build MergingMediaSource for $videoId; falling back to audio", e)
                                 default.createMediaSource(mediaItem.buildUpon().setUri(online.audioUri(videoId)).build())
                             }
                         }
@@ -147,7 +168,7 @@ class PlaybackService : MediaSessionService() {
                 }
             }
             // Streams need the network to stay up while the screen is off.
-            .setWakeMode(if (com.skarif.kairos.online.Flavor.online != null) C.WAKE_MODE_NETWORK else C.WAKE_MODE_LOCAL)
+            .setWakeMode(if (Flavor.online != null) C.WAKE_MODE_NETWORK else C.WAKE_MODE_LOCAL)
             .build()
         player.addListener(playerListener)
         player.addAnalyticsListener(analytics)
@@ -181,7 +202,7 @@ class PlaybackService : MediaSessionService() {
         scope.launch { OutputGain.product.collect { player.volume = it } }
 
         contentResolver.registerContentObserver(android.provider.Settings.System.CONTENT_URI, true, volumeObserver)
-        audio.registerAudioDeviceCallback(deviceCallback, android.os.Handler(android.os.Looper.getMainLooper()))
+        audio.registerAudioDeviceCallback(deviceCallback, Handler(Looper.getMainLooper()))
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -195,7 +216,7 @@ class PlaybackService : MediaSessionService() {
         // The buttons can't reach a stopped service: point them at the app until it plays again.
         runCatching {
             val p = getSharedPreferences("widget", MODE_PRIVATE)
-            com.skarif.kairos.widget.KairosWidget.push(this, p.getString("title", null), p.getString("artist", null), null, playing = false, live = false)
+            KairosWidget.push(this, p.getString("title", null), p.getString("artist", null), null, playing = false, live = false)
         }
         recordListening()
         effects.release()
@@ -226,7 +247,7 @@ class PlaybackService : MediaSessionService() {
         override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
             if (!session.isMediaNotificationController(controller)) return super.onConnect(session, controller)
             val commands = MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon()
-                .remove(androidx.media3.common.Player.COMMAND_GET_TIMELINE)
+                .remove(Player.COMMAND_GET_TIMELINE)
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
                 .setAvailablePlayerCommands(commands)
@@ -256,11 +277,11 @@ class PlaybackService : MediaSessionService() {
     /** The song that already got its one fresh-address retry after an error. */
     private var retriedItem: String? = null
 
-    private var widgetJob: kotlinx.coroutines.Job? = null
+    private var widgetJob: Job? = null
 
     /** Keeps the home-screen widget in step: song, cover and play/pause. Nothing to do without a widget. */
     private fun updateWidget() {
-        if (!com.skarif.kairos.widget.KairosWidget.active(this)) return
+        if (!KairosWidget.active(this)) return
         val p = session?.player ?: return
         val item = p.currentMediaItem
         val id = item?.mediaId?.toLongOrNull()
@@ -269,7 +290,7 @@ class PlaybackService : MediaSessionService() {
         widgetJob = scope.launch {
             val song = id?.let { container.db.songs().observe(it).first() }
             val cover = song?.let { container.artwork.load(it, 360) }
-            com.skarif.kairos.widget.KairosWidget.push(
+            KairosWidget.push(
                 this@PlaybackService,
                 song?.title ?: item?.mediaMetadata?.title?.toString(),
                 song?.artist ?: item?.mediaMetadata?.artist?.toString(),
@@ -283,11 +304,11 @@ class PlaybackService : MediaSessionService() {
         // rather than stopping playback, up to 3 in a row. First it gets one more try with a fresh
         // stream address: addresses stop working when the phone changes network (Wi-Fi to mobile
         // data) and were kept for hours, so the same dead one was used again and the song was skipped.
-        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+        override fun onPlayerError(error: PlaybackException) {
             val p = session?.player ?: return
             val item = p.currentMediaItem
             val online = (item?.mediaId?.toLongOrNull() ?: 0L) < 0
-            if (online) item?.localConfiguration?.uri?.let { com.skarif.kairos.online.Flavor.online?.forgetStream(it) }
+            if (online) item?.localConfiguration?.uri?.let { Flavor.online?.forgetStream(it) }
             // A video that fails is the screen's to handle: it goes back to the song's sound, not on to the next song.
             if (item?.requestMetadata?.mediaUri?.scheme == VIDEO_SCHEME) return
             val permanent = generateSequence<Throwable>(error) { it.cause }.any { t ->
@@ -354,7 +375,7 @@ class PlaybackService : MediaSessionService() {
                 retriedItem = null
                 playingSince = now
                 tickJob?.cancel()
-                tickJob = scope.launch { while (true) { kotlinx.coroutines.delay(15_000); saveListening() } }
+                tickJob = scope.launch { while (true) { delay(15_000); saveListening() } }
             } else {
                 tickJob?.cancel()
                 if (playingSince > 0) {
@@ -383,43 +404,43 @@ class PlaybackService : MediaSessionService() {
         }
 
         // --- video diagnostics (tag KairosVideo): which stage of video mode fails shows up here ---
-        override fun onTracksChanged(eventTime: AnalyticsListener.EventTime, tracks: androidx.media3.common.Tracks) {
+        override fun onTracksChanged(eventTime: AnalyticsListener.EventTime, tracks: Tracks) {
             val v = tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
             val a = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
-            android.util.Log.i("KairosVideo", "tracks: video=${v.size} " + v.joinToString { g -> (0 until g.length).joinToString("/") { i -> "${g.getTrackFormat(i).sampleMimeType} ${g.getTrackFormat(i).width}x${g.getTrackFormat(i).height} supported=${g.isTrackSupported(i)} selected=${g.isTrackSelected(i)}" } } + " | audio=${a.size}")
+            Log.i("KairosVideo", "tracks: video=${v.size} " + v.joinToString { g -> (0 until g.length).joinToString("/") { i -> "${g.getTrackFormat(i).sampleMimeType} ${g.getTrackFormat(i).width}x${g.getTrackFormat(i).height} supported=${g.isTrackSupported(i)} selected=${g.isTrackSelected(i)}" } } + " | audio=${a.size}")
         }
         override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
-            android.util.Log.i("KairosVideo", "video decoder: $decoderName")
+            Log.i("KairosVideo", "video decoder: $decoderName")
         }
         override fun onVideoInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) {
-            android.util.Log.i("KairosVideo", "video format: ${format.sampleMimeType} ${format.width}x${format.height} ${format.codecs}")
+            Log.i("KairosVideo", "video format: ${format.sampleMimeType} ${format.width}x${format.height} ${format.codecs}")
         }
         // Throttling vs decoding: a low or falling kbps with "state=2" (buffering) lines means the network
         // side; healthy kbps with "dropped N frames" lines means the device (decode or drawing) side.
         override fun onBandwidthEstimate(eventTime: AnalyticsListener.EventTime, totalLoadTimeMs: Int, totalBytesLoaded: Long, bitrateEstimate: Long) {
             val p = session?.player
             val bufMs = if (p != null) p.bufferedPosition - p.currentPosition else -1L
-            android.util.Log.i("KairosVideo", "net: ${bitrateEstimate / 1000} kbps (${totalBytesLoaded / 1024} KB in $totalLoadTimeMs ms) buffered ahead=$bufMs ms")
+            Log.i("KairosVideo", "net: ${bitrateEstimate / 1000} kbps (${totalBytesLoaded / 1024} KB in $totalLoadTimeMs ms) buffered ahead=$bufMs ms")
         }
         override fun onVideoCodecError(eventTime: AnalyticsListener.EventTime, videoCodecError: Exception) {
-            android.util.Log.w("KairosVideo", "video codec error", videoCodecError)
+            Log.w("KairosVideo", "video codec error", videoCodecError)
         }
         override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
-            android.util.Log.i("KairosVideo", "first frame rendered to $output")
+            Log.i("KairosVideo", "first frame rendered to $output")
         }
         override fun onSurfaceSizeChanged(eventTime: AnalyticsListener.EventTime, width: Int, height: Int) {
-            android.util.Log.i("KairosVideo", "surface size: ${width}x$height")
+            Log.i("KairosVideo", "surface size: ${width}x$height")
         }
         override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
-            android.util.Log.i("KairosVideo", "dropped $droppedFrames frames in ${elapsedMs}ms")
+            Log.i("KairosVideo", "dropped $droppedFrames frames in ${elapsedMs}ms")
         }
-        override fun onLoadError(eventTime: AnalyticsListener.EventTime, loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo, mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData, error: java.io.IOException, wasCanceled: Boolean) {
+        override fun onLoadError(eventTime: AnalyticsListener.EventTime, loadEventInfo: LoadEventInfo, mediaLoadData: MediaLoadData, error: IOException, wasCanceled: Boolean) {
             if (mediaLoadData.trackType == C.TRACK_TYPE_VIDEO || mediaLoadData.trackType == C.TRACK_TYPE_DEFAULT || mediaLoadData.trackType == C.TRACK_TYPE_UNKNOWN)
-                android.util.Log.w("KairosVideo", "load error type=${mediaLoadData.trackType} canceled=$wasCanceled uri=${loadEventInfo.uri}", error)
+                Log.w("KairosVideo", "load error type=${mediaLoadData.trackType} canceled=$wasCanceled uri=${loadEventInfo.uri}", error)
         }
         override fun onPlaybackStateChanged(eventTime: AnalyticsListener.EventTime, state: Int) {
             if (session?.player?.currentMediaItem?.requestMetadata?.mediaUri?.scheme == VIDEO_SCHEME)
-                android.util.Log.i("KairosVideo", "state=$state")
+                Log.i("KairosVideo", "state=$state")
         }
 
         override fun onAudioTrackInitialized(eventTime: AnalyticsListener.EventTime, audioTrackConfig: AudioSink.AudioTrackConfig) {
@@ -434,10 +455,10 @@ class PlaybackService : MediaSessionService() {
     }
 
     /** The streaming tier for the next online song: data saver on mobile data if the user wants it. */
-    private fun streamQuality(): com.skarif.kairos.data.StreamQuality {
+    private fun streamQuality(): StreamQuality {
         val s = container.settings.settings.value
-        val metered = getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered == true
-        return if (s.dataSaverOnMobile && metered) com.skarif.kairos.data.StreamQuality.LOW else s.streamQuality
+        val metered = getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered == true
+        return if (s.dataSaverOnMobile && metered) StreamQuality.LOW else s.streamQuality
     }
 
     /** Float output is chosen when the player is built; changing the mode needs a new player. */
@@ -485,7 +506,7 @@ class PlaybackService : MediaSessionService() {
                 val g = currentFadeGain(p)
                 OutputGain.transition.value = g
                 // Often while a fade is running, rarely otherwise.
-                kotlinx.coroutines.delay(if (g < 1f) 50 else 250)
+                delay(if (g < 1f) 50 else 250)
             }
         }
     }
@@ -532,7 +553,7 @@ class PlaybackService : MediaSessionService() {
         ownChangeUntil = SystemClock.uptimeMillis() + 1_000
     }
 
-    private val volumeObserver = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+    private val volumeObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) = checkMute()
     }
 
@@ -595,7 +616,6 @@ class PlaybackService : MediaSessionService() {
         const val EXTRA_OUTPUT = "output"
         const val EXTRA_USB = "usb"
         const val EXTRA_NEEDS_RESTART = "needs_restart"
-        val isBitPerfectPossible: Boolean get() = Build.VERSION.SDK_INT >= 34
         private val PERSONAL_OUTPUTS = setOf(
             AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
             AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE,

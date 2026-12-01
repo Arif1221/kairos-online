@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.components
 
+import androidx.compose.ui.graphics.Path
 import android.graphics.Bitmap
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -47,6 +48,19 @@ import com.skarif.kairos.data.DEFAULT_BACKGROUND_GLOW
 import com.skarif.kairos.ui.theme.P
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.unit.Velocity
+import java.io.File
+import kotlin.math.abs
 
 /*
  * The app's background: theme colour, the album cover heavily blurred, a wash, and a dot grid.
@@ -123,14 +137,14 @@ class BackdropState {
      * flings through it, and the living motion pauses meanwhile so scrolling gets the whole GPU.
      * It consumes nothing.
      */
-    internal val scrollWatch = object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
-        override fun onPreScroll(available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
+    internal val scrollWatch = object : NestedScrollConnection {
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
             lastScrollNanos = System.nanoTime()
             return Offset.Zero
         }
-        override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+        override suspend fun onPreFling(available: Velocity): Velocity {
             lastScrollNanos = System.nanoTime()
-            return androidx.compose.ui.unit.Velocity.Zero
+            return Velocity.Zero
         }
     }
 }
@@ -189,10 +203,10 @@ private class DecodedPicture {
 
     /** Used from the main thread (clear) and background threads (load), so both take the lock. */
     @Synchronized
-    fun load(file: java.io.File, version: Int): Bitmap? {
+    fun load(file: File, version: Int): Bitmap? {
         val k = file.path to version
         if (key != k) {
-            bitmap = android.graphics.BitmapFactory.decodeFile(file.path)
+            bitmap = BitmapFactory.decodeFile(file.path)
             key = k
         }
         return bitmap
@@ -208,7 +222,7 @@ fun rememberBackdrop(
     art: Bitmap?, enabled: Boolean, playing: Boolean = false, glow: Float = DEFAULT_BACKGROUND_GLOW,
     mode: BackgroundMode = BackgroundMode.BLUR,
     /** The saved background picture for [BackgroundMode.IMAGE]; [imageVersion] changes when it is replaced. */
-    imageFile: java.io.File? = null, imageVersion: Int = 0,
+    imageFile: File? = null, imageVersion: Int = 0,
     /** Pulse the glow with the bass (needs live audio; see [AudioLevels]). */
     reactive: Boolean = false,
 ): BackdropState {
@@ -291,7 +305,11 @@ fun rememberBackdrop(
                     Built(ImageBitmap(1, 1), coverTints(tiny), lumaOf(tiny), BackgroundMode.AURORA)
                 }
                 BackgroundMode.ARTWORK -> {
-                    val soft = tone(blurredTiny(art!!, side = 192, radius = 2))
+                    // The cover itself, recognisable: enough pixels to fill a screen without looking blurred
+                    // (192 px was blown up into a smear), and a gentler lift in the light theme, so it isn't
+                    // washed into the same pale tint as the other looks.
+                    val soft = if (dark) dimmed(blurredTiny(art!!, side = 420, radius = 1), DARK_CEILING, DARK_FLOOR)
+                    else lifted(blurredTiny(art!!, side = 420, radius = 1), ARTWORK_LIGHT_FLOOR)
                     Built(saturated(soft, 1.1f), coverTints(blurredTiny(art)), lumaOf(soft), BackgroundMode.ARTWORK)
                 }
                 else -> blurred(art!!, mode)
@@ -334,15 +352,15 @@ fun rememberBackdrop(
  */
 @Composable
 fun ScreenBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
-    val source = androidx.compose.ui.graphics.rememberGraphicsLayer()
-    val frost = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    val source = rememberGraphicsLayer()
+    val frost = rememberGraphicsLayer()
     val glass = remember(source, frost) { GlassState(source, frost) }
     Box(modifier.fillMaxSize()) {
         // Offscreen: the backdrop is rendered into its own texture and only re-rendered when it
         // changes (motion tick, new cover). Without it Android re-executes all of its full-screen
         // draws on every frame of anything on top, such as a scrolling list, even while it is still.
-        Box(Modifier.matchParentSize().graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }.backdrop())
-        androidx.compose.runtime.CompositionLocalProvider(LocalGlass provides glass) {
+        Box(Modifier.matchParentSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.backdrop())
+        CompositionLocalProvider(LocalGlass provides glass) {
             // The page is recorded into a layer only while the small title bar is showing (it is the
             // only thing that reads it). While hidden the page draws straight, as before the glass bar.
             Box(
@@ -419,24 +437,34 @@ fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
                 } else {
                     drawTints(ambient, a, t, c.dark, state.glow, 0.75f)
                 }
+                // Each look gets its own share of the veil, so they don't all fade into the same wash:
+                // a picture needs the least, the drifting blur (the busiest) the most.
+                val lookVeil = when (state.mode) {
+                    BackgroundMode.ARTWORK, BackgroundMode.IMAGE -> 0.45f
+                    BackgroundMode.GRADIENT -> 0.55f
+                    BackgroundMode.AURORA -> 0.7f
+                    else -> 1f
+                }
                 if (c.dark) {
                     // A thin veil so the cover's colour can bloom through. It stays heavier only at
                     // the top and bottom edges, where the status bar, titles and dock need contrast.
                     // glow 0.5 keeps the constants as they are (default is a little lower, so a little heavier); 1 leaves only a trace, 0 doubles them.
-                    val k = 0.15f + 1.7f * (1f - state.glow)
+                    val k = (0.15f + 1.7f * (1f - state.glow)) * lookVeil
                     val mid = (if (pure) VEIL_MID_PURE else VEIL_MID) * k
                     val edge = VEIL_EDGE * k
                     drawRect(
-                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                        Brush.verticalGradient(
                             0f to c.veil.copy(alpha = (c.veil.alpha * edge).coerceIn(0f, 1f)),
                             0.45f to c.veil.copy(alpha = (c.veil.alpha * mid).coerceIn(0f, 1f)),
                             1f to c.veil.copy(alpha = (c.veil.alpha * edge).coerceIn(0f, 1f)),
                         ),
                         alpha = a,
                     )
-                } else drawRect(c.veil, alpha = (a * VEIL_LIGHT * (0.15f + 1.7f * (1f - state.glow))).coerceIn(0f, 1f))
+                } else drawRect(c.veil, alpha = (a * VEIL_LIGHT * lookVeil * (0.15f + 1.7f * (1f - state.glow))).coerceIn(0f, 1f))
             }
-            drawRect(dots, alpha = a)
+            // The dot pattern is for the plain looks; over a picture or the ribbons it flattened every
+            // look into the same dotted wash.
+            if (state.mode == BackgroundMode.BLUR || state.mode == BackgroundMode.GRADIENT || state.mode == BackgroundMode.SOLID || !state.enabled) drawRect(dots, alpha = a)
         }
     }
 }
@@ -470,7 +498,7 @@ private const val LIQUID_REACH = 1.6f
  * advances only while music plays, so everything stands still on pause. Every copy is big enough that its corners
  * never come into view, however it is turned.
  */
-private fun DrawScope.drawCover(img: ImageBitmap, alpha: Float, t: Float = 0f, filter: androidx.compose.ui.graphics.ColorFilter? = null) {
+private fun DrawScope.drawCover(img: ImageBitmap, alpha: Float, t: Float = 0f, filter: ColorFilter? = null) {
     if (alpha <= 0f) return
     val tau = 2f * PI.toFloat()
     val reach = maxOf(size.width, size.height) * LIQUID_REACH
@@ -509,14 +537,17 @@ private fun DrawScope.drawStill(img: ImageBitmap, alpha: Float) {
     }
 }
 
-/** The cover's colours as one still diagonal gradient. */
+/**
+ * The cover's colours as one bold, still gradient from the top of the screen to the bottom: clean
+ * bands of colour, no picture and no motion. Strong on purpose, so it can't be mistaken for the
+ * soft drifting glow of Blur or Aurora.
+ */
 private fun DrawScope.drawTintGradient(t: CoverTints, alpha: Float, dark: Boolean) {
     if (alpha <= 0f) return
-    val k = (if (dark) 0.6f else 0.7f) * alpha
+    val k = (if (dark) 0.85f else 0.9f) * alpha
     drawRect(
-        Brush.linearGradient(
-            listOf(t.a.copy(alpha = k), t.b.copy(alpha = k), t.c.copy(alpha = k)),
-            start = Offset.Zero, end = Offset(size.width, size.height),
+        Brush.verticalGradient(
+            0f to t.a.copy(alpha = k), 0.55f to t.b.copy(alpha = k), 1f to t.c.copy(alpha = k),
         ),
     )
 }
@@ -576,7 +607,7 @@ internal fun coverTints(img: ImageBitmap): CoverTints {
     fun bucket(i: Int): Color =
         if (wt[i] <= 0.0) Color.Transparent
         else finishTint(android.graphics.Color.rgb((sr[i] / wt[i]).toInt(), (sg[i] / wt[i]).toInt(), (sb[i] / wt[i]).toInt()))
-    fun apart(i: Int, j: Int): Boolean { val d = kotlin.math.abs(i - j); return minOf(d, HUE_BINS - d) >= 2 }
+    fun apart(i: Int, j: Int): Boolean { val d = abs(i - j); return minOf(d, HUE_BINS - d) >= 2 }
     val first = wt.indices.maxByOrNull { wt[it] } ?: 0
     val second = wt.indices.filter { apart(it, first) }.maxByOrNull { wt[it] }
     val a = bucket(first)
@@ -621,22 +652,45 @@ private fun DrawScope.drawTints(tints: CoverTints, alpha: Float, t: Float, dark:
  */
 private fun DrawScope.drawAurora(tints: CoverTints, alpha: Float, t: Float, dark: Boolean, glow: Float, pulse: Float = 0f) {
     if (alpha <= 0f) return
+    // Ribbons of light that sway across the page, like the northern lights: three long curved bands in
+    // the cover's colours, soft at both edges. Its own shape, so it can't be mistaken for Blur's
+    // drifting cover or Gradient's still bands (it used to be three round glows, much like Blur).
     val tau = 2f * PI.toFloat()
-    val strength = (if (dark) 0.62f else 0.50f) * (0.4f + 0.6f * glow) * alpha * (1f + PULSE_GAIN * pulse)
-    val r = maxOf(size.width, size.height) * 0.62f
-    val mix = androidx.compose.ui.graphics.lerp(tints.a, tints.b, 0.5f)
-    val blobs = listOf(
-        Triple(tints.a, Offset(size.width * (0.25f + 0.22f * sin(t * tau / 11f)), size.height * (0.20f + 0.16f * sin(t * tau / 8f + 0.7f))), r),
-        Triple(tints.b, Offset(size.width * (0.78f + 0.18f * sin(t * tau / 9f + 2.1f)), size.height * (0.52f + 0.20f * sin(t * tau / 12f + 1.3f))), r * 1.05f),
-        Triple(mix, Offset(size.width * (0.40f + 0.26f * sin(t * tau / 14f + 4.0f)), size.height * (0.88f + 0.10f * sin(t * tau / 7f + 2.6f))), r * 0.9f),
+    val strength = (if (dark) 0.8f else 0.7f) * (0.45f + 0.55f * glow) * alpha * (1f + PULSE_GAIN * pulse)
+    val w = size.width
+    val h = size.height
+    val ribbons = listOf(
+        Triple(tints.a, 0.22f, 0f),
+        Triple(tints.b, 0.50f, 2.2f),
+        Triple(lerp(tints.a, tints.c, 0.5f), 0.78f, 4.1f),
     )
-    for ((color, center, radius) in blobs) {
-        drawCircle(brush = Brush.radialGradient(listOf(color.copy(alpha = strength), Color.Transparent), center = center, radius = radius), radius = radius, center = center)
+    val steps = 24
+    for ((i, r) in ribbons.withIndex()) {
+        val (color, yRel, phase) = r
+        val thick = h * (0.16f + 0.04f * sin(t * tau / (9f + i) + phase))
+        fun centre(x: Float) = h * yRel +
+            h * 0.07f * sin(x / w * tau * 0.9f + t * tau / (13f + 2 * i) + phase) +
+            h * 0.03f * sin(x / w * tau * 2.1f - t * tau / (7f + i) + phase * 1.7f)
+        val path = Path().apply {
+            moveTo(0f, centre(0f) - thick / 2f)
+            for (k in 1..steps) { val x = w * k / steps; lineTo(x, centre(x) - thick / 2f) }
+            for (k in steps downTo 0) { val x = w * k / steps; lineTo(x, centre(x) + thick / 2f) }
+            close()
+        }
+        val top = h * yRel - h * 0.12f - thick
+        val bottom = h * yRel + h * 0.12f + thick
+        drawPath(
+            path,
+            Brush.verticalGradient(
+                0f to Color.Transparent, 0.5f to color.copy(alpha = strength), 1f to Color.Transparent,
+                startY = top, endY = bottom,
+            ),
+        )
     }
 }
 
 /** Shortest angular distance between two hues, 0..180 degrees. */
-private fun hueGap(a: Float, b: Float): Float { val d = kotlin.math.abs(a - b) % 360f; return if (d > 180f) 360f - d else d }
+private fun hueGap(a: Float, b: Float): Float { val d = abs(a - b) % 360f; return if (d > 180f) 360f - d else d }
 
 /**
  * [img] with every hue that is far from the cover's glow colours muted towards grey (value is untouched).
@@ -666,8 +720,8 @@ internal fun limitHues(img: ImageBitmap, tints: CoverTints): ImageBitmap {
 
 private fun dotTile(step: Int, radius: Float, color: Color): ImageBitmap {
     val bmp = Bitmap.createBitmap(step, step, Bitmap.Config.ARGB_8888)
-    val canvas = android.graphics.Canvas(bmp)
-    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { this.color = android.graphics.Color.argb((color.alpha * 255).toInt(), (color.red * 255).toInt(), (color.green * 255).toInt(), (color.blue * 255).toInt()) }
+    val canvas = Canvas(bmp)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = android.graphics.Color.argb((color.alpha * 255).toInt(), (color.red * 255).toInt(), (color.green * 255).toInt(), (color.blue * 255).toInt()) }
     canvas.drawCircle(step / 2f, step / 2f, radius, paint)
     return bmp.asImageBitmap()
 }
@@ -684,6 +738,8 @@ private const val DARK_FLOOR = 0.10f
 
 /** Light theme: the darkest a cover pixel may be (HSV value, 0..1). Raise for brighter, lower for more contrast. */
 private const val LIGHT_FLOOR = 0.58f
+/** Artwork's lift in the light theme: lighter than the others' so the picture still reads as the cover. */
+private const val ARTWORK_LIGHT_FLOOR = 0.30f
 
 /** [img] with HSV value remapped from 0..1 to [floor]..1: hue and saturation stay, darkness goes. */
 internal fun lifted(img: ImageBitmap, floor: Float): ImageBitmap {

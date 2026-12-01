@@ -20,6 +20,8 @@ import androidx.compose.ui.unit.dp
 import com.skarif.kairos.data.VisualizerStyle
 import com.skarif.kairos.playback.AudioLevels
 import com.skarif.kairos.ui.theme.P
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 
 /**
  * The music as moving pitch bands. It listens (see [AudioLevels]) only while it is on screen and
@@ -61,7 +63,7 @@ fun AudioVisualizer(style: VisualizerStyle, playing: Boolean, modifier: Modifier
     }
 }
 
-private fun DrawScope.drawBars(v: FloatArray, color: androidx.compose.ui.graphics.Color, mirror: Boolean) {
+private fun DrawScope.drawBars(v: FloatArray, color: Color, mirror: Boolean) {
     val n = v.size
     val gap = size.width * 0.012f
     val bw = (size.width - gap * (n - 1)) / n
@@ -83,7 +85,7 @@ private fun DrawScope.drawBars(v: FloatArray, color: androidx.compose.ui.graphic
     }
 }
 
-private fun DrawScope.drawCurve(v: FloatArray, color: androidx.compose.ui.graphics.Color, path: Path) {
+private fun DrawScope.drawCurve(v: FloatArray, color: Color, path: Path) {
     val n = v.size
     val step = size.width / (n - 1)
     fun y(i: Int) = size.height - size.height * 0.92f * v[i].coerceIn(0f, 1f) - 1f
@@ -98,5 +100,5 @@ private fun DrawScope.drawCurve(v: FloatArray, color: androidx.compose.ui.graphi
     val line = Path().apply { addPath(path) }
     path.lineTo(size.width, size.height); path.lineTo(0f, size.height); path.close()
     drawPath(path, Brush.verticalGradient(listOf(color.copy(alpha = 0.55f), color.copy(alpha = 0.04f))))
-    drawPath(line, color, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()))
+    drawPath(line, color, style = Stroke(width = 2.dp.toPx()))
 }

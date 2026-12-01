@@ -1,6 +1,7 @@
 package com.skarif.kairos.ui.components
 
 import androidx.compose.animation.core.LinearEasing
+import com.skarif.kairos.ui.theme.Shapes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -39,7 +40,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -71,11 +71,19 @@ import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.T
 import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import com.skarif.kairos.playback.AudioLevels
 
 /*
  * Animated "scenes": the seek bar's look and the Home card's look come from the same drawing code.
@@ -674,17 +682,17 @@ internal fun SeekBarBody(
         if (shift == null) own.tinted(p.base, ACCENT_MIX)
         else (if (sync == SeekSync.OFF) own.tinted(p.base, ACCENT_MIX) else own).shifted(shift)
     }
-    val layerPaint = remember(shift) { androidx.compose.ui.graphics.Paint().apply { colorFilter = shift?.filter() } }
+    val layerPaint = remember(shift) { Paint().apply { colorFilter = shift?.filter() } }
     Box(modifier) {
         Canvas(Modifier.fillMaxSize().clip(RoundedCornerShape(50))) {
             val t = clock.value
-            val rb = if (reactive) com.skarif.kairos.playback.AudioLevels.beat() else -1f
+            val rb = if (reactive) AudioLevels.beat() else -1f
             val beat = (if (rb >= 0f) rb else beatPulse(t, bpm)) * playK()
             val a = amp * (1f + 0.35f * lens())
             if (shift != null) {
                 drawRect(Brush.verticalGradient(theme.sky))
                 val canvas = drawContext.canvas
-                canvas.saveLayer(androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height), layerPaint)
+                canvas.saveLayer(Rect(0f, 0f, size.width, size.height), layerPaint)
                 drawThemeScene(style, own, field, t, a, path, compact, sky = false)
                 canvas.restore()
             } else {
@@ -694,7 +702,7 @@ internal fun SeekBarBody(
         }
         Canvas(Modifier.fillMaxSize()) {
             val t = clock.value
-            val rb = if (reactive) com.skarif.kairos.playback.AudioLevels.beat() else -1f
+            val rb = if (reactive) AudioLevels.beat() else -1f
             val beat = (if (rb >= 0f) rb else beatPulse(t, bpm)) * playK()
             drawThemeKnob(theme, t, amp * (1f + 0.35f * lens()), beat, frac() * size.width, lens(), compact, knob, knobScale)
         }
@@ -729,9 +737,9 @@ fun SceneSeek(
     val c = P.colors
     // Reactive: listen to the music only while this bar is moving, so nothing is analysed otherwise.
     val reactive = motion == SeekMotion.REACTIVE && playing
-    androidx.compose.runtime.DisposableEffect(reactive) {
-        if (reactive) com.skarif.kairos.playback.AudioLevels.acquire()
-        onDispose { if (reactive) com.skarif.kairos.playback.AudioLevels.release() }
+    DisposableEffect(reactive) {
+        if (reactive) AudioLevels.acquire()
+        onDispose { if (reactive) AudioLevels.release() }
     }
     val palette = remember(c.accent, c.bg, c.card, c.dark) { scenePalette(c.accent, 0f, if (c.dark) c.card.copy(alpha = 1f) else c.bg, day = !c.dark) }
     val field = remember(seed) { SceneField(seed) }
@@ -749,7 +757,7 @@ fun SceneSeek(
     )
     fun frac(): Float = scrub ?: glide
     val shownSec by remember(durationMs) {
-        androidx.compose.runtime.derivedStateOf { (scrub?.let { (it * durationMs).toLong() } ?: position.value) / 1000 }
+        derivedStateOf { (scrub?.let { (it * durationMs).toLong() } ?: position.value) / 1000 }
     }
     // Tap the right-hand time to switch between time left and the song's full length.
     var showTotal by remember { mutableStateOf(false) }
@@ -758,10 +766,10 @@ fun SceneSeek(
     val tipScale by animateFloatAsState(if (scrub != null) 1f else 0f, spring(dampingRatio = 0.65f, stiffness = 400f), label = "sceneTip")
     fun xToFrac(x: Float) = if (widthPx > 0) (x / widthPx).coerceIn(0f, 1f) else 0f
     // A tick under the finger when the scrub starts and every 10 seconds it passes, so you can feel the distance.
-    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val haptics = LocalHapticFeedback.current
     val tick = if (scrub != null) shownSec / 10 else -1L
-    androidx.compose.runtime.LaunchedEffect(tick) {
-        if (tick >= 0) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+    LaunchedEffect(tick) {
+        if (tick >= 0) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
 
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -817,12 +825,13 @@ fun SceneSeek(
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             // While scrubbing, the time you would jump to lights up in the accent colour.
-            Text(formatTime(shownSec * 1000), style = T.num, color = if (scrub != null) c.accent else c.text)
+            // Both by baseline: the minus sign is from a fallback font and the right one has a tap padding.
+            Text(formatTime(shownSec * 1000), Modifier.alignByBaseline(), style = T.num, color = if (scrub != null) c.accent else c.text)
             Text(
                 if (showTotal) formatTime(durationMs) else "\u2212" + formatTime((durationMs - shownSec * 1000).coerceAtLeast(0)),
                 style = T.num, color = if (scrub != null) c.text else c.muted,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp))
-                    .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = if (showTotal) "Show time left" else "Show full length") { showTotal = !showTotal }
+                modifier = Modifier.alignByBaseline().clip(Shapes.tiny)
+                    .clickable(role = Role.Button, onClickLabel = if (showTotal) "Show time left" else "Show full length") { showTotal = !showTotal }
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
@@ -922,6 +931,8 @@ fun SceneBackdrop(
             drawSeekScene(style, palette, field, t, motion.amp * 0.7f, beatPulse(t, bpm) * playK * 0.4f, path, hero = true)
             // A soft sheen from the top left keeps the card from looking flat.
             drawRect(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.14f), Color.Transparent), start = Offset.Zero, end = Offset(size.width * 0.7f, size.height)))
+            // The same left scrim as the painted styles: white text sits on the left.
+            drawRect(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent), startX = 0f, endX = size.width * 0.7f))
         }
     }
 }

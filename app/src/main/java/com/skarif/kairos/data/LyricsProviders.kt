@@ -6,7 +6,11 @@ enum class LyricsProviderId(val label: String, val host: String, val note: Strin
     NETEASE("NetEase Cloud Music", "music.163.com", "Many songs timed word by word. Best for Asian and popular songs"),
     KUGOU("Kugou", "lyrics.kugou.com", "Many songs timed word by word"),
     LYRICS_OVH("lyrics.ovh", "api.lyrics.ovh", "Plain text only. Needs an artist tag"),
-    LRCRED("lrc.red", "lrc.red", "Free and open. Timed lyrics from the lrc.red catalogue");
+    LRCRED("lrc.red", "lrc.red", "Free and open. Timed lyrics from the lrc.red catalogue"),
+    YOUTUBE_MUSIC("YouTube Music", "music.youtube.com", "Plain text, licensed. Covers many songs the free services miss");
+
+    /** Whether this build can use it: YouTube Music needs the online build. */
+    val available: Boolean get() = this != YOUTUBE_MUSIC || com.skarif.kairos.online.Flavor.online != null
 
     companion object {
         val DEFAULT = listOf(LRCLIB)

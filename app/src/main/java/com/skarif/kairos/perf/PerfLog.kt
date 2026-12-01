@@ -1,6 +1,5 @@
 package com.skarif.kairos.perf
 
-import android.view.View
 import android.view.Window
 import androidx.metrics.performance.FrameData
 import androidx.metrics.performance.JankStats

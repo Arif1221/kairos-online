@@ -1,6 +1,7 @@
 package com.skarif.kairos.ui.screens
 
 import com.skarif.kairos.ui.components.cardClick
+import com.skarif.kairos.ui.theme.Shapes
 import com.skarif.kairos.ui.components.pressScale
 import com.skarif.kairos.ui.components.Ic
 import com.skarif.kairos.ui.components.SheetAction
@@ -59,10 +60,29 @@ import com.skarif.kairos.data.normalize
 import com.skarif.kairos.data.splitArtists
 import com.skarif.kairos.ui.LyricsState
 import com.skarif.kairos.ui.MainViewModel
+import com.skarif.kairos.ui.countLabel
 import com.skarif.kairos.ui.components.Pill
 import com.skarif.kairos.ui.components.formatTime
 import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.T
+import android.content.ClipData
+import android.content.Context
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.lerp
+import com.skarif.kairos.data.StreamQuality
+import com.skarif.kairos.data.VideoQuality
+import com.skarif.kairos.data.db.ONLINE_VOLUME
+import com.skarif.kairos.online.OnlineKind
+import com.skarif.kairos.ui.components.KairosDialog
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.util.Locale
+import kotlin.math.abs
 
 /*
  * Everything on the player beyond the controls, matching what Spotify's Now Playing has:
@@ -74,9 +94,9 @@ import com.skarif.kairos.ui.theme.T
  * Shares the song: the audio file itself, with a "Listening to ..." caption. Apps that take files
  * (WhatsApp, Telegram, Drive, Nearby Share) get the music; apps that only take text get the caption.
  */
-fun shareSong(context: android.content.Context, song: SongEntity) {
+fun shareSong(context: Context, song: SongEntity) {
     val caption = "Listening to ${song.title} by ${song.artist}" + if (song.album.isNotBlank()) " (${song.album})" else ""
-    if (song.volume == com.skarif.kairos.data.db.ONLINE_VOLUME) {
+    if (song.volume == ONLINE_VOLUME) {
         // Online songs have no file to send: share a link instead.
         val link = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
@@ -92,7 +112,7 @@ fun shareSong(context: android.content.Context, song: SongEntity) {
         putExtra(Intent.EXTRA_TEXT, caption)
         putExtra(Intent.EXTRA_SUBJECT, song.title)
         // Lets the chooser preview the file and pass read access to the app you pick.
-        clipData = android.content.ClipData.newUri(context.contentResolver, song.title, song.contentUri())
+        clipData = ClipData.newUri(context.contentResolver, song.title, song.contentUri())
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     context.startActivity(Intent.createChooser(send, "Share ${song.title}"))
@@ -110,13 +130,13 @@ fun PlayerMenu(
     var quality by remember { mutableStateOf(false) }
     val onlineNav = LocalOnlineNav.current
     // Always reachable for online songs, from the full player or the mini player's long-press menu.
-    val findVideo = if (vm.onlineName != null && song.volume == com.skarif.kairos.data.db.ONLINE_VOLUME) {
+    val findVideo = if (vm.onlineName != null && song.volume == ONLINE_VOLUME) {
         listOf(SheetAction("Find music video", Ic.Video) {
-            onlineNav.search("${song.title} ${song.artist}".trim(), com.skarif.kairos.online.OnlineKind.VIDEOS)
+            onlineNav.search("${song.title} ${song.artist}".trim(), OnlineKind.VIDEOS)
         })
     } else emptyList()
     // Audio and video quality for online songs, here as well as in Settings > Streaming.
-    val qualityAction = if (vm.onlineName != null && song.volume == com.skarif.kairos.data.db.ONLINE_VOLUME) {
+    val qualityAction = if (vm.onlineName != null && song.volume == ONLINE_VOLUME) {
         listOf(SheetAction("Quality", Ic.Wave, keepOpen = true) { quality = true })
     } else emptyList()
     when {
@@ -143,7 +163,7 @@ fun PlayerMenu(
 fun SpeedDialog(vm: MainViewModel, onDismiss: () -> Unit) {
     val c = P.colors
     val now by vm.now.collectAsStateWithLifecycle()
-    com.skarif.kairos.ui.components.KairosDialog(
+    KairosDialog(
         onDismissRequest = onDismiss,
         containerColor = c.sheet,
         title = { Text("Playback speed", style = T.h2, color = c.text) },
@@ -152,7 +172,7 @@ fun SpeedDialog(vm: MainViewModel, onDismiss: () -> Unit) {
                 listOf(listOf(0.5f, 0.75f, 0.9f, 1f), listOf(1.1f, 1.25f, 1.5f, 2f)).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         row.forEach { v ->
-                            Pill(speedLabel(v), { vm.setSpeed(v) }, selected = kotlin.math.abs(now.speed - v) < 0.01f, modifier = Modifier.weight(1f))
+                            Pill(speedLabel(v), { vm.setSpeed(v) }, selected = abs(now.speed - v) < 0.01f, modifier = Modifier.weight(1f))
                         }
                     }
                 }
@@ -168,7 +188,7 @@ fun SpeedDialog(vm: MainViewModel, onDismiss: () -> Unit) {
 fun StreamQualityDialog(vm: MainViewModel, onDismiss: () -> Unit) {
     val c = P.colors
     val s by vm.settings.collectAsStateWithLifecycle()
-    com.skarif.kairos.ui.components.KairosDialog(
+    KairosDialog(
         onDismissRequest = onDismiss,
         containerColor = c.sheet,
         title = { Text("Quality", style = T.h2, color = c.text) },
@@ -176,12 +196,12 @@ fun StreamQualityDialog(vm: MainViewModel, onDismiss: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Audio", style = T.title, color = c.text)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    com.skarif.kairos.data.StreamQuality.entries.forEach { q ->
+                    StreamQuality.entries.forEach { q ->
                         Pill(q.label, { vm.updateSettings { it.copy(streamQuality = q) } }, selected = s.streamQuality == q, modifier = Modifier.weight(1f))
                     }
                 }
                 Text("Video", style = T.title, color = c.text)
-                val vq = com.skarif.kairos.data.VideoQuality.entries
+                val vq = VideoQuality.entries
                 vq.chunked(3).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         row.forEach { q ->
@@ -207,7 +227,7 @@ fun speedLabel(v: Float): String = (if (v == v.toInt().toFloat()) "${v.toInt()}"
 @Composable
 fun SongInfoDialog(vm: MainViewModel, song: SongEntity, onDismiss: () -> Unit) {
     val c = P.colors
-    com.skarif.kairos.ui.components.KairosDialog(
+    KairosDialog(
         onDismissRequest = onDismiss,
         containerColor = c.sheet,
         title = { Text(song.title, style = T.h2, color = c.text, maxLines = 2) },
@@ -234,18 +254,18 @@ private fun SongInfoRows(vm: MainViewModel, song: SongEntity) {
         now.output?.takeIf { now.songId == song.id }?.let { "Output now" to it },
         song.sizeBytes.takeIf { it > 0 }?.let { "Size" to String.format("%.1f MB", it / 1_000_000.0) },
         "Plays" to "${counts[song.id] ?: 0}",
-        "Added" to java.time.Instant.ofEpochSecond(song.dateAddedSec).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString(),
+        "Added" to Instant.ofEpochSecond(song.dateAddedSec).atZone(ZoneId.systemDefault()).toLocalDate().toString(),
         "File" to song.folder + song.fileName,
     )
     // A small memory: when this song first came into your life (from your listening history).
-    val first by androidx.compose.runtime.produceState<Long?>(null, song.id) { value = vm.firstPlayedAt(song.id) }
+    val first by produceState<Long?>(null, song.id) { value = vm.firstPlayedAt(song.id) }
     Column {
         first?.let { Text(firstPlayedLine(it), style = T.body.copy(fontWeight = FontWeight.SemiBold), color = c.accent, modifier = Modifier.padding(bottom = 8.dp)) }
         rows.forEachIndexed { i, (k, v) ->
             if (i > 0) HorizontalDivider(thickness = 0.5.dp, color = c.line)
             Row(Modifier.padding(vertical = 9.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
                 Text(k, Modifier.width(96.dp), style = T.small, color = c.muted)
-                Text(v, Modifier.weight(1f), style = T.small.copy(fontWeight = FontWeight.SemiBold), color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(v, Modifier.weight(1f), style = T.smallStrong, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -253,23 +273,11 @@ private fun SongInfoRows(vm: MainViewModel, song: SongEntity) {
 
 /** "You first played this on a Tuesday evening, 14 November 2026." */
 private fun firstPlayedLine(atMs: Long): String {
-    val t = java.time.Instant.ofEpochMilli(atMs).atZone(java.time.ZoneId.systemDefault())
+    val t = Instant.ofEpochMilli(atMs).atZone(ZoneId.systemDefault())
     val part = when (t.hour) { in 5..11 -> "morning"; in 12..16 -> "afternoon"; in 17..21 -> "evening"; else -> "night" }
-    val day = t.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
-    val date = t.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.getDefault()))
+    val day = t.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault())
+    val date = t.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.getDefault()))
     return "You first played this on a $day $part, $date."
-}
-
-/** Elapsed on the left, time left on the right, under the seek bar. */
-@Composable
-fun TimeRow(vm: MainViewModel, durationMs: Long) {
-    val c = P.colors
-    val pos by vm.position.collectAsStateWithLifecycle()
-    val p = pos.coerceIn(0, durationMs.coerceAtLeast(0))
-    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-        Text(formatTime(p), Modifier.weight(1f), style = T.num, color = c.muted)
-        Text("-" + formatTime((durationMs - p).coerceAtLeast(0)), style = T.num, color = c.muted)
-    }
 }
 
 @Composable
@@ -278,15 +286,15 @@ private fun InfoCard(
     tinted: Boolean = false, content: @Composable () -> Unit,
 ) {
     val c = P.colors
-    val shape = RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.card)
-    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val shape = Shapes.card
+    val interaction = remember { MutableInteractionSource() }
     Column(
         Modifier.fillMaxWidth()
             .then(if (onClick != null) Modifier.pressScale(interaction, 0.98f) else Modifier)
             .clip(shape)
-            .background(if (tinted) androidx.compose.ui.graphics.lerp(c.card, c.accent, if (c.dark) 0.12f else 0.09f) else c.card)
-            .border(1.dp, c.hairlineSoft, shape)
-            .then(if (onClick != null) Modifier.clickable(interactionSource = interaction, indication = androidx.compose.material3.ripple(), role = Role.Button, onClick = onClick) else Modifier)
+            .background(if (tinted) lerp(c.card, c.accent, if (c.dark) 0.12f else 0.09f) else c.card)
+            .border(c.hairlineWidth, c.hairlineSoft, shape)
+            .then(if (onClick != null) Modifier.clickable(interactionSource = interaction, indication = ripple(), role = Role.Button, onClick = onClick) else Modifier)
             .padding(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -300,7 +308,7 @@ private fun InfoCard(
                     Modifier.clip(RoundedCornerShape(50)).background(if (tinted) c.card.copy(alpha = 0.7f) else c.chip).padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(action, style = T.small.copy(fontWeight = FontWeight.SemiBold), color = c.text)
+                    Text(action, style = T.smallStrong, color = c.text)
                     Icon(Ic.Chevron, null, tint = c.muted, modifier = Modifier.size(15.dp))
                 }
             }
@@ -331,7 +339,7 @@ fun NowPlayingCards(
             // Read through derivedStateOf: this block recomposes when the current line changes,
             // not on every position tick (the whole Column used to recompose about every 100 ms).
             val pos = vm.position.collectAsStateWithLifecycle()
-            val at by remember(l, offset) { androidx.compose.runtime.derivedStateOf { if (l.synced) l.indexAt(pos.value - offset).coerceAtLeast(0) else 0 } }
+            val at by remember(l, offset) { derivedStateOf { if (l.synced) l.indexAt(pos.value - offset).coerceAtLeast(0) else 0 } }
             InfoCard("Lyrics", Ic.Lyrics, "Show all", onLyrics, tinted = true) {
                 // The block rolls up as the song moves to the next line (and down if you seek back),
                 // and the lines fade with distance from the one being sung.
@@ -402,23 +410,23 @@ fun NowPlayingCards(
                     Column(Modifier.weight(1f)) {
                         Text(artist.name, style = T.h2, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            "${artist.songs.size} songs, $albums albums on this phone. You've played them $plays times.",
+                            "${countLabel(artist.songs.size, "song")}, ${countLabel(albums, "album")} on this phone. You've played them $plays times.",
                             style = T.small, color = c.muted,
                         )
                     }
                 }
                 val more = artist.songs.filter { it.id != song.id }.sortedByDescending { counts[it.id] ?: 0 }.take(12)
                 if (more.isNotEmpty()) {
-                    Text("More by ${artist.name}", style = T.small.copy(fontWeight = FontWeight.SemiBold), color = c.muted)
+                    Text("More by ${artist.name}", style = T.smallStrong, color = c.muted)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(0.dp)) {
                         items(more, key = { "mb" + it.id }, contentType = { "song" }) { s ->
                             Column(
-                                Modifier.width(110.dp).clip(RoundedCornerShape(16.dp))
+                                Modifier.width(110.dp).clip(Shapes.art)
                                     .cardClick("Play ${s.title}") { vm.play(more, more.indexOf(s), artist.name) },
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 SongArt(vm, s, 110.dp, corner = 18.dp)
-                                Text(s.title, style = T.small.copy(fontWeight = FontWeight.SemiBold), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(s.title, style = T.smallStrong, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }

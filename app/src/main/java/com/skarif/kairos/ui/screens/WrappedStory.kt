@@ -52,6 +52,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.skarif.kairos.data.db.SongEntity
 import com.skarif.kairos.ui.MainViewModel
+import com.skarif.kairos.ui.countLabel
 import com.skarif.kairos.ui.StatsUi
 import com.skarif.kairos.ui.components.CircleButton
 import com.skarif.kairos.ui.components.Ic
@@ -61,6 +62,7 @@ import com.skarif.kairos.ui.theme.T
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.skarif.kairos.data.splitArtists
 
 /** A row in a ranked card: cover, name, detail. */
 private data class Ranked(val song: SongEntity?, val name: String, val detail: String)
@@ -91,20 +93,20 @@ fun WrappedStory(vm: MainViewModel, st: StatsUi, rangeName: String, onDismiss: (
     val top = st.top.firstOrNull()
     val pages = remember(st, rangeName) {
         buildList {
-            add(StoryPage("Your $rangeName", hoursText(st.totalMs), "${st.plays} plays · ${st.uniqueSongs} different songs", top?.song, countMs = st.totalMs))
+            add(StoryPage("Your $rangeName", hoursText(st.totalMs), "${countLabel(st.plays, "play")} · ${countLabel(st.uniqueSongs, "different song")}", top?.song, countMs = st.totalMs))
             if (top != null) add(StoryPage("Your top song", top.song.title, "${top.song.artist} · ${top.plays} plays", top.song))
             if (st.top.size >= 3) add(StoryPage(
                 "Your top songs", "On repeat", "The five you played most", top?.song,
                 rows = st.top.take(5).map { Ranked(it.song, it.song.title, "${it.plays} plays") },
             ))
             st.topArtists.firstOrNull()?.let { (name, ms) ->
-                val cover = st.top.firstOrNull { s -> com.skarif.kairos.data.splitArtists(s.song.artist).any { it.equals(name, true) } }?.song
+                val cover = st.top.firstOrNull { s -> splitArtists(s.song.artist).any { it.equals(name, true) } }?.song
                 add(StoryPage("Your top artist", name, "${hoursText(ms)} together", cover ?: top?.song))
             }
             if (st.topArtists.size >= 3) add(StoryPage(
                 "Your top artists", "Your people", "Who you spent the most time with", top?.song,
                 rows = st.topArtists.take(5).map { (name, ms) ->
-                    Ranked(st.top.firstOrNull { s -> com.skarif.kairos.data.splitArtists(s.song.artist).any { it.equals(name, true) } }?.song, name, hoursText(ms))
+                    Ranked(st.top.firstOrNull { s -> splitArtists(s.song.artist).any { it.equals(name, true) } }?.song, name, hoursText(ms))
                 },
             ))
             val habit = buildList {

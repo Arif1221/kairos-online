@@ -1,7 +1,18 @@
 package com.skarif.kairos.ui.components
 
 import androidx.activity.compose.BackHandler
+import com.skarif.kairos.ui.theme.Shapes
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -62,6 +73,8 @@ import com.skarif.kairos.ui.motion.Motion
 import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.T
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material3.ripple
 
 /**
  * One entry in an [ActionSheet].
@@ -100,7 +113,9 @@ fun ActionSheet(
     val c = P.colors
     val scope = rememberCoroutineScope()
     val shown = remember { Animatable(0f) }
-    val drag = remember { Animatable(0f) }
+    // How far the sheet is pulled down, in px. Plain state (not an Animatable) so a drag frame
+    // moves it in the same frame instead of a coroutine later.
+    var drag by remember { mutableFloatStateOf(0f) }
     var closing by remember { mutableStateOf(false) }
     var sub by remember { mutableStateOf<SheetAction?>(null) }
     val density = LocalDensity.current
@@ -113,6 +128,40 @@ fun ActionSheet(
         scope.launch {
             shown.animateTo(0f, Motion.ios(0.3f, 1f))
             onDismiss()
+        }
+    }
+
+    /** Let go of a pull: far or fast enough closes, otherwise it springs back. */
+    fun settle(velocity: Float) {
+        if (closing) return
+        if (drag > with(density) { 96.dp.toPx() } || velocity > 1400f) close()
+        else scope.launch { animate(drag, 0f, initialVelocity = velocity, animationSpec = Motion.spatial()) { v, _ -> drag = v } }
+    }
+
+    // Pull-to-close from anywhere: once the list is scrolled to its top, pulling further moves
+    // the sheet down; pushing back up lifts the sheet before the list scrolls again.
+    val pull = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y < 0f && drag > 0f) {
+                    val use = maxOf(available.y, -drag)
+                    drag += use
+                    return Offset(0f, use)
+                }
+                return Offset.Zero
+            }
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (available.y > 0f && source == NestedScrollSource.UserInput && !closing) {
+                    drag += available.y
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (drag <= 0f) return Velocity.Zero
+                settle(available.y)
+                return available
+            }
         }
     }
 
@@ -140,7 +189,7 @@ fun ActionSheet(
         Box(Modifier.fillMaxSize()) {
             Box(
                 Modifier.fillMaxSize()
-                    .graphicsLayer { alpha = shown.value * (1f - (drag.value / 1200f).coerceIn(0f, 1f)) }
+                    .graphicsLayer { alpha = shown.value.coerceIn(0f, 1f) * (1f - (drag / 1200f).coerceIn(0f, 1f)) }
                     .background(Color.Black.copy(alpha = 0.45f))
                     .clickable(interactionSource = null, indication = null, onClickLabel = "Close menu") { close() },
             )
@@ -151,19 +200,19 @@ fun ActionSheet(
                     .navigationBarsPadding()
                     .padding(horizontal = 8.dp, vertical = 8.dp)
                     .heightIn(max = maxH)
-                    .graphicsLayer { translationY = (1f - shown.value) * (size.height + 40.dp.toPx()) + drag.value }
-                    .clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.card))
+                    .graphicsLayer {
+                        translationY = (1f - shown.value) * (size.height + 40.dp.toPx()) + drag
+                        // A touch of depth while pulled: the sheet shrinks a little as it goes.
+                        val k = 1f - (drag / 6000f).coerceIn(0f, 0.04f)
+                        scaleX = k; scaleY = k
+                    }
+                    .clip(Shapes.card)
                     .background(c.sheet)
-                    // Pull down on the header to close; the list below scrolls as usual.
+                    // Pull down on the header to close; on the list, once it's at the top (see [pull]).
                     .draggable(
-                        rememberDraggableState { d -> if (!closing) scope.launch { drag.snapTo((drag.value + d).coerceAtLeast(0f)) } },
+                        rememberDraggableState { d -> if (!closing) drag = (drag + d).coerceAtLeast(0f) },
                         Orientation.Vertical,
-                        onDragStopped = { v ->
-                            if (!closing) {
-                                if (drag.value > with(density) { 72.dp.toPx() } || v > 1500f) close()
-                                else drag.animateTo(0f, Motion.spatial())
-                            }
-                        },
+                        onDragStopped = { v -> settle(v) },
                     )
                     .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -181,11 +230,18 @@ fun ActionSheet(
 
                 AnimatedContent(
                     sub,
-                    transitionSpec = { fadeIn(tween(160, delayMillis = 40)) togetherWith fadeOut(tween(100)) },
+                    // A submenu slides in from the right like a page, and Back slides it out; the
+                    // sheet's height follows on the same spring instead of jumping.
+                    transitionSpec = {
+                        val forward = targetState != null
+                        ((slideInHorizontally(Motion.sheet()) { if (forward) it / 4 else -it / 4 } + fadeIn(tween(180, delayMillis = 40))) togetherWith
+                            (slideOutHorizontally(Motion.sheet()) { if (forward) -it / 4 else it / 4 } + fadeOut(tween(120))))
+                            .using(SizeTransform(clip = false) { _, _ -> Motion.sheet() })
+                    },
                     label = "sheetPage",
                 ) { page ->
                     Column(
-                        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                        Modifier.fillMaxWidth().nestedScroll(pull).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         if (page != null) {
@@ -197,11 +253,13 @@ fun ActionSheet(
                             }
                         } else {
                             if (quick.isNotEmpty()) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(Modifier.stagger(shown, 0), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     quick.take(4).forEach { a -> QuickTile(a, rowBg, Modifier.weight(1f)) { run(a) } }
                                 }
                             }
-                            groups.filter { it.isNotEmpty() }.forEach { g -> Group(g, rowBg) { run(it) } }
+                            groups.filter { it.isNotEmpty() }.forEachIndexed { i, g ->
+                                Box(Modifier.stagger(shown, i + 1)) { Group(g, rowBg) { run(it) } }
+                            }
                         }
                     }
                 }
@@ -210,17 +268,28 @@ fun ActionSheet(
     }
 }
 
+/**
+ * The sheet's rows arrive one after another as it opens (and leave together as it closes):
+ * each block fades up a few dp, a beat behind the one above. Tied to the sheet's own progress,
+ * so there is no second animation to run or cancel.
+ */
+private fun Modifier.stagger(shown: Animatable<Float, *>, index: Int): Modifier = graphicsLayer {
+    val p = ((shown.value - 0.15f - index * 0.07f) / 0.55f).coerceIn(0f, 1f)
+    alpha = p
+    translationY = (1f - p) * 14.dp.toPx()
+}
+
 @Composable
 private fun QuickTile(a: SheetAction, bg: Color, modifier: Modifier, onClick: () -> Unit) {
     val c = P.colors
     val tint = when { a.destructive -> Destructive; a.selected -> c.accent; else -> c.text }
-    val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val press = remember { MutableInteractionSource() }
     Column(
         modifier
             .pressScale(press, 0.94f)
             .clip(RoundedCornerShape(18.dp))
             .background(bg)
-            .clickable(interactionSource = press, indication = androidx.compose.material3.ripple(), role = Role.Button, onClick = onClick)
+            .clickable(interactionSource = press, indication = ripple(), role = Role.Button, onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -237,7 +306,7 @@ private fun QuickTile(a: SheetAction, bg: Color, modifier: Modifier, onClick: ()
 @Composable
 private fun Group(items: List<SheetAction>, bg: Color, iconFirst: Boolean = false, onClick: (SheetAction) -> Unit) {
     val c = P.colors
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(bg)) {
+    Column(Modifier.fillMaxWidth().clip(Shapes.medium).background(bg)) {
         items.forEachIndexed { i, a ->
             if (i > 0) HorizontalDivider(Modifier.padding(start = 18.dp), thickness = 0.5.dp, color = c.line)
             val fg = if (a.destructive) Destructive else c.text
@@ -250,7 +319,7 @@ private fun Group(items: List<SheetAction>, bg: Color, iconFirst: Boolean = fals
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (iconFirst && a.icon != null) Icon(a.icon, null, Modifier.size(20.dp), tint = iconTint)
-                Text(a.label, Modifier.weight(1f), style = T.title.copy(fontSize = 16.sp), color = fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(a.label, Modifier.weight(1f), style = T.title, color = fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 when {
                     iconFirst -> Unit
                     a.submenu != null -> {

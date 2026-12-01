@@ -26,6 +26,12 @@ import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import android.os.SystemClock
+import android.util.Log
+import com.skarif.kairos.online.Flavor
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 
 data class NowPlaying(
     val songId: Long? = null,
@@ -135,12 +141,12 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
             c.addListener(object : Player.Listener {
                 override fun onEvents(player: Player, events: Player.Events) = publish()
                 override fun onVideoSizeChanged(videoSize: VideoSize) { _videoSize.value = videoSize }
-                override fun onRenderedFirstFrame() { _firstFrame.value = true; android.util.Log.i("KairosVideo", "UI: first frame") }
+                override fun onRenderedFirstFrame() { _firstFrame.value = true; Log.i("KairosVideo", "UI: first frame") }
                 override fun onPlayerError(error: PlaybackException) {
                     val cur = c.current()
                     val reason = humanError(error)
                     if (isVideoItem(cur)) {
-                        android.util.Log.w("KairosVideo", "video failed: ${error.errorCodeName}: $reason", error)
+                        Log.w("KairosVideo", "video failed: ${error.errorCodeName}: $reason", error)
                         onVideoError(reason)
                     } else {
                         val id = cur?.mediaId
@@ -167,7 +173,7 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
                     // A new item restarts the clock: its own stall is judged on its own.
                     stallJob?.cancel(); stallJob = null; slowShown = false
                     watchBuffering(c)
-                    if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) transitionListeners.toList().forEach { it() }
+                    if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) transitionListeners.toList().forEach { it() }
                 }
             })
             publish()
@@ -202,7 +208,7 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
         if (stallJob?.isActive == true) return
         stallJob = appScope.launch(Dispatchers.Main) {
             delay(SLOW_AFTER_MS)
-            val now = android.os.SystemClock.elapsedRealtime()
+            val now = SystemClock.elapsedRealtime()
             if (now - lastSlowAt >= SLOW_COOLDOWN_MS) { lastSlowAt = now; slowShown = true; onSlowNetwork(video) }
             if (video) {
                 delay(VIDEO_GIVE_UP_MS - SLOW_AFTER_MS)
@@ -229,8 +235,8 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
         for (t in generateSequence<Throwable>(error) { it.cause }) {
             val msg = t.message.orEmpty()
             known.firstOrNull { it in msg }?.let { return it }
-            if (t is java.net.UnknownHostException || t is java.net.ConnectException) return "No internet connection"
-            if (t is java.net.SocketTimeoutException) return "Connection timed out"
+            if (t is UnknownHostException || t is ConnectException) return "No internet connection"
+            if (t is SocketTimeoutException) return "Connection timed out"
         }
         return when (error.errorCode) {
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> "No internet connection"
@@ -245,7 +251,7 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
 
     /** Draws the video into [view]. Call [detachVideo] when the view goes away. */
     fun attachVideo(view: TextureView) {
-        android.util.Log.i("KairosVideo", "UI: attach texture (controller=${controller != null}, available=${view.isAvailable}, attached=${view.isAttachedToWindow})")
+        Log.i("KairosVideo", "UI: attach texture (controller=${controller != null}, available=${view.isAvailable}, attached=${view.isAttachedToWindow})")
         pendingVideoView = view
         controller?.setVideoTextureView(view)
     }
@@ -298,7 +304,14 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
         c.trackSelectionParameters = params.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !on).build()
     }
 
-    /** Called when a song ends and the next one starts on its own (used by the sleep timer). */
+    /** Live reads for the sleep timer: [position] only ticks every 200 ms, too coarse to stop at a song's end. */
+    fun livePositionMs(): Long = controller?.currentPosition ?: 0L
+    fun liveDurationMs(): Long = controller?.duration?.takeIf { it > 0 } ?: 0L
+    fun liveSpeed(): Float = controller?.playbackParameters?.speed ?: 1f
+    fun livePlaying(): Boolean = controller?.isPlaying == true
+    fun liveEnded(): Boolean = controller?.playbackState == Player.STATE_ENDED
+
+    /** Called when a song ends and the next one starts on its own, or the same one repeats (used by the sleep timer). */
     fun onAutoTransition(listener: () -> Unit) { transitionListeners += listener }
     fun removeAutoTransition(listener: () -> Unit) { transitionListeners -= listener }
 
@@ -376,9 +389,9 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
         if (songs.isEmpty()) return
         var c = controller
         var waited = 0
-        while (c == null && waited < 100) { kotlinx.coroutines.delay(50); waited++; c = controller }
+        while (c == null && waited < 100) { delay(50); waited++; c = controller }
         c ?: return
-        kotlinx.coroutines.withContext(Dispatchers.Main) {
+        withContext(Dispatchers.Main) {
             if (c.mediaItemCount > 0) return@withContext
             // Same gradual loading as play(), started 2.5 s later so it misses the opening animations.
             loadQueue(c, songs, index.coerceIn(0, songs.lastIndex), positionMs.coerceAtLeast(0), playNow = false, firstWaitMs = 2500)
@@ -393,7 +406,31 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
     fun seekTo(ms: Long) = controller?.seekTo(ms.coerceAtLeast(0))
     fun playQueueItem(index: Int) = controller?.run { seekToDefaultPosition(index); play() }
     fun moveQueueItem(from: Int, to: Int) = controller?.moveMediaItem(from, to)
-    fun removeQueueItem(index: Int) = controller?.removeMediaItem(index)
+
+    /** What a queue edit took out, and the way back: [restore] puts it where it was, or as close as the queue now allows. */
+    class QueueUndo(val count: Int, val title: String, val restore: () -> Unit)
+
+    /** A queue edit that must not leave the background fill adding songs behind it. */
+    private fun stopFilling() {
+        if (fillJob?.isActive == true || _filling.value) { fillJob?.cancel(); _filling.value = false }
+    }
+
+    private fun removeAll(c: MediaController, indices: List<Int>) {
+        // Highest run first, so a run still to do never shifts; one call per run, not per song.
+        for (run in removalRuns(indices)) c.removeMediaItems(run.first, run.last + 1)
+    }
+
+    fun removeQueueItem(index: Int): QueueUndo? {
+        val c = controller ?: return null
+        if (index !in 0 until c.mediaItemCount) return null
+        // The item itself is kept for the undo, so a streamed song needs no lookup to come back.
+        val item = c.getMediaItemAt(index)
+        c.removeMediaItem(index)
+        val sizeAfter = c.mediaItemCount
+        return QueueUndo(1, item.mediaMetadata.title?.toString().orEmpty()) {
+            controller?.run { addMediaItem(restoreSlot(index, sizeAfter, mediaItemCount, currentMediaItemIndex), item) }
+        }
+    }
 
     /** Moves a queue entry to play right after the current song. */
     fun moveToNext(index: Int) = controller?.run {
@@ -404,11 +441,35 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
 
     fun moveToEnd(index: Int) = controller?.run { if (index != currentMediaItemIndex) moveMediaItem(index, mediaItemCount - 1) }
 
-    /** Removes everything after the current song. */
-    fun clearUpcoming() = controller?.run { if (currentMediaItemIndex + 1 < mediaItemCount) removeMediaItems(currentMediaItemIndex + 1, mediaItemCount) }
+    /**
+     * Removes everything that would play after the current song, in play order (with shuffle on that is
+     * not the list order the queue is stored in). Null if there was nothing to remove.
+     */
+    fun clearUpcoming(): QueueUndo? {
+        val c = controller ?: return null
+        stopFilling()
+        val order = playOrder(c)
+        val pos = order.indexOf(c.currentMediaItemIndex)
+        if (pos < 0) return null
+        val upcoming = order.drop(pos + 1)
+        if (upcoming.isEmpty()) return null
+        val items = upcoming.map { c.getMediaItemAt(it) }
+        removeAll(c, upcoming)
+        return QueueUndo(items.size, "") { controller?.addMediaItems(items) }
+    }
 
-    /** Removes the songs already played. */
-    fun clearPlayed() = controller?.run { if (currentMediaItemIndex > 0) removeMediaItems(0, currentMediaItemIndex) }
+    /** Removes the songs already played, in play order. Null if there were none. */
+    fun clearPlayed(): QueueUndo? {
+        val c = controller ?: return null
+        stopFilling()
+        val order = playOrder(c)
+        val pos = order.indexOf(c.currentMediaItemIndex)
+        if (pos <= 0) return null
+        val played = order.take(pos)
+        val items = played.map { c.getMediaItemAt(it) }
+        removeAll(c, played)
+        return QueueUndo(items.size, "") { controller?.addMediaItems(0, items) }
+    }
     fun toggleShuffle() = controller?.run { shuffleModeEnabled = !shuffleModeEnabled }
 
     /**
@@ -447,13 +508,7 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
         }
     }
     fun setSpeed(v: Float) = controller?.setPlaybackSpeed(v.coerceIn(0.25f, 3f))
-    fun setVolume(v: Float) = controller?.run { volume = v.coerceIn(0f, 1f) }
     val volume: Float get() = controller?.volume ?: 1f
-
-    /** Puts songs back at a queue position (undo of a removal). */
-    fun insertAt(index: Int, songs: List<SongEntity>) = controller?.run {
-        addMediaItems(index.coerceIn(0, mediaItemCount), songs.map { it.toMediaItem() })
-    }
 
     /** Adds songs at the end of the queue (autoplay). */
     fun append(songs: List<SongEntity>) = controller?.run { if (songs.isNotEmpty()) addMediaItems(songs.map { it.toMediaItem() }) }
@@ -464,10 +519,8 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
         addMediaItems((currentMediaItemIndex + 1).coerceAtMost(mediaItemCount), songs.map { it.toMediaItem() })
     }
 
-    private fun publish() {
-        val c = controller ?: return
-        _position.value = c.currentPosition
-        // Walk the timeline in play order, so the queue matches what you hear when shuffle is on.
+    /** Media item indexes in the order they will play (shuffle included). */
+    private fun playOrder(c: MediaController): List<Int> {
         val tl = c.currentTimeline
         val order = ArrayList<Int>(tl.windowCount)
         if (!tl.isEmpty) {
@@ -478,6 +531,14 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
             }
         }
         if (order.size != c.mediaItemCount) { order.clear(); order.addAll(0 until c.mediaItemCount) }
+        return order
+    }
+
+    private fun publish() {
+        val c = controller ?: return
+        _position.value = c.currentPosition
+        // Walk the timeline in play order, so the queue matches what you hear when shuffle is on.
+        val order = playOrder(c)
         val next = NowPlaying(
             songId = c.current()?.mediaId?.toLongOrNull(),
             isPlaying = c.isPlaying,
@@ -506,7 +567,7 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
             videoActive = isVideoItem(c.current()),
         )
         if (next.songId == null && _state.value.songId != null) {
-            android.util.Log.w("KairosNow", "no current song: items=${c.mediaItemCount} index=${c.currentMediaItemIndex} state=${c.playbackState} err=${c.playerError?.errorCodeName}")
+            Log.w("KairosNow", "no current song: items=${c.mediaItemCount} index=${c.currentMediaItemIndex} state=${c.playbackState} err=${c.playerError?.errorCodeName}")
         }
         if (next != _state.value) _state.value = next
         // Position only changes on its own while playing, so only tick then.
@@ -524,7 +585,7 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
         .setMediaId(id.toString())
         // Online songs carry their stream Uri across to the service; local ones are resolved there from the id.
         .apply {
-            val online = com.skarif.kairos.online.Flavor.online
+            val online = Flavor.online
             if (isOnline && online != null) {
                 setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(online.mediaUri(this@toMediaItem)).build())
             }

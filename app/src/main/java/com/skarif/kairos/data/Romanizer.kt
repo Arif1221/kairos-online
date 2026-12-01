@@ -1,6 +1,7 @@
 package com.skarif.kairos.data
 
 import com.skarif.kairos.lyrics.Romanization
+import android.icu.text.Transliterator
 
 /**
  * The Android half of romanization: the ICU transliterators the phone ships. Instances
@@ -8,7 +9,7 @@ import com.skarif.kairos.lyrics.Romanization
  * romanization for that script, never a crash.
  */
 class Romanizer {
-    private val instances = HashMap<String, android.icu.text.Transliterator?>()
+    private val instances = HashMap<String, Transliterator?>()
 
     /** The line in Latin letters, or the line unchanged when there is nothing to romanize. */
     fun romanize(text: String): String = Romanization.romanize(text) { t, id -> transform(t, id) }
@@ -18,7 +19,7 @@ class Romanizer {
 
     private fun transform(text: String, id: String): String? {
         val tr = instances.getOrPut(id) {
-            runCatching { android.icu.text.Transliterator.getInstance(id) }.getOrNull()
+            runCatching { Transliterator.getInstance(id) }.getOrNull()
         } ?: return null
         return runCatching { tr.transliterate(text) }.getOrNull()
     }

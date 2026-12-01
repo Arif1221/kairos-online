@@ -2,6 +2,8 @@ package com.skarif.kairos.data
 
 import android.net.Uri
 import com.skarif.kairos.data.db.SongEntity
+import com.skarif.kairos.data.db.isOnline
+import com.skarif.kairos.online.Flavor
 import com.skarif.kairos.lyrics.KrcFormat
 import com.skarif.kairos.lyrics.LrcParser
 import com.skarif.kairos.lyrics.LyricsFound
@@ -17,14 +19,14 @@ import java.util.Base64
 import kotlin.math.abs
 
 /** What is asked of a lyrics service: the song's own tags, nothing else. */
-class LyricsQuery(val title: String, val artist: String, val album: String, val durationMs: Long) {
+class LyricsQuery(val title: String, val artist: String, val album: String, val durationMs: Long, val videoId: String? = null) {
     val seconds: Double get() = durationMs / 1000.0
     val artistKnown: Boolean get() = artist.isNotBlank() && !LyricsMatch.isUnknown(artist)
     /** "title artist" for a free-text search; the artist is left out when the file has none. */
     val keywords: String get() = if (artistKnown) "$title $artist" else title
 
     companion object {
-        fun of(s: SongEntity) = LyricsQuery(s.title, s.artist, s.album, s.durationMs)
+        fun of(s: SongEntity) = LyricsQuery(s.title, s.artist, s.album, s.durationMs, s.fileName.takeIf { s.isOnline })
     }
 }
 
@@ -244,6 +246,23 @@ class LrcRedSource(private val userAgent: String) : LyricsSource {
     }
 }
 
+/**
+ * YouTube Music's own lyrics (licensed from Musixmatch and others): plain text, but they cover
+ * songs the free catalogues miss. Only in builds with YouTube Music; the song's own video id is
+ * used when it is an online song, else the best search match.
+ */
+class YouTubeMusicLyricsSource : LyricsSource {
+    override val id = LyricsProviderId.YOUTUBE_MUSIC
+
+    override fun find(q: LyricsQuery): LyricsFound? {
+        val online = Flavor.online ?: return null
+        if (q.title.isBlank()) return null
+        val text = online.lyricsFor(q.title, if (q.artistKnown) q.artist else "", q.videoId)?.trim()
+        return if (text.isNullOrEmpty()) null else LyricsFound(null, text, id.name, words = false)
+    }
+}
+
 internal fun lyricsSources(userAgent: String): Map<LyricsProviderId, LyricsSource> = listOf(
     LrclibSource(userAgent), NeteaseSource(), KugouSource(userAgent), LyricsOvhSource(userAgent), LrcRedSource(userAgent),
+    YouTubeMusicLyricsSource(),
 ).associateBy { it.id }

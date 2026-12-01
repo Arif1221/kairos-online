@@ -3,6 +3,8 @@ package com.skarif.kairos.ui.theme
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -18,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -29,6 +32,7 @@ import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import com.skarif.kairos.R
@@ -39,6 +43,13 @@ import com.skarif.kairos.data.ColorStyles
 import com.skarif.kairos.data.CUSTOM_FONT_FILE
 import com.skarif.kairos.data.Settings
 import com.skarif.kairos.data.ThemeMode
+import android.content.Context
+import android.os.Build
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import com.skarif.kairos.data.Look
+import java.io.File
 
 /** The design's colour roles. [accent]/[onAccent] come from the album art (or a fixed colour). */
 @Immutable
@@ -64,6 +75,8 @@ data class PlayerColors(
     val onAccent: Color,
     val dark: Boolean,
 ) {
+    /** Width of every outline: very thin in the dark theme, where a 1 dp line reads as a bright box. */
+    val hairlineWidth: Dp get() = if (dark) 0.5.dp else 1.dp
     /** A soft wash of the accent, used for backgrounds and icon circles. */
     val tint: Color get() = lerp(card, accent, 0.2f)
     /** The one hairline for cards, tiles, rows and panels. */
@@ -105,10 +118,10 @@ object CustomFont {
     private var loadedVersion = -1
     private var family: FontFamily? = null
 
-    fun familyFor(context: android.content.Context, version: Int): FontFamily {
+    fun familyFor(context: Context, version: Int): FontFamily {
         if (version != loadedVersion) {
             loadedVersion = version
-            val file = java.io.File(context.filesDir, CUSTOM_FONT_FILE)
+            val file = File(context.filesDir, CUSTOM_FONT_FILE)
             family = if (file.exists()) runCatching { FontFamily(Font(file, FontWeight.Normal)) }.getOrNull() else null
         }
         return family ?: Urbanist
@@ -145,6 +158,12 @@ object T {
         val label = base.copy(fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
         val kicker = base.copy(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
         val num = small.copy(fontFeatureSettings = "tnum", fontWeight = FontWeight.SemiBold)
+        val hero = big.copy(fontSize = 38.sp, lineHeight = 40.sp)
+        val cardTitle = title.copy(fontSize = 17.sp)
+        val rowTitle = title.copy(fontSize = 15.sp)
+        val bodyLarge = body.copy(fontSize = 16.sp)
+        val smallStrong = small.copy(fontWeight = FontWeight.SemiBold)
+        val smallBold = small.copy(fontWeight = FontWeight.Bold)
     }
 
     private var cached: Pair<FontFamily, Styles>? = null
@@ -166,6 +185,18 @@ object T {
     val kicker: TextStyle get() = styles.kicker
     /** Times and counts: tabular digits, so "1:11" and "8:58" are the same width and don't jitter. */
     val num: TextStyle get() = styles.num
+    /** Collection hero titles (over cover art). */
+    val hero: TextStyle get() = styles.hero
+    /** Titles on cover tiles and big cards. */
+    val cardTitle: TextStyle get() = styles.cardTitle
+    /** Titles in compact rows (settings, sheets, queue). */
+    val rowTitle: TextStyle get() = styles.rowTitle
+    /** Inputs and lead paragraphs. */
+    val bodyLarge: TextStyle get() = styles.bodyLarge
+    /** Small text that needs a little weight (meta lines, badges). */
+    val smallStrong: TextStyle get() = styles.smallStrong
+    /** Small labels that must stand out (section labels, counts). */
+    val smallBold: TextStyle get() = styles.smallBold
 }
 
 /** Corner radii, so cards, tiles and rows match across screens. */
@@ -174,8 +205,26 @@ object Radius {
     val card = 30.dp
     /** Rows, list items and small cards. */
     val item = 24.dp
+    /** Small panels inside a card, sheet groups, wide tiles. */
+    val medium = 20.dp
     /** Cover thumbnails in rows. */
     val art = 16.dp
+    /** Inner chips, small thumbnails and inputs. */
+    val small = 12.dp
+    /** Tiny marks: progress tracks, skeleton bars, badges. */
+    val tiny = 8.dp
+}
+
+/** Shapes used across screens. Prefer these to a hand-typed RoundedCornerShape. */
+object Shapes {
+    /** Fully rounded ends whatever the height (pills, segmented controls). */
+    val pill = androidx.compose.foundation.shape.RoundedCornerShape(percent = 50)
+    val card = androidx.compose.foundation.shape.RoundedCornerShape(Radius.card)
+    val item = androidx.compose.foundation.shape.RoundedCornerShape(Radius.item)
+    val medium = androidx.compose.foundation.shape.RoundedCornerShape(Radius.medium)
+    val art = androidx.compose.foundation.shape.RoundedCornerShape(Radius.art)
+    val small = androidx.compose.foundation.shape.RoundedCornerShape(Radius.small)
+    val tiny = androidx.compose.foundation.shape.RoundedCornerShape(Radius.tiny)
 }
 
 /** "Make it **yours**": the design's light/bold headline. Pass pairs of (text, bold). */
@@ -194,16 +243,16 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
     }
     // Before any child composes, so the first frame already uses the chosen font.
     val look = settings.look
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     (if (look.font == AppFont.CUSTOM) CustomFont.familyFor(context, look.fontVersion) else fontFamilyFor(look.font))
         .let { if (T.family !== it) T.family = it }
     val useArt = settings.colorFromArt && album != null
-    val useSystem = look.systemColor && android.os.Build.VERSION.SDK_INT >= 31
+    val useSystem = look.systemColor && Build.VERSION.SDK_INT >= 31
     // Album colours are tuned per theme so the accent never disappears into the background.
     val tuned = remember(useArt, album, settings.fixedColor, dark, useSystem, look.colorStyle) {
         val picked = when {
             useSystem -> context.getColor(if (dark) android.R.color.system_accent1_200 else android.R.color.system_accent1_600)
-            useArt -> album!!.accent
+            useArt -> album.accent
             else -> settings.fixedColor
         }
         // The style is applied last, so Mono really is grey even if the tuning above would have kept some colour.
@@ -212,7 +261,7 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
     val accent by animateColorAsState(Color(tuned), tween(700), label = "accent")
     val onAccent by animateColorAsState(Color(ArtworkRepository.onColorFor(tuned)), tween(700), label = "onAccent")
 
-    val c = if (dark && settings.pureBlack) {
+    val target = if (dark && settings.pureBlack) {
         // AMOLED: true black everywhere, surfaces only a step above it, so the whole screen goes
         // dark (before, only the page background changed and every card and button stayed grey).
         PlayerColors(
@@ -242,20 +291,55 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
             accent = accent, onAccent = onAccent, dark = false,
         )
     }
+    // Switching light/dark (or to AMOLED) fades the surfaces instead of snapping. The accent already animates above.
+    val fadeSpec = tween<Color>(300)
+    @Composable fun fade(to: Color): Color = animateColorAsState(to, fadeSpec, label = "themeColor").value
+    val c = target.copy(
+        bg = fade(target.bg), card = fade(target.card), text = fade(target.text), muted = fade(target.muted),
+        ink = fade(target.ink), inkFg = fade(target.inkFg), veil = fade(target.veil), line = fade(target.line),
+        sheet = fade(target.sheet), panel = fade(target.panel), chip = fade(target.chip), mini = fade(target.mini),
+        dots = fade(target.dots),
+    )
+    // Every Material role is set, so the few Material parts (dialog, menu, text field, check box, slider)
+    // take Kairos' colours rather than Material's default purple-grey.
+    val hairline = c.line.compositeOver(c.card)
+    val error = Color(0xFFE5484D)
     val scheme = if (dark) {
-        darkColorScheme(primary = accent, onPrimary = onAccent, background = c.bg, surface = c.card, onBackground = c.text, onSurface = c.text)
+        darkColorScheme(
+            primary = accent, onPrimary = onAccent, primaryContainer = c.tint, onPrimaryContainer = c.text,
+            secondary = c.ink, onSecondary = c.inkFg, secondaryContainer = c.chip, onSecondaryContainer = c.text,
+            tertiary = accent, onTertiary = onAccent,
+            background = c.bg, onBackground = c.text, surface = c.card, onSurface = c.text,
+            surfaceVariant = c.chip, onSurfaceVariant = c.muted, surfaceTint = Color.Transparent,
+            inverseSurface = c.ink, inverseOnSurface = c.inkFg, inversePrimary = accent,
+            error = error, onError = Color.White, outline = c.muted, outlineVariant = hairline, scrim = Color.Black,
+            surfaceBright = c.chip, surfaceDim = c.bg, surfaceContainerLowest = c.bg, surfaceContainerLow = c.card,
+            surfaceContainer = c.card, surfaceContainerHigh = c.chip, surfaceContainerHighest = c.chip,
+        )
     } else {
-        lightColorScheme(primary = accent, onPrimary = onAccent, background = c.bg, surface = c.card, onBackground = c.text, onSurface = c.text)
+        lightColorScheme(
+            primary = accent, onPrimary = onAccent, primaryContainer = c.tint, onPrimaryContainer = c.text,
+            secondary = c.ink, onSecondary = c.inkFg, secondaryContainer = c.chip, onSecondaryContainer = c.text,
+            tertiary = accent, onTertiary = onAccent,
+            background = c.bg, onBackground = c.text, surface = c.card, onSurface = c.text,
+            surfaceVariant = c.chip, onSurfaceVariant = c.muted, surfaceTint = Color.Transparent,
+            inverseSurface = c.ink, inverseOnSurface = c.inkFg, inversePrimary = accent,
+            error = error, onError = Color.White, outline = c.muted, outlineVariant = hairline, scrim = Color.Black,
+            surfaceBright = c.card, surfaceDim = c.bg, surfaceContainerLowest = c.card, surfaceContainerLow = c.card,
+            surfaceContainer = c.card, surfaceContainerHigh = c.card, surfaceContainerHighest = c.chip,
+        )
     }
+    val selection = TextSelectionColors(handleColor = accent, backgroundColor = accent.copy(alpha = 0.35f))
     // Interface size: the whole UI (spacing and text together) scales, like Android's Display size.
-    val base = androidx.compose.ui.platform.LocalDensity.current
-    val k = look.uiScale.coerceIn(com.skarif.kairos.data.Look.MIN_UI_SCALE, com.skarif.kairos.data.Look.MAX_UI_SCALE)
-    val density = if (k == 1f) base else androidx.compose.ui.unit.Density(base.density * k, base.fontScale)
+    val base = LocalDensity.current
+    val k = look.uiScale.coerceIn(Look.MIN_UI_SCALE, Look.MAX_UI_SCALE)
+    val density = if (k == 1f) base else Density(base.density * k, base.fontScale)
     MaterialTheme(colorScheme = scheme) {
         CompositionLocalProvider(
-            androidx.compose.ui.platform.LocalDensity provides density,
+            LocalDensity provides density,
             LocalCoverShape provides look.coverShape,
             LocalPlayerColors provides c,
+            LocalTextSelectionColors provides selection,
             LocalContentColor provides c.text,
             LocalTextStyle provides T.body,
             content = content,

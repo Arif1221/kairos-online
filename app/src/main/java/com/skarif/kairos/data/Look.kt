@@ -256,33 +256,61 @@ data class Look(
 }
 
 /**
- * A one-tap combination of seek style, motion, knob, buttons, height and edge line. It leaves the
- * theme, colours, background and the two on/off effects alone: those are the user's own choices.
+ * A one-tap player look: seek style, motion, knob, buttons, height and edge line. [visualizer],
+ * [background], [reactiveGlow] and [frosted] are only set by the looks that are about them (null leaves
+ * the user's choice alone): Power saving turns off everything that redraws the screen on its own.
+ * New looks are added here; the Settings and onboarding pickers list every entry.
  */
 enum class LookPreset(
     val label: String,
+    val blurb: String,
     val seek: SeekStyle,
     val motion: SeekMotion,
     val knob: KnobStyle,
     val controls: ControlStyle,
     val heightDp: Int = Look.DEFAULT_SEEK_HEIGHT,
     val edgeDp: Float = Look.DEFAULT_EDGE_DP,
+    val visualizer: VisualizerStyle? = null,
+    val background: BackgroundMode? = null,
+    val reactiveGlow: Boolean? = null,
+    val frosted: Boolean? = null,
+    val layout: PlayerLayout? = null,
 ) {
-    SAKURA("Sakura", SeekStyle.SAKURA, SeekMotion.NORMAL, KnobStyle.GLOW, ControlStyle.ROUNDED),
-    AURORA("Aurora", SeekStyle.AURORA, SeekMotion.CALM, KnobStyle.RING, ControlStyle.CIRCLE, 88, 2f),
-    NIGHT_DRIVE("Night Drive", SeekStyle.HIGHWAY, SeekMotion.LIVELY, KnobStyle.CRYSTAL, ControlStyle.OUTLINE, 80, 2.5f),
-    FOREST("Forest", SeekStyle.FIREFLY, SeekMotion.CALM, KnobStyle.DOT, ControlStyle.GLYPH),
-    OCEAN("Ocean", SeekStyle.COASTAL, SeekMotion.NORMAL, KnobStyle.PILL, ControlStyle.ROUNDED, 92),
-    SPACE("Space", SeekStyle.COSMIC, SeekMotion.NORMAL, KnobStyle.GLOW, ControlStyle.MINIMAL, 76, 1.2f);
+    DEFAULT(
+        "Default", "The player as Kairos ships it",
+        SeekStyle.WAVE, SeekMotion.NORMAL, KnobStyle.GLOW, ControlStyle.CIRCLE, layout = PlayerLayout.CLASSIC,
+    ),
+    MINIMAL(
+        "Minimal", "A slim, calm seekbar, a small dot and plain buttons",
+        SeekStyle.WAVE, SeekMotion.CALM, KnobStyle.DOT, ControlStyle.MINIMAL, heightDp = 64, edgeDp = 1.2f,
+        visualizer = VisualizerStyle.OFF,
+    ),
+    POWER_SAVING(
+        "Power saving", "Nothing moves on its own: a still seekbar, no visualizer, a still background and no glass blur",
+        SeekStyle.WAVE, SeekMotion.STILL, KnobStyle.DOT, ControlStyle.MINIMAL, heightDp = 64, edgeDp = 1.2f,
+        visualizer = VisualizerStyle.OFF, background = BackgroundMode.GRADIENT, reactiveGlow = false, frosted = false,
+    );
 
     fun applyTo(s: Settings): Settings = s.copy(
         seekStyle = seek,
         seekMotion = motion,
-        look = s.look.copy(knob = knob, controls = controls, seekHeightDp = heightDp, edgeDp = edgeDp),
+        look = s.look.copy(
+            knob = knob, controls = controls, seekHeightDp = heightDp, edgeDp = edgeDp,
+            visualizer = visualizer ?: s.look.visualizer,
+            background = background ?: s.look.background,
+            reactiveGlow = reactiveGlow ?: s.look.reactiveGlow,
+            frostedGlass = frosted ?: s.look.frostedGlass,
+            layout = layout ?: s.look.layout,
+        ),
     )
 
-    /** True when [s] is exactly this preset (the toggles don't count). */
+    /** True when [s] is exactly this look (the parts it leaves alone don't count). */
     fun matches(s: Settings): Boolean =
         s.seekStyle == seek && s.seekMotion == motion && s.look.knob == knob && s.look.controls == controls &&
-            s.look.seekHeightDp == heightDp && s.look.edgeDp == edgeDp
+            s.look.seekHeightDp == heightDp && s.look.edgeDp == edgeDp &&
+            (visualizer == null || s.look.visualizer == visualizer) &&
+            (background == null || s.look.background == background) &&
+            (reactiveGlow == null || s.look.reactiveGlow == reactiveGlow) &&
+            (frosted == null || s.look.frostedGlass == frosted) &&
+            (layout == null || s.look.layout == layout)
 }

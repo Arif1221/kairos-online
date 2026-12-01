@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="docs/store/icon-512.png" width="112" alt="Kairos app icon" />
+<img src="docs/store/icon-512.png" width="112" alt="Kairos Music app icon" />
 
-# Kairos Online
+# Kairos Music
 
-**Kairos, plus YouTube Music and YouTube (audio, or video for songs that have one): streaming, one Home for online and local music, downloads and synced lyrics, in the same player.**
+**Your music and YouTube Music in one player: the songs on your phone, streaming (audio, or video when a song has one), downloads and word-by-word synced lyrics. No account, no ads, no tracking.**
 
 [![Latest release](https://img.shields.io/github/v/release/Arif1221/kairos-online?label=release&color=8B6CFF)](https://github.com/Arif1221/kairos-online/releases)
 [![Build](https://img.shields.io/github/actions/workflow/status/Arif1221/kairos-online/build.yml?branch=main)](https://github.com/Arif1221/kairos-online/actions/workflows/build.yml)
@@ -15,9 +15,9 @@
 
 </div>
 
-> This is **Kairos Online**, in its own repository. The offline app (Play Store) is [Arif1221/kairos](https://github.com/Arif1221/kairos). Offline features are built there and merged in here; nothing goes back.
+> **Kairos Music** was called **Kairos Online** until this release; the repository, package (`com.skarif.kairos.online`) and `v*-online` release tags keep the old name, so updates install over it as before. The offline app (Play Store) is [Arif1221/kairos](https://github.com/Arif1221/kairos). Offline features are built there and merged in here; nothing goes back.
 
-Kairos Online plays the music already on your phone (MP3, FLAC, M4A/AAC, OGG, Opus, WAV) and streams audio, or video for songs that have one, from YouTube Music and YouTube. No account, no ads, no tracking. It is built with Jetpack Compose and Media3 (ExoPlayer).
+Kairos Music plays the music already on your phone (MP3, FLAC, M4A/AAC, OGG, Opus, WAV) and streams audio, or video for songs that have one, from YouTube Music and YouTube. No account, no ads, no tracking. It is built with Jetpack Compose and Media3 (ExoPlayer).
 
 <p align="center">
   <img src="docs/screenshots/home.webp" width="23%" alt="Home: greeting, smart playlists and a Continue listening card" />
@@ -36,9 +36,10 @@ Kairos Online plays the music already on your phone (MP3, FLAC, M4A/AAC, OGG, Op
 - Make it yours: system (Material You) colours, colour style (natural, vivid, soft, mono), cover shape (rounded, squircle, circle, cookie), interface size, solid and aurora backgrounds, and your own .ttf/.otf font
 - Duets: lines tagged `v1:` / `v2:` put the second singer on the right. Backing vocals in brackets, "(oh oh)", are smaller and softer
 - Tap a line to jump there
-- Fetch missing lyrics (synced or plain, your pick), keep them in the app, or save them as `.lrc` next to the song. Sources, in the order you set: LRCLIB, NetEase Cloud Music, Kugou, lyrics.ovh and lrc.red; only LRCLIB is on until you add more
+- Fetch missing lyrics (synced or plain, your pick), keep them in the app, or save them as `.lrc` next to the song. Sources, in the order you set: LRCLIB, NetEase Cloud Music, Kugou, lyrics.ovh, lrc.red and YouTube Music; only LRCLIB is on until you add more
 - Word-by-word lyrics from NetEase and Kugou (the line fills as each word is sung), optionally replacing line-synced lyrics from your files; fetch on Wi-Fi only; choose how long a song with no lyrics is left before it is tried again
-- Translate lyrics under the original (off by default; Google Translate), show them in Latin letters for other scripts (on-device romanization), and fix words or timing by hand in the lyrics editor
+- Translate lyrics under the original (off by default; Google Translate) and show them in Latin letters for other scripts (on-device romanization)
+- **Lyrics editor** with three modes: fix words and nudge times; **Sync lines**, where you tap as each line starts (turns plain lyrics into synced ones); and **Sync words**, where you tap each word as it's sung for the karaoke fill (saved as enhanced LRC)
 - Share one or several lines as an image card in the album's colours
 
 **Sound**
@@ -57,7 +58,7 @@ Kairos Online plays the music already on your phone (MP3, FLAC, M4A/AAC, OGG, Op
 - Drag to reorder the queue; shake to reshuffle what's coming up
 - Playlist menu: sort (title, artist, album, newest, oldest, shuffle order), duplicate, and remove duplicate songs, all with undo
 - Scrobbling to [ListenBrainz](https://listenbrainz.org): paste your token once; a song counts after half of it or four minutes, and listens made offline wait and go out later. Off until you connect, never sent in Offline mode
-- Backup and restore of favourites, playlists (with their covers), history, online songs and settings to one file; older backups still restore
+- Backup and restore of favourites, playlists (with their covers), history, lyrics edits, online songs and settings to one file. Restore lets you pick what comes back (library, history, settings), only adds, and tells you which songs aren't on the phone. Automatic weekly backups to a folder you choose; older backups still restore
 
 **Design**
 - The whole app takes its accent colour from the cover that is playing
@@ -67,12 +68,15 @@ Kairos Online plays the music already on your phone (MP3, FLAC, M4A/AAC, OGG, Op
 - Vinyl mode for the player, an edge glow with each new song, and a "Kairos moment" when the chorus hits
 - Light, dark and pure-black themes
 - Frosted-glass dock, mini player and title bar that blur the page under them (real blur on Android 12+; older versions get a plain, more opaque bar)
-- The Seekbar Collection: 18 animated, hand-drawn seek bar scenes (Sakura Flow, Aurora Drift, Starry Horizon, Cosmic Orbit, Minimal Wave+, Mountain Dawn, Riverside, Firefly Grove, Lantern Festival, Coastal Tide, Desert Dunes, Ancient Ruins, Neon Highway, Rainy Window, Winter Snow, Autumn Leaves, Festival Fireworks, Dreamscape) with a hint of the album's colour in the glow, plus the original Classic Bars, and an Animation setting (Still, Calm, Normal, Lively)
+- Three player looks to start from (Default, Minimal, Power saving), then every part tunable on its own
+- The Seekbar Collection: 16 animated, hand-drawn seek bar scenes (Sakura Flow, Aurora Drift, Starry Horizon, Cosmic Orbit, Minimal Wave+, Mountain Dawn, Firefly Grove, Lantern Festival, Coastal Tide, Desert Dunes, Ancient Ruins, Neon Highway, Rainy Window, Winter Snow, Autumn Leaves, Festival Fireworks) with a hint of the album's colour in the glow, plus the original Classic Bars, and an Animation setting (Still, Calm, Normal, Lively)
+- Backgrounds: Blur, Gradient, Artwork, your own image, Aurora or Solid
+- A resizable home-screen widget, from 1×1 to full screen
 - A Home card that follows the time of day or matches your seek bar
 
 ## Download
 
-Get `app-online-release.apk` from the latest `v*-online` release on [Releases](https://github.com/Arif1221/kairos-online/releases). Kairos Online is not on the Play Store and never will be (it streams through an unofficial YouTube API). It installs next to offline Kairos (`com.skarif.kairos.online`).
+Get `app-online-release.apk` from the latest `v*-online` release on [Releases](https://github.com/Arif1221/kairos-online/releases). Kairos Music is not on the Play Store and never will be (it streams through an unofficial YouTube API). It installs next to offline Kairos (`com.skarif.kairos.online`).
 
 > Builds up to 0.7.5.2-online were signed with a retired key. If one is installed, uninstall it once before installing 0.7.6.1-online or later.
 
@@ -81,7 +85,7 @@ Android 9 (API 28) or newer. Bit-perfect USB output needs Android 14.
 
 ## Privacy
 
-Kairos Online collects nothing and has no account. To stream, it talks to YouTube (search, stream URLs, audio; and, for Home, the titles and artists of the songs you play most) and to [LRCLIB](https://lrclib.net) (lyrics) and, only if you turn them on, NetEase, Kugou, lyrics.ovh and lrc.red; those services see your IP address and what you search or play, as with any client. Your library, playlists, history and the stream cache stay on your phone. Read the full [privacy policy](PRIVACY.md).
+Kairos Music collects nothing and has no account. To stream, it talks to YouTube (search, stream URLs, audio; and, for Home, the titles and artists of the songs you play most) and to [LRCLIB](https://lrclib.net) (lyrics) and, only if you turn them on, NetEase, Kugou, lyrics.ovh lrc.red and YouTube Music's lyrics; those services see your IP address and what you search or play, as with any client. Your library, playlists, history and the stream cache stay on your phone. Read the full [privacy policy](PRIVACY.md).
 
 ## Online
 
@@ -110,7 +114,7 @@ This repo keeps two Gradle flavors so the offline repo's code merges in cleanly:
 - **Works offline after streaming**: played songs are kept in a 1 GB stream cache (oldest go first) and replay with no connection. Home shows them when you're offline. Video has its own 128 MB cache, so it never pushes audio out.
 - **Synced lyrics** for online songs from [LRCLIB](https://lrclib.net) (free, no key) and the other sources you turn on, with the same download panel as local songs.
 - **Reliability**: YouTube requests are retried once; a song that fails to load is skipped (up to 3 in a row) instead of stopping playback. Search and Home show an offline state and reload when the connection returns.
-- **Welcome screens** for the online build: streaming in the tour, and **Just stream from YouTube Music**, which needs no music permission.
+- **Welcome screens** for Kairos Music: streaming in the tour, and **Just stream from YouTube Music**, which needs no music permission.
 - Sharing an online song shares its YouTube Music link.
 - Online songs can be favourited, added to playlists, queued, and count in Stats. No ReplayGain for them (no file to read).
 
@@ -198,7 +202,7 @@ Bug reports, ideas and pull requests are welcome. Please read [CONTRIBUTING.md](
 
 ## Credits
 
-Kairos Online is built with these, and thanks everyone behind them:
+Kairos Music is built with these, and thanks everyone behind them:
 
 | Project | By | Licence |
 |---|---|---|
@@ -215,6 +219,7 @@ Kairos Online is built with these, and thanks everyone behind them:
 | [Protocol Buffers Lite](https://protobuf.dev) | Google | BSD 3-Clause |
 | [desugar_jdk_libs](https://github.com/google/desugar_jdk_libs) | Google | GPL 2.0 with Classpath Exception |
 | [Urbanist](https://github.com/coreyhu/Urbanist) font | Corey Hu | SIL OFL 1.1 |
+| Inter, Outfit, Manrope, Rubik and Plus Jakarta Sans fonts | Their authors | SIL OFL 1.1 |
 | [LRCLIB](https://lrclib.net) lyrics | LRCLIB | Free public API |
 | NetEase Cloud Music, Kugou, lyrics.ovh and lrc.red lyrics | Their owners (Kairos is not affiliated) | Public web endpoints, optional |
 | YouTube Music and YouTube | Google (Kairos is not affiliated) | Content source |
@@ -223,6 +228,6 @@ The same list is in the app under Settings > Credits.
 
 ## License
 
-Copyright © 2026 SK Arif Hossain. Kairos Online is free software under the [GNU General Public License v3.0](LICENSE) (it has to be: NewPipe Extractor is GPL-3.0). **Use it, change it, share it, but credit it:** under the extra terms in [NOTICE](NOTICE), anything based on this code must keep that file and show "Based on Kairos by SK Arif Hossain" in its credits, and may not use the Kairos name or icon.
+Copyright © 2026 SK Arif Hossain. Kairos Music is free software under the [GNU General Public License v3.0](LICENSE) (it has to be: NewPipe Extractor is GPL-3.0). **Use it, change it, share it, but credit it:** under the extra terms in [NOTICE](NOTICE), anything based on this code must keep that file and show "Based on Kairos by SK Arif Hossain" in its credits, and may not use the Kairos name or icon.
 
 The Urbanist font is under the [SIL Open Font License](app/src/main/assets/licenses/urbanist-OFL.txt).

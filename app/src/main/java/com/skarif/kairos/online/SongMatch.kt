@@ -1,5 +1,6 @@
 package com.skarif.kairos.online
 
+import kotlin.math.log10
 /**
  * Turns raw YouTube video results into song results: tidier titles and an order that puts
  * official audio first and covers, reactions and jukeboxes last.
@@ -45,7 +46,7 @@ object SongMatch {
         else if ("official" in title) s += 0.5
         if ("lyric" in title) s += 0.2
         if (r.verified) s += 0.5
-        if (r.views > 0) s += 0.35 * kotlin.math.log10(r.views.toDouble()) // ~2.5 at 10M views
+        if (r.views > 0) s += 0.35 * log10(r.views.toDouble()) // ~2.5 at 10M views
         // The artist's own channel, when the query names the artist.
         val up = words(r.uploader.removeSuffix(" - Topic"))
         if (up.isNotEmpty() && up.all { it in words(query) }) s += 1.0

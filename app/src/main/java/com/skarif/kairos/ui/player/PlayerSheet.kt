@@ -3,7 +3,6 @@ package com.skarif.kairos.ui.player
 import com.skarif.kairos.ui.components.LocalAppLayer
 import com.skarif.kairos.ui.components.drawFrost
 import com.skarif.kairos.ui.components.frostTint
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
@@ -15,7 +14,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -98,6 +96,44 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.skarif.kairos.data.PlayerLayout
+import com.skarif.kairos.data.SeekStyle
+import com.skarif.kairos.data.VisualizerStyle
+import com.skarif.kairos.perf.PerfLog
+import com.skarif.kairos.ui.LyricsState
+import com.skarif.kairos.ui.motion.PlayerMotion
+import com.skarif.kairos.ui.screens.LocalPlayerVisible
+import com.skarif.kairos.ui.screens.PlayerMenu
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 
 enum class PlayerPage { MAIN, LYRICS, QUEUE }
 
@@ -119,7 +155,7 @@ class PlayerController(private val scope: CoroutineScope) {
     /** Vinyl mode: the cover becomes a spinning record (long-press the cover). */
     var vinyl by mutableStateOf(false)
     /** The record's angle in degrees. Read only while drawing. */
-    var vinylAngle by androidx.compose.runtime.mutableFloatStateOf(0f)
+    var vinylAngle by mutableFloatStateOf(0f)
     /** True while a finger turns the record; the motor lets go meanwhile. */
     internal var vinylHeld = false
     /** Platter speed in degrees a second, kept across play/pause so it spins up and down smoothly. */
@@ -165,9 +201,9 @@ class PlayerController(private val scope: CoroutineScope) {
             // frame is what made it skip from closed to almost open.
             if (!pagesBuilt) {
                 warmRequested = true
-                kotlinx.coroutines.withTimeoutOrNull(800) { androidx.compose.runtime.snapshotFlow { pagesBuilt }.first { it } }
-                androidx.compose.runtime.withFrameNanos { }
-                androidx.compose.runtime.withFrameNanos { }
+                withTimeoutOrNull(800) { snapshotFlow { pagesBuilt }.first { it } }
+                withFrameNanos { }
+                withFrameNanos { }
             }
             progress.animateTo(1f, Motion.sheet())
         }
@@ -268,7 +304,7 @@ fun PlayerSheet(
     val statusTop = WindowInsets.statusBars.getTop(density).toFloat()
     // Classic: the cover is a full-width hero. Card: an inset rounded square (see CoverLayout).
     val playerSettings by vm.settings.collectAsStateWithLifecycle()
-    val card = playerSettings.look.layout == com.skarif.kairos.data.PlayerLayout.CARD
+    val card = playerSettings.look.layout == PlayerLayout.CARD
     val screenCfg = LocalConfiguration.current
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
@@ -306,15 +342,25 @@ fun PlayerSheet(
     }
 
     val open by remember { derivedStateOf { ctrl.progress.value > 0.001f } }
+    // What the view model is told: open only once the sheet has finished opening (closed as soon as
+    // it is fully down). Telling it on the first frame started the video lookup, video rendering and,
+    // with Video chosen, the swap to the video stream (a decoder set-up) in the middle of the opening
+    // animation: the "player lags out of nowhere" stutter, only when Video was on and ready.
+    var settledOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        snapshotFlow { ctrl.progress.value }.collect { p ->
+            if (p >= 0.999f) settledOpen = true else if (p <= 0.001f) settledOpen = false
+        }
+    }
     // Track player open/close at the PlayerSheet level (not inside NowPlayingPane) so switching
     // between Main, Lyrics, and Queue never drops or restarts the active video stream.
-    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    androidx.compose.runtime.DisposableEffect(lifecycleOwner, open) {
-        vm.setPlayerOpen(open)
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, e ->
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, settledOpen) {
+        vm.setPlayerOpen(settledOpen)
+        val observer = LifecycleEventObserver { _, e ->
             when (e) {
-                androidx.lifecycle.Lifecycle.Event.ON_STOP -> vm.pauseVideoForBackground()
-                androidx.lifecycle.Lifecycle.Event.ON_START -> vm.resumeVideoIfPreferred()
+                Lifecycle.Event.ON_STOP -> vm.pauseVideoForBackground()
+                Lifecycle.Event.ON_START -> vm.resumeVideoIfPreferred()
                 else -> Unit
             }
         }
@@ -323,13 +369,13 @@ fun PlayerSheet(
     }
     // Long-press on the mini player: the full player's menu, without opening the player.
     var miniMenu by remember { mutableStateOf(false) }
-    if (miniMenu) com.skarif.kairos.ui.screens.PlayerMenu(
+    if (miniMenu) PlayerMenu(
         vm, s, onAlbum, { a -> onOpenCollection("artist:$a") }, onSleep, onEqualizer,
     ) { miniMenu = false }
     // Safety net: if anything ever leaves the player resting half open, finish the move.
     LaunchedEffect(ctrl) {
         // Only wakes when motion stops, not on every frame of it.
-        androidx.compose.runtime.snapshotFlow { !ctrl.progress.isRunning && !ctrl.dragging }
+        snapshotFlow { !ctrl.progress.isRunning && !ctrl.dragging }
             .collect { still -> val v = ctrl.progress.value; if (still && v > 0.001f && v < 0.999f) ctrl.settle(0f) }
     }
     // Back closes the player interactively: a back swipe pulls the sheet down under your thumb
@@ -338,21 +384,21 @@ fun PlayerSheet(
     // Stays enabled a moment after the player closes: the system keeps animating the back gesture
     // after it was committed, and calling a handler that was already disabled crashes
     // ("This input is not added to any dispatcher").
-    val backEnabled = remember { androidx.compose.runtime.mutableStateOf(false) }
+    val backEnabled = remember { mutableStateOf(false) }
     // Android gives back to the handler that was registered last. This one is registered when the app
     // starts, so a screen opened later (a Settings page has its own back handler) would otherwise take
     // back from the player opened on top of it. Registering again each time the player opens puts it first.
-    var backOrder by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var backOrder by remember { mutableIntStateOf(0) }
     LaunchedEffect(ctrl.isOpen) {
-        if (ctrl.isOpen) { backEnabled.value = true; backOrder++ } else { kotlinx.coroutines.delay(600); backEnabled.value = false }
+        if (ctrl.isOpen) { backEnabled.value = true; backOrder++ } else { delay(600); backEnabled.value = false }
     }
-    androidx.compose.runtime.key(backOrder) {
-        androidx.activity.compose.PredictiveBackHandler(enabled = backEnabled.value) { events ->
+    key(backOrder) {
+        PredictiveBackHandler(enabled = backEnabled.value) { events ->
             val onMain = ctrl.page == PlayerPage.MAIN
             try {
                 events.collect { e -> if (onMain) ctrl.backProgress(e.progress) }
                 if (onMain) ctrl.collapse() else ctrl.page = PlayerPage.MAIN
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (e: CancellationException) {
                 if (onMain) ctrl.backCancel()
                 throw e
             }
@@ -361,10 +407,10 @@ fun PlayerSheet(
 
     // Publish "the player is animating" for work that should wait (see PlayerMotion).
     LaunchedEffect(ctrl) {
-        androidx.compose.runtime.snapshotFlow { ctrl.progress.isRunning || ctrl.dragging }
+        snapshotFlow { ctrl.progress.isRunning || ctrl.dragging }
             .collect {
-                com.skarif.kairos.ui.motion.PlayerMotion.animating = it
-                com.skarif.kairos.perf.PerfLog.state(
+                PlayerMotion.animating = it
+                PerfLog.state(
                     "player",
                     when { !it -> null; ctrl.dragging -> "dragging"; ctrl.progress.targetValue > 0.5f -> "opening"; else -> "closing" },
                 )
@@ -376,18 +422,18 @@ fun PlayerSheet(
         val px = { d: Float -> with(density) { d.dp.toPx() } }
         // One "slot" is how far a swipe moves the cover: the whole width for the hero, the card plus a gap for the card.
         // The cover's size comes from how much room the page has once everything under it fits (see CoverLayout.fit).
-        val fit = com.skarif.kairos.ui.player.CoverLayout.fit(
+        val fit = CoverLayout.fit(
             windowDp = h / density.density, widthDp = w / density.density,
             statusDp = statusTop / density.density, navDp = WindowInsets.navigationBars.getBottom(density) / density.density,
             card = card, seekSettingDp = playerSettings.look.seekHeightDp.toFloat(),
-            barsStyle = playerSettings.seekStyle == com.skarif.kairos.data.SeekStyle.BARS,
-            controlsDp = com.skarif.kairos.ui.player.CoverLayout.controlsDp(playerSettings.look.controls),
-            visualizer = playerSettings.look.visualizer != com.skarif.kairos.data.VisualizerStyle.OFF,
+            barsStyle = playerSettings.seekStyle == SeekStyle.BARS,
+            controlsDp = CoverLayout.controlsDp(playerSettings.look.controls),
+            visualizer = playerSettings.look.visualizer != VisualizerStyle.OFF,
             fontScale = density.fontScale,
         )
         val heroHeightPx = px(fit.heroDp)
         val cardSidePx = px(fit.cardSideDp)
-        val slotPx = if (card) cardSidePx + px(com.skarif.kairos.ui.player.CoverLayout.CARD_GAP_DP) else w
+        val slotPx = if (card) cardSidePx + px(CoverLayout.CARD_GAP_DP) else w
         ctrl.coverWidth = slotPx
         val miniH = px(76f)
         val inset = px(14f)
@@ -402,14 +448,14 @@ fun PlayerSheet(
             PlayerPage.MAIN ->
                 if (card) {
                     val left = (w - cardSidePx) / 2f
-                    val top = statusTop + px(com.skarif.kairos.ui.player.CoverLayout.CARD_BAR_DP)
+                    val top = statusTop + px(CoverLayout.CARD_BAR_DP)
                     Rect(left, top, left + cardSidePx, top + cardSidePx)
                 } else Rect(0f, 0f, w, heroHeightPx)
             PlayerPage.LYRICS -> Rect(px(74f), statusTop + px(14f), px(74f + 40f), statusTop + px(54f))
             PlayerPage.QUEUE -> Rect(px(30f), statusTop + px(82f), px(30f + 56f), statusTop + px(138f))
         }
         fun pageCorners(page: PlayerPage) = when (page) {
-            PlayerPage.MAIN -> if (card) Offset(px(com.skarif.kairos.ui.player.CoverLayout.CARD_RADIUS_DP), px(com.skarif.kairos.ui.player.CoverLayout.CARD_RADIUS_DP))
+            PlayerPage.MAIN -> if (card) Offset(px(CoverLayout.CARD_RADIUS_DP), px(CoverLayout.CARD_RADIUS_DP))
                 else Offset(0f, px(46f)) // (top, bottom)
             PlayerPage.LYRICS -> Offset(px(12f), px(12f))
             PlayerPage.QUEUE -> Offset(px(18f), px(18f))
@@ -434,7 +480,7 @@ fun PlayerSheet(
         // Frosted mini player: with an app layer to blur, the mini surface is see-through glass
         // (tint chosen from the cover, see frostTint); without one it stays the old near-opaque colour.
         val appLayer = LocalAppLayer.current
-        val miniFrost = androidx.compose.ui.graphics.rememberGraphicsLayer()
+        val miniFrost = rememberGraphicsLayer()
         val miniBg = if (appLayer != null) frostTint(c.mini, true) else c.mini
 
         // 1. The surface: a floating card when collapsed, the whole screen when open. It is drawn
@@ -463,7 +509,7 @@ fun PlayerSheet(
             Box(
                 Modifier.fillMaxSize()
                     // Cached as one texture, so scrolling the player page doesn't redraw the whole backdrop each frame.
-                    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                     .drawBehind {
                         val p = ctrl.progress.value
                         // The glass tint firms up to solid within the first 1% of the drag, so dropping the blur doesn't pop.
@@ -475,22 +521,22 @@ fun PlayerSheet(
                         if (lift > 0f) {
                             val r = sheetRect(p)
                             drawRect(
-                                androidx.compose.ui.graphics.Brush.verticalGradient(
+                                Brush.verticalGradient(
                                     0f to Color.White.copy(alpha = (if (c.dark) 0.10f else 0.50f) * lift),
                                     0.55f to Color.Transparent,
                                     1f to Color.Black.copy(alpha = (if (c.dark) 0.18f else 0.07f) * lift),
                                     startY = r.top, endY = r.bottom,
                                 ),
-                                topLeft = androidx.compose.ui.geometry.Offset(r.left, r.top),
-                                size = androidx.compose.ui.geometry.Size(r.width, r.height),
+                                topLeft = Offset(r.left, r.top),
+                                size = Size(r.width, r.height),
                             )
                             val inset = 0.5.dp.toPx()
                             drawRoundRect(
                                 (if (c.dark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.70f)).copy(alpha = (if (c.dark) 0.14f else 0.70f) * lift),
-                                topLeft = androidx.compose.ui.geometry.Offset(r.left + inset, r.top + inset),
-                                size = androidx.compose.ui.geometry.Size(r.width - 2 * inset, r.height - 2 * inset),
-                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(30.dp.toPx() - inset),
-                                style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()),
+                                topLeft = Offset(r.left + inset, r.top + inset),
+                                size = Size(r.width - 2 * inset, r.height - 2 * inset),
+                                cornerRadius = CornerRadius(30.dp.toPx() - inset),
+                                style = Stroke(1.dp.toPx()),
                             )
                         }
                     }
@@ -538,7 +584,7 @@ fun PlayerSheet(
         // No overshoot: a bounce past full size pushed the cover out of its frame on play.
         // Vinyl: 33 1/3 rpm = 200 degrees a second while playing; spins down to a stop on pause
         // (a real platter doesn't stop dead). Only the angle state changes, read while drawing.
-        val vinylT by androidx.compose.animation.core.animateFloatAsState(
+        val vinylT by animateFloatAsState(
             if (ctrl.vinyl) 1f else 0f, Motion.spatial(), label = "vinylMorph",
         )
         LaunchedEffect(ctrl.vinyl, now.isPlaying) {
@@ -554,7 +600,7 @@ fun PlayerSheet(
                 if (!now.isPlaying && ctrl.vinylSpeed < 1f) { ctrl.vinylSpeed = 0f; break }
             }
         }
-        val pauseScale by androidx.compose.animation.core.animateFloatAsState(
+        val pauseScale by animateFloatAsState(
             if (now.isPlaying) 1f else 0.94f, Motion.ios(0.45f, 1f), label = "pauseScale",
         )
         @Composable
@@ -582,9 +628,10 @@ fun PlayerSheet(
                             shape = VinylShape(vt, top, bottom)
                             rotationZ = ctrl.vinylAngle * vt
                             shadowElevation = 20.dp.toPx() * vt
-                        } else if (offset == 0 && ctrl.page == PlayerPage.MAIN && !wantsVideo) {
-                            // Shrink toward the centre while paused, only once the player is open.
-                            // (Not for video: a picture that shrinks on pause looks like a glitch.)
+                        } else if (offset == 0 && ctrl.page == PlayerPage.MAIN && !wantsVideo && card) {
+                            // Card layout: shrink toward the centre while paused, only once the player is open.
+                            // Not the full-width cover: shrunk, it uncovered the dark layer behind it as a
+                            // bezel around the art. Not video either: a picture that shrinks on pause looks like a glitch.
                             val k = ((1f - pauseScale) / 0.06f).coerceIn(0f, 1f) * p.coerceIn(0f, 1f)
                             val s = (1f - 0.06f * k).coerceAtMost(1f)
                             scaleX = s; scaleY = s
@@ -618,7 +665,7 @@ fun PlayerSheet(
         if (pagerOn && nextSong != null) cover(nextImg, 1, null)
         cover(curImg ?: artImg, 0, "${s.album} cover")
         // The tonearm: doesn't turn with the record; rests on it while playing, lifts on pause.
-        val armDown by androidx.compose.animation.core.animateFloatAsState(
+        val armDown by animateFloatAsState(
             if (now.isPlaying) 1f else 0f, Motion.ios(0.6f, 1f), label = "tonearm",
         )
         if (ctrl.page == PlayerPage.MAIN && (ctrl.vinyl || vinylT > 0.001f)) {
@@ -636,9 +683,9 @@ fun PlayerSheet(
         // (it showed half-open, then fully open: "two frames").
         var warm by remember { mutableStateOf(false) }
         // After app start has settled, not during its first frames.
-        LaunchedEffect(Unit) { kotlinx.coroutines.delay(1200); warm = true }
+        LaunchedEffect(Unit) { delay(1200); warm = true }
         if (open || warm || ctrl.warmRequested) {
-            androidx.compose.runtime.SideEffect { ctrl.pagesBuilt = true }
+            SideEffect { ctrl.pagesBuilt = true }
             Box(
                 Modifier.fillMaxSize()
                     .layout { m, c ->
@@ -656,8 +703,8 @@ fun PlayerSheet(
                     clip = true
                 },
             ) {
-                val visibleState = remember { androidx.compose.runtime.derivedStateOf { ctrl.progress.value > 0.001f } }
-                androidx.compose.runtime.CompositionLocalProvider(com.skarif.kairos.ui.screens.LocalPlayerVisible provides visibleState) {
+                val visibleState = remember { derivedStateOf { ctrl.progress.value > 0.001f } }
+                CompositionLocalProvider(LocalPlayerVisible provides visibleState) {
                 AnimatedContent(
                     ctrl.page,
                     // Player, lyrics and queue: a quick crossfade while the cover glides to its new
@@ -723,7 +770,7 @@ private fun MiniContent(vm: MainViewModel, ctrl: PlayerController, songId: Long,
     val miniSettings by vm.settings.collectAsStateWithLifecycle()
     val lyricsState by vm.lyrics.collectAsStateWithLifecycle()
     val lyricsOffset by vm.lyricsOffset.collectAsStateWithLifecycle()
-    val syncedLyrics = (lyricsState as? com.skarif.kairos.ui.LyricsState.Ready)?.lyrics?.takeIf { it.synced && !it.isEmpty() }
+    val syncedLyrics = (lyricsState as? LyricsState.Ready)?.lyrics?.takeIf { it.synced && !it.isEmpty() }
     val subtitle by remember(syncedLyrics, miniSettings.miniLyrics, playing, lyricsOffset, artist) {
         derivedStateOf {
             val i = if (miniSettings.miniLyrics && playing && syncedLyrics != null) syncedLyrics.indexAt(pos.value - lyricsOffset) else -1
@@ -740,7 +787,7 @@ private fun MiniContent(vm: MainViewModel, ctrl: PlayerController, songId: Long,
             }
             .pointerInput(Unit) {
                 // Swipe the mini player sideways to change song, with the shared swipe rule.
-                val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                val tracker = VelocityTracker()
                 detectHorizontalDragGestures(
                     onDragStart = { tracker.resetTracking() },
                     onDragEnd = {
@@ -795,32 +842,32 @@ private fun MiniContent(vm: MainViewModel, ctrl: PlayerController, songId: Long,
 }
 
 /** A rounded rectangle at a given position inside the layer: the player's clip. */
-private data class SheetShape(val rect: Rect, val radius: Float) : androidx.compose.ui.graphics.Shape {
+private data class SheetShape(val rect: Rect, val radius: Float) : Shape {
     override fun createOutline(
-        size: androidx.compose.ui.geometry.Size,
-        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
-        density: androidx.compose.ui.unit.Density,
-    ) = androidx.compose.ui.graphics.Outline.Rounded(androidx.compose.ui.geometry.RoundRect(rect, androidx.compose.ui.geometry.CornerRadius(radius)))
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ) = Outline.Rounded(RoundRect(rect, CornerRadius(radius)))
 }
 
 /** The record's disc inside the cover's box: [t] 0 = the cover's own shape, 1 = a centred circle. */
-private data class VinylShape(val t: Float, val top: Float, val bottom: Float) : androidx.compose.ui.graphics.Shape {
+private data class VinylShape(val t: Float, val top: Float, val bottom: Float) : Shape {
     override fun createOutline(
-        size: androidx.compose.ui.geometry.Size,
-        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
-        density: androidx.compose.ui.unit.Density,
-    ): androidx.compose.ui.graphics.Outline {
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
         val d = minOf(size.width, size.height) * 0.84f
-        val disc = Rect(Offset((size.width - d) / 2, (size.height - d) / 2), androidx.compose.ui.geometry.Size(d, d))
+        val disc = Rect(Offset((size.width - d) / 2, (size.height - d) / 2), Size(d, d))
         val r = androidx.compose.ui.geometry.lerp(Rect(Offset.Zero, size).topLeft, disc.topLeft, t)
         val r2 = androidx.compose.ui.geometry.lerp(Rect(Offset.Zero, size).bottomRight, disc.bottomRight, t)
         val rr = Rect(r, r2)
         val tr = mix(top, d / 2, t)
         val br = mix(bottom, d / 2, t)
-        return androidx.compose.ui.graphics.Outline.Rounded(
-            androidx.compose.ui.geometry.RoundRect(
-                rr, topLeft = androidx.compose.ui.geometry.CornerRadius(tr), topRight = androidx.compose.ui.geometry.CornerRadius(tr),
-                bottomRight = androidx.compose.ui.geometry.CornerRadius(br), bottomLeft = androidx.compose.ui.geometry.CornerRadius(br),
+        return Outline.Rounded(
+            RoundRect(
+                rr, topLeft = CornerRadius(tr), topRight = CornerRadius(tr),
+                bottomRight = CornerRadius(br), bottomLeft = CornerRadius(br),
             ),
         )
     }
@@ -832,7 +879,7 @@ private data class VinylShape(val t: Float, val top: Float, val bottom: Float) :
  * [angle] is the record's turn: the light's reflections are drawn turned back by it, so they stay
  * still while the grooves spin under them, which is what makes it read as spinning.
  */
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawVinyl(t: Float, angle: Float, content: () -> Unit) {
+private fun DrawScope.drawVinyl(t: Float, angle: Float, content: () -> Unit) {
     val d = minOf(size.width, size.height) * 0.84f
     val r = d / 2
     val c = center
@@ -844,13 +891,13 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawVinyl(t: Float,
     var g = labelR + 6f
     var k = 0
     while (g < r - 3f) {
-        drawCircle(Color.White.copy(alpha = (if (k % 9 == 0) 0.08f else 0.035f) * a), g, c, style = androidx.compose.ui.graphics.drawscope.Stroke(1f))
+        drawCircle(Color.White.copy(alpha = (if (k % 9 == 0) 0.08f else 0.035f) * a), g, c, style = Stroke(1f))
         g += 4.5f; k++
     }
     // Reflections, held still against the spin.
     rotate(-angle, c) {
         drawCircle(
-            androidx.compose.ui.graphics.Brush.sweepGradient(
+            Brush.sweepGradient(
                 0f to Color.Transparent, 0.1f to Color.White.copy(alpha = 0.16f * a), 0.18f to Color.Transparent,
                 0.5f to Color.Transparent, 0.6f to Color.White.copy(alpha = 0.12f * a), 0.68f to Color.Transparent, 1f to Color.Transparent,
                 center = c,
@@ -861,17 +908,17 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawVinyl(t: Float,
     // The label: the whole cover, scaled from full size into the middle as the morph runs.
     val labelScale = 1f + ((labelR * 2) / minOf(size.width, size.height) * 1.02f - 1f) * a
     val clipR = mix(maxOf(size.width, size.height), labelR, a)
-    clipPath(androidx.compose.ui.graphics.Path().apply { addOval(Rect(c, clipR)) }) {
+    clipPath(Path().apply { addOval(Rect(c, clipR)) }) {
         scale(labelScale, c) { content() }
     }
     // Label rim and the spindle hole.
-    drawCircle(Color.Black.copy(alpha = 0.35f * a), labelR, c, style = androidx.compose.ui.graphics.drawscope.Stroke(2f))
+    drawCircle(Color.Black.copy(alpha = 0.35f * a), labelR, c, style = Stroke(2f))
     drawCircle(Color(0xFFE9E9E4).copy(alpha = a), r * 0.035f, c)
     drawCircle(Color(0xFF0C0C0E).copy(alpha = a), r * 0.018f, c)
 }
 
 /** Tonearm in the hero's top-right: pivot, arm and headshell. [down] 1 = resting on the record. */
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTonearm(alpha: Float, down: Float) {
+private fun DrawScope.drawTonearm(alpha: Float, down: Float) {
     val d = minOf(size.width, size.height) * 0.84f
     val r = d / 2
     val pivot = Offset(center.x + r * 0.98f, center.y - r * 0.92f)
@@ -879,13 +926,13 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTonearm(alpha: 
     // Pointing down-left; lowering swings it in over the grooves.
     val deg = 112f + 24f * down
     val rad = Math.toRadians(deg.toDouble())
-    val tip = Offset(pivot.x + (len * kotlin.math.cos(rad)).toFloat(), pivot.y + (len * kotlin.math.sin(rad)).toFloat())
+    val tip = Offset(pivot.x + (len * cos(rad)).toFloat(), pivot.y + (len * sin(rad)).toFloat())
     val metal = Color(0xFFD9D9D4).copy(alpha = alpha)
     val dark = Color(0xFF2A2A2C).copy(alpha = alpha)
-    drawLine(Color.Black.copy(alpha = 0.25f * alpha), pivot + Offset(6f, 8f), tip + Offset(6f, 8f), 10f, androidx.compose.ui.graphics.StrokeCap.Round)
-    drawLine(metal, pivot, tip, 7f, androidx.compose.ui.graphics.StrokeCap.Round)
+    drawLine(Color.Black.copy(alpha = 0.25f * alpha), pivot + Offset(6f, 8f), tip + Offset(6f, 8f), 10f, StrokeCap.Round)
+    drawLine(metal, pivot, tip, 7f, StrokeCap.Round)
     rotate(deg - 90f, tip) {
-        drawRoundRect(dark, Offset(tip.x - 13f, tip.y - 4f), androidx.compose.ui.geometry.Size(26f, 34f), androidx.compose.ui.geometry.CornerRadius(5f))
+        drawRoundRect(dark, Offset(tip.x - 13f, tip.y - 4f), Size(26f, 34f), CornerRadius(5f))
     }
     drawCircle(dark, 26f, pivot)
     drawCircle(metal, 15f, pivot)

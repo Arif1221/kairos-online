@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.components
 
+import kotlin.math.sqrt
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -25,6 +26,13 @@ import com.skarif.kairos.data.SeekStyle
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
+import android.os.Build
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.PathOperation
+import com.skarif.kairos.data.EdgeStyle
+import com.skarif.kairos.data.OutlineStyle
 
 /*
  * The "Seekbar Collection": eighteen hand-drawn scenes, one per [SeekStyle], following the design
@@ -176,7 +184,6 @@ internal fun seekTheme(style: SeekStyle): SeekTheme = when (style) {
     SeekStyle.STARRY -> SeekTheme(listOf(Color(0xFF070E4A), Color(0xFF1537A8), Color(0xFF2F6FEA)), Color(0xFF5AA2FF), Color(0xFF3B82F6), Color(0xFFD8E8FF))
     SeekStyle.COSMIC -> SeekTheme(listOf(Color(0xFF0A0620), Color(0xFF220F52), Color(0xFF3F1680)), Color(0xFFC15CFF), Color(0xFF9A3DEB), Color(0xFFF0D0FF))
     SeekStyle.MOUNTAIN -> SeekTheme(listOf(Color(0xFF2B2266), Color(0xFFB8437F), Color(0xFFFFA55C)), Color(0xFFFFB347), Color(0xFFFF8A3D), Color(0xFFFFF0C8))
-    SeekStyle.RIVERSIDE -> SeekTheme(listOf(Color(0xFF0B4A3A), Color(0xFF14724A), Color(0xFF0E5A3A)), Color(0xFF22E6D2), Color(0xFF14B8C8), Color(0xFFD0FFF8))
     SeekStyle.FIREFLY -> SeekTheme(listOf(Color(0xFF03141A), Color(0xFF08302A), Color(0xFF0E4A2A)), Color(0xFF7CFF3A), Color(0xFF4CC21E), Color(0xFFE6FFC8))
     SeekStyle.LANTERN -> SeekTheme(listOf(Color(0xFF16123F), Color(0xFF5B2A7A), Color(0xFFE0662B)), Color(0xFFFF9A3C), Color(0xFFFF7A1F), Color(0xFFFFE2B0))
     SeekStyle.COASTAL -> SeekTheme(listOf(Color(0xFF1B2F7C), Color(0xFFD9625A), Color(0xFFFF9A5C), Color(0xFF0B2A6B), Color(0xFF1E7FD0)), Color(0xFF3BB4FF), Color(0xFF1F7FE0), Color(0xFFE0F6FF))
@@ -187,7 +194,6 @@ internal fun seekTheme(style: SeekStyle): SeekTheme = when (style) {
     SeekStyle.WINTER -> SeekTheme(listOf(Color(0xFF0B1B58), Color(0xFF2F58B8), Color(0xFF6C98E0)), Color(0xFF9FD0FF), Color(0xFF6FA8F0), Color(0xFFF0F8FF))
     SeekStyle.AUTUMN -> SeekTheme(listOf(Color(0xFF260808), Color(0xFF7A230C), Color(0xFFC8500E)), Color(0xFFFF8A2A), Color(0xFFF06A12), Color(0xFFFFE0A0))
     SeekStyle.FIREWORKS -> SeekTheme(listOf(Color(0xFF0A0A38), Color(0xFF281462), Color(0xFF3A1A78)), Color(0xFFB06CFF), Color(0xFF8F4CF0), Color(0xFFF0DCFF))
-    SeekStyle.DREAM -> SeekTheme(listOf(Color(0xFF281868), Color(0xFF4A3AA8), Color(0xFF6A58C8)), Color(0xFF7AB8FF), Color(0xFF6C7CFF), Color(0xFFE6F0FF))
     else -> SeekTheme(listOf(Color(0xFF06133A), Color(0xFF0B2E78), Color(0xFF0E3C8F)), Color(0xFF42B8FF), Color(0xFF2C8BFF), Color(0xFFD0F0FF)) // WAVE
 }
 
@@ -273,7 +279,6 @@ internal fun DrawScope.drawThemeScene(style: SeekStyle, th: SeekTheme, f: SceneF
         SeekStyle.COSMIC -> sceneCosmic(th, t, amp, f, path, compact)
         SeekStyle.WAVE -> sceneWaves(th, t, amp, f, path, compact)
         SeekStyle.MOUNTAIN -> sceneMountain(th, t, amp, f, path, compact)
-        SeekStyle.RIVERSIDE -> sceneRiverside(th, t, amp, f, path, compact)
         SeekStyle.FIREFLY -> sceneFirefly(th, t, amp, f, path, compact)
         SeekStyle.LANTERN -> sceneLantern(th, t, amp, f, path, compact)
         SeekStyle.COASTAL -> sceneCoastal(th, t, amp, f, path, compact)
@@ -284,7 +289,6 @@ internal fun DrawScope.drawThemeScene(style: SeekStyle, th: SeekTheme, f: SceneF
         SeekStyle.WINTER -> sceneWinter(th, t, amp, f, path, compact)
         SeekStyle.AUTUMN -> sceneAutumn(th, t, amp, f, path, compact)
         SeekStyle.FIREWORKS -> sceneFireworks(th, t, amp, f, path, compact)
-        SeekStyle.DREAM -> sceneDream(th, t, amp, f, path, compact)
         else -> sceneWaves(th, t, amp, f, path, compact)
     }
 }
@@ -533,45 +537,6 @@ private fun DrawScope.sceneMountain(th: SeekTheme, t: Float, amp: Float, f: Scen
     drawPath(path, Brush.verticalGradient(listOf(Color(0xFFFFC27A), Color(0x00FF8A3D)), startY = h * 0.22f, endY = h * 0.42f))
     ridge(path, Color(0xFF241446), floatArrayOf(0f, 0.88f, 0.20f, 0.76f, 0.40f, 0.88f, 0.60f, 0.82f, 0.85f, 0.90f, 1f, 0.84f))
     glow(Offset(w * 0.16f, h * 0.92f), h * 0.9f, Color(0x66FFE8B0))
-}
-
-// ---------------------------------------------------------------------------------------------
-// 07 Riverside: mossy hills and a river with ripples
-// ---------------------------------------------------------------------------------------------
-
-private fun DrawScope.sceneRiverside(th: SeekTheme, t: Float, amp: Float, f: SceneField, path: Path, compact: Boolean) {
-    val w = size.width
-    val h = size.height
-    fillWave(path, h * 0.38f, h * 0.07f, TAU / (h * 5f), 0.8f, SolidColor(Color(0xFF39B24A)), 1.7f)
-    fillWave(path, h * 0.50f, h * 0.07f, TAU / (h * 4f), 2.4f, SolidColor(Color(0xFF1F8A38)), 2.1f)
-    // Leafy highlights on the banks.
-    for (i in 0 until (if (compact) 6 else 14)) {
-        drawCircle(Color(0xFF7BE05A).copy(alpha = 0.35f), h * (0.02f + 0.03f * f.s[i]), Offset(f.x[i] * w, h * (0.30f + 0.25f * f.y[i])))
-    }
-    // The river climbs to the right, in three strokes: deep, bright, and a pale core.
-    val k = TAU / (h * 3.6f)
-    fun ry(x: Float): Float = h * 0.68f - h * 0.22f * (x / w) + h * 0.06f * sin(x * k + 0.6f)
-    path.reset()
-    path.moveTo(0f, ry(0f))
-    var x = 0f
-    val step = 6.dp.toPx()
-    while (x < w) { x = (x + step).coerceAtMost(w); path.lineTo(x, ry(x)) }
-    drawPath(path, Color(0xFF0E78D0), style = Stroke(width = h * 0.36f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-    drawPath(path, Color(0xFF2BC4F0), style = Stroke(width = h * 0.22f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-    drawPath(path, Color(0xAAB8FBFF), style = Stroke(width = h * 0.07f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-    // Ripples travelling downstream.
-    for (i in 0 until (if (compact) 8 else 18)) {
-        val u = fract(f.x[i] + t * 0.05f * (0.5f + f.v[i]))
-        val rx = u * w
-        val ryy = ry(rx) + (f.y[i] - 0.5f) * h * 0.18f
-        drawLine(Color.White.copy(alpha = 0.55f * sin(u * PI_F)), Offset(rx - h * 0.05f, ryy), Offset(rx + h * 0.05f, ryy), strokeWidth = h * 0.012f, cap = StrokeCap.Round)
-    }
-    // Rocks along the near bank.
-    for (i in 0 until (if (compact) 3 else 6)) {
-        val rx = (0.08f + 0.16f * i) * w
-        drawOval(Color(0xFF1B3A2A), Offset(rx, ry(rx) + h * 0.15f), Size(h * (0.10f + 0.06f * f.s[i]), h * 0.06f))
-    }
-    fillWave(path, h * 0.90f, h * 0.04f * amp, TAU / (h * 3f), t * 0.8f, SolidColor(Color(0xAA0F5C2C)))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1004,55 +969,6 @@ private fun DrawScope.sceneFireworks(th: SeekTheme, t: Float, amp: Float, f: Sce
 }
 
 // ---------------------------------------------------------------------------------------------
-// 18 Dreamscape: a whale swimming through a pink and violet sky
-// ---------------------------------------------------------------------------------------------
-
-private fun DrawScope.sceneDream(th: SeekTheme, t: Float, amp: Float, f: SceneField, path: Path, compact: Boolean) {
-    val w = size.width
-    val h = size.height
-    stars(f, t, if (compact) 6 else 14, Color(0xFFE8F0FF), 0.6f, 0.008f)
-    // Clouds at the edges, lit from the front.
-    val cl = Color(0xFFD8A8F8)
-    drawCloud(Offset(w * 0.04f + sin(t * 0.25f) * h * 0.06f, h * 0.55f), h * 0.22f, cl.copy(alpha = 0.55f))
-    drawCloud(Offset(w * 0.04f + sin(t * 0.25f) * h * 0.06f + h * 0.12f, h * 0.45f), h * 0.14f, Color(0xFFF4D8FF).copy(alpha = 0.45f))
-    drawCloud(Offset(w * 0.96f + sin(t * 0.21f + 1f) * h * 0.06f, h * 0.58f), h * 0.24f, cl.copy(alpha = 0.55f))
-    drawCloud(Offset(w * 0.96f + sin(t * 0.21f + 1f) * h * 0.06f - h * 0.12f, h * 0.48f), h * 0.15f, Color(0xFFF4D8FF).copy(alpha = 0.45f))
-    // The whale, swimming left to right with a gentle roll.
-    val len = h * 1.55f
-    val bob = sin(t * 0.7f) * h * 0.04f
-    glow(Offset(w * 0.40f + len * 0.5f, h * 0.44f + bob), len * 0.75f, Color(0x3379B8FF))
-    withTransform({ translate(w * 0.40f, h * 0.44f + bob); rotate(-5f + 3f * sin(t * 0.7f), Offset.Zero) }) {
-        val bodyTop = Color(0xFFEAF2FF)
-        val bodyBot = Color(0xFF6C86FF)
-        // Tail flukes, beating.
-        withTransform({ rotate(14f * sin(t * 1.5f), Offset(len * 0.14f, 0f)) }) {
-            val sw = len * 0.05f
-            drawLine(bodyTop, Offset(len * 0.16f, 0f), Offset(len * 0.01f, -len * 0.15f), strokeWidth = sw, cap = StrokeCap.Round)
-            drawLine(bodyBot, Offset(len * 0.16f, 0f), Offset(len * 0.03f, len * 0.12f), strokeWidth = sw, cap = StrokeCap.Round)
-        }
-        path.reset()
-        path.moveTo(len * 0.14f, -len * 0.02f)
-        path.cubicTo(len * 0.28f, -len * 0.17f, len * 0.62f, -len * 0.20f, len * 0.88f, -len * 0.08f)
-        path.cubicTo(len * 1.00f, -len * 0.02f, len * 1.00f, len * 0.05f, len * 0.90f, len * 0.09f)
-        path.cubicTo(len * 0.70f, len * 0.20f, len * 0.36f, len * 0.14f, len * 0.14f, len * 0.02f)
-        path.close()
-        drawPath(path, Brush.verticalGradient(listOf(bodyTop, bodyBot), startY = -len * 0.2f, endY = len * 0.18f))
-        drawLine(bodyBot, Offset(len * 0.55f, len * 0.08f), Offset(len * 0.40f, len * 0.20f), strokeWidth = len * 0.035f, cap = StrokeCap.Round)
-        drawCircle(Color(0xFF1A1A5A), len * 0.012f, Offset(len * 0.86f, -len * 0.02f))
-        for (i in 0 until 4) {
-            drawCircle(Color(0xFF9AB8FF).copy(alpha = 0.6f), len * 0.006f, Offset(len * (0.40f + 0.10f * i), len * (0.05f + 0.01f * i)))
-        }
-    }
-    // Sparkles trailing behind it.
-    for (i in 0 until (if (compact) 4 else 9)) {
-        val u = fract(f.x[i] + t * 0.05f)
-        val a = sin(u * PI_F)
-        drawTwinkle(Offset(w * 0.1f + u * w * 0.5f, h * (0.35f + 0.35f * f.y[i])), h * (0.025f + 0.02f * f.s[i]), Color.White.copy(alpha = 0.6f * a))
-    }
-    fillWave(path, h * 0.88f, h * 0.03f * amp, TAU / (h * 3f), t * 0.8f, SolidColor(Color(0x556C7CFF)))
-}
-
-// ---------------------------------------------------------------------------------------------
 // Played part and knob
 // ---------------------------------------------------------------------------------------------
 
@@ -1062,9 +978,9 @@ private fun DrawScope.sceneDream(th: SeekTheme, t: Float, amp: Float, f: SceneFi
  * so there is no hard seam at the knob. Android 9 can't desaturate, so there the part ahead only gets a light grey veil.
  */
 /** The saved edge and outline styles, provided once at the top of the app so every seek bar (and its preview) follows them. */
-data class SeekStyling(val edge: com.skarif.kairos.data.EdgeStyle = com.skarif.kairos.data.EdgeStyle.GLOW, val outline: com.skarif.kairos.data.OutlineStyle = com.skarif.kairos.data.OutlineStyle.GLOW)
+data class SeekStyling(val edge: EdgeStyle = EdgeStyle.GLOW, val outline: OutlineStyle = OutlineStyle.GLOW)
 
-val LocalSeekStyling = androidx.compose.runtime.staticCompositionLocalOf { SeekStyling() }
+val LocalSeekStyling = staticCompositionLocalOf { SeekStyling() }
 
 internal fun DrawScope.drawThemeProgress(
     th: SeekTheme, t: Float, amp: Float, beat: Float, playX: Float, path: Path, edgeDp: Float = 1.5f,
@@ -1075,7 +991,7 @@ internal fun DrawScope.drawThemeProgress(
     val from = playX.coerceIn(0f, w)
     val ease = 28.dp.toPx()
     val ahead = Size((w - from).coerceAtLeast(0f), h)
-    val canMute = android.os.Build.VERSION.SDK_INT >= 29
+    val canMute = Build.VERSION.SDK_INT >= 29
     val grey = Color(0xFF808080)
     val muteAlpha = if (canMute) MUTE_AHEAD else 0.30f
     drawRect(
@@ -1090,31 +1006,31 @@ internal fun DrawScope.drawThemeProgress(
         buildWave(path, 0, playX, t, amp, beat, wide = false, close = true)
         drawPath(path, Brush.verticalGradient(listOf(th.glow.copy(alpha = 0.95f), th.base.copy(alpha = 0.80f), th.base.copy(alpha = 0.55f)), startY = h * 0.62f, endY = h))
         buildWave(path, 0, playX, t, amp, beat, wide = false, close = false)
-        fun line(color: Color, width: Float, effect: androidx.compose.ui.graphics.PathEffect? = null) =
+        fun line(color: Color, width: Float, effect: PathEffect? = null) =
             drawPath(path, color, style = Stroke(width = width.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = effect))
         when (styling.edge) {
-            com.skarif.kairos.data.EdgeStyle.GLOW -> { line(th.glow.copy(alpha = 0.25f), edgeDp * 10f / 3f); line(th.edge.copy(alpha = 0.95f), edgeDp) }
-            com.skarif.kairos.data.EdgeStyle.SOLID -> line(th.edge.copy(alpha = 0.98f), edgeDp)
-            com.skarif.kairos.data.EdgeStyle.NEON -> {
+            EdgeStyle.GLOW -> { line(th.glow.copy(alpha = 0.25f), edgeDp * 10f / 3f); line(th.edge.copy(alpha = 0.95f), edgeDp) }
+            EdgeStyle.SOLID -> line(th.edge.copy(alpha = 0.98f), edgeDp)
+            EdgeStyle.NEON -> {
                 line(th.glow.copy(alpha = 0.18f), edgeDp * 6f)
                 line(th.glow.copy(alpha = 0.40f), edgeDp * 3.2f)
                 line(Color.White.copy(alpha = 0.95f), (edgeDp * 0.6f).coerceAtLeast(0.8f))
             }
-            com.skarif.kairos.data.EdgeStyle.DASHED -> {
+            EdgeStyle.DASHED -> {
                 line(th.glow.copy(alpha = 0.18f), edgeDp * 3f)
-                line(th.edge.copy(alpha = 0.95f), edgeDp, androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(9.dp.toPx(), 6.dp.toPx())))
+                line(th.edge.copy(alpha = 0.95f), edgeDp, PathEffect.dashPathEffect(floatArrayOf(9.dp.toPx(), 6.dp.toPx())))
             }
-            com.skarif.kairos.data.EdgeStyle.NONE -> {}
+            EdgeStyle.NONE -> {}
         }
     }
     // The glowing outline of the pill, drawn inside the clip so it isn't cut in half.
     fun ring(color: Color, width: Float) =
         drawRoundRect(color, Offset(width / 2f, width / 2f), Size(w - width, h - width), CornerRadius((h - width) / 2f), style = Stroke(width = width))
     when (styling.outline) {
-        com.skarif.kairos.data.OutlineStyle.GLOW -> { ring(th.glow.copy(alpha = 0.22f), 3.dp.toPx()); ring(th.glow.copy(alpha = 0.90f), 1.2.dp.toPx()) }
-        com.skarif.kairos.data.OutlineStyle.THIN -> ring(th.glow.copy(alpha = 0.85f), 1.dp.toPx())
-        com.skarif.kairos.data.OutlineStyle.BOLD -> { ring(th.glow.copy(alpha = 0.30f), 5.dp.toPx()); ring(th.glow.copy(alpha = 1f), 2.4.dp.toPx()) }
-        com.skarif.kairos.data.OutlineStyle.NONE -> {}
+        OutlineStyle.GLOW -> { ring(th.glow.copy(alpha = 0.22f), 3.dp.toPx()); ring(th.glow.copy(alpha = 0.90f), 1.2.dp.toPx()) }
+        OutlineStyle.THIN -> ring(th.glow.copy(alpha = 0.85f), 1.dp.toPx())
+        OutlineStyle.BOLD -> { ring(th.glow.copy(alpha = 0.30f), 5.dp.toPx()); ring(th.glow.copy(alpha = 1f), 2.4.dp.toPx()) }
+        OutlineStyle.NONE -> {}
     }
 }
 
@@ -1130,9 +1046,15 @@ internal fun DrawScope.drawThemeKnob(
     val r = (if (compact) 7.dp else 10.dp).toPx() * (1f + 0.3f * lens) * knobScale
     // The pill is taller than it is wide, so it needs more room above and below.
     val halfH = if (knob == KnobStyle.PILL) r * 1.35f else r
-    val kx = playX.coerceIn(r, (size.width - r).coerceAtLeast(r))
-    val crest = waveY(kx, size.height, t, amp, beat, 0, false)
+    val kx0 = playX.coerceIn(r, (size.width - r).coerceAtLeast(r))
+    val crest = waveY(kx0, size.height, t, amp, beat, 0, false)
     val ky = crest.coerceIn(halfH + 2f, (size.height - halfH - 2f).coerceAtLeast(halfH + 2f))
+    // The bar is a pill: its rounded ends start further in the further the knob sits from the middle
+    // line. Keep the knob inside the curve at its height, so it never hangs off either end.
+    val capR = size.height / 2f
+    val dy = ky - capR
+    val curveIn = capR - sqrt((capR * capR - dy * dy).coerceAtLeast(0f))
+    val kx = playX.coerceIn(curveIn + r, (size.width - curveIn - r).coerceAtLeast(curveIn + r))
     val c = Offset(kx, ky)
     val halo = r * (3.2f + 0.8f * lens + 0.6f * beat)
     fun haloAt(strength: Float, radius: Float = halo) =
@@ -1166,21 +1088,21 @@ internal fun DrawScope.drawThemeKnob(
         KnobStyle.STAR -> {
             haloAt(0.55f)
             val big = r * 1.3f
-            val star = androidx.compose.ui.graphics.Path()
+            val star = Path()
             for (i in 0 until 10) {
                 val a = Math.toRadians((-90.0 + i * 36.0))
                 val rad = if (i % 2 == 0) big else big * 0.46f
-                val x = c.x + (kotlin.math.cos(a) * rad).toFloat()
-                val y = c.y + (kotlin.math.sin(a) * rad).toFloat()
+                val x = c.x + (cos(a) * rad).toFloat()
+                val y = c.y + (sin(a) * rad).toFloat()
                 if (i == 0) star.moveTo(x, y) else star.lineTo(x, y)
             }
             star.close()
             drawPath(star, Color.White)
-            drawPath(star, th.base.copy(alpha = 0.25f), style = Stroke(width = 1.dp.toPx(), join = androidx.compose.ui.graphics.StrokeJoin.Round))
+            drawPath(star, th.base.copy(alpha = 0.25f), style = Stroke(width = 1.dp.toPx(), join = StrokeJoin.Round))
         }
         KnobStyle.HEART -> {
             haloAt(0.55f)
-            val heart = androidx.compose.ui.graphics.Path().apply {
+            val heart = Path().apply {
                 moveTo(c.x, c.y + r * 0.95f)
                 cubicTo(c.x - r * 1.6f, c.y - r * 0.1f, c.x - r * 0.95f, c.y - r * 1.15f, c.x, c.y - r * 0.4f)
                 cubicTo(c.x + r * 0.95f, c.y - r * 1.15f, c.x + r * 1.6f, c.y - r * 0.1f, c.x, c.y + r * 0.95f)
@@ -1195,17 +1117,17 @@ internal fun DrawScope.drawThemeKnob(
             drawCircle(Color.White, r * 0.5f, c)
             drawCircle(Color.White.copy(alpha = 0.7f), r * 1.1f, c, style = Stroke(width = 1.2.dp.toPx()))
             val a = t * 2.4f
-            drawCircle(Color.White, r * 0.2f, Offset(c.x + kotlin.math.cos(a) * r * 1.1f, c.y + kotlin.math.sin(a) * r * 1.1f))
+            drawCircle(Color.White, r * 0.2f, Offset(c.x + cos(a) * r * 1.1f, c.y + sin(a) * r * 1.1f))
         }
         KnobStyle.MOON -> {
             haloAt(0.6f)
-            val full = androidx.compose.ui.graphics.Path().apply {
-                addOval(androidx.compose.ui.geometry.Rect(Offset(c.x - r * 1.05f, c.y - r * 1.05f), Size(r * 2.1f, r * 2.1f)))
+            val full = Path().apply {
+                addOval(Rect(Offset(c.x - r * 1.05f, c.y - r * 1.05f), Size(r * 2.1f, r * 2.1f)))
             }
-            val bite = androidx.compose.ui.graphics.Path().apply {
-                addOval(androidx.compose.ui.geometry.Rect(Offset(c.x - r * 0.45f, c.y - r * 1.2f), Size(r * 2f, r * 2f)))
+            val bite = Path().apply {
+                addOval(Rect(Offset(c.x - r * 0.45f, c.y - r * 1.2f), Size(r * 2f, r * 2f)))
             }
-            val moon = androidx.compose.ui.graphics.Path.combine(androidx.compose.ui.graphics.PathOperation.Difference, full, bite)
+            val moon = Path.combine(PathOperation.Difference, full, bite)
             drawPath(moon, Color.White)
             drawPath(moon, th.base.copy(alpha = 0.25f), style = Stroke(width = 1.dp.toPx()))
         }
@@ -1213,7 +1135,7 @@ internal fun DrawScope.drawThemeKnob(
             haloAt(0.5f)
             for (i in 0 until 5) {
                 val a = Math.toRadians(-90.0 + i * 72.0)
-                drawCircle(Color.White, r * 0.52f, Offset(c.x + (kotlin.math.cos(a) * r * 0.72f).toFloat(), c.y + (kotlin.math.sin(a) * r * 0.72f).toFloat()))
+                drawCircle(Color.White, r * 0.52f, Offset(c.x + (cos(a) * r * 0.72f).toFloat(), c.y + (sin(a) * r * 0.72f).toFloat()))
             }
             drawCircle(th.glow, r * 0.4f, c)
         }
@@ -1223,7 +1145,7 @@ internal fun DrawScope.drawThemeKnob(
             drawCircle(Color.White, r * 0.55f, head)
             val stemX = head.x + r * 0.5f
             drawRect(Color.White, Offset(stemX - r * 0.1f, c.y - r * 1.05f), Size(r * 0.2f, r * 1.65f))
-            val flag = androidx.compose.ui.graphics.Path().apply {
+            val flag = Path().apply {
                 moveTo(stemX + r * 0.1f, c.y - r * 1.05f)
                 cubicTo(stemX + r * 0.9f, c.y - r * 0.8f, stemX + r * 1.0f, c.y - r * 0.2f, stemX + r * 0.55f, c.y + r * 0.05f)
                 cubicTo(stemX + r * 0.8f, c.y - r * 0.4f, stemX + r * 0.5f, c.y - r * 0.6f, stemX + r * 0.1f, c.y - r * 0.55f)

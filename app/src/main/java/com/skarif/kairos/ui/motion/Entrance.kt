@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.skarif.kairos.data.SeekMotion
 import kotlinx.coroutines.delay
 
 /** Only the first few items of a list are staggered, so a long list never waits to appear. */
@@ -34,12 +35,15 @@ fun Modifier.staggerIn(
     offsetY: Dp = 14.dp,
     offsetX: Dp = 0.dp,
     startScale: Float = 1f,
+    // Animation = Still: no entrance at all — the item is simply there.
+    motion: SeekMotion = SeekMotion.NORMAL,
 ): Modifier {
     if (index >= STAGGER_LIMIT) return this
+    val still = motion == SeekMotion.STILL
     var played by rememberSaveable { mutableStateOf(false) }
-    val progress = remember { Animatable(if (played) 1f else 0f) }
+    val progress = remember { Animatable(if (played || still) 1f else 0f) }
     LaunchedEffect(Unit) {
-        if (!played) {
+        if (!played && !still) {
             delay(index.coerceAtLeast(0) * STAGGER_STEP_MS)
             progress.animateTo(1f, Motion.spatial())
             played = true

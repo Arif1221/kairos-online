@@ -1,6 +1,8 @@
 package com.skarif.kairos.ui.screens
 
+import androidx.compose.runtime.produceState
 import androidx.compose.foundation.combinedClickable
+import com.skarif.kairos.ui.theme.Shapes
 import androidx.compose.ui.graphics.toArgb
 import kotlinx.coroutines.launch
 
@@ -14,9 +16,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,13 +50,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -65,9 +62,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -87,6 +82,45 @@ import com.skarif.kairos.ui.components.Ic
 import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.T
 import kotlin.math.abs
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextLayoutResult
+import com.skarif.kairos.data.KeepScreenOn
+import com.skarif.kairos.data.LyricsAlign
+import com.skarif.kairos.data.OnlineLyricsType
+import com.skarif.kairos.lyrics.LyricLine
+import com.skarif.kairos.ui.components.Pill
+import com.skarif.kairos.ui.components.ShareCard
+import com.skarif.kairos.ui.motion.Motion
+import com.skarif.kairos.ui.motion.rememberIosFling
+import kotlin.math.exp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 // Follow the theme, like every other page: dark text on the light background, white on the dark one.
 private val Glass: Color @Composable get() = if (P.colors.dark) Color(0x2EFFFFFF) else Color(0x14000000)
@@ -110,9 +144,9 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
     val settings by vm.settings.collectAsStateWithLifecycle()
     // Keep the screen awake while reading along, unless the setting is "Never". ("While playing" also
     // keeps it on everywhere else while music plays; the app root handles that.)
-    val keepOn = settings.keepScreenOn != com.skarif.kairos.data.KeepScreenOn.NEVER
-    val view = androidx.compose.ui.platform.LocalView.current
-    androidx.compose.runtime.DisposableEffect(keepOn) {
+    val keepOn = settings.keepScreenOn != KeepScreenOn.NEVER
+    val view = LocalView.current
+    DisposableEffect(keepOn) {
         view.keepScreenOn = keepOn
         onDispose { view.keepScreenOn = false }
     }
@@ -124,14 +158,16 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
     var editing by rememberSaveable { mutableStateOf(false) }
     val downloading by vm.lyricsDownloading.collectAsStateWithLifecycle()
     val sourceNames = settings.lyricsProviders.joinToString(", ") { it.label }
-    // Romanization is done on this phone, so it is just a list the same length as the lines.
-    val romanized = remember(state, settings.showRomanization) {
+    // Romanization is done on this phone, so it is just a list the same length as the lines. Off the
+    // main thread: transliterating every line of a song while drawing stalled the page on each new song.
+    val romanized by produceState<List<String>?>(null, state, settings.showRomanization) {
         val l = (state as? LyricsState.Ready)?.lyrics
-        if (l == null || !settings.showRomanization) null else vm.romanizeLines(l.lines.map { it.text })
+        value = if (l == null || !settings.showRomanization) null
+        else withContext(Dispatchers.Default) { vm.romanizeLines(l.lines.map { it.text }) }
     }
     // Saving an .lrc beside the song needs a folder you allow once (Android's own picker).
-    val pickLyricsFolder = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree(),
+    val pickLyricsFolder = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
     ) { uri -> if (uri != null) vm.grantLyricsFolderAndSave(uri) }
     val fromOnline = (state as? LyricsState.Ready)?.lyrics?.source == Lyrics.SOURCE_ONLINE
     // The player's own background (the blurred cover) shows through, as on the main player.
@@ -147,7 +183,7 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
                 Spacer(Modifier.size(40.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        song?.title ?: "", style = T.title.copy(fontSize = 16.sp), color = Fg, maxLines = 1,
+                        song?.title ?: "", style = T.title, color = Fg, maxLines = 1,
                         modifier = Modifier.liveMarquee(),
                     )
                     Text(song?.artist ?: "", style = T.small.copy(fontSize = 12.sp), color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -169,7 +205,7 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
             // Download from your lyrics sources, in the form you pick. Works even with auto-fetch off: you asked.
             AnimatedVisibility(getPanel, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                 Column(
-                    Modifier.padding(horizontal = 18.dp).fillMaxWidth().clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.item)).background(Glass)
+                    Modifier.padding(horizontal = 18.dp).fillMaxWidth().clip(Shapes.item).background(Glass)
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -178,12 +214,12 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
                         else "Download from $sourceNames (change them in Settings > Lyrics). Kept privately in the app, no permission needed. \"Save .lrc\" also puts a file next to the song.",
                         style = T.small, color = Dim,
                     )
-                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SmallPill("Time-synced", "Download time-synced lyrics") {
-                            vm.downloadLyrics(com.skarif.kairos.data.OnlineLyricsType.SYNCED); getPanel = false
+                            vm.downloadLyrics(OnlineLyricsType.SYNCED); getPanel = false
                         }
                         SmallPill("Plain text", "Download plain lyrics") {
-                            vm.downloadLyrics(com.skarif.kairos.data.OnlineLyricsType.PLAIN); getPanel = false
+                            vm.downloadLyrics(OnlineLyricsType.PLAIN); getPanel = false
                         }
                         if (fromOnline) SmallPill("Save .lrc", "Save lyrics as a file next to the song") {
                             vm.saveLyricsFile { vm.notify("Pick the folder this song is in"); pickLyricsFolder.launch(null) }
@@ -195,7 +231,7 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
 
             AnimatedVisibility(options, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                 Row(
-                    Modifier.padding(horizontal = 18.dp).fillMaxWidth().clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.item)).background(Glass)
+                    Modifier.padding(horizontal = 18.dp).fillMaxWidth().clip(Shapes.item).background(Glass)
                         .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -243,8 +279,8 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
                                 "file with the same name next to the song and allow that folder in Settings.",
                         )
                         Row(Modifier.padding(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SmallPill("Get time-synced", "Download time-synced lyrics") { vm.downloadLyrics(com.skarif.kairos.data.OnlineLyricsType.SYNCED) }
-                            SmallPill("Get plain", "Download plain lyrics") { vm.downloadLyrics(com.skarif.kairos.data.OnlineLyricsType.PLAIN) }
+                            SmallPill("Get time-synced", "Download time-synced lyrics") { vm.downloadLyrics(OnlineLyricsType.SYNCED) }
+                            SmallPill("Get plain", "Download plain lyrics") { vm.downloadLyrics(OnlineLyricsType.PLAIN) }
                         }
                     }
                     is LyricsState.Ready -> LyricsList(vm, st.lyrics, offset, c.accent, big, translation, romanized, settings.romanizationAsMain) { t -> vm.seekTo(t) }
@@ -285,12 +321,12 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
  * at once, then every line is drawn where it was and springs into place, each a little later
  * than the one above it. One frame clock drives all lines; each reads it in its draw phase.
  */
-@androidx.compose.runtime.Stable
+@Stable
 private class Cascade {
-    var distance by androidx.compose.runtime.mutableFloatStateOf(0f)
-    var startNanos by androidx.compose.runtime.mutableLongStateOf(0L)
-    var nowNanos by androidx.compose.runtime.mutableLongStateOf(0L)
-    var anchor by androidx.compose.runtime.mutableIntStateOf(0)
+    var distance by mutableFloatStateOf(0f)
+    var startNanos by mutableLongStateOf(0L)
+    var nowNanos by mutableLongStateOf(0L)
+    var anchor by mutableIntStateOf(0)
 
     /** Critically damped spring (no overshoot), response 0.6 s, delayed per line below [anchor]. */
     fun offsetFor(index: Int): Float {
@@ -298,7 +334,7 @@ private class Cascade {
         val delayMs = ((index - anchor).coerceIn(0, 10)) * 45L
         val t = ((nowNanos - startNanos) / 1_000_000L - delayMs).coerceAtLeast(0L) / 1000f
         val w = (2 * Math.PI / 0.6).toFloat()
-        return distance * (1 + w * t) * kotlin.math.exp(-w * t)
+        return distance * (1 + w * t) * exp(-w * t)
     }
 }
 
@@ -320,18 +356,18 @@ private fun LyricsList(
     val position = rememberLivePosition(vm)
     // Size, spacing and alignment of the lines: Settings > Lyrics > Lyrics page.
     val lyricsLook = vm.settings.collectAsStateWithLifecycle().value.look
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
     // Long-press a line: a share card with the line over the blurred cover, in the album's colour.
     fun shareLines(text: String) {
         val song = vm.currentSong.value ?: return
         scope.launch {
             val cover = vm.cover(song)
-            val bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                com.skarif.kairos.ui.components.ShareCard.render(ctx, cover, accent.toArgb(), "Lyrics", text, song.title, song.artist)
+            val bmp = withContext(Dispatchers.Default) {
+                ShareCard.render(ctx, cover, accent.toArgb(), "Lyrics", text, song.title, song.artist)
             }
-            com.skarif.kairos.ui.components.ShareCard.share(ctx, bmp, "${song.title} lyrics")
+            ShareCard.share(ctx, bmp, "${song.title} lyrics")
         }
     }
     // Positive offset means the lyrics should show later, so compare against an earlier position.
@@ -347,7 +383,7 @@ private fun LyricsList(
     val dragged by list.interactionSource.collectIsDraggedAsState()
     var browsing by remember { mutableStateOf(false) }
     // Sharing several lines: long-press starts a selection, taps add or remove lines (up to 8).
-    val picked = remember(lyrics) { androidx.compose.runtime.mutableStateListOf<Int>() }
+    val picked = remember(lyrics) { mutableStateListOf<Int>() }
     val selecting = picked.isNotEmpty()
     fun toggle(i: Int) {
         if (i in picked) picked.remove(i) else if (picked.size < 8) picked.add(i)
@@ -355,7 +391,7 @@ private fun LyricsList(
     }
     LaunchedEffect(dragged) {
         if (dragged) browsing = true
-        else if (browsing) { kotlinx.coroutines.delay(3000); browsing = false }
+        else if (browsing) { delay(3000); browsing = false }
     }
 
     LaunchedEffect(current, browsing, selecting, viewport, lyricsLook.lyricsAutoScroll, lyricsLook.lyricsAnimations) {
@@ -387,11 +423,11 @@ private fun LyricsList(
         val moved = list.scrollBy(d)
         cascade.anchor = target
         cascade.distance = moved + leftover
-        val t0 = androidx.compose.runtime.withFrameNanos { it }
+        val t0 = withFrameNanos { it }
         cascade.startNanos = t0
         cascade.nowNanos = t0
         val until = cascade.startNanos + 1_400_000_000L
-        while (cascade.nowNanos < until) androidx.compose.runtime.withFrameNanos { cascade.nowNanos = it }
+        while (cascade.nowNanos < until) withFrameNanos { cascade.nowNanos = it }
         cascade.distance = 0f
     }
 
@@ -399,7 +435,7 @@ private fun LyricsList(
     LazyColumn(
         state = list,
         modifier = Modifier.fillMaxSize().onSizeChanged { viewport = it.height },
-        flingBehavior = com.skarif.kairos.ui.motion.rememberIosFling(),
+        flingBehavior = rememberIosFling(),
         contentPadding = PaddingValues(start = 26.dp, end = 26.dp, top = 64.dp, bottom = 260.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -418,7 +454,7 @@ private fun LyricsList(
         }
         itemsIndexed(lyrics.lines, key = { i, _ -> i }, contentType = { _, l -> if (l.text.isBlank()) "break" else "line" }) { i, line ->
             if (!lyrics.synced) {
-                val align = if (lyricsLook.lyricsAlign == com.skarif.kairos.data.LyricsAlign.CENTER) TextAlign.Center else TextAlign.Start
+                val align = if (lyricsLook.lyricsAlign == LyricsAlign.CENTER) TextAlign.Center else TextAlign.Start
                 Column(Modifier.fillMaxWidth()) {
                     Text(
                         line.text.ifEmpty { " " }, Modifier.fillMaxWidth(),
@@ -440,10 +476,10 @@ private fun LyricsList(
             val bg = line.isBackground()
             val distance = abs(i - current)
             // Animations off: brightness, blur and size change at once instead of easing.
-            val easeLine: androidx.compose.animation.core.AnimationSpec<Float> =
-                if (lyricsLook.lyricsAnimations) com.skarif.kairos.ui.motion.Motion.ios<Float>(0.5f, 1f) else androidx.compose.animation.core.snap()
-            val easeScale: androidx.compose.animation.core.AnimationSpec<Float> =
-                if (lyricsLook.lyricsAnimations) com.skarif.kairos.ui.motion.Motion.ios<Float>(0.55f, 0.8f) else androidx.compose.animation.core.snap()
+            val easeLine: AnimationSpec<Float> =
+                if (lyricsLook.lyricsAnimations) Motion.ios<Float>(0.5f, 1f) else snap()
+            val easeScale: AnimationSpec<Float> =
+                if (lyricsLook.lyricsAnimations) Motion.ios<Float>(0.55f, 0.8f) else snap()
             // Brightness and blur by distance from the current line; everything sharp while browsing.
             val alpha by animateFloatAsState(
                 when { i in picked -> 1f; browsing || selecting -> 0.8f; isCur -> 1f; i < current -> 0.3f; else -> (0.55f - 0.06f * (distance - 1)).coerceAtLeast(0.25f) },
@@ -461,16 +497,23 @@ private fun LyricsList(
             val itemIndex = i + header
             val lineMod = Modifier
                 .fillMaxWidth()
+                // Two layers on purpose. The outer one moves with the scroll cascade every frame
+                // (translation, scale, alpha: cheap). The blur lives on its own layer and only changes
+                // when the blur does, so a moving line never rebuilds its blur effect (which re-blurred
+                // every visible line on every frame of the cascade before).
                 .graphicsLayer {
                     translationY = cascade.offsetFor(itemIndex)
                     scaleX = scale; scaleY = scale
-                    transformOrigin = TransformOrigin(if (right) 1f else if (lyricsLook.lyricsAlign == com.skarif.kairos.data.LyricsAlign.CENTER) 0.5f else 0f, 0.5f)
+                    transformOrigin = TransformOrigin(if (right) 1f else if (lyricsLook.lyricsAlign == LyricsAlign.CENTER) 0.5f else 0f, 0.5f)
                     this.alpha = alpha * (if (bg) 0.75f else 1f)
-                    val r = blur.value.dp.toPx()
-                    renderEffect = if (r > 0.5f && android.os.Build.VERSION.SDK_INT >= 31) {
-                        androidx.compose.ui.graphics.BlurEffect(r, r, androidx.compose.ui.graphics.TileMode.Decal)
-                    } else null
                 }
+                .then(
+                    if (Build.VERSION.SDK_INT >= 31 && lyricsLook.lyricsBlur) Modifier.graphicsLayer {
+                        // Whole pixels: the animation passes through fewer distinct radii, and each is a new effect.
+                        val r = kotlin.math.round(blur.value.dp.toPx())
+                        renderEffect = if (r >= 1f) blurEffect(r) else null
+                    } else Modifier,
+                )
                 .clip(RoundedCornerShape(14.dp))
                 .background(if (i in picked) accent.copy(alpha = 0.22f) else Color.Transparent)
                 .combinedClickable(
@@ -479,7 +522,7 @@ private fun LyricsList(
                     onClick = { if (selecting) { if (line.text.isNotBlank()) toggle(i) } else onSeek(start) },
                     onLongClickLabel = "Share lines",
                     onLongClick = if (line.text.isBlank()) null else ({
-                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         toggle(i)
                     }),
                 )
@@ -490,17 +533,21 @@ private fun LyricsList(
                 // An instrumental break: dots while it lasts, a small gap otherwise.
                 // Fixed height too; only the dots fade in and out.
                 val dotsAlpha by animateFloatAsState(if (isCur) 1f else 0f, tween(300), label = "breakDots")
-                Box(lineMod) { BreathingDots(position, start, end, Modifier.graphicsLayer { this.alpha = dotsAlpha }) }
+                // Only the break being sung keeps its dots (and their endless breathing) alive: every
+                // other break would otherwise tick the frame clock forever, even while paused.
+                Box(lineMod.height(34.dp)) {
+                    if (isCur || dotsAlpha > 0.01f) BreathingDots(position, start, end, Modifier.graphicsLayer { this.alpha = dotsAlpha })
+                }
                 return@itemsIndexed
             }
-            var layout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+            var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
             // Romanization as the main text: the fill sweeps evenly (the word times belong to
             // the original words, not the Latin ones), so the line is drawn without word times.
             val mainText = if (romanizeAsMain) romanized?.getOrNull(i) ?: line.text else line.text
-            val fillLine = if (mainText != line.text) com.skarif.kairos.lyrics.LyricLine(line.timeMs, mainText, line.voice, null, null, -1) else line
+            val fillLine = if (mainText != line.text) LyricLine(line.timeMs, mainText, line.voice, null, null, -1) else line
             val align = when {
                 right -> TextAlign.End
-                lyricsLook.lyricsAlign == com.skarif.kairos.data.LyricsAlign.CENTER -> TextAlign.Center
+                lyricsLook.lyricsAlign == LyricsAlign.CENTER -> TextAlign.Center
                 else -> TextAlign.Start
             }
             Column(lineMod) {
@@ -508,7 +555,10 @@ private fun LyricsList(
                     mainText,
                     Modifier.fillMaxWidth()
                         .graphicsLayer { if (isCur) compositingStrategy = CompositingStrategy.Offscreen }
-                        .then(if (isCur) Modifier.karaoke(position, start, end, fillLine, offsetMs) { layout } else Modifier),
+                        .then(if (isCur) Modifier.karaoke(position, start, end, fillLine, offsetMs) { layout } else Modifier)
+                        // The text (with its glow) is recorded once into its own layer and replayed: the
+                        // sweep above redraws every frame, but the glyphs and the blurred shadow aren't redrawn.
+                        .graphicsLayer(),
                     // One weight for every line: switching weight re-wraps the text and makes it jump.
                     // The sung words light up, in dark themes only: a small soft white glow, like Apple
                     // Music. Small on purpose: each line is clipped to its own box (for the tap ripple and
@@ -520,7 +570,7 @@ private fun LyricsList(
                         lineHeight = (if (big) 52.sp else 40.sp) * (if (bg) 0.72f else 1f) * lyricsLook.lyricsScale,
                         fontWeight = if (bg) FontWeight.Bold else FontWeight.ExtraBold, letterSpacing = (-0.6).sp,
                         textAlign = align,
-                        shadow = if (isCur && P.colors.dark) androidx.compose.ui.graphics.Shadow(Color.White.copy(alpha = 0.45f), blurRadius = 10f) else null,
+                        shadow = if (isCur && P.colors.dark) Shadow(Color.White.copy(alpha = 0.45f), blurRadius = 10f) else null,
                     ),
                     color = Fg,
                     onTextLayout = { layout = it },
@@ -543,8 +593,8 @@ private fun LyricsList(
                 if (picked.size == 1) "1 line" else "${picked.size} lines", Modifier.weight(1f).padding(start = 12.dp),
                 style = T.title, color = P.colors.text,
             )
-            com.skarif.kairos.ui.components.Pill("Cancel", { picked.clear() })
-            com.skarif.kairos.ui.components.Pill("Share", {
+            Pill("Cancel", { picked.clear() })
+            Pill("Share", {
                 shareLines(picked.sorted().joinToString("\n") { lyrics.lines[it].text })
                 picked.clear()
             }, accent = true, icon = Ic.Share)
@@ -553,16 +603,21 @@ private fun LyricsList(
     }
 }
 
+/** Blur effects by whole-pixel radius, made once and shared by every line. */
+private val blurEffects = HashMap<Int, androidx.compose.ui.graphics.RenderEffect>()
+private fun blurEffect(r: Float): androidx.compose.ui.graphics.RenderEffect =
+    blurEffects.getOrPut(r.toInt()) { BlurEffect(r, r, TileMode.Decal) }
+
 /**
  * Apple Music's interlude: three dots that light up one by one over the break and breathe
  * gently, then swell and fade just before the singing comes back.
  */
 @Composable
 private fun BreathingDots(position: State<Long>, startMs: Long, endMs: Long, modifier: Modifier = Modifier) {
-    val breathe = androidx.compose.animation.core.rememberInfiniteTransition(label = "breathe")
+    val breathe = rememberInfiniteTransition(label = "breathe")
     val b by breathe.animateFloat(
         0.92f, 1.08f,
-        androidx.compose.animation.core.infiniteRepeatable(tween(1400, easing = FastOutSlowInEasing), androidx.compose.animation.core.RepeatMode.Reverse),
+        infiniteRepeatable(tween(1400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "breatheScale",
     )
     val color = Fg
@@ -599,8 +654,8 @@ private fun BreathingDots(position: State<Long>, startMs: Long, endMs: Long, mod
  */
 private fun Modifier.karaoke(
     position: State<Long>, startMs: Long, endMs: Long,
-    line: com.skarif.kairos.lyrics.LyricLine, offsetMs: Long,
-    layout: () -> androidx.compose.ui.text.TextLayoutResult?,
+    line: LyricLine, offsetMs: Long,
+    layout: () -> TextLayoutResult?,
 ): Modifier = drawWithContent {
     drawContent()
     val l = layout() ?: return@drawWithContent
@@ -657,17 +712,17 @@ private fun Modifier.karaoke(
 @Composable
 private fun FocusToggle(on: Boolean, onClick: () -> Unit) {
     val c = P.colors
-    val bg by androidx.compose.animation.animateColorAsState(if (on) c.accent else Glass, tween(200), label = "focusBg")
+    val bg by animateColorAsState(if (on) c.accent else Glass, tween(200), label = "focusBg")
     val fg = if (on) c.onAccent else Fg
-    val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val press = remember { MutableInteractionSource() }
     Row(
-        Modifier.height(46.dp).pressScale(press).clip(RoundedCornerShape(23.dp)).background(bg)
-            .clickable(interactionSource = press, indication = androidx.compose.material3.ripple(), role = Role.Switch, onClickLabel = if (on) "Show controls" else "Big lyrics", onClick = onClick)
+        Modifier.height(46.dp).pressScale(press).clip(Shapes.pill).background(bg)
+            .clickable(interactionSource = press, indication = ripple(), role = Role.Switch, onClickLabel = if (on) "Show controls" else "Big lyrics", onClick = onClick)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text("Aa", style = T.title.copy(fontWeight = FontWeight.ExtraBold, fontSize = 17.sp), color = fg)
-        Text(if (on) "Focus on" else "Focus", style = T.small.copy(fontWeight = FontWeight.Bold), color = fg)
+        Text(if (on) "Focus on" else "Focus", style = T.smallBold, color = fg)
     }
 }
 
@@ -676,7 +731,7 @@ private fun FocusToggle(on: Boolean, onClick: () -> Unit) {
  * differ from the line itself. Smaller and dimmer, never part of the karaoke fill.
  */
 @Composable
-private fun SecondaryLines(mainText: String, translation: String?, romanized: String?, align: androidx.compose.ui.text.style.TextAlign, scale: Float) {
+private fun SecondaryLines(mainText: String, translation: String?, romanized: String?, align: TextAlign, scale: Float) {
     translation?.takeIf { it.isNotBlank() && it != mainText }?.let {
         Text(
             it, Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -700,17 +755,17 @@ private fun Message(text: String) {
 
 @Composable
 private fun SmallPill(text: String, description: String, onClick: () -> Unit) {
-    val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val press = remember { MutableInteractionSource() }
     Box(
         Modifier
             .height(40.dp)
             .pressScale(press, 0.94f)
-            .clip(RoundedCornerShape(20.dp))
+            .clip(Shapes.medium)
             .background(Glass)
-            .clickable(interactionSource = press, indication = androidx.compose.material3.ripple(), role = Role.Button, onClickLabel = description, onClick = onClick)
+            .clickable(interactionSource = press, indication = ripple(), role = Role.Button, onClickLabel = description, onClick = onClick)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, style = T.small.copy(fontWeight = FontWeight.Bold), color = Fg)
+        Text(text, style = T.smallBold, color = Fg)
     }
 }

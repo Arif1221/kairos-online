@@ -1,6 +1,7 @@
 package com.skarif.kairos.ui.screens
 
 import com.skarif.kairos.ui.components.cardSurface
+import com.skarif.kairos.ui.theme.Shapes
 import androidx.compose.foundation.border
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
@@ -12,6 +13,9 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -54,11 +58,11 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,9 +80,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -95,6 +99,23 @@ import com.skarif.kairos.ui.motion.Motion
 import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.T
 import com.skarif.kairos.ui.theme.mixedHeadline
+import android.app.Activity
+import android.provider.Settings
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.lerp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.skarif.kairos.data.LookPreset
+import com.skarif.kairos.data.SeekStyle
+import com.skarif.kairos.ui.components.CircleButton
+import com.skarif.kairos.ui.components.MadeBy
+import com.skarif.kairos.ui.components.KairosLogo
+import com.skarif.kairos.ui.components.PlayerControls
+import com.skarif.kairos.ui.components.SeekPreview
 
 val audioPermission: String
     get() = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
@@ -103,6 +124,7 @@ fun hasAudioPermission(context: Context): Boolean =
     ContextCompat.checkSelfPermission(context, audioPermission) == PackageManager.PERMISSION_GRANTED
 
 private const val STEPS = 4
+private val STEP_NAMES = listOf("Welcome", "What it does", "Make it yours", "Your music")
 
 private val ONBOARD_SWATCHES = listOf(
     0xFFBD3657.toInt() to "Raspberry", 0xFF288278.toInt() to "Teal", 0xFF5B85B4.toInt() to "Blue",
@@ -125,8 +147,8 @@ fun OnboardingScreen(vm: MainViewModel, onDone: () -> Unit) {
     val c = P.colors
     val context = LocalContext.current
     val scan by vm.scan.collectAsStateWithLifecycle()
-    var denied by remember { mutableStateOf(false) }
-    var step by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+    var denied by rememberSaveable { mutableStateOf(false) }
+    var step by rememberSaveable { mutableIntStateOf(0) }
     // Audio access is asked on its own (notifications are not asked here at all).
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted || hasAudioPermission(context)) {
@@ -136,6 +158,31 @@ fun OnboardingScreen(vm: MainViewModel, onDone: () -> Unit) {
             denied = true
         }
     }
+    // Granting in Settings then coming back: re-check on resume, so no second tap is needed.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_RESUME && step == STEPS - 1 && denied && hasAudioPermission(context)) {
+                denied = false
+                vm.scanNow()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    // The app's settings, for when the system dialog won't come back.
+    // Typed () -> Unit: runCatching returns a Result, which Pill's onClick would reject as a bare value.
+    val openAppSettings: () -> Unit = {
+        runCatching {
+            context.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
+    }
+    // After two refusals Android stops showing the system dialog, so "Try again" would do nothing.
+    val activity = context as? Activity
+    val dialogExhausted = denied && activity?.shouldShowRequestPermissionRationale(audioPermission) == false
     val scanning = scan != ScanState.Idle
     // Leaving without asking: the system prompt is not fired, so the one ask is not spent.
     val finish = { vm.updateSettings { it.copy(onboarded = true) }; onDone() }
@@ -146,11 +193,14 @@ fun OnboardingScreen(vm: MainViewModel, onDone: () -> Unit) {
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 22.dp, vertical = 18.dp),
         ) {
             // Progress dots and Skip (to the music step: the choices can wait, the permission can't).
+            // Skip stays up while a scan runs, so the scan can finish in the background.
             run {
                 val shownStep = if (scanning) STEPS - 1 else step
+                val showSkip = step < STEPS - 1 || (scanning && scan !is ScanState.Done)
                 Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
                     Row(
-                        Modifier.weight(1f).androidxSemantics("Step ${shownStep + 1} of $STEPS"),
+                        // While the step text is showing, the dots stay quiet instead of announcing it twice.
+                        Modifier.weight(1f).then(if (showSkip) Modifier.androidxSemantics("Step ${shownStep + 1} of $STEPS") else Modifier),
                         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
                     ) {
                         repeat(STEPS) { i ->
@@ -159,13 +209,13 @@ fun OnboardingScreen(vm: MainViewModel, onDone: () -> Unit) {
                             Box(Modifier.width(w).height(8.dp).clip(CircleShape).background(col))
                         }
                     }
-                    if (!scanning && step < STEPS - 1) Text(
+                    if (showSkip) Text(
                         // Skip is real: it leaves setup without asking for anything.
-                        "Skip", style = T.title, color = c.muted,
-                        modifier = Modifier.clip(RoundedCornerShape(12.dp))
-                            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Skip setup") { finish() }
+                        "Skip", style = T.label, color = c.muted,
+                        modifier = Modifier.clip(Shapes.small)
+                            .clickable(role = Role.Button, onClickLabel = "Skip setup") { finish() }
                             .padding(horizontal = 14.dp, vertical = 14.dp),
-                    ) else Text("Step ${shownStep + 1} of $STEPS", style = T.small, color = c.muted)
+                    ) else Text(STEP_NAMES.getOrElse(shownStep) { "" }, style = T.smallStrong, color = c.muted)
                 }
             }
 
@@ -190,27 +240,25 @@ fun OnboardingScreen(vm: MainViewModel, onDone: () -> Unit) {
 
             // The one main button, always in the same place.
             when {
-                scanning && scan is ScanState.Done -> Pill("Open my library", { finish() }, selected = true, big = true, modifier = Modifier.fillMaxWidth())
+                scanning && scan is ScanState.Done -> Pill("Open my library", { finish() }, accent = true, big = true, modifier = Modifier.fillMaxWidth())
                 scanning -> Spacer(Modifier.height(56.dp))
-                step == 0 -> Pill("Get started", { step++ }, selected = true, big = true, modifier = Modifier.fillMaxWidth())
+                step == 0 -> Pill("Get started", { step++ }, accent = true, big = true, modifier = Modifier.fillMaxWidth())
                 // Steps 2 and 3: a visible way back as well as the back gesture.
-                step < STEPS - 1 -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Pill("Back", { step-- }, big = true)
-                    Pill("Continue", { step++ }, selected = true, big = true, modifier = Modifier.weight(1f))
+                step < STEPS - 1 -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircleButton(Ic.Back, "Back", { step-- }, size = 56.dp, container = c.card)
+                    Pill("Continue", { step++ }, accent = true, big = true, modifier = Modifier.weight(1f))
                 }
                 else -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Pill(if (denied) "Try again" else "Allow access to music", {
-                        request.launch(audioPermission)
-                    }, selected = true, big = true, icon = Ic.Music, modifier = Modifier.fillMaxWidth())
-                    // Refused (or "don't ask again"): the system dialog may not come back, so go to the app's settings.
-                    if (denied) Pill("Open Android settings", {
-                        runCatching {
-                            context.startActivity(
-                                Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                            )
-                        }
-                    }, big = true, icon = Ic.Settings, modifier = Modifier.fillMaxWidth())
+                    if (dialogExhausted) {
+                        // The system dialog won't come back: the only way in is the app's settings.
+                        Pill("Open Android settings", openAppSettings, accent = true, big = true, icon = Ic.Settings, modifier = Modifier.fillMaxWidth())
+                    } else {
+                        Pill(if (denied) "Try again" else "Allow access to music", {
+                            request.launch(audioPermission)
+                        }, accent = true, big = true, icon = Ic.Music, modifier = Modifier.fillMaxWidth())
+                        // Refused (or "don't ask again"): the system dialog may not come back, so go to the app's settings.
+                        if (denied) Pill("Open Android settings", openAppSettings, big = true, icon = Ic.Settings, modifier = Modifier.fillMaxWidth())
+                    }
                     // Never a dead end: a way home that does not ask for anything. Library can ask again later.
                     val online = vm.onlineName
                     Pill(
@@ -229,6 +277,17 @@ fun OnboardingScreen(vm: MainViewModel, onDone: () -> Unit) {
 
 private fun Modifier.androidxSemantics(label: String): Modifier =
     this.then(Modifier.semantics { contentDescription = label })
+
+/** True when the phone's "remove animations" setting is on: the endless loops below then stay still. */
+@Composable
+private fun rememberReducedMotion(): Boolean {
+    val ctx = LocalContext.current
+    return remember {
+        runCatching {
+            Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        }.getOrDefault(false)
+    }
+}
 
 /** Each part of a step rises in after the one before: [k] is its place in the order. */
 @Composable
@@ -250,7 +309,7 @@ private fun WelcomeStep(online: String?) {
     val c = P.colors
     val enter = rememberEntrance()
     // Scrolls when the room runs out (short screen, big font); otherwise the content is centred.
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
         val room = maxHeight
         val record = (room * 0.36f).coerceIn(120.dp, 250.dp)
     Column(
@@ -259,7 +318,7 @@ private fun WelcomeStep(online: String?) {
     ) {
         SpinningRecord(Modifier.align(Alignment.CenterHorizontally).size(record).rise(enter, 0))
         Text(
-            mixedHeadline("Welcome to\n" to false, "Kairos" to true), Modifier.rise(enter, 1),
+            mixedHeadline("Welcome to\nKairos " to false, "Music" to true), Modifier.rise(enter, 1),
             style = T.h1.copy(fontSize = 46.sp, lineHeight = 50.sp), color = c.text,
         )
         Text(
@@ -267,7 +326,7 @@ private fun WelcomeStep(online: String?) {
             else "Your music, on your phone, played beautifully. No account, no ads, no tracking.",
             Modifier.rise(enter, 2), style = T.body.copy(fontSize = 17.sp, lineHeight = 24.sp), color = c.muted,
         )
-        com.skarif.kairos.ui.components.MadeBy(Modifier.rise(enter, 3))
+        MadeBy(Modifier.rise(enter, 3))
     }
     }
 }
@@ -281,7 +340,9 @@ private fun WelcomeStep(online: String?) {
 private fun SpinningRecord(modifier: Modifier) {
     val c = P.colors
     var angle by remember { mutableStateOf(0f) }
-    LaunchedEffect(Unit) {
+    val still = rememberReducedMotion()
+    LaunchedEffect(still) {
+        if (still) return@LaunchedEffect
         var last = withFrameNanos { it }
         while (true) {
             val t = withFrameNanos { it }
@@ -289,17 +350,26 @@ private fun SpinningRecord(modifier: Modifier) {
             last = t
         }
     }
-    Box(
+    BoxWithConstraints(
         modifier.drawBehind {
             val r = size.minDimension / 2
             val ctr = center
-            drawCircle(Color.Black.copy(alpha = 0.18f), r, ctr + Offset(0f, 14f))
+            val dp = 1.dp.toPx() // sizes in dp, so the grooves look the same on every screen density
+            // A soft halo in the accent colour: the record sits in light, not on a flat page.
+            drawCircle(
+                Brush.radialGradient(
+                    0.55f to c.accent.copy(alpha = 0.30f), 1f to Color.Transparent,
+                    center = ctr, radius = r * 1.45f,
+                ),
+                r * 1.45f, ctr,
+            )
+            drawCircle(Color.Black.copy(alpha = 0.18f), r, ctr + Offset(0f, 5.dp.toPx()))
             drawCircle(Color(0xFF0C0C0E), r, ctr)
             var g = r * 0.42f
             var k = 0
-            while (g < r - 3f) {
-                drawCircle(Color.White.copy(alpha = if (k % 7 == 0) 0.09f else 0.04f), g, ctr, style = Stroke(1f))
-                g += 5f; k++
+            while (g < r - dp) {
+                drawCircle(Color.White.copy(alpha = if (k % 7 == 0) 0.09f else 0.04f), g, ctr, style = Stroke(dp * 0.5f))
+                g += 2.dp.toPx(); k++
             }
             drawCircle(
                 Brush.sweepGradient(
@@ -309,19 +379,20 @@ private fun SpinningRecord(modifier: Modifier) {
                 ),
                 r, ctr,
             )
-            // The label turns, so give it something to see turning: a lighter arc.
+            // The grooves are round, so give the eye something to see turning: a light arc round the label.
             rotate(angle, ctr) {
-                drawCircle(c.accent, r * 0.36f, ctr)
                 drawArc(
-                    c.onAccent.copy(alpha = 0.35f), -30f, 70f, false,
-                    topLeft = ctr - Offset(r * 0.26f, r * 0.26f), size = androidx.compose.ui.geometry.Size(r * 0.52f, r * 0.52f),
-                    style = Stroke(6f, cap = androidx.compose.ui.graphics.StrokeCap.Round),
+                    c.accent.copy(alpha = 0.55f), -30f, 80f, false,
+                    topLeft = ctr - Offset(r * 0.40f, r * 0.40f), size = Size(r * 0.80f, r * 0.80f),
+                    style = Stroke(2.dp.toPx(), cap = StrokeCap.Round),
                 )
             }
-            drawCircle(Color(0xFFE9E9E4), r * 0.04f, ctr)
-            drawCircle(Color(0xFF0C0C0E), r * 0.02f, ctr)
         },
-    )
+        contentAlignment = Alignment.Center,
+    ) {
+        // The label is the app's own icon, and stays upright while the record turns under it.
+        KairosLogo(minOf(maxWidth, maxHeight) * 0.66f)
+    }
 }
 
 @Composable
@@ -350,7 +421,7 @@ private fun TourStep(online: String?) {
             )
         }
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TourTile(Ic.Palette, "Your look", "18 animated seek bars, six fonts, vinyl mode and colours from the album art.", enter, 4)
+            TourTile(Ic.Palette, "Your look", "${SeekStyle.entries.size} animated seek bars, six fonts and colours taken from the album art.", enter, 4)
             TourTile(Ic.Sliders, "Hi-fi sound", "Hi-res and bit-perfect USB output, a 10-band equalizer and volume levelling.", enter, 5)
         }
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -368,7 +439,7 @@ private fun TourHero(icon: ImageVector, title: String, body: String, modifier: M
         modifier.fillMaxWidth().cardSurface(Radius.card, c.card).padding(16.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(52.dp).clip(RoundedCornerShape(Radius.art)).background(c.accent), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(52.dp).clip(Shapes.art).background(c.accent), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = c.onAccent, modifier = Modifier.size(24.dp))
         }
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -381,13 +452,18 @@ private fun TourHero(icon: ImageVector, title: String, body: String, modifier: M
 /** A small feature tile; two sit side by side and match in height. */
 @Composable
 private fun RowScope.TourTile(icon: ImageVector, title: String, body: String, enter: Animatable<Float, *>, k: Int) {
+    // Checkerboard over the 2-wide grid (k runs 2..7): filled and soft icon chips alternate, so the tiles are not all alike.
+    val soft = ((k - 2) / 2 + (k - 2) % 2) % 2 == 1
     val c = P.colors
     Column(
         Modifier.weight(1f).fillMaxHeight().rise(enter, k).cardSurface(Radius.item, c.card).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(Modifier.size(38.dp).clip(RoundedCornerShape(Radius.art)).background(c.accent), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = c.onAccent, modifier = Modifier.size(20.dp))
+        Box(
+            Modifier.size(38.dp).clip(Shapes.art).background(if (soft) c.accent.copy(alpha = 0.16f) else c.accent),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, null, tint = if (soft) c.accent else c.onAccent, modifier = Modifier.size(20.dp))
         }
         Text(title, style = T.title, color = c.text)
         Text(body, style = T.small, color = c.muted)
@@ -403,63 +479,102 @@ private fun ChoicesStep(vm: MainViewModel) {
         Spacer(Modifier.height(18.dp))
         Text(mixedHeadline("Make it " to false, "yours" to true), Modifier.rise(enter, 0), style = T.h1, color = c.text)
         Text("Everything here changes right away, and can be changed later in Settings.", Modifier.rise(enter, 1), style = T.body, color = c.muted)
+        // Colours: theme first, then where the accent comes from, all in one card.
         ChoiceCard(Modifier.rise(enter, 2)) {
-            Text("Theme", style = T.title, color = c.text)
+            CardTitle(Ic.Palette, "Colours")
             Segmented(listOf("Light", "Dark", "System"), s.themeMode.ordinal, { i -> vm.updateSettings { it.copy(themeMode = ThemeMode.entries[i]) } })
-            ToggleRow("Pure black in dark mode", s.pureBlack, { v -> vm.updateSettings { it.copy(pureBlack = v) } }, "Saves battery on AMOLED screens")
             ToggleRow("Colours from the album art", s.colorFromArt, { v -> vm.updateSettings { it.copy(colorFromArt = v) } }, "The whole app takes on each song's colours")
-        }
-        if (!s.colorFromArt) ChoiceCard(Modifier) {
-            Text("Accent colour", style = T.title, color = c.text)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ONBOARD_SWATCHES.forEach { (argb, name) ->
-                    val on = s.fixedColor == argb
-                    Box(
-                        Modifier.size(44.dp).clip(CircleShape)
-                            .border(3.dp, if (on) c.text else Color.Transparent, CircleShape).padding(5.dp)
-                            .clip(CircleShape).background(Color(argb))
-                            .selectable(selected = on, role = Role.RadioButton) { vm.updateSettings { it.copy(fixedColor = argb) } }
-                            .semantics { contentDescription = "Use $name everywhere" },
-                    )
+            AnimatedVisibility(
+                visible = !s.colorFromArt,
+                enter = fadeIn(tween(220)) + expandVertically(Motion.spatial()),
+                exit = fadeOut(tween(150)) + shrinkVertically(Motion.spatial()),
+            ) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ONBOARD_SWATCHES.forEach { (argb, name) ->
+                        val on = s.fixedColor == argb
+                        val swatch = Color(argb)
+                        // The circle stays 44 dp; the 48 dp box around it is the tap target.
+                        Box(
+                            Modifier.size(48.dp).clip(CircleShape)
+                                .selectable(selected = on, role = Role.RadioButton) { vm.updateSettings { it.copy(fixedColor = argb) } }
+                                .semantics { contentDescription = "Use $name everywhere" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                Modifier.size(44.dp).clip(CircleShape)
+                                    .border(3.dp, if (on) c.text else Color.Transparent, CircleShape).padding(5.dp)
+                                    .clip(CircleShape).background(swatch),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (on) Icon(Ic.Check, null, tint = if (swatch.luminance() > 0.5f) Color.Black else Color.White, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
                 }
             }
+            ToggleRow("Pure black in dark mode", s.pureBlack, { v -> vm.updateSettings { it.copy(pureBlack = v) } }, "Saves battery on AMOLED screens")
         }
+        // The player: a live preview, then the two choices that shape it.
         ChoiceCard(Modifier.rise(enter, 3)) {
-            Text("Player look", style = T.title, color = c.text)
-            Text("A ready-made seek bar, knob and buttons together. Fine-tune each one later in Settings.", style = T.small, color = c.muted)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                com.skarif.kairos.data.LookPreset.entries.forEach { pr ->
-                    Pill(pr.label, { vm.updateSettings { pr.applyTo(it) } }, selected = pr.matches(s))
-                }
+            CardTitle(Ic.Wave, "Player")
+            Column(
+                Modifier.fillMaxWidth().clip(Shapes.item).background(c.bg.copy(alpha = 0.55f)).padding(horizontal = 10.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SeekPreview(
+                    s.seekStyle, s.seekMotion, Modifier.fillMaxWidth(), height = 64.dp,
+                    knob = s.look.knob, knobScale = s.look.knobScale, edgeDp = s.look.edgeDp, sync = s.look.seekSync,
+                )
+                PlayerControls(s.look.controls, true, {}, {}, {}, scale = 0.72f)
             }
+            Text("Look", style = T.smallStrong, color = c.muted)
+            Segmented(
+                LookPreset.entries.map { it.label }, LookPreset.entries.indexOfFirst { it.matches(s) },
+                { i -> vm.updateSettings { LookPreset.entries[i].applyTo(it) } },
+            )
+            Text("Layout", style = T.smallStrong, color = c.muted)
+            Segmented(
+                PlayerLayout.entries.map { it.label }, s.look.layout.ordinal,
+                { i -> vm.updateSettings { it.copy(look = it.look.copy(layout = PlayerLayout.entries[i])) } },
+            )
+            Text(
+                when (s.look.layout) {
+                    PlayerLayout.CARD -> "The cover floats as a rounded square, with the album under the title."
+                    PlayerLayout.CLASSIC -> "The cover fills the top of the player, with the album over it."
+                },
+                style = T.small, color = c.muted,
+            )
         }
         ChoiceCard(Modifier.rise(enter, 4)) {
-            Text("Font", style = T.title, color = c.text)
+            CardTitle(Ic.Edit, "Font")
             // Each name is set in its own typeface, so picking one is picking what you see.
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppFont.entries.filter { it != AppFont.CUSTOM }.forEach { f ->
                     FontChip(f, s.look.font == f) { vm.updateSettings { it.copy(look = it.look.copy(font = f)) } }
                 }
             }
-            Text("Player layout", style = T.title, color = c.text)
-            Segmented(
-                PlayerLayout.entries.map { it.label }, s.look.layout.ordinal,
-                { i -> vm.updateSettings { it.copy(look = it.look.copy(layout = PlayerLayout.entries[i])) } },
-            )
-            Text(
-                if (s.look.layout == PlayerLayout.CARD) "The cover floats as a rounded square, with the album under the title."
-                else "The cover fills the top of the player, with the album over it.",
-                style = T.small, color = c.muted,
-            )
         }
         ChoiceCard(Modifier.rise(enter, 5)) {
+            CardTitle(Ic.Lyrics, "Lyrics")
             ToggleRow(
                 "Fetch lyrics online", s.fetchLyricsOnline, { v -> vm.updateSettings { it.copy(fetchLyricsOnline = v) } },
-                "When a song has none, look them up on lrclib.net. Only the title, artist, album and length are sent." +
+                "When a song has none, look them up (LRCLIB first; more sources in Settings). Only the title, artist, album and length are sent." +
                     if (vm.onlineName == null) " Off means Kairos never goes online." else " Streamed songs always get lyrics from there.",
             )
         }
         Spacer(Modifier.height(4.dp))
+    }
+}
+
+/** A choice card's title: a small accent icon and the name. */
+@Composable
+private fun CardTitle(icon: ImageVector, title: String) {
+    val c = P.colors
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(30.dp).clip(CircleShape).background(c.accent.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = c.accent, modifier = Modifier.size(16.dp))
+        }
+        Text(title, style = T.title, color = c.text)
     }
 }
 
@@ -471,7 +586,7 @@ private fun FontChip(font: AppFont, selected: Boolean, onClick: () -> Unit) {
         color = if (selected) c.inkFg else c.text,
         modifier = Modifier.clip(CircleShape)
             .background(if (selected) c.ink else c.chip)
-            .then(if (selected) Modifier else Modifier.border(1.dp, c.hairlineSoft, CircleShape))
+            .then(if (selected) Modifier else Modifier.border(c.hairlineWidth, c.hairlineSoft, CircleShape))
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 11.dp),
     )
@@ -490,7 +605,16 @@ private fun ChoiceCard(modifier: Modifier, content: @Composable ColumnScope.() -
 private fun MusicStep(denied: Boolean, online: String?) {
     val c = P.colors
     val enter = rememberEntrance()
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    val scroll = rememberScrollState()
+    // The denied card is the last child: scroll it into view when it appears, so the
+    // explanation isn't missed on a short screen.
+    LaunchedEffect(denied) {
+        if (denied) {
+            withFrameNanos { } // let the card lay out, so maxValue covers it
+            scroll.animateScrollTo(scroll.maxValue)
+        }
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Spacer(Modifier.height(10.dp))
         // Your songs, gathering: three discs fanned out.
         Box(Modifier.fillMaxWidth().height(170.dp).rise(enter, 0), contentAlignment = Alignment.Center) {
@@ -498,9 +622,9 @@ private fun MusicStep(denied: Boolean, online: String?) {
                 Box(
                     Modifier.size(120.dp).graphicsLayer {
                         translationX = k * 58.dp.toPx(); rotationZ = k * 10f
-                        shadowElevation = 10.dp.toPx(); shape = RoundedCornerShape(Radius.card)
-                    }.clip(RoundedCornerShape(Radius.card)).background(
-                        Brush.linearGradient(listOf(c.accent, androidx.compose.ui.graphics.lerp(c.accent, if (k == 0) Color.White else Color.Black, 0.35f))),
+                        shadowElevation = 10.dp.toPx(); shape = Shapes.card
+                    }.clip(Shapes.card).background(
+                        Brush.linearGradient(listOf(c.accent, lerp(c.accent, if (k == 0) Color.White else Color.Black, 0.35f))),
                     ),
                     contentAlignment = Alignment.Center,
                 ) { if (k == 0) Icon(Ic.Music, null, tint = c.onAccent, modifier = Modifier.size(40.dp)) }
@@ -551,14 +675,15 @@ private fun ScanStep(scan: ScanState) {
     val found = (scan as? ScanState.Done)?.songs ?: 0
     // Count up to the number found, quickly, so it lands while you watch.
     val shown = remember { Animatable(0f) }
-    LaunchedEffect(found) { if (found > 0) shown.animateTo(found.toFloat(), tween(1200, easing = FastOutSlowInEasing)) }
+    LaunchedEffect(found) { if (found > 0) shown.animateTo(found.toFloat(), tween(1200, easing = FastOutSlowInEasing)) else shown.snapTo(0f) }
     // While reading, a slow breathing ring around the number.
     val pulse = remember { Animatable(0f) }
-    LaunchedEffect(scan is ScanState.Done) {
-        if (scan is ScanState.Done) { pulse.animateTo(0f, tween(300)); return@LaunchedEffect }
+    val still = rememberReducedMotion()
+    LaunchedEffect(scan is ScanState.Done, still) {
+        if (scan is ScanState.Done || still) { pulse.animateTo(0f, tween(300)); return@LaunchedEffect }
         while (true) { pulse.animateTo(1f, tween(900, easing = LinearEasing)); pulse.snapTo(0f) }
     }
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
     val room = maxHeight
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = room),
@@ -568,13 +693,13 @@ private fun ScanStep(scan: ScanState) {
             Modifier.fillMaxWidth().height((room * 0.4f).coerceIn(150.dp, 240.dp)).drawBehind {
                 val r = size.minDimension / 2.4f
                 val p = pulse.value
-                if (p > 0f) drawCircle(c.accent.copy(alpha = 0.35f * (1f - p)), r * (0.8f + 0.5f * p), center, style = Stroke(6f))
+                if (p > 0f) drawCircle(c.accent.copy(alpha = 0.35f * (1f - p)), r * (0.8f + 0.5f * p), center, style = Stroke(2.dp.toPx()))
                 drawCircle(c.accent, r * 0.8f, center)
             },
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                if (found > 0) "%,d".format(shown.value.toInt()) else "…",
+                if (scan is ScanState.Done) "%,d".format(shown.value.toInt()) else "…",
                 style = T.big.copy(fontSize = 54.sp, lineHeight = 56.sp), color = c.onAccent,
             )
         }

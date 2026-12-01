@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.IntOffset
 import androidx.navigation.NavBackStackEntry
 import kotlin.math.PI
+import androidx.compose.runtime.mutableStateOf
 
 /**
  * Kairos's motion, kept small on purpose.
@@ -71,15 +72,28 @@ object Motion {
         initialState.destination.route in TABS && targetState.destination.route in TABS
     private val tabFade = tween<Float>(140, easing = LinearEasing)
 
+    /**
+     * Cover pages (album, artist, playlist, mix): the tapped cover tile grows into the page's header
+     * (a shared element). Sliding the whole page in from the right at the same time made two motions
+     * fight; here the cover does the moving and the page only fades in under it.
+     */
+    private fun isCoverPage(route: String?) = route != null &&
+        (route.startsWith("collection/") || route.startsWith("online/collection/") || route.startsWith("online/artist/"))
+    private fun AnimatedContentTransitionScope<NavBackStackEntry>.toCoverPage() = isCoverPage(targetState.destination.route)
+    private fun AnimatedContentTransitionScope<NavBackStackEntry>.fromCoverPage() = isCoverPage(initialState.destination.route)
+    private val coverFadeIn = tween<Float>(260, easing = LinearEasing)
+    private val coverFadeOut = tween<Float>(200, easing = LinearEasing)
+
     /** Push: the new page slides in from the right edge over the old one. Tabs: it fades in on top. */
     val enter: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
-        if (tabSwitch()) fadeIn(tabFade) else slideInHorizontally(page) { it }
+        if (tabSwitch()) fadeIn(tabFade) else if (toCoverPage()) fadeIn(coverFadeIn) else slideInHorizontally(page) { it }
     }
 
     /** The page underneath slides back a third and darkens. Tabs: it stays put under the new one. */
     @OptIn(ExperimentalAnimationApi::class)
     val exit: AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = {
         if (tabSwitch()) ExitTransition.KeepUntilTransitionsFinished
+        else if (toCoverPage()) ExitTransition.KeepUntilTransitionsFinished
         else slideOutHorizontally(page) { -it / 3 } + veilOut(tween(400, easing = LinearEasing), dim)
     }
 
@@ -90,10 +104,11 @@ object Motion {
     @OptIn(ExperimentalAnimationApi::class)
     val popEnter: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
         if (tabSwitch()) EnterTransition.None
+        else if (fromCoverPage()) EnterTransition.None
         else slideInHorizontally(page) { -it / 3 } + unveilIn(tween(400, easing = LinearEasing), dim)
     }
     val popExit: AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = {
-        if (tabSwitch()) fadeOut(tabFade) else slideOutHorizontally(page) { it }
+        if (tabSwitch()) fadeOut(tabFade) else if (fromCoverPage()) fadeOut(coverFadeOut) else slideOutHorizontally(page) { it }
     }
 }
 
@@ -125,7 +140,7 @@ object Swipe {
  * long queue) waits for it, so it never lands on an animation frame.
  */
 object PlayerMotion {
-    private val state = androidx.compose.runtime.mutableStateOf(false)
+    private val state = mutableStateOf(false)
     var animating: Boolean
         get() = state.value
         set(v) { state.value = v }

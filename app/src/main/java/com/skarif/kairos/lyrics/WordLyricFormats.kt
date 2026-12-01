@@ -2,6 +2,9 @@ package com.skarif.kairos.lyrics
 
 import java.io.ByteArrayOutputStream
 import java.util.zip.Inflater
+import java.util.Locale
+import java.util.zip.DataFormatException
+import java.util.zip.Deflater
 
 /**
  * Word-by-word lyric formats used by online services, turned into enhanced LRC
@@ -15,7 +18,7 @@ object EnhancedLrc {
         val m = t / 60_000
         val s = (t / 1000) % 60
         val f = t % 1000
-        return String.format(java.util.Locale.ROOT, "%02d:%02d.%03d", m, s, f)
+        return String.format(Locale.ROOT, "%02d:%02d.%03d", m, s, f)
     }
 
     /** One timed word of a line: [startMs] is absolute (from the start of the song). */
@@ -118,14 +121,14 @@ object KrcFormat {
             }
             inf.end()
             if (out.size() == 0) null else out.toByteArray().toString(Charsets.UTF_8).removePrefix("﻿")
-        } catch (e: java.util.zip.DataFormatException) {
+        } catch (e: DataFormatException) {
             null
         }
     }
 
     /** Test helper and the inverse of [decrypt]: what Kugou would send for this text. */
     fun encrypt(text: String): ByteArray {
-        val d = java.util.zip.Deflater()
+        val d = Deflater()
         d.setInput(text.toByteArray(Charsets.UTF_8)); d.finish()
         val out = ByteArrayOutputStream()
         val buf = ByteArray(8192)

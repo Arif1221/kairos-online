@@ -17,6 +17,9 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicInteger
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlin.math.abs
 
 /** The two colours every screen takes from the album art. Stored as ARGB ints. */
 data class AlbumColors(val accent: Int, val onAccent: Int)
@@ -106,7 +109,7 @@ class ArtworkRepository(private val context: Context) {
                 return it
             }
         }
-        val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+        val conn = URL(url).openConnection() as HttpURLConnection
         val bytes = try {
             conn.connectTimeout = 10_000
             conn.readTimeout = 10_000
@@ -182,11 +185,9 @@ class ArtworkRepository(private val context: Context) {
         private const val DISK_CACHE_BYTES = 48L * 1024 * 1024
         private const val INK = 0xFF151515.toInt()
         private const val WHITE = 0xFFFFFFFF.toInt()
-
-        /** The Palette accent of any bitmap (used to tint cards by their cover). */
-        suspend fun paletteAccent(bitmap: Bitmap): Int = withContext(Dispatchers.Default) {
-            pickAccent(Palette.from(softwareCopy(bitmap)).maximumColorCount(16).generate())
-        }
+        /** The dark theme's card colour (see PlayerTheme). */
+        private const val DARK_CARD = 0xFF1D1D1B.toInt()
+        private const val MIN_ACCENT_CONTRAST = 3.0
 
         /** Thumbnails can come back as GPU-only (HARDWARE) bitmaps, whose pixels can't be read. */
         private fun softwareCopy(b: Bitmap): Bitmap =
@@ -212,14 +213,14 @@ class ArtworkRepository(private val context: Context) {
                 .sortedByDescending { it.share }
             if (shades.isEmpty()) return p.dominantSwatch?.rgb ?: DEFAULT_ACCENT
 
-            fun hueDistance(a: Float, b: Float): Float { val d = kotlin.math.abs(a - b); return minOf(d, 360f - d) }
+            fun hueDistance(a: Float, b: Float): Float { val d = abs(a - b); return minOf(d, 360f - d) }
             val families = mutableListOf<MutableList<Shade>>()
             for (sh in shades) {
                 families.firstOrNull { hueDistance(it.first().hue, sh.hue) <= 30f }?.add(sh) ?: families.add(mutableListOf(sh))
             }
             // Share counts, but a vivid family beats a larger washed-out one (a grey-ish mass shouldn't win).
             val biggest = families.maxBy { f -> f.sumOf { (it.share * (0.35f + it.sat)).toDouble() } }
-            return biggest.maxBy { it.share * it.sat * (1f - kotlin.math.abs(it.light - 0.5f)) }.rgb
+            return biggest.maxBy { it.share * it.sat * (1f - abs(it.light - 0.5f)) }.rgb
         }
 
         /**
@@ -230,6 +231,13 @@ class ArtworkRepository(private val context: Context) {
             val hsl = FloatArray(3)
             ColorUtils.colorToHSL(argb, hsl)
             hsl[2] = if (dark) hsl[2].coerceIn(0.45f, 0.70f) else hsl[2].coerceIn(0.32f, 0.58f)
+            // HSL lightness is not how bright a colour looks: yellow at 0.58 is almost white, blue at 0.45
+            // almost black. So nudge until the accent holds 3:1 against the card it sits on.
+            val surface = if (dark) DARK_CARD else WHITE
+            var steps = 0
+            while (ColorUtils.calculateContrast(ColorUtils.HSLToColor(hsl), surface) < MIN_ACCENT_CONTRAST && steps++ < 40) {
+                hsl[2] = (hsl[2] + if (dark) 0.01f else -0.01f).coerceIn(0.05f, 0.95f)
+            }
             return ColorUtils.HSLToColor(hsl)
         }
 

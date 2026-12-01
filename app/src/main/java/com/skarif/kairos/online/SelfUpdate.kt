@@ -19,6 +19,11 @@ import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import android.net.Uri
+import android.provider.Settings
+import com.skarif.kairos.R
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 
 /**
  * In-app updates for the GitHub build: downloads the new APK and installs it over this one.
@@ -48,7 +53,7 @@ object SelfUpdate {
     fun canInstall(context: Context) = context.packageManager.canRequestPackageInstalls()
 
     fun permissionIntent(context: Context): Intent =
-        Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:${context.packageName}"))
+        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
 
     fun reset() { _status.value = Status.Idle }
 
@@ -61,7 +66,7 @@ object SelfUpdate {
             download(apkUrl, apk)
             _status.value = Status.Installing
             install(app, apk)
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             _status.value = Status.Idle
             throw e
         } catch (e: Exception) {
@@ -89,7 +94,7 @@ object SelfUpdate {
                             into.outputStream().use { out ->
                                 val buf = ByteArray(64 * 1024)
                                 while (true) {
-                                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                                    currentCoroutineContext().ensureActive()
                                     val n = input.read(buf)
                                     if (n < 0) break
                                     out.write(buf, 0, n)
@@ -161,7 +166,7 @@ object SelfUpdate {
         val open = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
         val pending = PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(com.skarif.kairos.R.drawable.ic_launcher_monochrome)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle("Kairos updated")
             .setContentText("Now on $version. Tap to open.")
             .setContentIntent(pending)

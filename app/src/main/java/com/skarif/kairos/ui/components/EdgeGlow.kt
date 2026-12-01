@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import androidx.compose.animation.core.FastOutSlowInEasing
 
 /**
  * A soft light around the screen's edges in the album's colour. Used twice:
@@ -35,7 +36,7 @@ class EdgeGlow(private val scope: CoroutineScope) {
     fun moment() {
         scope.launch {
             bloom.snapTo(0.001f)
-            bloom.animateTo(1f, tween(1800, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+            bloom.animateTo(1f, tween(1800, easing = FastOutSlowInEasing))
             bloom.snapTo(0f)
         }
         flash(0.5f)
@@ -48,8 +49,6 @@ class EdgeGlow(private val scope: CoroutineScope) {
         }
     }
 }
-
-val LocalEdgeGlow = staticCompositionLocalOf<EdgeGlow?> { null }
 
 @Composable
 fun rememberEdgeGlow(scope: CoroutineScope): EdgeGlow = remember { EdgeGlow(scope) }

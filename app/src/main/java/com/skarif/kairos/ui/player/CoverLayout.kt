@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.player
 
+import com.skarif.kairos.data.ControlStyle
 /**
  * Geometry of the cover on the full player's main page, shared by PlayerSheet (which moves the cover
  * and animates it from the mini player) and NowPlayingPane (which reserves the room for it). Both must
@@ -40,9 +41,9 @@ object CoverLayout {
     )
 
     /** Height of the transport row for each control look (the play button is the tallest part). */
-    fun controlsDp(style: com.skarif.kairos.data.ControlStyle): Float = when (style) {
-        com.skarif.kairos.data.ControlStyle.CIRCLE, com.skarif.kairos.data.ControlStyle.GLYPH -> 104f
-        com.skarif.kairos.data.ControlStyle.OUTLINE -> 100f
+    fun controlsDp(style: ControlStyle): Float = when (style) {
+        ControlStyle.CIRCLE, ControlStyle.GLYPH -> 104f
+        ControlStyle.OUTLINE -> 100f
         else -> 78f
     }
 
@@ -61,7 +62,7 @@ object CoverLayout {
         val gap = 14f
         val info = if (card) 92f else 64f
         val seekBlock = if (barsStyle) 66f + 56f else seekSettingDp + 26f
-        val dock = 68f + 12f + 3f * gap // the tools bar, plus the 12 dp spacer and the two flexible spacers (one above the buttons, one above the bar), each spaced by the column
+        val dock = 68f + 4f + 48f + 4f * gap // the tools bar, the volume slider (48 dp touch height) with its 4 dp spacer, and the four column gaps around them
         val chips = 18f // the track-details line under the dock: it is part of the first page too
         val viz = if (visualizer) 56f + gap else 0f
         val scalable = info + gap + viz + seekBlock + gap + controlsDp + gap + dock + gap + chips

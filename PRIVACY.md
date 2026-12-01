@@ -1,14 +1,14 @@
-# Privacy policy (Kairos Online)
+# Privacy policy (Kairos Music)
 
-> This is the policy for **Kairos Online** (`com.skarif.kairos.online`). The offline Kairos app has its own policy in [Arif1221/kairos](https://github.com/Arif1221/kairos/blob/main/PRIVACY.md).
+> This is the policy for **Kairos Music** (`com.skarif.kairos.online`, formerly Kairos Online). The offline Kairos app has its own policy in [Arif1221/kairos](https://github.com/Arif1221/kairos/blob/main/PRIVACY.md).
 
 _Last updated: 19 November 2026_
 
-Kairos Online is a music player made by SK Arif Hossain that plays music on your phone and streams from YouTube. This policy explains what the app does with your information.
+Kairos Music is a music player made by SK Arif Hossain that plays music on your phone and streams from YouTube. This policy explains what the app does with your information.
 
 ## What Kairos collects
 
-Nothing. Kairos Online does not collect, sell or share any personal data, and it contains no analytics, advertising or crash-reporting services. There is no account and no Kairos server.
+Nothing. Kairos Music does not collect, sell or share any personal data, and it contains no analytics, advertising or crash-reporting services. There is no account and no Kairos server.
 
 ## Services the app talks to
 
@@ -21,11 +21,12 @@ To stream, the app connects directly from your phone to:
   - **Kugou** (lyrics.kugou.com), which can have lyrics timed word by word
   - **lyrics.ovh** (api.lyrics.ovh), plain text only
   - **lrc.red** (lrc.red), timed lyrics as TTML
+  - **YouTube Music** (music.youtube.com), plain text: the song's YouTube id (or, for a song on your phone, its title and artist to find it)
 - **Google Translate** (translate.googleapis.com), only if you turn on Translate lyrics in Settings: the words of the song being translated, and the language you picked, so the translation can come back. Each song is translated once and kept on your phone; nothing else about you is sent.
 - **ListenBrainz** (listenbrainz.org), only if you paste your token and turn on Scrobbling in Settings: the artist, title, album, start time and length of each song you listen to, plus your token to say whose history it is. Songs you left out of your taste are never sent. Listens that cannot be sent wait in a small file on your phone until they can. The token is kept in the app's settings, is not included in backups, and Disconnect removes it. Nothing is sent in Offline mode.
 - **Spotify** (open.spotify.com): only when you import a playlist, its public page, to read the song list. No account, nothing about you.
 - **Deezer** (api.deezer.com, link.deezer.com): only when you import a Deezer link, the playlist or album id in the link, to read its song list. No account, nothing about you. Importing a YouTube Music playlist uses YouTube, listed above.
-- **GitHub** (api.github.com): once per launch, to check for a newer Kairos Online release. Nothing about you is sent.
+- **GitHub** (api.github.com): once per launch, to check for a newer Kairos Music release. Nothing about you is sent.
 
 To build Explore (Quick picks and Your artists), the app searches YouTube for the titles and artists of the few songs you play most, including songs on your phone. Nothing else about your music library (files, folders, playlists, history) is sent anywhere.
 
@@ -56,7 +57,7 @@ Folder access for `.lrc` lyrics files is only requested when you choose a folder
 
 ## Children
 
-Kairos Online does not knowingly collect data from anyone, including children.
+Kairos Music does not knowingly collect data from anyone, including children.
 
 ## Changes
 

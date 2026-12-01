@@ -1,6 +1,7 @@
 package com.skarif.kairos.ui.screens
 
 import com.skarif.kairos.ui.components.cardSurface
+import com.skarif.kairos.ui.theme.Shapes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
@@ -9,6 +10,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import com.skarif.kairos.ui.motion.staggerIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -33,14 +35,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.selection.selectable
@@ -67,7 +67,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -75,24 +74,42 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skarif.kairos.data.SongSort
 import com.skarif.kairos.ui.motion.Motion
+import com.skarif.kairos.ui.components.KairosDialog
 import com.skarif.kairos.ui.components.TabHeader
-import com.skarif.kairos.ui.components.stretchTitle
-import com.skarif.kairos.ui.theme.mixedHeadline
-import com.skarif.kairos.data.matchesQuery
 import com.skarif.kairos.data.db.SongEntity
 import com.skarif.kairos.ui.MainViewModel
+import com.skarif.kairos.ui.countLabel
 import com.skarif.kairos.ui.ScanState
 import com.skarif.kairos.ui.components.CircleButton
 import com.skarif.kairos.ui.components.Ic
 import com.skarif.kairos.ui.components.Pill
+import com.skarif.kairos.ui.components.ActionRow
 import com.skarif.kairos.ui.components.ScreenBackground
 import com.skarif.kairos.ui.components.cardClick
 import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.T
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import com.skarif.kairos.data.CoverColour
+import com.skarif.kairos.data.LibraryCard
+import com.skarif.kairos.data.LibraryCards
+import com.skarif.kairos.data.libraryLetter
+import com.skarif.kairos.ui.components.OnTabReselected
+import com.skarif.kairos.ui.motion.rememberIosFling
+import com.skarif.kairos.ui.motion.rememberRubberBand
+import com.skarif.kairos.ui.theme.Radius
 
-private fun plural(n: Int, one: String) = "$n $one" + if (n == 1) "" else "s"
 
 private class LetterRun(val letter: Char?, val start: Int, val songs: List<SongEntity>)
 
@@ -108,7 +125,7 @@ private fun letterOf(s: SongEntity, sort: SongSort, ignoreArticles: Boolean = fa
         else -> s.title
     }
     // Reuse the key the ViewModel already worked out off the main thread ("0…" = #, "1x…" = X).
-    val k = keys[raw] ?: return com.skarif.kairos.data.libraryLetter(raw, ignoreArticles)
+    val k = keys[raw] ?: return libraryLetter(raw, ignoreArticles)
     return if (k.startsWith("0") || k.length < 2) '#' else k[1].uppercaseChar().takeIf { it in 'A'..'Z' } ?: '#'
 }
 
@@ -122,12 +139,15 @@ fun LibraryScreen(
     vm: MainViewModel,
     onOpenNowPlaying: () -> Unit,
     onSettings: () -> Unit,
+    onMenu: () -> Unit = onSettings,
     onFolders: () -> Unit,
     onSort: () -> Unit,
     onOpenAlbum: (Long) -> Unit,
     onOpenCollection: (String) -> Unit,
     onPlaylists: () -> Unit = {},
     onDownloads: () -> Unit = {},
+    onOpenArtists: () -> Unit = {},
+    onOpenAlbums: () -> Unit = {},
 ) {
     val c = P.colors
     val menu = LocalCollectionMenu.current
@@ -142,14 +162,17 @@ fun LibraryScreen(
     val favs by vm.favorites.collectAsStateWithLifecycle()
     val sortKeys by vm.sortKeys.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(LibTab.SONGS) }
+    val sourceView = rememberSourceView(vm)
+    val likedArtists by vm.onlineUi.likedArtists.collectAsStateWithLifecycle()
+    val likedAlbums by vm.onlineUi.likedCollections.collectAsStateWithLifecycle()
     var actionsFor by remember { mutableStateOf<SongEntity?>(null) }
+    var creating by remember { mutableStateOf(false) }
     val grid = rememberLazyGridState()
     val scope = rememberCoroutineScope()
     val fmt = remember { NumberFormat.getIntegerInstance() }
 
     var filter by rememberSaveable { mutableStateOf("") }
-    // Search and the colour picker stay out of sight until asked for: the top of the page is for your music.
-    var searching by rememberSaveable { mutableStateOf(false) }
+    // The colour picker stays out of sight until asked for.
     var showColours by rememberSaveable { mutableStateOf(false) }
     val allAlbums by vm.albums.collectAsStateWithLifecycle()
     val allArtists by vm.artists.collectAsStateWithLifecycle()
@@ -158,23 +181,26 @@ fun LibraryScreen(
     // The filter box filters whichever tab is open; every word must match, accents ignored.
     // Matching runs in the ViewModel off the main thread, on a pre-built index, after a short pause.
     val hits by vm.libraryHits.collectAsStateWithLifecycle()
-    androidx.compose.runtime.LaunchedEffect(filter) { vm.setLibraryFilter(filter) }
+    LaunchedEffect(filter) { vm.setLibraryFilter(filter) }
     val h = hits?.takeIf { filter.isNotBlank() }
-    androidx.compose.runtime.LaunchedEffect(h) { if (h != null && grid.firstVisibleItemIndex > 1) grid.scrollToItem(1) }
+    LaunchedEffect(h) { if (h != null && grid.firstVisibleItemIndex > 1) grid.scrollToItem(1) }
     val shownSongs = remember(allSongs, h) { h?.let { x -> allSongs.filter { it.id in x.songs } } ?: allSongs }
     val albums = remember(allAlbums, h) { h?.let { x -> allAlbums.filter { it.id in x.albums } } ?: allAlbums }
     val artists = remember(allArtists, h) { h?.let { x -> allArtists.filter { it.name in x.artists } } ?: allArtists }
     val genres = remember(allGenres, h) { h?.let { x -> allGenres.filter { it.name in x.genres } } ?: allGenres }
     val count = when (tab) { LibTab.SONGS -> shownSongs.size; LibTab.ALBUMS -> albums.size; LibTab.ARTISTS -> artists.size; LibTab.GENRES -> genres.size }
-    val noun = when (tab) { LibTab.SONGS -> "songs"; LibTab.ALBUMS -> "albums"; LibTab.ARTISTS -> "artists"; LibTab.GENRES -> "genres" }
-    val summary = remember(songs) {
-        val gb = songs.sumOf { it.sizeBytes } / 1_000_000_000.0
-        val mins = songs.sumOf { it.durationMs } / 60_000
-        "${mins / 60} hours of music, " + String.format("%.1f", gb) + " GB on this phone"
+    // Singular at one, so the header never says "1 songs".
+    val noun = when (tab) {
+        LibTab.SONGS -> if (count == 1) "song" else "songs"
+        LibTab.ALBUMS -> if (count == 1) "album" else "albums"
+        LibTab.ARTISTS -> if (count == 1) "artist" else "artists"
+        LibTab.GENRES -> if (count == 1) "genre" else "genres"
     }
     val hasLocal = allSongs.isNotEmpty()
-    androidx.compose.runtime.LaunchedEffect(hasLocal) { if (!hasLocal) tab = LibTab.SONGS }
-    val collapsed by remember { derivedStateOf { grid.firstVisibleItemIndex > 0 } }
+    LaunchedEffect(hasLocal) { if (!hasLocal) tab = LibTab.SONGS }
+    // The compact bar only appears once the header and the tile sections (tabs included) have scrolled
+    // away, so it never sits on top of them and the tabs are never on screen twice.
+    val collapsed by remember { derivedStateOf { grid.firstVisibleItemIndex >= HEADER_ITEMS } }
     val letterSorted = settings.songSort in setOf(SongSort.TITLE, SongSort.ARTIST, SongSort.ALBUM)
     // Songs sorted by title/artist/album are shown in runs under a letter header ("A", "B", ...).
     val runs = remember(shownSongs, settings.songSort, settings.ignoreArticles, filter, sortKeys) {
@@ -201,69 +227,62 @@ fun LibraryScreen(
     }
 
     actionsFor?.let { s -> SongActionsDialog(vm, s, onOpenAlbum) { actionsFor = null } }
-    // Header panel follows the theme: frosted light glass by day, dark glass by night.
-    val panel = c.panel
+    if (creating) {
+        var name by remember { mutableStateOf("") }
+        KairosDialog(
+            onDismissRequest = { creating = false },
+            containerColor = c.sheet,
+            title = { Text("New playlist", style = T.h2, color = c.text) },
+            text = {
+                OutlinedTextField(
+                    name, { name = it }, singleLine = true, textStyle = T.body.copy(color = c.text),
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("Playlist name", style = T.body, color = c.muted) },
+                )
+            },
+            confirmButton = { Pill("Create", { if (name.isNotBlank()) { vm.createPlaylist(name.trim(), emptyList()); creating = false } }, accent = true) },
+            dismissButton = { Pill("Cancel", { creating = false }) },
+        )
+    }
     val chip = c.chip
     val fg = c.text
     val soft = c.muted
 
-    val band = com.skarif.kairos.ui.motion.rememberRubberBand()
-    com.skarif.kairos.ui.components.OnTabReselected(vm, "library") { grid.animateScrollToItem(0) }
+    // How far down the list must land so its first row is not hidden under the compact bar (status bar + 104 dp).
+    val barDensity = LocalDensity.current
+    // Status-bar height from the View, not WindowInsets.statusBars: that Compose property
+    // does not resolve in this file (it does in PlayerSheet/NowPlayingScreen), while the
+    // View insets give the same top inset. 0 before the view is attached.
+    val statusTopPx = LocalView.current.rootWindowInsets?.systemWindowInsetTop ?: 0
+    val barClearPx = with(barDensity) { 104.dp.roundToPx() } + statusTopPx
+    val band = rememberRubberBand()
+    OnTabReselected(vm, "library") { grid.animateScrollToItem(0) }
 
     ScreenBackground {
         LazyVerticalGrid(
             GridCells.Fixed(cols),
             Modifier.fillMaxSize(),
             state = grid,
-            flingBehavior = com.skarif.kairos.ui.motion.rememberIosFling(),
+            flingBehavior = rememberIosFling(),
             overscrollEffect = band,
             contentPadding = PaddingValues(bottom = 230.dp),
             // Build rows a screen ahead while idle (pausable composition spreads it over frames).
-            cacheWindow = androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow(ahead = 480.dp, behind = 160.dp),
+            cacheWindow = LazyLayoutCacheWindow(ahead = 480.dp, behind = 160.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(if (tab == LibTab.ALBUMS || tab == LibTab.GENRES) 10.dp else 0.dp),
         ) {
             item(span = { GridItemSpan(maxLineSpan) }, key = "header") {
                 TabHeader(
-                    "",
-                    left = { chipCol ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            CircleButton(Ic.Folder, "Music folders", onFolders, container = chipCol, content = fg)
-                            CircleButton(Ic.Refresh, "Scan again", vm::scanNow, container = chipCol, content = fg)
-                        }
-                    },
-                    right = { chipCol ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            CircleButton(
-                                if (searching || filter.isNotBlank()) Ic.Close else Ic.Search,
-                                if (searching || filter.isNotBlank()) "Close search" else "Search ${tab.label.lowercase()}",
-                                { if (searching || filter.isNotBlank()) { filter = ""; searching = false } else searching = true },
-                                container = chipCol, content = fg,
-                            )
-                            CircleButton(Ic.Settings, "Settings", onSettings, container = chipCol, content = fg)
-                        }
-                    },
+                    "Your library",
+                    // Menu on the left, like every other tab (Settings is in the menu).
+                    left = { chipCol -> CircleButton(Ic.Menu, "Menu", onMenu, container = chipCol, content = fg) },
+                    right = { chipCol -> CircleButton(Ic.Plus, "New playlist", { creating = true }, container = chipCol, content = fg) },
                     pull = { band.pull },
                 ) { chipCol ->
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            mixedHeadline("Your " to false, "library" to true),
-                            Modifier.stretchTitle { band.pull },
-                            style = T.h1,
-                            color = fg,
-                        )
-                        Text(
-                            if (scan == ScanState.Scanning) "Scanning your music folders…"
-                            else if (allSongs.isEmpty() && filter.isBlank()) (if (vm.onlineName != null) "Your collections and streamed music" else "No songs on this phone yet")
-                            else "${fmt.format(count)} $noun · $summary",
-                            color = soft,
-                            style = T.small.copy(fontFeatureSettings = "tnum"),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    AnimatedVisibility(searching || filter.isNotBlank(), enter = expandVertically(Motion.spatial()) + fadeIn(tween(200)), exit = shrinkVertically(Motion.spatial()) + fadeOut(tween(120))) {
-                        SearchField(filter, { filter = it }, "Filter this list", container = chipCol, height = 48.dp)
+                    // The search bar stays visible now, with the sort control beside it.
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SearchField(filter, { filter = it }, "Search your library", Modifier.weight(1f), container = chipCol, height = 48.dp)
+                        CircleButton(Ic.Sort, "Sort", onSort, container = chipCol, content = fg)
                     }
                 }
             }
@@ -271,35 +290,16 @@ fun LibraryScreen(
                 // A grid item lays its children out in a Box: without this Column the tiles and the
                 // Shuffle row were drawn on top of each other.
                 Column {
-                // Online build: everything that's yours, streamed or not, one tap away. Inside this
+                // The reference layout: grouped tile sections, then Recently Played. Inside this
                 // item so the A-Z scroller's item count (HEADER_ITEMS) stays the same.
-                if (vm.onlineName != null) Column {
-                    com.skarif.kairos.ui.components.HintCard(
-                        "library", "Everything that's yours",
-                        listOf(
-                            "The tiles hold your favourites, playlists, downloads, what you played lately, and the artists and albums you liked online.",
-                            "Songs, Albums, Artists and Genres below are the music files on this phone, including songs you saved to the phone.",
-                        ),
-                        Modifier.padding(top = 18.dp),
-                    )
-                    YoursTiles(vm, onOpenCollection, onPlaylists, onDownloads)
-                }
-                // "On this phone": the files you own. Tabs and the Shuffle / Sort row belong to this list only.
-                if (hasLocal && vm.onlineName != null) Row(
-                    Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 26.dp, bottom = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("On this phone", style = T.title.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold), color = c.text)
-                    Spacer(Modifier.weight(1f))
-                    Text("${fmt.format(count)} $noun", style = T.small.copy(fontFeatureSettings = "tnum"), color = c.muted)
-                }
-                if (hasLocal) Box(Modifier.padding(horizontal = 18.dp, vertical = if (vm.onlineName != null) 0.dp else 18.dp)) {
+                LibrarySections(vm, onOpenCollection, onPlaylists, onDownloads)
+                if (hasLocal) Box(Modifier.padding(horizontal = 18.dp, vertical = 18.dp)) {
                 var tabsWidthPx by remember { mutableStateOf(0) }
                 val tabsDensity = LocalDensity.current
                 Box(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.item))
+                    Modifier.fillMaxWidth().clip(Shapes.item)
                         .background(chip)
-                        .border(1.dp, c.hairlineSoft, RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.item))
+                        .border(c.hairlineWidth, c.hairlineSoft, Shapes.item)
                         .padding(4.dp)
                         .onSizeChanged { tabsWidthPx = it.width },
                 ) {
@@ -309,14 +309,14 @@ fun LibraryScreen(
                     val thumbX by animateDpAsState((slot + gap) * tab.ordinal, Motion.snappy(), label = "tabThumb")
                     if (slot > 0.dp) Box(
                         Modifier.offset { IntOffset(thumbX.roundToPx(), 0) }
-                            .width(slot).height(42.dp).clip(RoundedCornerShape(21.dp)).background(c.ink),
+                            .width(slot).height(42.dp).clip(Shapes.pill).background(c.ink),
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
                         LibTab.entries.forEach { t ->
                             val on = t == tab
                             val labelColor by animateColorAsState(if (on) c.inkFg else fg, tween(200), label = "tabLabel")
                             Box(
-                                Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(21.dp))
+                                Modifier.weight(1f).height(42.dp).clip(Shapes.pill)
                                     .selectable(on, role = Role.Tab) {
                                         tab = t
                                         scope.launch { grid.scrollToItem(0) }
@@ -330,22 +330,20 @@ fun LibraryScreen(
                 }
 
                 }
-                if (hasLocal) Row(
-                    Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                if (hasLocal) ActionRow(Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 8.dp)) {
                     Pill("Shuffle", { vm.shuffleAll(shownSongs); onOpenNowPlaying() }, accent = true, icon = Ic.Shuffle)
                     if (tab == LibTab.SONGS) {
                         Pill(settings.songSort.label, onSort, icon = Ic.Sort)
                         Pill("By colour", { showColours = !showColours }, selected = showColours, icon = Ic.Palette)
                     }
-                    Spacer(Modifier.weight(1f))
+                    // Liked online artists and albums: the Online side of the Artists / Albums pages.
+                    if (sourceView.available && tab == LibTab.ARTISTS) Pill("Liked online · ${likedArtists.size}", { onOpenCollection("online:artists") }, icon = Ic.Heart)
+                    if (sourceView.available && tab == LibTab.ALBUMS) Pill("Liked online · ${likedAlbums.size}", { onOpenCollection("online:albums") }, icon = Ic.Heart)
                 }
                 // Mood by colour: shuffle songs whose cover is mostly this colour. A slim strip, no card around it.
                 AnimatedVisibility(showColours && tab == LibTab.SONGS, enter = expandVertically(Motion.spatial()) + fadeIn(tween(200)), exit = shrinkVertically(Motion.spatial()) + fadeOut(tween(120))) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 6.dp)) {
-                        com.skarif.kairos.data.CoverColour.entries.forEachIndexed { ci, col ->
+                        CoverColour.entries.forEachIndexed { ci, col ->
                             Box(
                                 Modifier.weight(1f).height(44.dp).staggerIn(ci, offsetY = 0.dp, startScale = 0.4f)
                                     .cardClick("Shuffle ${col.label.lowercase()} covers") { vm.playByColour(col) },
@@ -368,16 +366,16 @@ fun LibraryScreen(
                         item(span = { GridItemSpan(maxLineSpan) }) {
                             Column(
                                 Modifier.padding(horizontal = 18.dp, vertical = 14.dp)
-                                    .cardSurface(com.skarif.kairos.ui.theme.Radius.item).padding(18.dp).fillMaxWidth(),
+                                    .cardSurface(Radius.item).padding(18.dp).fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                val ctx = androidx.compose.ui.platform.LocalContext.current
-                                var askedNo by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
+                                val ctx = LocalContext.current
+                                var askedNo by rememberSaveable { mutableStateOf(0) }
                                 var allowed by remember { mutableStateOf(hasAudioPermission(ctx)) }
                                 val canRead = allowed || hasAudioPermission(ctx)
                                 // Ask again from here. After two refusals Android stops showing its dialog: then open Settings.
-                                val reask = androidx.activity.compose.rememberLauncherForActivityResult(
-                                    androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+                                val reask = rememberLauncherForActivityResult(
+                                    ActivityResultContracts.RequestPermission(),
                                 ) { ok -> if (ok) { allowed = true; vm.scanNow() } else askedNo++ }
                                 Text(
                                     when {
@@ -388,16 +386,16 @@ fun LibraryScreen(
                                     },
                                     style = T.body, color = c.muted,
                                 )
-                                if (!canRead && askedNo < 2) Pill("Turn on local access", { reask.launch(audioPermission) }, selected = true, icon = Ic.Music)
+                                if (!canRead && askedNo < 2) Pill("Turn on local access", { reask.launch(audioPermission) }, accent = true, icon = Ic.Music)
                                 else if (!canRead) Pill("Open settings", {
                                     runCatching {
                                         ctx.startActivity(
-                                            android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
-                                                .setData(android.net.Uri.fromParts("package", ctx.packageName, null)),
+                                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                                                .setData(Uri.fromParts("package", ctx.packageName, null)),
                                         )
                                     }
-                                }, selected = true, icon = Ic.Settings)
-                                else if (scan != ScanState.Scanning) Pill("Choose folders", onFolders, selected = true, icon = Ic.Folder)
+                                }, accent = true, icon = Ic.Settings)
+                                else if (scan != ScanState.Scanning) Pill("Choose folders", onFolders, accent = true, icon = Ic.Folder)
                             }
                         }
                     }
@@ -435,14 +433,14 @@ fun LibraryScreen(
                         Row(
                             Modifier.animateItem().staggerIn(ai, offsetY = 10.dp).fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)
                                 .cardClick("Open $name", onLongClick = { menu("artist:$name") }) { onOpenCollection("artist:$name") }
-                                .clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.item)).padding(8.dp),
+                                .clip(Shapes.item).padding(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
                             SongArt(vm, list.first(), 52.dp, corner = 26.dp)
                             Column(Modifier.weight(1f)) {
                                 Text(name, style = T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("${plural(list.size, "song")}, ${plural(a.albums, "album")}", style = T.small, color = c.muted)
+                                Text("${countLabel(list.size, "song")}, ${countLabel(a.albums, "album")}", style = T.small, color = c.muted)
                             }
                             CircleButton(Ic.Play, "Play $name", { vm.play(list, 0, name); onOpenNowPlaying() }, size = 44.dp, container = c.card)
                         }
@@ -459,7 +457,7 @@ fun LibraryScreen(
                     }
                     itemsIndexed(genres, key = { _, g -> "ge" + g.name.lowercase() }, contentType = { _, _ -> "genre" }) { i, g ->
                         Box(Modifier.animateItem().staggerIn(i / cols, offsetY = 16.dp, startScale = 0.94f).gridGutter(i, cols)) {
-                            CoverTile(vm, g.songs.first(), key = "genre:${g.name}", kicker = "${g.songs.size} songs", title = g.name) {
+                            CoverTile(vm, g.songs.first(), key = "genre:${g.name}", kicker = countLabel(g.songs.size, "song"), title = g.name) {
                                 onOpenCollection("genre:${g.name}")
                             }
                         }
@@ -468,14 +466,15 @@ fun LibraryScreen(
             }
         }
 
-        // Compact bar once the big header is gone: count, sort, and back to top.
+        // Compact bar once the sections and tabs have scrolled away: count, sort, and back to top.
+        // Solid background: text used to show through the frosted panel.
         AnimatedVisibility(
             collapsed,
             modifier = Modifier.align(Alignment.TopCenter),
             enter = slideInVertically(tween(260)) { -it } + fadeIn(),
             exit = slideOutVertically(tween(200)) { -it } + fadeOut(),
         ) {
-            Column(Modifier.fillMaxWidth().background(panel).statusBarsPadding()) {
+            Column(Modifier.fillMaxWidth().background(c.bg).statusBarsPadding()) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -485,15 +484,39 @@ fun LibraryScreen(
                         Text("Library", style = T.title, color = fg)
                         Text("${fmt.format(count)} $noun", style = T.small.copy(fontFeatureSettings = "tnum"), color = soft)
                     }
-                    if (tab == LibTab.SONGS) CircleButton(Ic.Sort, "Sort songs", onSort, size = 42.dp, container = chip, content = fg)
-                    CircleButton(Ic.Up, "Back to top", { scope.launch { grid.animateScrollToItem(0) } }, size = 42.dp, container = c.ink, content = c.inkFg)
+                    // What you reach for while scrolling a long list, without going back to the top first.
+                    CircleButton(Ic.Search, "Search ${tab.label.lowercase()}", { scope.launch { grid.animateScrollToItem(0) } }, size = 40.dp, container = chip, content = fg)
+                    if (hasLocal) CircleButton(Ic.Shuffle, "Shuffle ${tab.label.lowercase()}", { vm.shuffleAll(shownSongs); onOpenNowPlaying() }, size = 40.dp, container = chip, content = fg)
+                    if (tab == LibTab.SONGS) CircleButton(Ic.Sort, "Sort songs", onSort, size = 40.dp, container = chip, content = fg)
+                    CircleButton(Ic.Up, "Back to top", { scope.launch { grid.animateScrollToItem(0) } }, size = 40.dp, container = c.ink, content = c.inkFg)
+                }
+                // The tabs too: switch between Songs, Albums, Artists and Genres from wherever you are in the list.
+                if (hasLocal) Row(
+                    Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    LibTab.entries.forEach { t ->
+                        val on = t == tab
+                        Box(
+                            Modifier.weight(1f).height(34.dp).clip(CircleShape)
+                                .background(if (on) c.ink else chip)
+                                .selectable(on, role = Role.Tab) {
+                                    tab = t
+                                    // Land on the first row of the new list, not back up at the header.
+                                    scope.launch { grid.scrollToItem(HEADER_ITEMS, -barClearPx) }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(t.label, style = T.label.copy(fontSize = 12.sp), maxLines = 1, color = if (on) c.inkFg else fg)
+                        }
+                    }
                 }
                 Box(Modifier.fillMaxWidth().height(0.8.dp).background(c.line.copy(alpha = 0.25f)))
             }
         }
 
-        // The A-Z strip appears once the tiles and the Songs / Albums tabs have scrolled away, so it
-        // never sits on top of them (it used to cover the "On this phone" count and the tab bar).
+        // The A-Z strip appears once the tile sections and the Songs / Albums tabs have scrolled away, so it
+        // never sits on top of them (it used to cover the header count and the tab bar).
         val listInView by remember { derivedStateOf { grid.firstVisibleItemIndex >= HEADER_ITEMS } }
         if (tab == LibTab.SONGS && letters.size > 3 && shownSongs.size > 40) {
             AnimatedVisibility(
@@ -568,52 +591,59 @@ private fun FastScroller(letters: List<Char>, onPick: (Int) -> Unit, modifier: M
     }
 }
 
-/** Online build: Favourites, Playlists, Downloads and Recently played as tiles at the top of Library. */
+/** One shortcut tile at the top of Library: an icon, the name, and a count under it. */
+private data class LibraryTileData(val icon: ImageVector, val label: String, val count: String, val go: () -> Unit)
+
+/**
+ * The shortcuts at the top of Library: two across, wide enough that names never cut off. Only what
+ * the tabs below don't already cover (Artists, Albums and Genres are tabs; liked online artists
+ * and albums are the Online side of those pages; Folders is in the menu and Settings), and an
+ * empty Downloads or Recently played is left out instead of showing "0".
+ */
 @Composable
-private fun YoursTiles(vm: MainViewModel, onOpenCollection: (String) -> Unit, onPlaylists: () -> Unit, onDownloads: () -> Unit) {
-    val c = P.colors
+private fun LibrarySections(
+    vm: MainViewModel,
+    onOpenCollection: (String) -> Unit,
+    onPlaylists: () -> Unit,
+    onDownloads: () -> Unit,
+) {
     val favs by vm.favorites.collectAsStateWithLifecycle()
     val playlists by vm.playlists.collectAsStateWithLifecycle()
     val downloads by vm.onlineUi.downloadedIds.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
     val mixes by vm.mixes.collectAsStateWithLifecycle()
     val recent = mixes.firstOrNull { it.key == "lastplayed" }?.songs?.size ?: 0
-    val artists by vm.onlineUi.likedArtists.collectAsStateWithLifecycle()
-    val albums by vm.onlineUi.likedCollections.collectAsStateWithLifecycle()
-    val hidden = vm.settings.collectAsStateWithLifecycle().value.hiddenLibraryCards
-    val all = listOf(
-        com.skarif.kairos.data.LibraryCard.FAVOURITES to (Triple(Ic.HeartFilled, "Favourites", plural(favs.size, "song")) to { onOpenCollection("favourites") }),
-        com.skarif.kairos.data.LibraryCard.PLAYLISTS to (Triple(Ic.Queue, "Playlists", plural(playlists.size, "playlist")) to onPlaylists),
-        com.skarif.kairos.data.LibraryCard.LIKED_ARTISTS to (Triple(Ic.Person, "Liked artists", plural(artists.size, "artist")) to { onOpenCollection("online:artists") }),
-        com.skarif.kairos.data.LibraryCard.LIKED_ALBUMS to (Triple(Ic.Disc, "Liked albums", plural(albums.size, "album")) to { onOpenCollection("online:albums") }),
-        com.skarif.kairos.data.LibraryCard.DOWNLOADS to (Triple(Ic.DownArrow, "Downloads", plural(downloads.size, "song")) to onDownloads),
-        com.skarif.kairos.data.LibraryCard.RECENT to (Triple(Ic.Clock, "Recently played", plural(recent, "song")) to { onOpenCollection("lastplayed") }),
+    fun shown(card: LibraryCard) = LibraryCards.isShown(settings.hiddenLibraryCards, card)
+    val tiles = listOfNotNull(
+        if (shown(LibraryCard.FAVOURITES)) LibraryTileData(Ic.HeartFilled, "Liked Songs", countLabel(favs.size, "song")) { onOpenCollection("favourites") } else null,
+        if (shown(LibraryCard.PLAYLISTS)) LibraryTileData(Ic.Queue, "Playlists", countLabel(playlists.size, "playlist"), onPlaylists) else null,
+        if (vm.onlineName != null && downloads.isNotEmpty() && shown(LibraryCard.DOWNLOADS)) LibraryTileData(Ic.DownArrow, "Downloads", countLabel(downloads.size, "song"), onDownloads) else null,
+        if (recent > 0 && shown(LibraryCard.RECENT)) LibraryTileData(Ic.Clock, "Recently played", countLabel(recent, "song")) { onOpenCollection("lastplayed") } else null,
     )
-    val tiles = all.filter { com.skarif.kairos.data.LibraryCards.isShown(hidden, it.first) }.map { it.second }
     if (tiles.isEmpty()) return
-    val hairline = c.hairline
+    val c = P.colors
     Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         tiles.chunked(2).forEachIndexed { rowIndex, row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEachIndexed { colIndex, (t, go) ->
-                    val (icon, label, count) = t
+                row.forEachIndexed { colIndex, t ->
                     Row(
-                        Modifier.weight(1f).staggerIn(rowIndex * 2 + colIndex, offsetY = 14.dp, startScale = 0.94f).cardClick("Open $label", onClick = go)
-                            .cardSurface(com.skarif.kairos.ui.theme.Radius.item)
-                            .padding(12.dp),
+                        Modifier.weight(1f).staggerIn(rowIndex * 2 + colIndex, offsetY = 14.dp, startScale = 0.94f)
+                            .cardClick("Open ${t.label}", onClick = t.go)
+                            .cardSurface(Radius.medium).padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Box(Modifier.size(38.dp).clip(CircleShape).background(c.accent.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-                            androidx.compose.material3.Icon(icon, null, tint = c.accent, modifier = Modifier.size(19.dp))
+                        Box(Modifier.size(44.dp).clip(Shapes.small).background(c.accent.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                            Icon(t.icon, null, tint = c.accent, modifier = Modifier.size(22.dp))
                         }
-                        Column {
-                            Text(label, style = T.title.copy(fontSize = 14.sp), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(count, style = T.small.copy(fontFeatureSettings = "tnum"), color = c.muted, maxLines = 1)
+                        Column(Modifier.weight(1f)) {
+                            Text(t.label, style = T.rowTitle, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(t.count, style = T.small.copy(fontFeatureSettings = "tnum"), color = c.muted, maxLines = 1)
                         }
                     }
                 }
-                // An odd last tile keeps its half width instead of stretching across the row.
-                if (row.size == 1) androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                // An odd last tile keeps half the width instead of stretching across.
+                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }

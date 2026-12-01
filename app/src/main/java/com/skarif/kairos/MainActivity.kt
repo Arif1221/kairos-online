@@ -6,24 +6,14 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.foundation.layout.Arrangement
@@ -51,6 +41,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -103,6 +94,71 @@ import com.skarif.kairos.ui.player.PlayerController
 import com.skarif.kairos.ui.screens.SortSheet
 import com.skarif.kairos.ui.screens.SleepTimerSheet
 import com.skarif.kairos.ui.screens.EqualizerSheet
+import android.Manifest
+import android.content.ClipData
+import android.content.ContextWrapper
+import android.graphics.drawable.ColorDrawable
+import android.os.Build
+import android.os.SystemClock
+import android.view.WindowManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.LocalOverscrollFactory
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.IntSize
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.skarif.kairos.data.AppTab
+import com.skarif.kairos.data.BACKGROUND_IMAGE_FILE
+import com.skarif.kairos.data.KeepScreenOn
+import com.skarif.kairos.data.db.ONLINE_VOLUME
+import com.skarif.kairos.data.normalize
+import com.skarif.kairos.online.Flavor
+import com.skarif.kairos.perf.PerfLog
+import com.skarif.kairos.ui.components.EdgeGlowOverlay
+import com.skarif.kairos.ui.components.Haptics
+import com.skarif.kairos.ui.components.KairosDialog
+import com.skarif.kairos.ui.components.LocalAppLayer
+import com.skarif.kairos.ui.components.LocalBackdrop
+import com.skarif.kairos.ui.components.LocalSeekStyling
+import com.skarif.kairos.ui.components.NoHaptics
+import com.skarif.kairos.ui.components.SeekStyling
+import com.skarif.kairos.ui.components.rememberBackdrop
+import com.skarif.kairos.ui.components.rememberEdgeGlow
+import com.skarif.kairos.ui.motion.IosOverscrollFactory
+import com.skarif.kairos.ui.motion.PlayerMotion
+import com.skarif.kairos.ui.screens.AlbumsScreen
+import com.skarif.kairos.ui.screens.ArtistsScreen
+import com.skarif.kairos.ui.screens.CollectionActionsSheet
+import com.skarif.kairos.ui.screens.DownloadsScreen
+import com.skarif.kairos.ui.screens.ExploreScreen
+import com.skarif.kairos.ui.screens.LocalBottomClearance
+import com.skarif.kairos.ui.screens.LocalCollectionMenu
+import com.skarif.kairos.ui.screens.LocalOnlineNav
+import com.skarif.kairos.ui.screens.NoticeBar
+import com.skarif.kairos.ui.screens.OnlineNav
+import com.skarif.kairos.ui.screens.PlaylistImportScreen
+import com.skarif.kairos.ui.screens.REMOTE_PREFIX
+import com.skarif.kairos.ui.screens.ShelfScreen
+import com.skarif.kairos.ui.screens.UpdateDialog
+import java.io.File
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -122,7 +178,7 @@ class MainActivity : ComponentActivity() {
                 start = when {
                     onboarded && hasAudioPermission(this@MainActivity) -> home
                     // Online build: streaming needs no permission, so someone who skipped the library starts on Explore.
-                    onboarded && com.skarif.kairos.online.Flavor.online != null -> home
+                    onboarded && Flavor.online != null -> home
                     else -> "onboarding"
                 }
             }
@@ -133,17 +189,17 @@ class MainActivity : ComponentActivity() {
                 PlayerRoot(destination)
             }
         }
-        com.skarif.kairos.perf.PerfLog.install(window)
+        PerfLog.install(window)
     }
 
-    override fun onResume() { super.onResume(); com.skarif.kairos.perf.PerfLog.setTracking(true) }
-    override fun onPause() { super.onPause(); com.skarif.kairos.perf.PerfLog.setTracking(false) }
+    override fun onResume() { super.onResume(); PerfLog.setTracking(true) }
+    override fun onPause() { super.onPause(); PerfLog.setTracking(false) }
 }
 
 private val TABS = Motion.TABS
 
 /** Screens whose top edge is dark in every theme. */
-private val DARK_TOP = setOf("collection/{key}")
+private val DARK_TOP = setOf("collection/{key}", "online/artist/{id}?name={name}", "online/collection/{id}")
 
 /** Bottom sheets opened over whatever is showing, including the player. */
 private enum class Tool { SLEEP, EQ, SORT }
@@ -155,21 +211,25 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     // Settings > About > Privacy: hide the app in the recents view and block screenshots.
     val hostWindow = run {
-        var ctx = androidx.compose.ui.platform.LocalContext.current
-        while (ctx is android.content.ContextWrapper && ctx !is android.app.Activity) ctx = ctx.baseContext
-        (ctx as? android.app.Activity)?.window
+        var ctx = LocalContext.current
+        while (ctx is ContextWrapper && ctx !is Activity) ctx = ctx.baseContext
+        (ctx as? Activity)?.window
     }
-    androidx.compose.runtime.SideEffect {
-        if (settings.look.blockScreenshots) hostWindow?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-        else hostWindow?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+    SideEffect {
+        if (settings.look.blockScreenshots) hostWindow?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else hostWindow?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
     // Settings > Audio > Keep screen on > "While playing": awake while music plays and the app is open.
     // (The lyrics page sets its own flag on its view, so the two never undo each other.)
-    val playingNow by vm.isPlaying.collectAsStateWithLifecycle()
-    androidx.compose.runtime.SideEffect {
-        com.skarif.kairos.ui.components.Haptics.enabled = settings.look.haptics
-        if (settings.keepScreenOn == com.skarif.kairos.data.KeepScreenOn.ALWAYS && playingNow) hostWindow?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        else hostWindow?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    SideEffect { Haptics.enabled = settings.look.haptics }
+    // Play/pause is watched in an effect, not read here: reading it here recomposed the app's root
+    // (and checked everything under it) on every play and pause.
+    val keepOn = settings.keepScreenOn == KeepScreenOn.ALWAYS
+    LaunchedEffect(keepOn, hostWindow) {
+        vm.isPlaying.collect { playing ->
+            if (keepOn && playing) hostWindow?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            else hostWindow?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
     }
     val albumNow by vm.albumColors.collectAsStateWithLifecycle()
     // A new song's colours recolour the whole app, which is a big redraw. Applying them the moment
@@ -178,14 +238,14 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
     LaunchedEffect(albumNow) {
         if (album != null && albumNow != null) {
             // Wait until the player has finished opening, not a fixed time that could land mid-animation.
-            kotlinx.coroutines.delay(120)
-            androidx.compose.runtime.snapshotFlow { com.skarif.kairos.ui.motion.PlayerMotion.animating }.first { !it }
-            kotlinx.coroutines.delay(120)
+            delay(120)
+            snapshotFlow { PlayerMotion.animating }.first { !it }
+            delay(120)
         }
-        com.skarif.kairos.perf.PerfLog.state("theme", "recolouring")
+        PerfLog.state("theme", "recolouring")
         album = albumNow
-        kotlinx.coroutines.delay(400)
-        com.skarif.kairos.perf.PerfLog.state("theme", null)
+        delay(400)
+        PerfLog.state("theme", null)
     }
     PlayerTheme(settings, album) {
         val context = LocalContext.current
@@ -194,24 +254,24 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
         val player = remember { PlayerController(scope) }
         var menuOpen by remember { mutableStateOf(false) }
         var tool by remember { mutableStateOf<Tool?>(null) }
-        val sheetDepth = androidx.compose.animation.core.animateFloatAsState(if (tool != null) 1f else 0f, Motion.sheet(), label = "sheetDepth")
+        val sheetDepth = animateFloatAsState(if (tool != null) 1f else 0f, Motion.sheet(), label = "sheetDepth")
         val song by vm.currentSong.collectAsStateWithLifecycle()
         // MediaStore may have changed since last time; a rescan is cheap.
         LaunchedEffect(Unit) { if (hasAudioPermission(context)) vm.scanNow() }
         // Online build on Android 9: saving a song to Music/Kairos needs the storage permission.
-        val askStorage = androidx.activity.compose.rememberLauncherForActivityResult(
-            androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+        val askStorage = rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestPermission(),
         ) { granted -> if (!granted) vm.notify("Saving to the phone needs storage access") }
         // Never over first-run setup: the update prompt waits until onboarding is finished.
-        if (vm.onlineName != null && settings.onboarded) com.skarif.kairos.ui.screens.UpdateDialog(vm)
-        LaunchedEffect(Unit) { vm.onlineUi.askStorage.collect { askStorage.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) } }
+        if (vm.onlineName != null && settings.onboarded) UpdateDialog(vm)
+        LaunchedEffect(Unit) { vm.onlineUi.askStorage.collect { askStorage.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) } }
         fun openCollection(key: String) =
             // Online build: liked artists / albums are online pages, not library collections.
             if (key.startsWith("online:")) nav.push("online/liked/" + key.removePrefix("online:"))
             else nav.push("collection/" + Uri.encode(key))
         fun openAlbum(id: Long) = openCollection("album:$id")
         val openMenu = { menuOpen = true }
-        val openScope = androidx.compose.runtime.rememberCoroutineScope()
+        val openScope = rememberCoroutineScope()
         // Open only once there is a song to show: the very first play used to start the opening
         // animation before the player existed, so it popped in halfway through.
         val openPlayer: () -> Unit = {
@@ -219,14 +279,14 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                 // Wait briefly for a song that's just been started; with none, don't open. Opening
                 // with no song once left the player "open" but not on screen, and the app behind it
                 // stops drawing while the player covers it: a black screen.
-                val s = kotlinx.coroutines.withTimeoutOrNull(1500) { vm.currentSong.first { it != null } }
+                val s = withTimeoutOrNull(1500) { vm.currentSong.first { it != null } }
                 if (s != null) player.expand() else vm.notify("Play a song first")
             }
         }
 
         val entry by nav.currentBackStackEntryAsState()
         val route = entry?.destination?.route
-        LaunchedEffect(route) { com.skarif.kairos.perf.PerfLog.state("screen", route) }
+        LaunchedEffect(route) { PerfLog.state("screen", route) }
         val playerUp by remember { derivedStateOf { player.progress.value > 0.5f } }
         // The player exists only with a song, and not during onboarding.
         val playerShown = route != null && route != "onboarding" && song != null
@@ -235,13 +295,14 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
         // show, any opening is undone at once.
         LaunchedEffect(playerShown) {
             if (playerShown) return@LaunchedEffect
-            androidx.compose.runtime.snapshotFlow { player.progress.value }.collect { if (it > 0f) player.progress.snapTo(0f) }
+            snapshotFlow { player.progress.value }.collect { if (it > 0f) player.progress.snapTo(0f) }
         }
 
         // Bar icons must contrast with what is behind them: the player's cover is dark at the top,
         // album pages too; everything else follows the theme.
         val view = LocalView.current
         val darkUi = P.colors.dark
+        val windowBg = P.colors.bg.toArgb()
         val darkTop = if (playerUp) darkUi || player.page == PlayerPage.MAIN else darkUi || route in DARK_TOP
         if (!view.isInEditMode) {
             SideEffect {
@@ -250,6 +311,11 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                     isAppearanceLightStatusBars = !darkTop
                     isAppearanceLightNavigationBars = !darkUi
                 }
+                // With 3-button navigation Android adds its own grey scrim, chosen from the PHONE's theme.
+                // The app may be in the other one, so the app draws behind the bar itself.
+                if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+                // What shows behind the app during rotation, resize and window animations.
+                window.setBackgroundDrawable(ColorDrawable(windowBg))
             }
         }
 
@@ -257,34 +323,34 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
         var crash by remember { mutableStateOf<String?>(null) }
         LaunchedEffect(Unit) {
             crash = withContext(Dispatchers.IO) {
-                java.io.File(context.filesDir, PlayerApp.CRASH_FILE).takeIf { it.exists() }?.readText()
+                File(context.filesDir, PlayerApp.CRASH_FILE).takeIf { it.exists() }?.readText()
             }
         }
         fun clearCrash() {
             crash = null
-            scope.launch(Dispatchers.IO) { java.io.File(context.filesDir, PlayerApp.CRASH_FILE).delete() }
+            scope.launch(Dispatchers.IO) { File(context.filesDir, PlayerApp.CRASH_FILE).delete() }
         }
         crash?.let { text ->
-            val clipboard = androidx.compose.ui.platform.LocalClipboard.current
-            com.skarif.kairos.ui.components.KairosDialog(
+            val clipboard = LocalClipboard.current
+            KairosDialog(
                 onDismissRequest = ::clearCrash,
                 containerColor = P.colors.sheet,
                 title = { Text("Kairos stopped last time", color = P.colors.text) },
                 text = {
                     Text(
                         text.take(1800), color = P.colors.muted,
-                        style = androidx.compose.ui.text.TextStyle(fontSize = 11.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                        style = TextStyle(fontSize = 11.sp, fontFamily = FontFamily.Monospace),
                         modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
                     )
                 },
                 confirmButton = {
-                    androidx.compose.material3.TextButton({
-                        scope.launch { clipboard.setClipEntry(androidx.compose.ui.platform.ClipEntry(android.content.ClipData.newPlainText("Kairos crash", text))) }
+                    TextButton({
+                        scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Kairos crash", text))) }
                         clearCrash()
                     }) { Text("Copy report", color = P.colors.text) }
                 },
                 dismissButton = {
-                    androidx.compose.material3.TextButton(::clearCrash) { Text("Close", color = P.colors.muted) }
+                    TextButton(::clearCrash) { Text("Close", color = P.colors.muted) }
                 },
             )
         }
@@ -293,19 +359,19 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
         var collectionMenu by remember { mutableStateOf<String?>(null) }
         val backArt by vm.artwork.collectAsStateWithLifecycle()
         val backPlaying by vm.isPlaying.collectAsStateWithLifecycle()
-        val bgContext = androidx.compose.ui.platform.LocalContext.current
-        val bgFile = remember { java.io.File(bgContext.filesDir, com.skarif.kairos.data.BACKGROUND_IMAGE_FILE) }
-        val backdrop = com.skarif.kairos.ui.components.rememberBackdrop(
+        val bgContext = LocalContext.current
+        val bgFile = remember { File(bgContext.filesDir, BACKGROUND_IMAGE_FILE) }
+        val backdrop = rememberBackdrop(
             backArt, settings.blurBackground, backPlaying, settings.backgroundGlow,
             settings.look.background, bgFile, settings.look.bgImageVersion,
             reactive = settings.look.reactiveGlow,
         )
         // The app, recorded once so floating bars (dock, mini player) can blur what is under them.
         // Only while something floats over it, and only where real blur exists (Android 12+).
-        val appLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
-        val appBlur = android.os.Build.VERSION.SDK_INT >= 31 && settings.look.frostedGlass && (playerShown || route in TABS)
+        val appLayer = rememberGraphicsLayer()
+        val appBlur = Build.VERSION.SDK_INT >= 31 && settings.look.frostedGlass && (playerShown || route in TABS)
         val onlineNav = remember(nav) {
-                com.skarif.kairos.ui.screens.OnlineNav(
+                OnlineNav(
                     search = { q, kind ->
                         vm.onlineUi.setSearchOnline(true)
                         vm.onlineUi.setKind(kind)
@@ -318,18 +384,19 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                 )
             }
         CompositionLocalProvider(
-            LocalPlayer provides player, com.skarif.kairos.ui.components.LocalBackdrop provides backdrop,
+            LocalPlayer provides player, LocalBackdrop provides backdrop,
             // Settings > Player > Haptics: off silences every Compose haptic call in the app at once.
-            androidx.compose.ui.platform.LocalHapticFeedback provides
-                (if (settings.look.haptics) androidx.compose.ui.platform.LocalHapticFeedback.current else com.skarif.kairos.ui.components.NoHaptics),
-            com.skarif.kairos.ui.components.LocalSeekStyling provides com.skarif.kairos.ui.components.SeekStyling(settings.look.edgeStyle, settings.look.outlineStyle),
-            com.skarif.kairos.ui.components.LocalAppLayer provides (if (appBlur) appLayer else null),
+            LocalHapticFeedback provides
+                (if (settings.look.haptics) LocalHapticFeedback.current else NoHaptics),
+            LocalSeekStyling provides SeekStyling(settings.look.edgeStyle, settings.look.outlineStyle),
+            LocalAppLayer provides (if (appBlur) appLayer else null),
             // Mini player: 12 dp above the nav bar, 76 dp tall, plus a little air above it.
-            com.skarif.kairos.ui.screens.LocalBottomClearance provides (if (song != null) 108.dp else 0.dp),
+            LocalBottomClearance provides (if (song != null) 108.dp else 0.dp),
             // One long-press menu for every album, artist, genre, playlist and mix tile.
-            com.skarif.kairos.ui.screens.LocalCollectionMenu provides { k -> collectionMenu = k },
-            com.skarif.kairos.ui.screens.LocalOnlineNav provides onlineNav,
-            androidx.compose.foundation.LocalOverscrollFactory provides com.skarif.kairos.ui.motion.IosOverscrollFactory,
+            LocalCollectionMenu provides { k -> collectionMenu = k },
+            LocalOnlineNav provides onlineNav,
+            com.skarif.kairos.ui.screens.LocalOpenPlayer provides openPlayer,
+            LocalOverscrollFactory provides IosOverscrollFactory,
         ) {
         // Black behind everything: what shows around the app when it sinks back behind the player.
         // nestedScroll(scrollWatch): the living background pauses while any list scrolls.
@@ -348,7 +415,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                         if (p > 0f) {
                             val sc = 1f - 0.06f * p
                             scaleX = sc; scaleY = sc
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape((24f * p).dp)
+                            shape = RoundedCornerShape((24f * p).dp)
                             clip = true
                         }
                     }
@@ -358,7 +425,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                         // recording is simply replayed (a cheap display-list draw, no page redraw), and
                         // switching back to drawing the page directly would be a one-frame hitch.
                         if (appBlur) {
-                            if (p == 0f || appLayer.size == androidx.compose.ui.unit.IntSize.Zero) appLayer.record { this@drawWithContent.drawContent() }
+                            if (p == 0f || appLayer.size == IntSize.Zero) appLayer.record { this@drawWithContent.drawContent() }
                             drawLayer(appLayer)
                         } else drawContent()
                         if (p > 0f) drawRect(Color.Black, alpha = 0.4f * p)
@@ -378,8 +445,11 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                     }
                 }
                 screen("home") {
-                    // Online build: one Home for streaming and the music on this phone.
-                    if (vm.onlineName != null) com.skarif.kairos.ui.screens.ExploreScreen(
+                    // Two Homes on purpose: the online Home (ExploreScreen) is built from
+                    // streamed shelves and moods, the offline Home (HomeScreen) from the local
+                    // mixes, continue-listening and rediscover. Their section orders differ
+                    // because the content sources differ; one Home would need a merged feed.
+                    if (vm.onlineName != null) ExploreScreen(
                         vm, onMenu = openMenu, onOpenNowPlaying = openPlayer, onDownloads = { nav.push("downloads") },
                         onOpenCollection = ::openCollection, onSearch = { nav.tab("search") },
                         onShelf = { k -> nav.push("online/shelf/" + Uri.encode(k)) },
@@ -391,33 +461,46 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                 }
                 screen("library") {
                     LibraryScreen(
-                        vm, onOpenNowPlaying = openPlayer, onSettings = { nav.push("settings") },
+                        vm, onOpenNowPlaying = openPlayer, onSettings = { nav.push("settings") }, onMenu = openMenu,
                         onFolders = { nav.push("folders") }, onSort = { tool = Tool.SORT }, onOpenAlbum = ::openAlbum, onOpenCollection = ::openCollection,
                         onPlaylists = { nav.push("playlists") }, onDownloads = { nav.push("downloads") },
+                        onOpenArtists = { nav.push("artists") }, onOpenAlbums = { nav.push("albums") },
                     )
                 }
-                screen("stats") { StatsScreen(vm, onMenu = openMenu, onSettings = { nav.push("settings") }) }
+                screen("artists") { ArtistsScreen(vm, onBack = { nav.back() }, onOpenCollection = ::openCollection, onOpenNowPlaying = openPlayer) }
+                screen("albums") { AlbumsScreen(vm, onBack = { nav.back() }, onOpenCollection = ::openCollection) }
+                screen("stats") { StatsScreen(vm, onMenu = openMenu, onSettings = { nav.push("settings") }, onOpenCollection = ::openCollection, onOpenNowPlaying = openPlayer) }
                 screen("search") {
                     SearchScreen(vm, onMenu = openMenu, onOpenCollection = ::openCollection, onOpenNowPlaying = openPlayer)
                 }
                 screen("online/shelf/{key}") { e ->
-                    com.skarif.kairos.ui.screens.ShelfScreen(vm, Uri.decode(e.arguments?.getString("key") ?: ""), onBack = { nav.back() }, onOpenNowPlaying = openPlayer)
+                    ShelfScreen(vm, Uri.decode(e.arguments?.getString("key") ?: ""), onBack = { nav.back() }, onOpenNowPlaying = openPlayer)
                 }
                 screen("online/spotify") {
-                    com.skarif.kairos.ui.screens.PlaylistImportScreen(vm, onBack = { nav.back() }, onOpenPlaylist = { id -> openCollection("playlist:$id") })
+                    PlaylistImportScreen(vm, onBack = { nav.back() }, onOpenPlaylist = { id -> openCollection("playlist:$id") })
                 }
+                // Library's Liked artists / Liked albums tiles: the same Artists and Albums pages, opened on their online side.
                 screen("online/liked/{kind}") { e ->
-                    com.skarif.kairos.ui.screens.LikedOnlineScreen(vm, artists = e.arguments?.getString("kind") == "artists", onBack = { nav.back() })
+                    if (e.arguments?.getString("kind") == "artists") ArtistsScreen(vm, onBack = { nav.back() }, onOpenCollection = ::openCollection, onOpenNowPlaying = openPlayer, startOnline = true)
+                    else AlbumsScreen(vm, onBack = { nav.back() }, onOpenCollection = ::openCollection, startOnline = true)
                 }
-                screen("downloads") { com.skarif.kairos.ui.screens.DownloadsScreen(vm, onBack = { nav.back() }, onOpenNowPlaying = openPlayer) }
+                screen("downloads") { DownloadsScreen(vm, onBack = { nav.back() }, onOpenNowPlaying = openPlayer) }
                 screen("online/collection/{id}") { e ->
                     val id = Uri.decode(e.arguments?.getString("id") ?: "")
-                    com.skarif.kairos.ui.screens.OnlineCollectionScreen(vm, id, onBack = { nav.back() }, onOpenNowPlaying = openPlayer)
+                    // The same page as a library album or playlist, with the streaming side as its main list.
+                    CollectionScreen(
+                        vm, REMOTE_PREFIX + id, onBack = { nav.back() }, onOpenNowPlaying = openPlayer,
+                        onOpenAlbum = ::openAlbum, onOpenCollection = ::openCollection,
+                    )
                 }
                 screen("online/artist/{id}?name={name}") { e ->
                     val id = Uri.decode(e.arguments?.getString("id") ?: "")
                     val name = Uri.decode(e.arguments?.getString("name") ?: "")
-                    com.skarif.kairos.ui.screens.OnlineArtistScreen(vm, id, name, onBack = { nav.back() }, onOpenNowPlaying = openPlayer)
+                    // The same page as a library artist: this phone and the online source, one under the other.
+                    CollectionScreen(
+                        vm, "artist:" + name.ifBlank { id }, onBack = { nav.back() }, onOpenNowPlaying = openPlayer,
+                        onOpenAlbum = ::openAlbum, onOpenCollection = ::openCollection, onlineId = id,
+                    )
                 }
                 screen("playlists") {
                     PlaylistsScreen(vm, onBack = { nav.back() }, onNew = { nav.push("newplaylist?fromQueue=false") }, onOpenCollection = ::openCollection, onImport = { nav.push("online/spotify") })
@@ -432,17 +515,21 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                     CollectionScreen(vm, key, onBack = { nav.back() }, onOpenNowPlaying = openPlayer, onOpenAlbum = ::openAlbum, onOpenCollection = ::openCollection)
                 }
                 screen("settings") {
-                    SettingsScreen(vm, onBack = { nav.back() }, onFolders = { nav.push("folders") }, onEqualizer = { tool = Tool.EQ })
+                    SettingsScreen(
+                        vm, onBack = { nav.back() }, onFolders = { nav.push("folders") }, onEqualizer = { tool = Tool.EQ },
+                        // Settings leaves the stack, so finishing the replay lands on Home, not back here.
+                        onReplayOnboarding = { nav.navigate("onboarding") { popUpTo("settings") { inclusive = true } } },
+                    )
                 }
                 screen("folders") { FoldersScreen(vm, onBack = { nav.back() }) }
             }
 
             // Where the mini player rests: above the dock on tabs, near the bottom edge elsewhere.
             val showPlayer = playerShown
-            val density = androidx.compose.ui.platform.LocalDensity.current
-            val navBar = androidx.compose.foundation.layout.WindowInsets.navigationBars.getBottom(density).toFloat()
+            val density = LocalDensity.current
+            val navBar = WindowInsets.navigationBars.getBottom(density).toFloat()
             val targetBottom = navBar + with(density) { (if (route in TABS) 12.dp + 76.dp + 10.dp else 12.dp).toPx() }
-            val miniBottom by androidx.compose.animation.core.animateFloatAsState(targetBottom, Motion.spatial(), label = "miniBottom")
+            val miniBottom by animateFloatAsState(targetBottom, Motion.spatial(), label = "miniBottom")
 
             // A soft fade from just above the mini player down to the bottom edge, so content
             // scrolling underneath recedes. It follows the mini player as it moves and fades out
@@ -455,12 +542,12 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                         if (p >= 1f) return@drawBehind
                         val top = size.height - miniBottom - 76.dp.toPx() - 48.dp.toPx()
                         drawRect(
-                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                            Brush.verticalGradient(
                                 0f to bg.copy(alpha = 0f), 0.35f to bg.copy(alpha = 0.8f), 1f to bg.copy(alpha = 0.95f),
                                 startY = top, endY = size.height,
                             ),
-                            topLeft = androidx.compose.ui.geometry.Offset(0f, top),
-                            size = androidx.compose.ui.geometry.Size(size.width, size.height - top),
+                            topLeft = Offset(0f, top),
+                            size = Size(size.width, size.height - top),
                             alpha = 1f - p,
                         )
                     },
@@ -486,12 +573,12 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                         // loaded the player layer draws this fade instead, so it moves with the mini player.
                         .drawBehind {
                             if (song == null) drawRect(
-                                androidx.compose.ui.graphics.Brush.verticalGradient(
+                                Brush.verticalGradient(
                                     0f to bg.copy(alpha = 0f), 0.3f to bg.copy(alpha = 0.8f), 1f to bg.copy(alpha = 0.95f),
                                     startY = -40.dp.toPx(), endY = size.height,
                                 ),
-                                topLeft = androidx.compose.ui.geometry.Offset(-size.width, -40.dp.toPx()),
-                                size = androidx.compose.ui.geometry.Size(size.width * 3, size.height + 40.dp.toPx()),
+                                topLeft = Offset(-size.width, -40.dp.toPx()),
+                                size = Size(size.width * 3, size.height + 40.dp.toPx()),
                             )
                         }
                         .navigationBarsPadding()
@@ -507,11 +594,11 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
             if (showPlayer) {
                 PlayerSheet(
                     vm, player, miniBottom,
-                    onAlbum = { id -> if (song?.volume != com.skarif.kairos.data.db.ONLINE_VOLUME) openAlbum(id) },
+                    onAlbum = { id -> if (song?.volume != ONLINE_VOLUME) openAlbum(id) },
                     onOpenCollection = { key ->
                         // An online song's artist isn't in the library: look them up online instead.
-                        if (song?.volume == com.skarif.kairos.data.db.ONLINE_VOLUME && key.startsWith("artist:") &&
-                            vm.artistByKey.value[com.skarif.kairos.data.normalize(key.removePrefix("artist:"))] == null
+                        if (song?.volume == ONLINE_VOLUME && key.startsWith("artist:") &&
+                            vm.artistByKey.value[normalize(key.removePrefix("artist:"))] == null
                         ) onlineNav.artist("_", key.removePrefix("artist:"))
                         else openCollection(key)
                     },
@@ -522,15 +609,15 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
             }
 
             // "Removed from queue — Undo" and other short messages, above the mini player and dock.
-            com.skarif.kairos.ui.screens.NoticeBar(
+            NoticeBar(
                 vm,
                 Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
                     .padding(bottom = when { playerUp -> 24.dp; song != null && route in TABS -> 182.dp; song != null -> 108.dp; route in TABS -> 96.dp; else -> 24.dp }),
             )
 
-            AnimatedVisibility(menuOpen, enter = fadeIn(Motion.fadeIn()) + slideInHorizontally(Motion.spatial()) { -it / 3 }, exit = fadeOut(Motion.fadeOut()) + slideOutHorizontally(Motion.spatial()) { -it / 3 }) {
+            // The drawer animates itself in and out (and handles Back), so it is simply there or not.
+            if (menuOpen) {
                 MenuDrawer(vm, current = route, onClose = { menuOpen = false }) { r ->
-                    menuOpen = false
                     when (r) {
                         "now" -> if (song != null) player.expand() else vm.notify("Play a song first")
                         "queue" -> if (song != null) player.expand(PlayerPage.QUEUE) else vm.notify("Play a song first")
@@ -542,10 +629,9 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                     }
                 }
             }
-            BackHandler(enabled = menuOpen) { menuOpen = false }
 
             collectionMenu?.let { k ->
-                com.skarif.kairos.ui.screens.CollectionActionsSheet(vm, k, ::openCollection, onDismiss = { collectionMenu = null })
+                CollectionActionsSheet(vm, k, ::openCollection, onDismiss = { collectionMenu = null })
             }
 
             when (tool) {
@@ -557,7 +643,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
 
             // Edge glow: the album's colour arriving with each new song, and a lighter one at the
             // "Kairos moment" (the chorus first hitting). Over everything, draw-only.
-            val glow = com.skarif.kairos.ui.components.rememberEdgeGlow(scope)
+            val glow = rememberEdgeGlow(scope)
             val glowSong = song?.id
             var seenFirst by remember { mutableStateOf(false) }
             LaunchedEffect(glowSong) {
@@ -565,19 +651,19 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                 if (seenFirst) { if (settings.look.edgeLighting) glow.flash(1f) } else seenFirst = true // not on app start
             }
             val chorus by vm.chorusMs.collectAsStateWithLifecycle()
-            val momentHaptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-            val momentLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+            val momentHaptics = LocalHapticFeedback.current
+            val momentLifecycle = LocalLifecycleOwner.current.lifecycle
             LaunchedEffect(glowSong, chorus) {
                 val at = chorus ?: return@LaunchedEffect
                 // Once per song: when playback crosses the chorus (not when you seek far past it).
                 vm.position.first { p -> vm.isPlaying.value && p in at..(at + 1_500) }
                 // Only when you can see it: no glow queued up or buzz in a pocket.
-                if (momentLifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                if (momentLifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                     if (settings.look.edgeLighting) glow.moment()
-                    momentHaptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                    momentHaptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 }
             }
-            com.skarif.kairos.ui.components.EdgeGlowOverlay(glow, P.colors.accent)
+            EdgeGlowOverlay(glow, P.colors.accent)
         }
         }
     }
@@ -588,21 +674,32 @@ private fun NavGraphBuilder.screen(route: String, content: @Composable (NavBackS
     composable(route) { entry -> ProvideNavScope(this) { content(entry) } }
 
 /**
- * A page push or back is ignored for a moment after the previous one: a double tap used to push the
- * same page twice, or pop two pages at once. It is a short pause, not "wait for the animation to
- * finish": the page springs take about half a second to settle completely, and waiting for that
- * made quick, deliberate taps (open a page, go straight back) feel dropped.
+ * Opening and going back are guarded separately. They shared one 320 ms lock, so a Back tapped
+ * while the new page was still sliding in (it takes about 400 ms) was silently dropped: the
+ * "Back does nothing" taps. Now:
+ * - opening the same page again within [PUSH_REPEAT_MS] is ignored (a double tap pushed it twice);
+ * - a second Back within [BACK_REPEAT_MS] is ignored (a double tap popped two pages), and Back on
+ *   the first page does nothing (popping it left an empty screen). Back right after opening works.
  */
-private const val NAV_DEBOUNCE_MS = 320L
-private var lastNavAt = 0L
-private fun navReady(): Boolean {
-    val now = android.os.SystemClock.uptimeMillis()
-    if (now - lastNavAt < NAV_DEBOUNCE_MS) return false
-    lastNavAt = now
-    return true
+private const val PUSH_REPEAT_MS = 400L
+private const val BACK_REPEAT_MS = 250L
+private var lastPushRoute: String? = null
+private var lastPushAt = 0L
+private var lastBackAt = 0L
+private fun NavHostController.push(route: String) {
+    val now = SystemClock.uptimeMillis()
+    if (route == lastPushRoute && now - lastPushAt < PUSH_REPEAT_MS) return
+    lastPushRoute = route; lastPushAt = now
+    navigate(route)
 }
-private fun NavHostController.push(route: String) { if (navReady()) navigate(route) }
-private fun NavHostController.back() { if (navReady()) popBackStack() }
+private fun NavHostController.back() {
+    val now = SystemClock.uptimeMillis()
+    if (now - lastBackAt < BACK_REPEAT_MS) return
+    if (previousBackStackEntry == null) return
+    lastBackAt = now
+    lastPushRoute = null // going back and straight in again to the same page is deliberate
+    popBackStack()
+}
 
 /** Tab-style navigation: one copy of each tab, the start page (Home unless the user chose another) at the bottom of the stack. */
 private fun NavHostController.tab(route: String) = navigate(route) {
@@ -613,7 +710,7 @@ private fun NavHostController.tab(route: String) = navigate(route) {
 
 /** Design reference: the frosted circle dock with the coloured centre button. */
 @Composable
-private fun Dock(route: String?, tabs: List<com.skarif.kairos.data.AppTab>, onTab: (String) -> Unit, onNow: () -> Unit, modifier: Modifier = Modifier, frostOn: () -> Boolean = { true }) {
+private fun Dock(route: String?, tabs: List<AppTab>, onTab: (String) -> Unit, onNow: () -> Unit, modifier: Modifier = Modifier, frostOn: () -> Boolean = { true }) {
     val c = P.colors
     val idle = if (c.dark) Color(0x1FFFFFFF) else Color(0xB3FFFFFF)
     val dockBase = if (c.dark) Color(0xFF3C3C3A) else Color(0xFFC4C7BE)
@@ -623,7 +720,7 @@ private fun Dock(route: String?, tabs: List<com.skarif.kairos.data.AppTab>, onTa
         verticalAlignment = Alignment.CenterVertically,
     ) {
         @Composable
-        fun tab(r: String, icon: androidx.compose.ui.graphics.vector.ImageVector, label: String) {
+        fun tab(r: String, icon: ImageVector, label: String) {
             val on = route == r
             CircleButton(
                 icon, label, { onTab(r) },
@@ -633,9 +730,9 @@ private fun Dock(route: String?, tabs: List<com.skarif.kairos.data.AppTab>, onTa
         }
         // Home is always shown; the others can be turned off in Settings > Appearance > Navigation.
         tab("home", Ic.Home, "Home")
-        if (com.skarif.kairos.data.AppTab.LIBRARY in tabs) tab("library", Ic.Library, "Library")
+        if (AppTab.LIBRARY in tabs) tab("library", Ic.Library, "Library")
         CircleButton(Ic.Play, "Now playing", onNow, size = 60.dp, container = c.accent, content = c.onAccent, iconSize = 22.dp)
-        if (com.skarif.kairos.data.AppTab.STATS in tabs) tab("stats", Ic.Stats, "Statistics")
-        if (com.skarif.kairos.data.AppTab.SEARCH in tabs) tab("search", Ic.Search, "Search")
+        if (AppTab.STATS in tabs) tab("stats", Ic.Stats, "Statistics")
+        if (AppTab.SEARCH in tabs) tab("search", Ic.Search, "Search")
     }
 }

@@ -1,6 +1,6 @@
-name: Build Kairos Online
+name: Build Kairos Music
 
-# Kairos Online lives in its own repo (Arif1221/kairos-online). The offline app is Arif1221/kairos.
+# Kairos Music (formerly Kairos Online) lives in its own repo (Arif1221/kairos-online). The offline app is Arif1221/kairos.
 on:
   push:
   workflow_dispatch:
@@ -42,7 +42,7 @@ jobs:
           path: app/build/outputs/apk/online/release/*.apk
       # A push to main whose versionName has no release yet publishes v<version>-online,
       # only when signed with the real key.
-      - name: Publish Kairos Online release
+      - name: Publish Kairos Music release
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -53,5 +53,5 @@ jobs:
           if gh release view "v$V-online" >/dev/null 2>&1; then echo "v$V-online already released"; exit 0; fi
           mv app/build/outputs/apk/online/release/*.apk "Kairos-Online-$V.apk"
           gh release create "v$V-online" "Kairos-Online-$V.apk" --target "$GITHUB_SHA" \
-            --title "Kairos Online $V" --generate-notes \
+            --title "Kairos Music $V" --generate-notes \
             --notes "Kairos Online: offline Kairos plus YouTube Music & YouTube audio/video streaming. Installs next to offline Kairos. Coming from 0.7.5.2-online or older? Uninstall it once first (signing key changed). What's new: see CHANGELOG.md."

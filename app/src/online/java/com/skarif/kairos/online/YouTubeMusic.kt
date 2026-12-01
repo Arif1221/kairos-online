@@ -429,6 +429,57 @@ internal object YouTubeMusic : OnlineMusic {
             .also { found.put(key, it) }
     }
 
+    override fun lyricsFor(title: String, artist: String, videoId: String?): String? {
+        val id = videoId ?: kotlinx.coroutines.runBlocking { findSong(title, artist) }?.fileName ?: return null
+        lyricsCache.get(id)?.let { return it.ifEmpty { null } }
+        val next = innerTube("next", org.json.JSONObject().put("videoId", id)) ?: return null
+        val browseId = Regex("\"browseId\":\"(MPLY[^\"]+)\"").find(next)?.groupValues?.get(1)
+        val text = browseId?.let { b ->
+            val page = innerTube("browse", org.json.JSONObject().put("browseId", b)) ?: return@let null
+            // musicDescriptionShelfRenderer.description.runs[*].text
+            val shelf = Regex("\"musicDescriptionShelfRenderer\":").find(page) ?: return@let null
+            val o = org.json.JSONObject(page.substring(shelf.range.last + 1).let { jsonPrefix(it) })
+            val runs = o.optJSONObject("description")?.optJSONArray("runs") ?: return@let null
+            buildString { for (i in 0 until runs.length()) append(runs.optJSONObject(i)?.optString("text").orEmpty()) }
+        }.orEmpty()
+        lyricsCache.put(id, text)
+        return text.ifEmpty { null }
+    }
+
+    private val lyricsCache = Lru<String>(64, 60L * 60 * 1000)
+
+    /** One InnerTube call as the YouTube Music web client; null on 4xx, throws on other failures. */
+    private fun innerTube(endpoint: String, body: org.json.JSONObject): String? {
+        val ctx = org.json.JSONObject().put("client", org.json.JSONObject()
+            .put("clientName", "WEB_REMIX").put("clientVersion", "1.20241127.01.00")
+            .put("hl", "en").put("gl", contentCountry().countryCode))
+        body.put("context", ctx)
+        val c = java.net.URL("https://music.youtube.com/youtubei/v1/$endpoint?prettyPrint=false").openConnection() as java.net.HttpURLConnection
+        try {
+            c.connectTimeout = 8_000; c.readTimeout = 8_000
+            c.requestMethod = "POST"; c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/json")
+            c.setRequestProperty("Origin", "https://music.youtube.com")
+            c.setRequestProperty("User-Agent", "Mozilla/5.0")
+            c.outputStream.use { it.write(body.toString().toByteArray()) }
+            return when (val code = c.responseCode) {
+                200 -> c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
+                in 400..499 -> null
+                else -> throw java.io.IOException("HTTP $code")
+            }
+        } finally { c.disconnect() }
+    }
+
+    /** The JSON object that starts [s] (s begins at '{'), cut at its matching brace. */
+    private fun jsonPrefix(s: String): String {
+        var depth = 0; var inStr = false; var esc = false
+        for ((i, ch) in s.withIndex()) {
+            if (inStr) { if (esc) esc = false else if (ch == '\\') esc = true else if (ch == '"') inStr = false; continue }
+            when (ch) { '"' -> inStr = true; '{' -> depth++; '}' -> if (--depth == 0) return s.substring(0, i + 1) }
+        }
+        return s
+    }
+
     override suspend fun diagnose(): List<OnlineCheck> = withContext(Dispatchers.IO) {
         init
         val out = mutableListOf<OnlineCheck>()
@@ -645,17 +696,17 @@ internal object YouTubeMusic : OnlineMusic {
 
     override fun forgetVideoMatch(song: SongEntity) {
         videos.remove(song.fileName)
-        appContext?.getSharedPreferences("video_matches", Context.MODE_PRIVATE)?.edit()?.remove(song.fileName)?.apply()
+        appContext?.getSharedPreferences(VIDEO_MATCH_PREFS, Context.MODE_PRIVATE)?.edit()?.remove(song.fileName)?.apply()
     }
 
     override fun chooseVideo(song: SongEntity, videoId: String) {
         videos.put(song.fileName, videoId)
-        appContext?.getSharedPreferences("video_matches", Context.MODE_PRIVATE)?.edit()?.putString(song.fileName, videoId)?.apply()
+        appContext?.getSharedPreferences(VIDEO_MATCH_PREFS, Context.MODE_PRIVATE)?.edit()?.putString(song.fileName, videoId)?.apply()
     }
 
     override suspend fun videoFor(song: SongEntity): String? = withContext(Dispatchers.IO) {
         if (!song.isOnline) return@withContext null
-        val prefs = appContext?.getSharedPreferences("video_matches", Context.MODE_PRIVATE)
+        val prefs = appContext?.getSharedPreferences(VIDEO_MATCH_PREFS, Context.MODE_PRIVATE)
         prefs?.getString(song.fileName, null)?.let { saved ->
             if (saved.isNotBlank()) { videos.put(song.fileName, saved); return@withContext saved }
             if (saved.isEmpty()) return@withContext null
@@ -692,7 +743,10 @@ internal object YouTubeMusic : OnlineMusic {
         if (hits.isEmpty() && (music.isFailure || plain.isFailure)) {
             throw music.exceptionOrNull() ?: plain.exceptionOrNull()!!
         }
-        val candidates = hits.map { VideoMatch.Candidate(it.name, it.uploaderName.orEmpty(), it.duration, it.viewCount) }
+        // The song's own id is its audio, never its video (a Topic art track found by the search).
+        val ownId = song.fileName
+        val usable = hits.filter { h -> runCatching { YoutubeStreamLinkHandlerFactory.getInstance().getId(h.url) }.getOrNull() != ownId }
+        val candidates = usable.map { VideoMatch.Candidate(it.name, it.uploaderName.orEmpty(), it.duration, it.viewCount) }
         // Strict first; if nothing passes, a looser second pass (covers, live takes and remixes are still
         // rejected) so fewer songs end up with a greyed-out Video button.
         val best = VideoMatch.pick(song.title, song.artist, song.durationMs / 1000, candidates)
@@ -702,7 +756,7 @@ internal object YouTubeMusic : OnlineMusic {
         if (best == null && (music.isFailure || plain.isFailure)) {
             throw music.exceptionOrNull() ?: plain.exceptionOrNull()!!
         }
-        val id = best?.let { runCatching { YoutubeStreamLinkHandlerFactory.getInstance().getId(hits[it].url) }.getOrNull() }
+        val id = best?.let { runCatching { YoutubeStreamLinkHandlerFactory.getInstance().getId(usable[it].url) }.getOrNull() }
         videos.put(song.fileName, id ?: "")
         if (id != null) prefs?.edit()?.putString(song.fileName, id)?.apply()
         id
@@ -1009,3 +1063,10 @@ internal object YouTubeMusic : OnlineMusic {
 
     internal fun idFor(videoId: String): Long = onlineId(videoId)
 }
+
+/**
+ * Saved video matches. "video_matches" (v1) holds matches made before Topic art tracks were
+ * rejected: many of them are a song's own audio over its cover, which made Video show a still
+ * picture and never fall back. v2 starts clean, so every song is looked up again with the fixed picker.
+ */
+private const val VIDEO_MATCH_PREFS = "video_matches_v2"

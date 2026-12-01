@@ -44,6 +44,9 @@ object Ic {
     val Close by lazy { stroke("close", "M6 6l12 12M18 6 6 18") }
     val Wave by lazy { stroke("wave", "M3 12h2M7 8v8M11 5v14M15 9v6M19 11v2") }
     val Clock by lazy { stroke("clock", "M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z") }
+    val Playlist by lazy { stroke("playlist", "M3 6h13M3 11h13M3 16h8M18 18a2 2 0 1 1-2-2 2 2 0 0 1 2 2zM18 18V8l3-1") }
+    val Sun by lazy { stroke("sun", "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4") }
+    val Moon by lazy { stroke("moon", "M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z") }
     val Queue by lazy { stroke("queue", "M3 6h13M3 12h13M3 18h8M17 15l5 3-5 3z") }
     val Check by lazy { stroke("check", "M20 6 9 17l-5-5") }
     val Music by lazy { stroke("music", "M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z") }
@@ -57,6 +60,8 @@ object Ic {
     val Menu by lazy { stroke("menu", "M6 10h12M6 14h12") }
     val Stats by lazy { stroke("stats", "M5 20v-8M12 20V4M19 20v-5") }
     val Library by lazy { stroke("library", "M5 4v16M10 4v16M14.5 4.5l5 15") }
+    val VolumeLow by lazy { stroke("volLow", "M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7") }
+    val VolumeHigh by lazy { stroke("volHigh", "M11 5 6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14") }
     val Up by lazy { stroke("up", "M12 19V5M5 12l7-7 7 7") }
     val DownArrow by lazy { stroke("downArrow", "M12 5v14M19 12l-7 7-7-7") }
     val Minus by lazy { stroke("minus", "M5 12h14") }
@@ -67,6 +72,10 @@ object Ic {
     val Disc by lazy { stroke("disc", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4z") }
     val Person by lazy { stroke("person", "M20 21a8 8 0 0 0-16 0M12 13a4 4 0 1 0 0-8 4 4 0 0 0 0 8z") }
     val Info by lazy { stroke("info", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16v-5M12 8h.01") }
+    val Code by lazy { stroke("code", "M8 6l-6 6 6 6M16 6l6 6-6 6") }
+    val Shield by lazy { stroke("shield", "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z") }
+    val Bug by lazy { stroke("bug", "M9 7a3 3 0 0 1 6 0M7 9h10v6a5 5 0 0 1-10 0zM3 13h4M17 13h4M4 8l3 2M20 8l-3 2M4 19l3-2M20 19l-3-2") }
+    val Book by lazy { stroke("book", "M5 4h10a4 4 0 0 1 4 4v12H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11") }
     val EyeOff by lazy { stroke("eyeOff", "M3 3l18 18M10.6 5.1A9.7 9.7 0 0 1 12 5c6 0 9.5 7 9.5 7a17 17 0 0 1-2.6 3.4M6.6 6.6A17 17 0 0 0 2.5 12S6 19 12 19a9.4 9.4 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2") }
     val Edit by lazy { stroke("edit", "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4") }
     val Speed by lazy { stroke("speed", "M12 21a9 9 0 1 1 9-9M12 12l4-4") }

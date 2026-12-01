@@ -29,6 +29,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.sign
+import androidx.compose.animation.core.AnimationSpec
 
 /*
  * Scrolling, iOS style.
@@ -131,7 +132,7 @@ class RubberBand : OverscrollEffect {
     private fun headsIntoContent(pulled: Float, velocity: Float) =
         pulled != 0f && abs(velocity) > 50f && sign(velocity) != sign(pulled)
 
-    private suspend fun settle(vx: Float, vy: Float, spec: androidx.compose.animation.core.AnimationSpec<Float>) = coroutineScope {
+    private suspend fun settle(vx: Float, vy: Float, spec: AnimationSpec<Float>) = coroutineScope {
         launch { animate(stretch.x, 0f, vx, spec) { v, _ -> stretch = Offset(v, stretch.y) } }
         launch { animate(stretch.y, 0f, vy, spec) { v, _ -> stretch = Offset(stretch.x, v) } }
     }

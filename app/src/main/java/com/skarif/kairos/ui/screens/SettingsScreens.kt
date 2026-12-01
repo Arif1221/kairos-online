@@ -1,21 +1,22 @@
 package com.skarif.kairos.ui.screens
 
+import androidx.compose.foundation.horizontalScroll
+import com.skarif.kairos.ui.components.ChoiceRow
+import com.skarif.kairos.ui.components.bleed
+import com.skarif.kairos.ui.components.BackTabHeader
 import android.net.Uri
+import com.skarif.kairos.ui.theme.Shapes
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.animateColorAsState
 import com.skarif.kairos.ui.components.pressScale
-import com.skarif.kairos.ui.motion.staggerIn
 import android.os.Build
 import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -29,22 +30,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -83,17 +78,67 @@ import com.skarif.kairos.data.ThemeMode
 import com.skarif.kairos.ui.MainViewModel
 import com.skarif.kairos.ui.ScanState
 import com.skarif.kairos.ui.components.Card
+import com.skarif.kairos.ui.components.SectionHeading
 import com.skarif.kairos.ui.components.CircleButton
 import com.skarif.kairos.ui.components.Ic
 import com.skarif.kairos.ui.components.Pill
+import com.skarif.kairos.ui.components.ActionRow
 import com.skarif.kairos.ui.components.RadioCard
-import com.skarif.kairos.ui.components.ScreenBackground
 import com.skarif.kairos.ui.components.SeekPreview
 import com.skarif.kairos.ui.components.Segmented
 import com.skarif.kairos.ui.components.ToggleRow
 import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.T
 import com.skarif.kairos.ui.theme.mixedHeadline
+import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderColors
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import com.skarif.kairos.data.AppTab
+import com.skarif.kairos.data.BACKGROUND_IMAGE_FILE
+import com.skarif.kairos.data.CUSTOM_FONT_FILE
+import com.skarif.kairos.data.ColorStyle
+import com.skarif.kairos.data.ContentCountries
+import com.skarif.kairos.data.CoverShape
+import com.skarif.kairos.data.EdgeStyle
+import com.skarif.kairos.data.KeepScreenOn
+import com.skarif.kairos.data.LibraryCard
+import com.skarif.kairos.data.LibraryCards
+import com.skarif.kairos.data.LyricsAlign
+import com.skarif.kairos.data.MAX_MIN_SONG_SECONDS
+import com.skarif.kairos.data.MissRetry
+import com.skarif.kairos.data.OnlineLyricsType
+import com.skarif.kairos.data.OutlineStyle
+import com.skarif.kairos.data.SeekSync
+import com.skarif.kairos.data.Settings
+import com.skarif.kairos.data.SettingsIndex
+import com.skarif.kairos.data.StreamQuality
+import com.skarif.kairos.data.UiSize
+import com.skarif.kairos.data.VideoQuality
+import com.skarif.kairos.perf.PerfLog
+import com.skarif.kairos.ui.Loadable
+import com.skarif.kairos.ui.components.KairosSheet
+import com.skarif.kairos.ui.motion.Motion
+import java.io.File
+import kotlin.math.round
+import kotlinx.coroutines.delay
 
 private val SWATCHES = listOf(
     0xFFBD3657.toInt() to "Raspberry", 0xFF288278.toInt() to "Teal", 0xFF5B85B4.toInt() to "Blue",
@@ -102,23 +147,24 @@ private val SWATCHES = listOf(
 )
 
 @Composable
-private fun Header(title: String, onBack: () -> Unit) {
-    com.skarif.kairos.ui.components.ScreenHeader(title, onBack)
+private fun Header(title: String, onBack: () -> Unit, content: @Composable ColumnScope.(chip: Color) -> Unit = {}) {
+    // The same panel as the main tabs, reaching past the page's side padding.
+    BackTabHeader(title, onBack, Modifier.bleed(18.dp), content = content)
 }
 
 /** One tappable category on the Settings hub: an icon in an accent circle, a title, a one-line summary of the current choices. */
 @Composable
-private fun HubRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, summary: String, onClick: () -> Unit) {
+internal fun HubRow(icon: ImageVector, title: String, summary: String, onClick: () -> Unit) {
     val c = P.colors
-    val interaction = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     // The chevron leans in the direction you are about to go while the row is held.
-    val nudge by androidx.compose.animation.core.animateDpAsState(
-        if (pressed) 5.dp else 0.dp, androidx.compose.animation.core.spring(dampingRatio = 0.5f, stiffness = 500f), label = "chevronNudge",
+    val nudge by animateDpAsState(
+        if (pressed) 5.dp else 0.dp, spring(dampingRatio = 0.5f, stiffness = 500f), label = "chevronNudge",
     )
     Row(
-        Modifier.fillMaxWidth().pressScale(interaction, 0.98f).clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.art))
-            .clickable(interactionSource = interaction, indication = androidx.compose.material3.ripple(), role = Role.Button, onClick = onClick)
+        Modifier.fillMaxWidth().pressScale(interaction, 0.98f).clip(Shapes.art)
+            .clickable(interactionSource = interaction, indication = ripple(), role = Role.Button, onClick = onClick)
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -141,16 +187,16 @@ private fun HubGroup(content: @Composable ColumnScope.() -> Unit) {
 
 /** The seekbar style picker: a pinned live preview of the current choice over a scrolling list; tapping a row applies it at once. */
 @Composable
-private fun SeekStyleSheet(s: com.skarif.kairos.data.Settings, onPick: (SeekStyle) -> Unit, onDismiss: () -> Unit) {
+private fun SeekStyleSheet(s: Settings, onPick: (SeekStyle) -> Unit, onDismiss: () -> Unit) {
     val c = P.colors
-    com.skarif.kairos.ui.components.KairosSheet(onDismiss) { close ->
-        val list = androidx.compose.foundation.lazy.rememberLazyListState(
+    KairosSheet(onDismiss) { close ->
+        val list = rememberLazyListState(
             initialFirstVisibleItemIndex = (SeekStyle.entries.indexOf(s.seekStyle) - 1).coerceAtLeast(0),
         )
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.88f).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Seekbar style", style = T.h2, color = c.text)
+                    SectionHeading("Seekbar style")
                     Text("${s.seekStyle.label}${if (s.seekStyle.tag.isNotEmpty()) " \u00B7 ${s.seekStyle.tag}" else ""}", style = T.small, color = c.muted)
                 }
                 Pill("Done", close, accent = true)
@@ -158,18 +204,18 @@ private fun SeekStyleSheet(s: com.skarif.kairos.data.Settings, onPick: (SeekStyl
             if (s.seekStyle != SeekStyle.BARS) {
                 SeekPreview(s.seekStyle, s.seekMotion, Modifier.fillMaxWidth(), height = 64.dp, knob = s.look.knob, knobScale = s.look.knobScale, edgeDp = s.look.edgeDp, sync = s.look.seekSync)
             }
-            androidx.compose.foundation.lazy.LazyColumn(
+            LazyColumn(
                 Modifier.weight(1f), state = list, verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
+                contentPadding = PaddingValues(bottom = 24.dp),
             ) {
                 items(SeekStyle.entries.size) { i ->
                     val st = SeekStyle.entries[i]
                     val sel = st == s.seekStyle
-                    val shape = RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.item)
+                    val shape = Shapes.item
                     Column(
                         Modifier.fillMaxWidth().clip(shape)
                             .background(if (sel) c.tint else c.chip)
-                            .border(if (sel) 2.dp else 1.dp, if (sel) c.accent else c.hairline, shape)
+                            .border(if (sel) 2.dp else c.hairlineWidth, if (sel) c.accent else c.hairline, shape)
                             .selectable(selected = sel, role = Role.RadioButton, onClick = { onPick(st) })
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -196,19 +242,13 @@ private fun SeekStyleSheet(s: com.skarif.kairos.data.Settings, onPick: (SeekStyl
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit, onEqualizer: () -> Unit) {
+fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit, onEqualizer: () -> Unit, onReplayOnboarding: () -> Unit) {
     val c = P.colors
     val s by vm.settings.collectAsStateWithLifecycle()
     val art by vm.artwork.collectAsStateWithLifecycle()
     val now by vm.now.collectAsStateWithLifecycle()
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
         if (uri != null) vm.addLrcFolder(uri)
-    }
-    val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
-        if (uri != null) vm.backupTo(uri)
-    }
-    val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) vm.restoreFrom(uri)
     }
     val pickBackground = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) vm.setBackgroundImage(uri)
@@ -217,15 +257,15 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
         if (uri != null) vm.setCustomFont(uri)
     }
     // The custom colour picker: hue, saturation and brightness, seeded from the colour now in use.
-    val picking = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    var page by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>(null) }
-    var settingsQuery by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf("") }
-    var pickingSeek by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val picking = remember { mutableStateOf(false) }
+    var page by rememberSaveable { mutableStateOf<String?>(null) }
+    var settingsQuery by rememberSaveable { mutableStateOf("") }
+    var pickingSeek by remember { mutableStateOf(false) }
     if (pickingSeek) SeekStyleSheet(s, { st -> vm.updateSettings { it.copy(seekStyle = st) } }, { pickingSeek = false })
-    val seedHsv = androidx.compose.runtime.remember { FloatArray(3).also { android.graphics.Color.colorToHSV(s.fixedColor, it) } }
-    val hue = androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(seedHsv[0]) }
-    val sat = androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(seedHsv[1]) }
-    val bri = androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(seedHsv[2].coerceAtLeast(0.2f)) }
+    val seedHsv = remember { FloatArray(3).also { android.graphics.Color.colorToHSV(s.fixedColor, it) } }
+    val hue = remember { mutableFloatStateOf(seedHsv[0]) }
+    val sat = remember { mutableFloatStateOf(seedHsv[1]) }
+    val bri = remember { mutableFloatStateOf(seedHsv[2].coerceAtLeast(0.2f)) }
     fun applyCustomColour() {
         val argb = android.graphics.Color.HSVToColor(floatArrayOf(hue.floatValue, sat.floatValue, bri.floatValue))
         vm.updateSettings { it.copy(colorFromArt = false, fixedColor = argb) }
@@ -233,34 +273,16 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
     val songs by vm.songs.collectAsStateWithLifecycle()
     val playlists by vm.playlists.collectAsStateWithLifecycle()
     val favs by vm.favorites.collectAsStateWithLifecycle()
+    val folders by vm.folders.collectAsStateWithLifecycle()
     val scan by vm.scan.collectAsStateWithLifecycle()
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    var confirmClear by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val ctx = LocalContext.current
+    var confirmClear by remember { mutableStateOf(false) }
     if (confirmClear) ConfirmDialog(
         "Clear listening history?",
         "Stats, Most played, On repeat and your mixes start over. Favourites and playlists stay. Back up first if you might want it back.",
         confirm = "Clear", dismiss = "Keep",
         onConfirm = { vm.clearHistory(); confirmClear = false }, onDismiss = { confirmClear = false },
     )
-
-    val pending by vm.pendingRestore.collectAsStateWithLifecycle()
-    pending?.let { pr ->
-        val p = pr.preview
-        val made = if (p.createdAt > 0) java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(p.createdAt)) else "an unknown date"
-        ConfirmDialog(
-            "Restore this backup?",
-            "Made $made${if (p.appVersion.isNotBlank()) " with Kairos ${p.appVersion}" else ""}.\n" +
-                "${p.favourites} favourites, ${p.playlists} playlists (${p.covers} with covers), ${p.plays} plays, ${p.songs} songs, and settings.\n\n" +
-                "Restoring only adds: nothing you have now is deleted. Playlists you already have are not added twice.",
-            confirm = "Restore", dismiss = "Cancel",
-            onConfirm = { vm.confirmRestore() }, onDismiss = { vm.cancelRestore() },
-        )
-    }
-    val autoFolder by vm.autoBackupFolder.collectAsStateWithLifecycle()
-    val autoLast by vm.autoBackupLast.collectAsStateWithLifecycle()
-    val pickAutoFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
-        if (uri != null) vm.setAutoBackupFolder(uri)
-    }
 
     PageColumn {
             // Going into a page slides it in from the right, going back slides it out the same way.
@@ -269,20 +291,21 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 modifier = Modifier.fillMaxWidth(),
                 transitionSpec = {
                     val forward = targetState != null
-                    (fadeIn(com.skarif.kairos.ui.motion.Motion.fadeIn()) + slideInHorizontally(com.skarif.kairos.ui.motion.Motion.sheet()) { if (forward) it / 7 else -it / 7 })
-                        .togetherWith(fadeOut(com.skarif.kairos.ui.motion.Motion.fadeOut()) + slideOutHorizontally(com.skarif.kairos.ui.motion.Motion.sheet()) { if (forward) -it / 7 else it / 7 })
+                    (fadeIn(Motion.fadeIn()) + slideInHorizontally(Motion.sheet()) { if (forward) it / 7 else -it / 7 })
+                        .togetherWith(fadeOut(Motion.fadeOut()) + slideOutHorizontally(Motion.sheet()) { if (forward) -it / 7 else it / 7 })
                         .using(SizeTransform(clip = false) { _, _ -> snap() })
                 },
                 label = "settingsPage",
             ) { pg ->
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             if (pg == null) {
-                Header("Settings", onBack)
-                Text(mixedHeadline("Make it " to false, "yours" to true), style = T.h1, color = c.text)
-                SearchField(settingsQuery, { settingsQuery = it }, "Search settings", height = 52.dp)
+                Header("Settings", onBack) { chip ->
+                    Text(mixedHeadline("Make it " to false, "yours" to true), style = T.h1, color = c.text)
+                    SearchField(settingsQuery, { settingsQuery = it }, "Search settings", container = chip, height = 52.dp)
+                }
                 if (settingsQuery.isNotBlank()) {
                     // The Content page only exists in the online build.
-                    val found = com.skarif.kairos.data.SettingsIndex.search(settingsQuery).filter { it.page != "content" || vm.onlineAvailable }
+                    val found = SettingsIndex.search(settingsQuery).filter { it.page != "content" || vm.onlineAvailable }
                     if (found.isEmpty()) Text("Nothing matches \"${settingsQuery.trim()}\". Try a shorter word, like \"lyrics\" or \"dark\".", style = T.small, color = c.muted)
                     else HubGroup {
                         found.forEach { en -> HubRow(Ic.Search, en.title, en.pageLabel) { page = en.page; settingsQuery = "" } }
@@ -300,11 +323,12 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 HubGroup {
                     HubRow(Ic.Palette, "Appearance", "${s.themeMode.name.lowercase().replaceFirstChar { it.uppercase() }} theme, $kind") { page = "appearance" }
                     HubRow(Ic.Wave, "Seekbar and player", "${s.seekStyle.label}, ${s.look.knob.label.lowercase()} knob, ${s.look.controls.label.lowercase()} buttons") { page = "player" }
+                    HubRow(Ic.Settings, "General", "Start page, dock buttons, haptics, screenshots") { page = "general" }
                 }
                 HubGroup {
                     HubRow(Ic.Lyrics, "Lyrics", if (s.readEmbeddedLyrics) "Embedded and .lrc files" else "Lyrics sources") { page = "lyrics" }
                     HubRow(Ic.Speed, "Audio and playback", "Quality, shuffle and suggestions") { page = "audio" }
-                    if (vm.onlineAvailable) HubRow(Ic.Sliders, "Content", "Hide explicit and video songs, country, Library tiles") { page = "content" }
+                    if (vm.onlineAvailable) HubRow(Ic.Sliders, "Content", "Hide explicit and video songs, country") { page = "content" }
                     HubRow(Ic.Sliders, "Equalizer", "Bands and presets", onClick = onEqualizer)
                 }
                 HubGroup {
@@ -312,26 +336,30 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     HubRow(Ic.Folder, "Backup and data", "Backup, restore, history, performance log") { page = "backup" }
                 }
                 HubGroup {
-                    HubRow(Ic.Info, "About", "Kairos, credits and privacy") { page = "about" }
+                    HubRow(Ic.Info, "About", "Kairos, credits and services") { page = "about" }
                 }
                 }
             } else {
                 val title = when (pg) {
                     "appearance" -> "Appearance"; "player" -> "Seekbar and player"; "lyrics" -> "Lyrics"
-                    "audio" -> "Audio and playback"; "library" -> "Library"; "content" -> "Content"; "backup" -> "Backup and data"; else -> "About"
+                    "audio" -> "Audio and playback"; "library" -> "Library"; "content" -> "Content"; "backup" -> "Backup and data"; "general" -> "General"; else -> "About"
                 }
                 Header(title, { page = null })
-                androidx.activity.compose.BackHandler { page = null }
+                BackHandler { page = null }
             }
 
             if (pg == "appearance") {
             Card(Modifier) {
-                Text("Theme", style = T.h2, color = c.text)
+                SectionHeading("Theme")
                 Segmented(listOf("Light", "Dark", "System"), s.themeMode.ordinal, { i ->
                     vm.updateSettings { it.copy(themeMode = ThemeMode.entries[i]) }
                 })
-                Text("Colour", style = T.small, color = c.muted)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Colour", style = T.title, color = c.text)
+                // One row that scrolls sideways, instead of three wrapped rows of swatches.
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Pill("From album art", { vm.updateSettings { it.copy(colorFromArt = true) } }, selected = s.colorFromArt, icon = Ic.Palette)
                     SWATCHES.forEach { (argb, name) ->
                         val on = !s.colorFromArt && s.fixedColor == argb
@@ -355,7 +383,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     )
                 }
                 if (picking.value) {
-                    val pickColors = androidx.compose.material3.SliderDefaults.colors(
+                    val pickColors = SliderDefaults.colors(
                         thumbColor = c.accent, activeTrackColor = c.accent, inactiveTrackColor = c.muted.copy(alpha = 0.25f),
                     )
                     Text("Hue", style = T.small, color = c.muted)
@@ -375,30 +403,40 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     )
                     Text("The app tunes this colour a little so it stays readable in the light and dark theme.", style = T.small, color = c.muted)
                 }
+                ChoiceRow("Colour style", ColorStyle.entries, s.look.colorStyle, { it.label }) { st -> vm.updateSettings { it.copy(look = it.look.copy(colorStyle = st)) } }
+                Text(s.look.colorStyle.blurb + ", whichever colour is used.", style = T.small, color = c.muted)
                 ToggleRow(
                     "System colours", s.look.systemColor, { v -> vm.updateSettings { it.copy(look = it.look.copy(systemColor = v)) } },
                     if (Build.VERSION.SDK_INT >= 31) "Takes the accent from your wallpaper (Material You), over the choice above" else "Needs Android 12 or newer",
                 )
-                Text("Colour style", style = T.small, color = c.muted)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    com.skarif.kairos.data.ColorStyle.entries.forEach { st ->
-                        Pill(st.label, { vm.updateSettings { it.copy(look = it.look.copy(colorStyle = st)) } }, selected = s.look.colorStyle == st)
-                    }
-                }
-                Text(s.look.colorStyle.blurb + ", whichever colour is used.", style = T.small, color = c.muted)
                 ToggleRow("Pure black in dark mode", s.pureBlack, { v -> vm.updateSettings { it.copy(pureBlack = v) } }, "Saves battery on AMOLED screens")
             }
 
             Card(Modifier) {
-                Text("Shapes and size", style = T.h2, color = c.text)
-                Text("Cover shape", style = T.small, color = c.muted)
+                SectionHeading("Font")
+                val hasFont = remember(s.look.fontVersion) { File(ctx.filesDir, CUSTOM_FONT_FILE).exists() }
+                ChoiceRow("Typeface", AppFont.entries, s.look.font, { it.label }) { f ->
+                    // "Your font" with no file yet goes straight to the picker.
+                    if (f == AppFont.CUSTOM && !hasFont) pickFont.launch(arrayOf("*/*"))
+                    else vm.updateSettings { it.copy(look = it.look.copy(font = f)) }
+                }
+                if (s.look.font == AppFont.CUSTOM) {
+                    Pill("Change font file", { pickFont.launch(arrayOf("*/*")) }, icon = Ic.Plus)
+                    Text("A .ttf or .otf. A copy is kept inside the app and isn't part of backups. A font with one weight shows bold text with a synthetic bold.", style = T.small, color = c.muted)
+                }
+                Text("Letters outside Latin (Hindi, Bengali, Japanese...) always use your phone's own font.", style = T.small, color = c.muted)
+            }
+
+            Card(Modifier) {
+                SectionHeading("Shapes and size")
+                Text("Cover shape", style = T.title, color = c.text)
                 Text("Song covers in lists, queues and sheets. The big player cover keeps its own corners.", style = T.small, color = c.muted)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    com.skarif.kairos.data.CoverShape.entries.forEach { shp ->
+                    CoverShape.entries.forEach { shp ->
                         val on = s.look.coverShape == shp
                         Column(
                             Modifier
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(Shapes.art)
                                 .selectable(selected = on, role = Role.RadioButton) { vm.updateSettings { it.copy(look = it.look.copy(coverShape = shp)) } }
                                 .semantics { contentDescription = "${shp.label} covers" }
                                 .padding(8.dp),
@@ -416,71 +454,37 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                         }
                     }
                 }
-                Text("Interface size", style = T.small, color = c.muted)
-                val sizes = com.skarif.kairos.data.UiSize.entries
-                Segmented(
-                    sizes.map { it.label }, com.skarif.kairos.data.UiSize.of(s.look.uiScale).ordinal,
-                    { i -> vm.updateSettings { it.copy(look = it.look.copy(uiScale = sizes[i].scale)) } },
-                )
+                ChoiceRow("Interface size", UiSize.entries, UiSize.of(s.look.uiScale), { it.label }) { sz ->
+                    vm.updateSettings { it.copy(look = it.look.copy(uiScale = sz.scale)) }
+                }
                 Text("Scales text and spacing together, like Android's Display size. Compact fits more on screen but makes buttons a little smaller.", style = T.small, color = c.muted)
             }
 
             Card(Modifier) {
-                Text("Navigation", style = T.h2, color = c.text)
-                Text("Start page", style = T.small, color = c.muted)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    com.skarif.kairos.data.AppTab.entries.forEach { t ->
-                        Pill(t.label, { vm.updateSettings { it.copy(look = it.look.copy(startTab = t, hiddenTabs = it.look.hiddenTabs - t)) } }, selected = s.look.startTab == t)
-                    }
-                }
-                Text("Kairos opens on this page. Choosing one you had hidden brings its dock button back.", style = T.small, color = c.muted)
-                Text("Dock buttons", style = T.small, color = c.muted)
-                listOf(com.skarif.kairos.data.AppTab.LIBRARY, com.skarif.kairos.data.AppTab.STATS, com.skarif.kairos.data.AppTab.SEARCH).forEach { t ->
-                    ToggleRow(t.label, t !in s.look.hiddenTabs, { on ->
-                        vm.updateSettings {
-                            val hidden = if (on) it.look.hiddenTabs - t else it.look.hiddenTabs + t
-                            // The start page can't be a page whose button is gone.
-                            it.copy(look = it.look.copy(hiddenTabs = hidden, startTab = if (it.look.startTab in hidden) com.skarif.kairos.data.AppTab.HOME else it.look.startTab))
-                        }
-                    })
-                }
-                Text("Home is always there. A hidden page still opens from the menu and from links inside the app.", style = T.small, color = c.muted)
-            }
-
-            Card(Modifier) {
-                Text("Background", style = T.h2, color = c.text)
+                SectionHeading("Background")
                 ToggleRow("Album background", s.blurBackground, { v -> vm.updateSettings { it.copy(blurBackground = v) } }, "Behind every page")
                 if (s.blurBackground) {
-                    Text("Style", style = T.small, color = c.muted)
-                    val hasPicture = androidx.compose.runtime.remember(s.look.bgImageVersion) {
-                        java.io.File(ctx.filesDir, com.skarif.kairos.data.BACKGROUND_IMAGE_FILE).exists()
+                    val hasPicture = remember(s.look.bgImageVersion) {
+                        File(ctx.filesDir, BACKGROUND_IMAGE_FILE).exists()
                     }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        BackgroundMode.entries.forEach { m ->
-                            Pill(
-                                m.label,
-                                {
-                                    // Image with no picture yet goes straight to the picker.
-                                    if (m == BackgroundMode.IMAGE && !hasPicture) pickBackground.launch("image/*")
-                                    else vm.updateSettings { it.copy(look = it.look.copy(background = m)) }
-                                },
-                                selected = s.look.background == m,
-                            )
-                        }
+                    ChoiceRow("Style", BackgroundMode.entries, s.look.background, { it.label }) { m ->
+                        // Image with no picture yet goes straight to the picker.
+                        if (m == BackgroundMode.IMAGE && !hasPicture) pickBackground.launch("image/*")
+                        else vm.updateSettings { it.copy(look = it.look.copy(background = m)) }
                     }
                     Text(
                         when (s.look.background) {
                             BackgroundMode.BLUR -> "The cover, softened and drifting: faster while music plays, a gentle sway otherwise."
-                            BackgroundMode.GRADIENT -> "Just the cover's colours as a still gradient. The lightest on battery."
-                            BackgroundMode.ARTWORK -> "The cover itself, lightly softened and still."
+                            BackgroundMode.GRADIENT -> "The cover's colours as bold bands from top to bottom, still. The lightest on battery."
+                            BackgroundMode.ARTWORK -> "The cover itself, sharp enough to recognise, and still."
                             BackgroundMode.IMAGE -> "Your own picture, still. A copy is kept inside the app and isn't part of backups."
                             BackgroundMode.SOLID -> "No cover: the plain theme colour. The calmest, and the lightest on battery."
-                            BackgroundMode.AURORA -> "Big soft blobs of the cover's colours drifting (faster while music plays), with no picture behind them."
+                            BackgroundMode.AURORA -> "Ribbons of the cover's colours swaying across the page like the northern lights (faster while music plays)."
                         },
                         style = T.small, color = c.muted,
                     )
                     if (s.look.background == BackgroundMode.IMAGE) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ActionRow {
                             Pill("Change picture", { pickBackground.launch("image/*") }, icon = Ic.Plus)
                             Pill("Remove picture", vm::removeBackgroundImage, icon = Ic.Close)
                         }
@@ -493,7 +497,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                         value = s.backgroundGlow,
                         onValueChange = { v -> vm.updateSettings { it.copy(backgroundGlow = v) } },
                         valueRange = 0f..1f,
-                        colors = androidx.compose.material3.SliderDefaults.colors(
+                        colors = SliderDefaults.colors(
                             thumbColor = c.accent,
                             activeTrackColor = c.accent,
                             inactiveTrackColor = c.muted.copy(alpha = 0.25f),
@@ -503,22 +507,65 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 }
             }
 
+            Card(Modifier) {
+                SectionHeading("Home card")
+                Segmented(HomeCardStyle.entries.map { it.label }, s.homeCardStyle.ordinal, { i ->
+                    vm.updateSettings { it.copy(homeCardStyle = HomeCardStyle.entries[i]) }
+                })
+                Text(
+                    if (s.homeCardStyle == HomeCardStyle.TIME_OF_DAY) "Petals at sunrise, waves in the afternoon, a ringed planet at dusk, stars at night."
+                    else "The big card on Home uses the seekbar's style.",
+                    style = T.small, color = c.muted,
+                )
+            }
+
+
+            }
+
+            if (pg == "general") {
+                Card(Modifier) {
+                    SectionHeading("Navigation")
+                    ChoiceRow("Start page", AppTab.entries, s.look.startTab, { it.label }) { t -> vm.updateSettings { it.copy(look = it.look.copy(startTab = t, hiddenTabs = it.look.hiddenTabs - t)) } }
+                    Text("Kairos opens on this page. Choosing one you had hidden brings its dock button back.", style = T.small, color = c.muted)
+                    Text("Dock buttons", style = T.title, color = c.text)
+                    listOf(AppTab.LIBRARY, AppTab.STATS, AppTab.SEARCH).forEach { t ->
+                        ToggleRow(t.label, t !in s.look.hiddenTabs, { on ->
+                            vm.updateSettings {
+                                val hidden = if (on) it.look.hiddenTabs - t else it.look.hiddenTabs + t
+                                // The start page can't be a page whose button is gone.
+                                it.copy(look = it.look.copy(hiddenTabs = hidden, startTab = if (it.look.startTab in hidden) AppTab.HOME else it.look.startTab))
+                            }
+                        })
+                    }
+                    Text("Home is always there. A hidden page still opens from the menu and from links inside the app.", style = T.small, color = c.muted)
+            }
+
+                Card(Modifier) {
+                    SectionHeading("Behaviour")
+                    ToggleRow(
+                        "Haptics", s.look.haptics, { v -> vm.updateSettings { it.copy(look = it.look.copy(haptics = v)) } },
+                        "Vibration when you long-press, drag or tap controls. Off silences Kairos's vibrations only",
+                    )
+                    ToggleRow(
+                        "Block screenshots", s.look.blockScreenshots, { v -> vm.updateSettings { it.copy(look = it.look.copy(blockScreenshots = v)) } },
+                        "Hides Kairos in the recent-apps view and stops screenshots and screen recording",
+                    )
+                }
+
             }
 
             if (pg == "player") {
             Card(Modifier) {
-                Text("Player look", style = T.h2, color = c.text)
-                Text("Presets set the seekbar, knob and buttons together. Your theme, colours and switches stay as they are.", style = T.small, color = c.muted)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LookPreset.entries.forEach { pr ->
-                        Pill(pr.label, { vm.updateSettings { pr.applyTo(it) } }, selected = pr.matches(s))
-                    }
+                SectionHeading("Player look")
+                Text("A look sets the seekbar, knob and buttons together. Your theme, colours and font stay as they are; Power saving also turns off what moves on its own.", style = T.small, color = c.muted)
+                // Default doubles as "reset": it puts the player back as Kairos ships it.
+                LookPreset.entries.forEach { pr ->
+                    RadioCard(pr.label, pr.blurb, pr.matches(s), { vm.updateSettings { pr.applyTo(it) } })
                 }
-                Pill("Reset player look", { vm.updateSettings { it.copy(look = Look()) } }, icon = Ic.Close)
             }
 
             Card(Modifier) {
-                Text("Seekbar", style = T.h2, color = c.text)
+                SectionHeading("Seekbar")
                 Text("How the song's progress looks in the player. Eighteen animated scenes, coloured by the album (see Seekbar colours below).", style = T.small, color = c.muted)
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(s.seekStyle.label, style = T.label, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -535,13 +582,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     Text("\u22122:41", style = T.num, color = c.muted)
                 }
                 Pill("Browse all ${SeekStyle.entries.size} styles", { pickingSeek = true }, accent = true, big = true, modifier = Modifier.fillMaxWidth())
-                Text("Animation", style = T.small, color = c.muted)
-                // Five options no longer fit one segmented row on a phone.
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SeekMotion.entries.forEach { m ->
-                        Pill(m.label, { vm.updateSettings { it.copy(seekMotion = m) } }, selected = s.seekMotion == m)
-                    }
-                }
+                ChoiceRow("Animation", SeekMotion.entries, s.seekMotion, { it.label }) { m -> vm.updateSettings { it.copy(seekMotion = m) } }
                 Text(
                     when (s.seekMotion) {
                         SeekMotion.STILL -> "Scenes are drawn but don't move. Easiest on the battery."
@@ -550,25 +591,19 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     },
                     style = T.small, color = c.muted,
                 )
-                Text("Seekbar colours", style = T.small, color = c.muted)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    com.skarif.kairos.data.SeekSync.entries.forEach { sy ->
-                        Pill(sy.label, { vm.updateSettings { it.copy(look = it.look.copy(seekSync = sy)) } }, selected = s.look.seekSync == sy)
-                    }
-                }
+                ChoiceRow("Seekbar colours", SeekSync.entries, s.look.seekSync, { it.label }) { sy -> vm.updateSettings { it.copy(look = it.look.copy(seekSync = sy)) } }
                 Text("Album colour recolours the whole scene to match the cover, and changes with each song.", style = T.small, color = c.muted)
-                Text("Seekbar knob", style = T.small, color = c.muted)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    KnobStyle.entries.forEach { k ->
-                        Pill(k.label, { vm.updateSettings { it.copy(look = it.look.copy(knob = k)) } }, selected = s.look.knob == k)
-                    }
-                }
+            }
+
+            Card(Modifier) {
+                SectionHeading("Seekbar size")
+                ChoiceRow("Seekbar knob", KnobStyle.entries, s.look.knob, { it.label }) { k -> vm.updateSettings { it.copy(look = it.look.copy(knob = k)) } }
                 // Still: the bar above already moves, and two running scenes cost battery for no reason.
                 SeekPreview(
                     s.seekStyle, s.seekMotion, Modifier.fillMaxWidth(), height = s.look.seekHeightDp.dp, animate = false,
                     knob = s.look.knob, knobScale = s.look.knobScale, edgeDp = s.look.edgeDp, sync = s.look.seekSync,
                 )
-                val sliderColors = androidx.compose.material3.SliderDefaults.colors(
+                val sliderColors = SliderDefaults.colors(
                     thumbColor = c.accent, activeTrackColor = c.accent, inactiveTrackColor = c.muted.copy(alpha = 0.25f),
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -602,45 +637,22 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     colors = sliderColors,
                 )
                 Text("The line along the played part and its glow.", style = T.small, color = c.muted)
-                Text("Edge line style", style = T.small, color = c.muted)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    com.skarif.kairos.data.EdgeStyle.entries.forEach { e ->
-                        Pill(e.label, { vm.updateSettings { it.copy(look = it.look.copy(edgeStyle = e)) } }, selected = s.look.edgeStyle == e)
-                    }
-                }
-                Text("Outline", style = T.small, color = c.muted)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    com.skarif.kairos.data.OutlineStyle.entries.forEach { o ->
-                        Pill(o.label, { vm.updateSettings { it.copy(look = it.look.copy(outlineStyle = o)) } }, selected = s.look.outlineStyle == o)
-                    }
-                }
+                ChoiceRow("Edge line style", EdgeStyle.entries, s.look.edgeStyle, { it.label }) { e -> vm.updateSettings { it.copy(look = it.look.copy(edgeStyle = e)) } }
+                ChoiceRow("Outline", OutlineStyle.entries, s.look.outlineStyle, { it.label }) { o -> vm.updateSettings { it.copy(look = it.look.copy(outlineStyle = o)) } }
             }
 
             Card(Modifier) {
-                Text("Buttons and layout", style = T.h2, color = c.text)
-                Text("Playback buttons", style = T.small, color = c.muted)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ControlStyle.entries.forEach { cs ->
-                        Pill(cs.label, { vm.updateSettings { it.copy(look = it.look.copy(controls = cs)) } }, selected = s.look.controls == cs)
-                    }
-                }
-                Text("Now Playing layout", style = T.small, color = c.muted)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PlayerLayout.entries.forEach { l ->
-                        Pill(l.label, { vm.updateSettings { it.copy(look = it.look.copy(layout = l)) } }, selected = s.look.layout == l)
-                    }
-                }
+                SectionHeading("Buttons, layout and visualizer")
+                ChoiceRow("Playback buttons", ControlStyle.entries, s.look.controls, { it.label }) { cs -> vm.updateSettings { it.copy(look = it.look.copy(controls = cs)) } }
+                ChoiceRow("Now Playing layout", PlayerLayout.entries, s.look.layout, { it.label }) { l -> vm.updateSettings { it.copy(look = it.look.copy(layout = l)) } }
                 Text(
-                    if (s.look.layout == PlayerLayout.CARD) "The cover is an inset rounded card and the album is under the title. Vinyl mode, video and swiping to change song work the same."
-                    else "The cover fills the top of the player with the album over it.",
+                    when (s.look.layout) {
+                        PlayerLayout.CARD -> "The cover is an inset rounded card and the album is under the title. Vinyl mode, video and swiping to change song work the same."
+                        PlayerLayout.CLASSIC -> "The cover fills the top of the player with the album over it."
+                    },
                     style = T.small, color = c.muted,
                 )
-                Text("Visualizer", style = T.small, color = c.muted)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    VisualizerStyle.entries.forEach { v ->
-                        Pill(v.label, { vm.updateSettings { it.copy(look = it.look.copy(visualizer = v)) } }, selected = s.look.visualizer == v)
-                    }
-                }
+                ChoiceRow("Visualizer", VisualizerStyle.entries, s.look.visualizer, { it.label }) { v -> vm.updateSettings { it.copy(look = it.look.copy(visualizer = v)) } }
                 Text(
                     "Moves with the real music above the seek bar in the full player. It reads the audio as it plays, only while it is on screen. " +
                         "Songs played as compressed pass-through or offload can't be read, and the bars stay flat.",
@@ -649,28 +661,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
             }
 
             Card(Modifier) {
-                Text("Text and effects", style = T.h2, color = c.text)
-                Text("Font", style = T.small, color = c.muted)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val hasFont = androidx.compose.runtime.remember(s.look.fontVersion) { java.io.File(ctx.filesDir, com.skarif.kairos.data.CUSTOM_FONT_FILE).exists() }
-                    AppFont.entries.forEach { f ->
-                        Pill(
-                            f.label,
-                            {
-                                // "Your font" with no file yet goes straight to the picker.
-                                if (f == AppFont.CUSTOM && !hasFont) pickFont.launch(arrayOf("*/*"))
-                                else vm.updateSettings { it.copy(look = it.look.copy(font = f)) }
-                            },
-                            selected = s.look.font == f,
-                            icon = if (f == AppFont.CUSTOM) Ic.Plus else null,
-                        )
-                    }
-                }
-                if (s.look.font == AppFont.CUSTOM) {
-                    Pill("Change font file", { pickFont.launch(arrayOf("*/*")) }, icon = Ic.Plus)
-                    Text("A .ttf or .otf. A copy is kept inside the app and isn't part of backups. A font with one weight shows bold text with a synthetic bold.", style = T.small, color = c.muted)
-                }
-                Text("Letters outside Latin (Hindi, Bengali, Japanese...) always use your phone's own font.", style = T.small, color = c.muted)
+                SectionHeading("Effects")
                 ToggleRow(
                     "Edge lighting", s.look.edgeLighting, { v -> vm.updateSettings { it.copy(look = it.look.copy(edgeLighting = v)) } },
                     "A soft glow of the album's colour around the screen when a song starts and at the chorus",
@@ -683,30 +674,14 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     "Reactive glow", s.look.reactiveGlow, { v -> vm.updateSettings { it.copy(look = it.look.copy(reactiveGlow = v)) } },
                     "The Blur background's glow pulses softly with the bass while music plays",
                 )
-                ToggleRow(
-                    "Haptics", s.look.haptics, { v -> vm.updateSettings { it.copy(look = it.look.copy(haptics = v)) } },
-                    "Vibration when you long-press, drag or tap controls. Off silences Kairos's vibrations only",
-                )
             }
 
             Card(Modifier) {
-                Text("Mini player", style = T.h2, color = c.text)
+                SectionHeading("Mini player")
                 Text("The bar above the dock. Play and pause are always there; swiping it sideways still changes song.", style = T.small, color = c.muted)
                 ToggleRow("Favourite button", s.look.miniLike, { v -> vm.updateSettings { it.copy(look = it.look.copy(miniLike = v)) } })
                 ToggleRow("Next button", s.look.miniNext, { v -> vm.updateSettings { it.copy(look = it.look.copy(miniNext = v)) } })
                 ToggleRow("Progress line", s.look.miniProgress, { v -> vm.updateSettings { it.copy(look = it.look.copy(miniProgress = v)) } }, "The thin line along the bottom edge")
-            }
-
-            Card(Modifier) {
-                Text("Home card", style = T.h2, color = c.text)
-                Segmented(HomeCardStyle.entries.map { it.label }, s.homeCardStyle.ordinal, { i ->
-                    vm.updateSettings { it.copy(homeCardStyle = HomeCardStyle.entries[i]) }
-                })
-                Text(
-                    if (s.homeCardStyle == HomeCardStyle.TIME_OF_DAY) "Petals at sunrise, waves in the afternoon, a ringed planet at dusk, stars at night."
-                    else "The big card on Home uses the seekbar's style.",
-                    style = T.small, color = c.muted,
-                )
             }
 
             }
@@ -718,7 +693,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 "pt" to "Portuguese", "ru" to "Russian", "ja" to "Japanese", "ko" to "Korean",
             )
             Card(Modifier) {
-                Text("Lyrics", style = T.h2, color = c.text)
+                SectionHeading("Lyrics")
                 ToggleRow(
                     "Read embedded lyrics", s.readEmbeddedLyrics, { v -> vm.updateSettings { it.copy(readEmbeddedLyrics = v) } },
                     "Synced and plain lyrics inside MP3, FLAC and M4A files",
@@ -727,7 +702,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     "Use .lrc files", s.readLrcFiles, { v -> vm.updateSettings { it.copy(readLrcFiles = v) } },
                     "Same name as the song, in the same folder",
                 )
-                Text("When a song has both, use", style = T.small, color = c.muted)
+                Text("When a song has both, use", style = T.title, color = c.text)
                 Segmented(listOf("Embedded", ".lrc file"), s.lyricsPreference.ordinal, { i ->
                     vm.updateSettings { it.copy(lyricsPreference = LyricsPreference.entries[i]) }
                 })
@@ -741,22 +716,18 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                         CircleButton(Ic.Close, "Remove ${readableTree(uri)}", { vm.removeLrcFolder(uri) }, size = 44.dp, container = c.tint)
                     }
                 }
-                Pill("Allow a folder", { pickFolder.launch(null) }, icon = Ic.Plus, selected = true)
+                Pill("Allow a folder", { pickFolder.launch(null) }, icon = Ic.Plus, accent = true)
 
-                ToggleRow(
-                    "Fetch lyrics online", s.fetchLyricsOnline, { v -> vm.updateSettings { it.copy(fetchLyricsOnline = v) } },
-                    "When a song has none, look it up on the sources below. Each sees only the title, artist, album and length; lyrics are saved so each song is fetched once",
-                )
             }
 
             Card(Modifier) {
-                Text("Lyrics sources", style = T.h2, color = c.text)
+                SectionHeading("Lyrics sources")
                 Text(
                     "Asked from the top until one has the lyrics. Used by auto-fetch and by the download button on the lyrics page. Only the ones switched on are contacted.",
                     style = T.small, color = c.muted,
                 )
                 val on = s.lyricsProviders
-                val ordered = on + LyricsProviderId.entries.filter { it !in on }
+                val ordered = on + LyricsProviderId.entries.filter { it !in on && it.available }
                 ordered.forEach { p ->
                     val enabled = p in on
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -794,58 +765,60 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
             }
 
             Card(Modifier) {
-                Text("Fetching", style = T.h2, color = c.text)
-                Text("Fetch", style = T.small, color = c.muted)
-                Segmented(listOf("Time-synced", "Plain text"), s.onlineLyricsType.ordinal, { i ->
-                    vm.updateSettings { it.copy(onlineLyricsType = com.skarif.kairos.data.OnlineLyricsType.entries[i]) }
-                })
-                Text(
-                    if (s.onlineLyricsType == com.skarif.kairos.data.OnlineLyricsType.SYNCED)
-                        "Synced lyrics when they exist, plain text otherwise. Also replaces plain lyrics from your files with synced ones."
-                    else "Just the words, no timing. Your own lyrics always come first.",
-                    style = T.small, color = c.muted,
-                )
-                if (s.onlineLyricsType == com.skarif.kairos.data.OnlineLyricsType.SYNCED) {
-                    ToggleRow(
-                        "Word-by-word lyrics", s.wordLyrics, { v -> vm.updateSettings { it.copy(wordLyrics = v) } },
-                        "Prefer lyrics timed word by word: the line fills as each word is sung. Songs that only have line timing still work. Off: line timing only",
-                    )
-                    if (s.wordLyrics) ToggleRow(
-                        "Replace line-synced lyrics from files", s.upgradeToWordLyrics, { v -> vm.updateSettings { it.copy(upgradeToWordLyrics = v) } },
-                        "When a song's own lyrics are timed by line, look for a word-by-word version and use it if one exists. Your files are never changed",
-                    )
-                }
+                SectionHeading("Fetching")
                 ToggleRow(
-                    "Fetch on Wi-Fi only", s.fetchLyricsWifiOnly, { v -> vm.updateSettings { it.copy(fetchLyricsWifiOnly = v) } },
-                    "No automatic lookups on mobile data or other metered networks. Lyrics already saved still show, and the download button always works",
+                    "Fetch lyrics online", s.fetchLyricsOnline, { v -> vm.updateSettings { it.copy(fetchLyricsOnline = v) } },
+                    "When a song has none, look it up on the sources below. Each sees only the title, artist, album and length; lyrics are saved so each song is fetched once",
                 )
-                Text("Look again for songs with no lyrics after", style = T.small, color = c.muted)
-                Segmented(com.skarif.kairos.data.MissRetry.entries.map { it.label }, s.lyricsMissRetry.ordinal, { i ->
-                    vm.updateSettings { it.copy(lyricsMissRetry = com.skarif.kairos.data.MissRetry.entries[i]) }
-                })
+                if (s.fetchLyricsOnline) {
+                    Text("Fetch", style = T.title, color = c.text)
+                    Segmented(listOf("Time-synced", "Plain text"), s.onlineLyricsType.ordinal, { i ->
+                        vm.updateSettings { it.copy(onlineLyricsType = OnlineLyricsType.entries[i]) }
+                    })
+                    Text(
+                        if (s.onlineLyricsType == OnlineLyricsType.SYNCED)
+                            "Synced lyrics when they exist, plain text otherwise. Also replaces plain lyrics from your files with synced ones."
+                        else "Just the words, no timing. Your own lyrics always come first.",
+                        style = T.small, color = c.muted,
+                    )
+                    if (s.onlineLyricsType == OnlineLyricsType.SYNCED) {
+                        ToggleRow(
+                            "Word-by-word lyrics", s.wordLyrics, { v -> vm.updateSettings { it.copy(wordLyrics = v) } },
+                            "Prefer lyrics timed word by word: the line fills as each word is sung. Songs that only have line timing still work. Off: line timing only",
+                        )
+                        if (s.wordLyrics) ToggleRow(
+                            "Replace line-synced lyrics from files", s.upgradeToWordLyrics, { v -> vm.updateSettings { it.copy(upgradeToWordLyrics = v) } },
+                            "When a song's own lyrics are timed by line, look for a word-by-word version and use it if one exists. Your files are never changed",
+                        )
+                    }
+                    ToggleRow(
+                        "Fetch on Wi-Fi only", s.fetchLyricsWifiOnly, { v -> vm.updateSettings { it.copy(fetchLyricsWifiOnly = v) } },
+                        "No automatic lookups on mobile data or other metered networks. Lyrics already saved still show, and the download button always works",
+                    )
+                    ChoiceRow("Look again for missing lyrics", MissRetry.entries, s.lyricsMissRetry, { it.label }) { r ->
+                        vm.updateSettings { it.copy(lyricsMissRetry = r) }
+                    }
+                }
                 Pill("Clear downloaded lyrics", vm::clearOnlineLyrics, icon = Ic.Close)
             }
 
             Card(Modifier) {
-                Text("Translation", style = T.h2, color = c.text)
+                SectionHeading("Translation")
                 ToggleRow(
                     "Translate lyrics", s.translateLyrics, { v -> vm.updateSettings { it.copy(translateLyrics = v) } },
                     "Shows each line translated under the original. Sends the words to Google Translate; each song is translated once and kept in the app",
                 )
                 if (s.translateLyrics) {
-                    Text("Translate into", style = T.small, color = c.muted)
-                    androidx.compose.foundation.layout.FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        for ((code, label) in translateLanguages) {
-                            Pill(label, { vm.updateSettings { it.copy(translateTo = code) } }, selected = s.translateTo == code)
-                        }
-                    }
+                    val langCodes = translateLanguages.map { it.first }
+                    ChoiceRow(
+                        "Translate into", langCodes, s.translateTo.takeIf { it in langCodes } ?: langCodes.first(),
+                        { code -> translateLanguages.first { it.first == code }.second },
+                    ) { code -> vm.updateSettings { it.copy(translateTo = code) } }
                 }
             }
 
             Card(Modifier) {
-                Text("Romanization", style = T.h2, color = c.text)
+                SectionHeading("Romanization")
                 ToggleRow(
                     "Show romanization", s.showRomanization, { v -> vm.updateSettings { it.copy(showRomanization = v) } },
                     "Lyrics in another script, like Hindi or Japanese, also shown in Latin letters, under the original. Done on this phone, nothing sent anywhere",
@@ -859,30 +832,30 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
             }
 
             Card(Modifier) {
-                Text("Lyrics page", style = T.h2, color = c.text)
+                SectionHeading("Lyrics page")
                 // A live sample: it follows the three controls below the moment they move.
                 val lk = s.look
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.tint).padding(14.dp)) {
+                Column(Modifier.fillMaxWidth().clip(Shapes.art).background(c.tint).padding(14.dp)) {
                     val sample = T.h1.copy(
                         fontSize = 22.sp * lk.lyricsScale, lineHeight = 26.sp * lk.lyricsScale,
-                        textAlign = if (lk.lyricsAlign == com.skarif.kairos.data.LyricsAlign.CENTER) TextAlign.Center else TextAlign.Start,
+                        textAlign = if (lk.lyricsAlign == LyricsAlign.CENTER) TextAlign.Center else TextAlign.Start,
                     )
                     Text("The line being sung", Modifier.fillMaxWidth(), style = sample, color = c.text)
                     Text("and the one after it", Modifier.fillMaxWidth().padding(top = 8.dp * lk.lyricsSpacing), style = sample, color = c.muted)
                 }
                 LookSlider("Text size", "${(lk.lyricsScale * 100).toInt()}%", lk.lyricsScale,
-                    com.skarif.kairos.data.Look.MIN_LYRICS_SCALE..com.skarif.kairos.data.Look.MAX_LYRICS_SCALE) { v ->
+                    Look.MIN_LYRICS_SCALE..com.skarif.kairos.data.Look.MAX_LYRICS_SCALE) { v ->
                     vm.updateSettings { it.copy(look = it.look.copy(lyricsScale = v)) }
                 }
                 LookSlider("Line spacing", "${(lk.lyricsSpacing * 100).toInt()}%", lk.lyricsSpacing,
-                    com.skarif.kairos.data.Look.MIN_LYRICS_SPACING..com.skarif.kairos.data.Look.MAX_LYRICS_SPACING) { v ->
+                    Look.MIN_LYRICS_SPACING..com.skarif.kairos.data.Look.MAX_LYRICS_SPACING) { v ->
                     vm.updateSettings { it.copy(look = it.look.copy(lyricsSpacing = v)) }
                 }
-                Text("Alignment", style = T.small, color = c.muted)
-                Segmented(com.skarif.kairos.data.LyricsAlign.entries.map { it.label }, lk.lyricsAlign.ordinal, { i ->
-                    vm.updateSettings { it.copy(look = it.look.copy(lyricsAlign = com.skarif.kairos.data.LyricsAlign.entries[i])) }
+                Text("Alignment", style = T.title, color = c.text)
+                Segmented(LyricsAlign.entries.map { it.label }, lk.lyricsAlign.ordinal, { i ->
+                    vm.updateSettings { it.copy(look = it.look.copy(lyricsAlign = LyricsAlign.entries[i])) }
                 })
-                Pill("Reset", { vm.updateSettings { it.copy(look = it.look.copy(lyricsScale = 1f, lyricsSpacing = 1f, lyricsAlign = com.skarif.kairos.data.LyricsAlign.LEFT)) } }, icon = Ic.Close)
+                Pill("Reset", { vm.updateSettings { it.copy(look = it.look.copy(lyricsScale = 1f, lyricsSpacing = 1f, lyricsAlign = LyricsAlign.LEFT)) } }, icon = Ic.Close)
                 ToggleRow(
                     "Blur other lines", lk.lyricsBlur, { v -> vm.updateSettings { it.copy(look = it.look.copy(lyricsBlur = v)) } },
                     "Lines further from the one being sung are softer. Off keeps every line sharp",
@@ -901,7 +874,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
 
             if (pg == "audio") {
             Card(Modifier) {
-                Text("Audio quality", style = T.h2, color = c.text)
+                SectionHeading("Audio quality")
                 now.output?.let { Text("Output now: $it", style = T.title, color = c.text) }
                 RadioCard(
                     "Hi-res", "32-bit float output, so 24-bit files keep their detail. EQ works.",
@@ -922,27 +895,27 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 if (now.outputNeedsRestart) {
                     Text("Close and reopen the app to switch output mode.", style = T.small, color = c.text)
                 }
-                Text("Volume levelling (ReplayGain)", style = T.small, color = c.muted)
+                Text("Volume levelling (ReplayGain)", style = T.title, color = c.text)
                 Segmented(listOf("Off", "Track", "Album"), s.replayGain.ordinal, { i ->
                     vm.updateSettings { it.copy(replayGain = ReplayGainMode.entries[i]) }
                 })
             }
 
             Card(Modifier) {
-                Text("Playback", style = T.h2, color = c.text)
+                SectionHeading("Playback")
                 ToggleRow(
                     "Resume where you left off", s.resumeQueue, { v -> vm.updateSettings { it.copy(resumeQueue = v) } },
                     "Opening the app brings back your last queue, song and position",
                 )
-                Text("Keep screen on", style = T.small, color = c.muted)
-                Segmented(com.skarif.kairos.data.KeepScreenOn.entries.map { it.label }, s.keepScreenOn.ordinal, { i ->
-                    vm.updateSettings { it.copy(keepScreenOn = com.skarif.kairos.data.KeepScreenOn.entries[i]) }
+                Text("Keep screen on", style = T.title, color = c.text)
+                Segmented(KeepScreenOn.entries.map { it.label }, s.keepScreenOn.ordinal, { i ->
+                    vm.updateSettings { it.copy(keepScreenOn = KeepScreenOn.entries[i]) }
                 })
                 Text(
                     when (s.keepScreenOn) {
-                        com.skarif.kairos.data.KeepScreenOn.NEVER -> "The screen turns off as your phone usually does"
-                        com.skarif.kairos.data.KeepScreenOn.LYRICS -> "Stays on while the lyrics page is open, so you can read along"
-                        com.skarif.kairos.data.KeepScreenOn.ALWAYS -> "Stays on while music plays and Kairos is open, and on the lyrics page"
+                        KeepScreenOn.NEVER -> "The screen turns off as your phone usually does"
+                        KeepScreenOn.LYRICS -> "Stays on while the lyrics page is open, so you can read along"
+                        KeepScreenOn.ALWAYS -> "Stays on while music plays and Kairos is open, and on the lyrics page"
                     },
                     style = T.small, color = c.muted,
                 )
@@ -957,15 +930,13 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
             }
 
             Card(Modifier) {
-                Text("Transitions and devices", style = T.h2, color = c.text)
+                SectionHeading("Transitions and devices")
                 val bitPerfect = s.outputMode == OutputMode.BIT_PERFECT
-                Text("Fade between songs", style = T.small, color = c.muted)
                 val fadeChoices = listOf(0, 2, 4, 6, 8)
-                Segmented(
-                    listOf("Off", "2 s", "4 s", "6 s", "8 s"),
-                    fadeChoices.indexOfFirst { it >= s.songFadeSeconds }.let { if (it < 0) fadeChoices.lastIndex else it },
-                    { i -> vm.updateSettings { it.copy(songFadeSeconds = fadeChoices[i]) } },
-                )
+                ChoiceRow(
+                    "Fade between songs", fadeChoices, fadeChoices.firstOrNull { it >= s.songFadeSeconds } ?: fadeChoices.last(),
+                    { if (it == 0) "Off" else "$it s" },
+                ) { sec -> vm.updateSettings { it.copy(songFadeSeconds = sec) } }
                 Text(
                     if (bitPerfect) "Not available in Bit-perfect, which never changes the sound."
                     else "The end of a song fades out and the next one fades in. It is a dip, not an overlap, and songs of the same album are left alone.",
@@ -985,10 +956,43 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 )
             }
 
-            ScrobbleCard(vm)
+
+            vm.onlineName?.let { source ->
+                StreamingCard(vm, source)
+            }
+
+            }
+
+            if (pg == "library") {
+            Card(Modifier) {
+                SectionHeading("Library")
+                Text(
+                    "${java.text.NumberFormat.getIntegerInstance().format(songs.size)} songs, ${playlists.size} playlists, ${favs.size} favourites",
+                    style = T.title, color = c.text,
+                )
+                Text(
+                    "${folders.count { it.key !in s.excludedFolders }} of ${folders.size} music folders included",
+                    style = T.small, color = c.muted,
+                )
+                ToggleRow(
+                    "Ignore \"The\" and \"A\" when sorting", s.ignoreArticles, { v -> vm.updateSettings { it.copy(ignoreArticles = v) } },
+                    "The Weeknd sorts under W",
+                )
+                MinSongLength(vm, s.minSongSeconds, "Leave out ringtones and voice notes shorter than this (scan again to apply)")
+                Text("Album and genre columns", style = T.title, color = c.text)
+                Segmented(
+                    (Look.MIN_LIBRARY_COLUMNS..com.skarif.kairos.data.Look.MAX_LIBRARY_COLUMNS).map { it.toString() },
+                    s.look.libraryColumns - Look.MIN_LIBRARY_COLUMNS,
+                    { i -> vm.updateSettings { it.copy(look = it.look.copy(libraryColumns = i + Look.MIN_LIBRARY_COLUMNS)) } },
+                )
+                ActionRow {
+                    Pill(if (scan == ScanState.Scanning) "Scanning…" else "Scan again", vm::scanNow, icon = Ic.Refresh)
+                    Pill("Music folders", onFolders, icon = Ic.Folder)
+                }
+            }
 
             Card(Modifier) {
-                Text("Hidden songs and your taste", style = T.h2, color = c.text)
+                SectionHeading("Hidden songs and your taste")
                 val hiddenCount = s.hiddenSongs.size + s.snoozedSongs.size
                 Text(
                     if (hiddenCount == 0) "No hidden or snoozed songs. Hold a song to hide or snooze it."
@@ -1004,42 +1008,25 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 if (s.tasteExcluded.isNotEmpty()) Pill("Use them all again", vm::clearTasteExclusions, icon = Ic.Refresh)
             }
 
-            vm.onlineName?.let { source ->
-                StreamingCard(vm, source)
-                DownloadsCard(vm)
-            }
-
-            }
-
-            if (pg == "library") {
             Card(Modifier) {
-                Text("Library", style = T.h2, color = c.text)
-                Text(
-                    "${java.text.NumberFormat.getIntegerInstance().format(songs.size)} songs, ${playlists.size} playlists, ${favs.size} favourites",
-                    style = T.title, color = c.text,
-                )
-                ToggleRow(
-                    "Ignore \"The\" and \"A\" when sorting", s.ignoreArticles, { v -> vm.updateSettings { it.copy(ignoreArticles = v) } },
-                    "The Weeknd sorts under W",
-                )
-                MinSongLength(vm, s.minSongSeconds, "Leave out ringtones and voice notes shorter than this (scan again to apply)")
-                Text("Album and genre columns", style = T.small, color = c.muted)
-                Segmented(
-                    (com.skarif.kairos.data.Look.MIN_LIBRARY_COLUMNS..com.skarif.kairos.data.Look.MAX_LIBRARY_COLUMNS).map { it.toString() },
-                    s.look.libraryColumns - com.skarif.kairos.data.Look.MIN_LIBRARY_COLUMNS,
-                    { i -> vm.updateSettings { it.copy(look = it.look.copy(libraryColumns = i + com.skarif.kairos.data.Look.MIN_LIBRARY_COLUMNS)) } },
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill(if (scan == com.skarif.kairos.ui.ScanState.Scanning) "Scanning…" else "Scan again", vm::scanNow, icon = Ic.Refresh)
-                    Pill("Music folders", onFolders, icon = Ic.Folder)
+                SectionHeading("Library tiles")
+                Text("Choose which shortcuts sit at the top of Library. Downloads and Recently played only show once they have songs.", style = T.small, color = c.muted)
+                // Liked artists and albums are the Online side of the Artists and Albums pages now, not tiles.
+                LibraryCard.entries.filter { it != LibraryCard.LIKED_ARTISTS && it != LibraryCard.LIKED_ALBUMS }.forEach { card ->
+                    ToggleRow(
+                        card.label, LibraryCards.isShown(s.hiddenLibraryCards, card),
+                        { on -> vm.updateSettings { it.copy(hiddenLibraryCards = LibraryCards.withShown(it.hiddenLibraryCards, card, on)) } },
+                        card.blurb,
+                    )
                 }
             }
+            vm.onlineName?.let { DownloadsCard(vm) }
 
             }
 
             if (pg == "content" && vm.onlineAvailable) {
             Card(Modifier) {
-                Text("Hide from online results", style = T.h2, color = c.text)
+                SectionHeading("Hide from online results")
                 Text("Songs on this phone are never hidden. Applies to search, playlists, radio and Explore.", style = T.small, color = c.muted)
                 ToggleRow(
                     "Hide explicit songs", s.hideExplicit, { v -> vm.updateSettings { it.copy(hideExplicit = v) } },
@@ -1055,88 +1042,22 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 )
             }
             Card(Modifier) {
-                Text("Default content country", style = T.h2, color = c.text)
+                SectionHeading("Default content country")
                 Text("Decides which charts, trends and availability YouTube Music shows. Search results from before the change are dropped.", style = T.small, color = c.muted)
-                val codes = (listOf("") + com.skarif.kairos.data.ContentCountries.common).let { l -> if (s.contentCountry in l) l else l + s.contentCountry }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    codes.forEach { code ->
-                        Pill(
-                            com.skarif.kairos.data.ContentCountries.name(code),
-                            { vm.updateSettings { it.copy(contentCountry = code) } },
-                            selected = s.contentCountry == code,
-                        )
-                    }
-                }
-            }
-            Card(Modifier) {
-                Text("Library tiles", style = T.h2, color = c.text)
-                Text("Choose which tiles sit at the top of Library. The songs on this phone are always below them.", style = T.small, color = c.muted)
-                com.skarif.kairos.data.LibraryCard.entries.forEach { card ->
-                    ToggleRow(
-                        card.label, com.skarif.kairos.data.LibraryCards.isShown(s.hiddenLibraryCards, card),
-                        { on -> vm.updateSettings { it.copy(hiddenLibraryCards = com.skarif.kairos.data.LibraryCards.withShown(it.hiddenLibraryCards, card, on)) } },
-                        card.blurb,
-                    )
-                }
+                val codes = (listOf("") + ContentCountries.common).let { l -> if (s.contentCountry in l) l else l + s.contentCountry }
+                ChoiceRow("Country", codes, s.contentCountry, { ContentCountries.name(it) }) { code -> vm.updateSettings { it.copy(contentCountry = code) } }
             }
             }
 
             if (pg == "backup") {
-            Card(Modifier) {
-                Text("Backup and restore", style = T.h2, color = c.text)
-                Text(
-                    "Saves ${favs.size} favourites, ${playlists.size} playlists (with their covers), listening history, lyrics timing, hidden songs, and all settings to one portable JSON file. Restoring only adds: nothing you have now is deleted.",
-                    style = T.small, color = c.muted,
-                )
-                val lastBackupMs = androidx.compose.runtime.remember {
-                    ctx.getSharedPreferences("backup", android.content.Context.MODE_PRIVATE).getLong("last_backup_at", 0L)
-                }
-                if (lastBackupMs > 0L) {
-                    val formatted = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(lastBackupMs))
-                    Text("Last backup: $formatted", style = T.kicker.copy(fontSize = 11.sp), color = c.accent)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("Back up now", { backupLauncher.launch("kairos-backup-${java.time.LocalDate.now()}.json") }, icon = Ic.DownArrow, selected = true)
-                    Pill("Restore…", { restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }, icon = Ic.Up)
-                }
-                val staleDays = if (lastBackupMs > 0L) (System.currentTimeMillis() - lastBackupMs) / 86_400_000L else Long.MAX_VALUE
-                if (staleDays > 30 && (favs.isNotEmpty() || playlists.isNotEmpty())) {
-                    Text(
-                        if (lastBackupMs == 0L) "You haven't backed up yet. Your playlists and favourites live only on this phone." else "Your last backup is $staleDays days old.",
-                        style = T.small, color = c.accent,
-                    )
-                }
-                Text("Automatic backup", style = T.small, color = c.muted)
-                Text(
-                    "Saves a dated backup to a folder you choose about once a week and keeps the newest five. Pick a folder that syncs (Drive, Syncthing) and it survives losing this phone.",
-                    style = T.small, color = c.muted,
-                )
-                if (autoFolder == null) {
-                    Pill("Choose folder…", { pickAutoFolder.launch(null) }, icon = Ic.Folder)
-                } else {
-                    Text(readableTree(autoFolder!!), style = T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (autoLast > 0L) {
-                        Text(
-                            "Last automatic backup: " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(autoLast)),
-                            style = T.kicker.copy(fontSize = 11.sp), color = c.accent,
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Pill("Back up now", { vm.backupToFolderNow() }, icon = Ic.DownArrow, selected = true)
-                        Pill("Change", { pickAutoFolder.launch(null) }, icon = Ic.Folder)
-                        Pill("Turn off", { vm.disableAutoBackup() }, icon = Ic.Close)
-                    }
-                }
-                Text("Clear listening history", style = T.small, color = c.muted)
-                Pill("Clear history…", { confirmClear = true }, icon = Ic.Trash)
-            }
+            BackupPage(vm) { confirmClear = true }
 
             Card(Modifier) {
                 // On-device frame timing: what to send when something lags.
-                Text("Performance log", style = T.h2, color = c.text)
-                var summary by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(com.skarif.kairos.perf.PerfLog.summary()) }
-                androidx.compose.runtime.LaunchedEffect(Unit) {
-                    while (true) { summary = com.skarif.kairos.perf.PerfLog.summary(); kotlinx.coroutines.delay(1000) }
+                SectionHeading("Performance log")
+                var summary by remember { mutableStateOf(PerfLog.summary()) }
+                LaunchedEffect(Unit) {
+                    while (true) { summary = PerfLog.summary(); delay(1000) }
                 }
                 Text(summary, style = T.title, color = c.text)
                 Text(
@@ -1144,46 +1065,21 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                         "If something lags, do it a few times, then share this. It stays on your phone until you share it.",
                     style = T.small, color = c.muted,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ActionRow {
                     Pill("Share log", {
                         val version = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: ""
-                        val text = com.skarif.kairos.perf.PerfLog.report(version, "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE}")
-                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text)
-                        runCatching { ctx.startActivity(android.content.Intent.createChooser(send, "Share performance log")) }
-                    }, icon = Ic.Up, selected = true)
-                    Pill("Reset", { com.skarif.kairos.perf.PerfLog.clear(); summary = com.skarif.kairos.perf.PerfLog.summary() }, icon = Ic.Refresh)
+                        val text = PerfLog.report(version, "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE}")
+                        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+                        runCatching { ctx.startActivity(Intent.createChooser(send, "Share performance log")) }
+                    }, icon = Ic.Up, accent = true)
+                    Pill("Reset", { PerfLog.clear(); summary = PerfLog.summary() }, icon = Ic.Refresh)
                 }
             }
 
             }
 
             if (pg == "about") {
-            Card(Modifier) {
-                Text("Privacy", style = T.h2, color = c.text)
-                ToggleRow(
-                    "Block screenshots", s.look.blockScreenshots, { v -> vm.updateSettings { it.copy(look = it.look.copy(blockScreenshots = v)) } },
-                    "Hides Kairos in the recent-apps view and stops screenshots and screen recording",
-                )
-            }
-            if (vm.onlineName != null) OnlineAboutCard(vm) else Card(Modifier) {
-                Text("About", style = T.h2, color = c.text)
-                val version = androidx.compose.runtime.remember {
-                    runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: ""
-                }
-                Text("Kairos $version", style = T.title, color = c.text)
-                Text("An offline music player. No account, no ads, no tracking: everything stays on this phone, unless you turn on fetching lyrics online.", style = T.small, color = c.muted)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("Source code", {
-                        runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://github.com/Arif1221/kairos"))) }
-                    }, icon = Ic.Chevron)
-                    Pill("Privacy", {
-                        runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://github.com/Arif1221/kairos/blob/main/PRIVACY.md"))) }
-                    }, icon = Ic.Chevron)
-                }
-            }
-
-            com.skarif.kairos.ui.components.DeveloperCard()
-            com.skarif.kairos.ui.components.CreditsCard(online = vm.onlineName != null)
+                AboutPage(vm, onReplayOnboarding) { ScrobbleCard(vm) }
 
             }
             }
@@ -1191,7 +1087,8 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
     }
 }
 
-private fun readableTree(uri: String): String = runCatching {
+/** A picked folder (a SAF tree Uri) as a short path: "/Music/Backups". */
+internal fun readableTree(uri: String): String = runCatching {
     "/" + DocumentsContract.getTreeDocumentId(Uri.parse(uri)).substringAfter(':')
 }.getOrDefault(uri)
 
@@ -1203,29 +1100,40 @@ fun FoldersScreen(vm: MainViewModel, onBack: () -> Unit) {
     val folders by vm.folders.collectAsStateWithLifecycle()
     val scan by vm.scan.collectAsStateWithLifecycle()
     // A short wait, so dragging the length slider asks the phone once, not at every step.
-    LaunchedEffect(s.minSongSeconds) { kotlinx.coroutines.delay(250); vm.loadFolders() }
-    val total = folders.filter { it.key !in s.excludedFolders }.sumOf { it.count }
+    LaunchedEffect(s.minSongSeconds) { delay(250); vm.loadFolders() }
+    val included = folders.filter { it.key !in s.excludedFolders }
+    val total = included.sumOf { it.count }
+    fun files(n: Int) = "$n " + if (n == 1) "file" else "files"
 
     PageColumn {
-            Header("Music folders", onBack)
-            Text(mixedHeadline("Choose " to false, "where" to true, " to look for " to false, "music" to true), style = T.h1, color = c.text)
-            Card {
-                if (folders.isEmpty()) Text("No audio files found on this phone yet.", style = T.body, color = c.muted)
-                folders.forEach { f ->
-                    ToggleRow(f.label, f.key !in s.excludedFolders, { include ->
-                        vm.updateSettings { st ->
-                            st.copy(excludedFolders = if (include) st.excludedFolders - f.key else st.excludedFolders + f.key)
-                        }
-                    }, "${f.count} files")
+            Header("Music folders", onBack) {
+                Text(mixedHeadline("Choose " to false, "where" to true, " to look for " to false, "music" to true), style = T.h1, color = c.text)
+            }
+            if (folders.isEmpty()) {
+                EmptyState(Ic.Folder, "No music folders found", "No audio files on this phone yet. Add some music, then scan again.", inset = 0.dp)
+            } else {
+                // How much is switched on, with quick all/none for phones with many folders.
+                Text("${included.size} of ${folders.size} folders · ${files(total)}", style = T.body, color = c.muted)
+                if (folders.size > 3) ActionRow {
+                    Pill("Select all", { vm.updateSettings { st -> st.copy(excludedFolders = st.excludedFolders - folders.map { it.key }.toSet()) } }, selected = included.size == folders.size)
+                    Pill("None", { vm.updateSettings { st -> st.copy(excludedFolders = st.excludedFolders + folders.map { it.key }) } }, selected = included.isEmpty())
+                }
+                Card {
+                    folders.forEach { f ->
+                        ToggleRow(f.label, f.key !in s.excludedFolders, { include ->
+                            vm.updateSettings { st ->
+                                st.copy(excludedFolders = if (include) st.excludedFolders - f.key else st.excludedFolders + f.key)
+                            }
+                        }, files(f.count))
+                    }
                 }
             }
-            Card {
-                MinSongLength(vm, s.minSongSeconds, "Ignore audio shorter than this, like ringtones and voice notes")
-            }
             Pill(
-                if (scan == ScanState.Scanning) "Scanning…" else "Scan $total files",
-                vm::scanNow, accent = true, big = true, modifier = Modifier.fillMaxWidth(),
+                if (scan == ScanState.Scanning) "Scanning…" else if (total == 0) "Nothing to scan" else "Scan ${files(total)}",
+                { if (total == 0) vm.notify("Switch on a folder with music first") else vm.scanNow() },
+                accent = total > 0, big = true, modifier = Modifier.fillMaxWidth(),
             )
+            Text("Changes apply when you scan.", style = T.small, color = c.muted)
             (scan as? ScanState.Done)?.let { Text("Library updated: ${it.songs} songs.", style = T.body, color = c.text) }
     }
 }
@@ -1238,25 +1146,25 @@ private fun ScrobbleCard(vm: MainViewModel) {
     val s by vm.settings.collectAsStateWithLifecycle()
     val pending by vm.scrobblePending.collectAsStateWithLifecycle()
     // Plain remember, not rememberSaveable: a secret should not be written into saved instance state.
-    var token by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
+    var token by remember { mutableStateOf("") }
     val connected = s.listenBrainzToken.isNotBlank()
     Card(Modifier) {
-        Text("Scrobbling (ListenBrainz)", style = T.h2, color = c.text)
+        SectionHeading("Scrobbling (ListenBrainz)")
         Text(
             "Adds the songs you listen to to your ListenBrainz history. It sends the artist, title, album, start time and length, and nothing else. Off until you connect.",
             style = T.small, color = c.muted,
         )
         if (!connected) {
-            androidx.compose.foundation.layout.Box(
-                Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.item)).background(c.card).padding(horizontal = 18.dp),
+            Box(
+                Modifier.fillMaxWidth().height(52.dp).clip(Shapes.item).background(c.card).padding(horizontal = 18.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                if (token.isEmpty()) Text("Paste your user token", style = T.body.copy(fontSize = 16.sp), color = c.muted)
-                androidx.compose.foundation.text.BasicTextField(
+                if (token.isEmpty()) Text("Paste your user token", style = T.bodyLarge, color = c.muted)
+                BasicTextField(
                     token, { token = it.trim() }, Modifier.fillMaxWidth().semantics { contentDescription = "ListenBrainz token" }, singleLine = true,
-                    textStyle = T.body.copy(fontSize = 16.sp, color = c.text),
-                    cursorBrush = androidx.compose.ui.graphics.SolidColor(c.accent),
-                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    textStyle = T.bodyLarge.copy(color = c.text),
+                    cursorBrush = SolidColor(c.accent),
+                    visualTransformation = PasswordVisualTransformation(),
                 )
             }
             Pill("Check and connect", { vm.connectListenBrainz(token) }, icon = Ic.Refresh)
@@ -1280,21 +1188,21 @@ private fun StreamingCard(vm: MainViewModel, source: String) {
     val checks by vm.onlineUi.checks.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.onlineUi.refreshCacheSize() }
     Card(Modifier) {
-        Text("Streaming", style = T.h2, color = c.text)
+        SectionHeading("Streaming")
         Text("$source songs play as audio; videos are shown on the player's Video switch.", style = T.small, color = c.muted)
-        Segmented(com.skarif.kairos.data.StreamQuality.entries.map { it.label }, s.streamQuality.ordinal, { i ->
-            vm.updateSettings { it.copy(streamQuality = com.skarif.kairos.data.StreamQuality.entries[i]) }
+        Segmented(StreamQuality.entries.map { it.label }, s.streamQuality.ordinal, { i ->
+            vm.updateSettings { it.copy(streamQuality = StreamQuality.entries[i]) }
         })
         Text(
             "About ${s.streamQuality.kbps} kbps, roughly ${"%.1f".format(s.streamQuality.kbps * 60 / 8 / 1000.0)} MB a minute. Applies from the next song.",
             style = T.small, color = c.muted,
         )
         Text("Video quality", style = T.title, color = c.text)
-        Segmented(com.skarif.kairos.data.VideoQuality.entries.map { it.label }, s.videoQuality.ordinal, { i ->
-            vm.updateSettings { it.copy(videoQuality = com.skarif.kairos.data.VideoQuality.entries[i]) }
+        Segmented(VideoQuality.entries.map { it.label }, s.videoQuality.ordinal, { i ->
+            vm.updateSettings { it.copy(videoQuality = VideoQuality.entries[i]) }
         })
         Text(
-            if (s.videoQuality == com.skarif.kairos.data.VideoQuality.AUTO) "Auto: about 720p, the smallest picture on data saver. Applies from the next video."
+            if (s.videoQuality == VideoQuality.AUTO) "Auto: about 720p, the smallest picture on data saver. Applies from the next video."
             else "Up to ${s.videoQuality.label} when the video has it; data saver on mobile data still caps at 360p. Higher means much more data. Applies from the next video.",
             style = T.small, color = c.muted,
         )
@@ -1307,9 +1215,9 @@ private fun StreamingCard(vm: MainViewModel, source: String) {
         Text("Online check", style = T.title, color = c.text)
         Text("Tries search, radio and playback once, to see what works on your network.", style = T.small, color = c.muted)
         when (val st = checks) {
-            com.skarif.kairos.ui.Loadable.Loading -> Text("Checking...", style = T.small, color = c.muted)
-            is com.skarif.kairos.ui.Loadable.Failed -> Text(st.message, style = T.small, color = c.muted)
-            is com.skarif.kairos.ui.Loadable.Ready -> st.value.forEach { r ->
+            Loadable.Loading -> Text("Checking...", style = T.small, color = c.muted)
+            is Loadable.Failed -> Text(st.message, style = T.small, color = c.muted)
+            is Loadable.Ready -> st.value.forEach { r ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(if (r.ok) "✓" else "✕", style = T.title, color = if (r.ok) c.text else c.accent)
                     Column {
@@ -1334,17 +1242,15 @@ private fun DownloadsCard(vm: MainViewModel) {
     val dlBytes by vm.onlineUi.downloadBytes.collectAsStateWithLifecycle()
     val dlCount = vm.onlineUi.downloadedIds.collectAsStateWithLifecycle().value.size
     val onPhone = vm.onlineUi.savedToPhoneIds.collectAsStateWithLifecycle().value.size
-    var confirmRemove by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var confirmRemove by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.onlineUi.refreshCacheSize() }
     Card(Modifier) {
-        Text("Downloads & storage", style = T.h2, color = c.text)
+        SectionHeading("Downloads & storage")
 
-        Text("Download option for future songs", style = T.title, color = c.text)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill("Audio only", { vm.updateSettings { it.copy(downloadMode = DownloadMode.AUDIO_ONLY) } }, selected = s.downloadMode == DownloadMode.AUDIO_ONLY, icon = Ic.Music)
-            Pill("Audio + video", { vm.updateSettings { it.copy(downloadMode = DownloadMode.AUDIO_VIDEO) } }, selected = s.downloadMode == DownloadMode.AUDIO_VIDEO, icon = Ic.Play)
-            Pill("Save to phone", { vm.updateSettings { it.copy(downloadMode = DownloadMode.SAVE_TO_PHONE) } }, selected = s.downloadMode == DownloadMode.SAVE_TO_PHONE, icon = Ic.Folder)
-        }
+        ChoiceRow(
+            "Download option for future songs", DownloadMode.entries, s.downloadMode,
+            { when (it) { DownloadMode.AUDIO_ONLY -> "Audio only"; DownloadMode.AUDIO_VIDEO -> "Audio + video"; DownloadMode.SAVE_TO_PHONE -> "Save to phone" } },
+        ) { m -> vm.updateSettings { it.copy(downloadMode = m) } }
         ToggleRow(
             "Remember for next songs", s.rememberDownloadChoice,
             { enabled -> vm.updateSettings { current -> current.copy(rememberDownloadChoice = enabled) } },
@@ -1377,12 +1283,12 @@ private fun DownloadsCard(vm: MainViewModel) {
         KairosSlider(
             value = s.streamCacheMb.toFloat().coerceIn(256f, 10240f),
             onValueChange = { v ->
-                val snapped = (kotlin.math.round(v / 256f).toInt() * 256).coerceIn(256, 10240)
+                val snapped = (round(v / 256f).toInt() * 256).coerceIn(256, 10240)
                 vm.updateSettings { it.copy(streamCacheMb = snapped) }
             },
             valueRange = 256f..10240f,
             steps = (10240 - 256) / 256 - 1,
-            colors = androidx.compose.material3.SliderDefaults.colors(
+            colors = SliderDefaults.colors(
                 thumbColor = c.accent,
                 activeTrackColor = c.accent,
                 inactiveTrackColor = c.muted.copy(alpha = 0.25f),
@@ -1402,46 +1308,6 @@ private fun DownloadsCard(vm: MainViewModel) {
     )
 }
 
-/** Online build: version, update check (it ships only on GitHub, so nothing else tells users), source and privacy. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun OnlineAboutCard(vm: MainViewModel) {
-    val c = P.colors
-    val uri = androidx.compose.ui.platform.LocalUriHandler.current
-    val update by vm.onlineUi.update.collectAsStateWithLifecycle()
-    val repo = "https://github.com/${com.skarif.kairos.ui.REPO}"
-    Card(Modifier) {
-        Text("About Kairos Online", style = T.h2, color = c.text)
-        Text(
-            "Version ${vm.onlineUi.appVersion}. Free and open source (GPL-3.0). No account, no ads, no tracking. Not affiliated with YouTube or Google.",
-            style = T.small, color = c.muted,
-        )
-        when (val u = update) {
-            is com.skarif.kairos.ui.UpdateState.Available -> {
-                Text("Version ${u.version} is available.", style = T.body, color = c.text)
-                Pill("Update to ${u.version}", { vm.onlineUi.showUpdate() }, selected = true, icon = Ic.DownArrow)
-            }
-            com.skarif.kairos.ui.UpdateState.Checking -> Text("Checking for updates...", style = T.small, color = c.muted)
-            com.skarif.kairos.ui.UpdateState.UpToDate -> Text("You have the latest version.", style = T.small, color = c.muted)
-            com.skarif.kairos.ui.UpdateState.Failed -> Text("Couldn't check for updates.", style = T.small, color = c.muted)
-            com.skarif.kairos.ui.UpdateState.Idle -> {}
-        }
-        if (update !is com.skarif.kairos.ui.UpdateState.Available) {
-            Pill("Check for updates", { vm.onlineUi.checkForUpdate() }, icon = Ic.Refresh)
-        }
-        val ctx = androidx.compose.ui.platform.LocalContext.current
-        Pill("Show tips again", {
-            com.skarif.kairos.ui.components.Hints.resetAll(ctx)
-            vm.notify("Tips will show on each screen again")
-        }, icon = Ic.Info)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill("Source code", { uri.openUri(repo) }, icon = Ic.Chevron)
-            Pill("Privacy", { uri.openUri("$repo/blob/main/PRIVACY.md") }, icon = Ic.Chevron)
-            Pill("Report a bug", { uri.openUri("$repo/issues") }, icon = Ic.Chevron)
-        }
-    }
-}
-
 /**
  * The one place the app calls Material's Slider. Its plain overload is marked deprecated (the replacement wants a
  * SliderState and extra thumb/track slots we don't use), which printed one build warning per call. Wrapping it
@@ -1454,8 +1320,8 @@ private fun KairosSlider(
     onValueChange: (Float) -> Unit,
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
     steps: Int = 0,
-    colors: androidx.compose.material3.SliderColors = androidx.compose.material3.SliderDefaults.colors(),
-) = androidx.compose.material3.Slider(
+    colors: SliderColors = SliderDefaults.colors(),
+) = Slider(
     value = value, onValueChange = onValueChange, valueRange = valueRange, steps = steps, colors = colors,
 )
 
@@ -1469,7 +1335,7 @@ private fun LookSlider(label: String, valueText: String, value: Float, range: Cl
     }
     KairosSlider(
         value = value, onValueChange = onChange, valueRange = range, steps = steps,
-        colors = androidx.compose.material3.SliderDefaults.colors(
+        colors = SliderDefaults.colors(
             thumbColor = c.accent, activeTrackColor = c.accent, inactiveTrackColor = c.muted.copy(alpha = 0.25f),
         ),
     )
@@ -1486,7 +1352,7 @@ internal fun songLengthText(seconds: Int): String = when {
 /** Songs shorter than this are left out of the library: 0 to 3 minutes in steps of 5 seconds. Shown on the Library page and the Folders page. */
 @Composable
 private fun MinSongLength(vm: MainViewModel, seconds: Int, hint: String) {
-    val max = com.skarif.kairos.data.MAX_MIN_SONG_SECONDS
+    val max = MAX_MIN_SONG_SECONDS
     LookSlider("Minimum song length", songLengthText(seconds), seconds.toFloat(), 0f..max.toFloat(), steps = max / 5 - 1) { v ->
         vm.updateSettings { it.copy(minSongSeconds = Math.round(v / 5f) * 5) }
     }

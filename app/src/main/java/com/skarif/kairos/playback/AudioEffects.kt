@@ -6,6 +6,7 @@ import android.media.audiofx.Virtualizer
 import android.util.Log
 import com.skarif.kairos.data.OutputMode
 import com.skarif.kairos.data.Settings
+import com.skarif.kairos.data.eqInputGain
 
 /**
  * 10-band EQ, bass boost and virtualizer on the player's audio session.
@@ -50,8 +51,8 @@ class AudioEffects {
                 for (i in 0 until BANDS) {
                     d.setPreEqBandAllChannelsTo(i, DynamicsProcessing.EqBand(true, CUTOFFS[i], if (on) s.eqGains[i] else 0f))
                 }
-                // Lower the input by the biggest boost so boosted bands do not clip.
-                d.setInputGainAllChannelsTo(if (on) -(s.eqGains.maxOrNull() ?: 0f).coerceAtLeast(0f) else 0f)
+                // Lower the input by the biggest boost so boosted bands do not clip, then add the listener's preamp.
+                d.setInputGainAllChannelsTo(eqInputGain(s.eqGains, s.eqPreamp, on))
                 d.enabled = on
             }
         }

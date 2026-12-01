@@ -1,13 +1,22 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.components.bleed
+import com.skarif.kairos.ui.components.BackTabHeader
 import com.skarif.kairos.ui.components.cardSurface
+import com.skarif.kairos.ui.theme.Shapes
+import com.skarif.kairos.ui.components.downloadRing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -39,8 +48,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,7 +61,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
@@ -62,46 +72,100 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skarif.kairos.data.db.SongEntity
+import com.skarif.kairos.data.db.isOnline
+import com.skarif.kairos.online.OnlineArtist
+import com.skarif.kairos.online.OnlineItem
+import com.skarif.kairos.online.OnlineCollection
+import com.skarif.kairos.ui.Loadable
 import com.skarif.kairos.ui.MainViewModel
 import com.skarif.kairos.ui.components.SheetAction
 import com.skarif.kairos.ui.components.CircleButton
+import com.skarif.kairos.ui.components.GroupLabel
+import com.skarif.kairos.ui.countLabel
 import com.skarif.kairos.ui.components.Ic
 import com.skarif.kairos.ui.components.Pill
+import com.skarif.kairos.ui.components.PlayShuffleRow
+import com.skarif.kairos.ui.components.ActionRow
+import com.skarif.kairos.ui.components.CoverAction
 import com.skarif.kairos.ui.components.ScreenBackground
 import com.skarif.kairos.ui.components.CompactTitleBar
 import com.skarif.kairos.ui.components.stretchTitle
 import kotlinx.coroutines.launch
-import com.skarif.kairos.ui.components.ScreenHeader
 import com.skarif.kairos.ui.components.sharedCard
 import com.skarif.kairos.ui.components.cardClick
 import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.T
 import com.skarif.kairos.ui.theme.mixedHeadline
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import com.skarif.kairos.ui.motion.rememberRubberBand
+import com.skarif.kairos.ui.motion.rememberIosFling
+import com.skarif.kairos.data.splitGenres
+import com.skarif.kairos.data.genreKey
+import com.skarif.kairos.data.splitArtists
+import com.skarif.kairos.data.AlbumGroup
+import com.skarif.kairos.ui.components.CollectionHero
+import com.skarif.kairos.ui.components.PageHeader
+import com.skarif.kairos.ui.components.SourceToggle
+import com.skarif.kairos.ui.components.HeroKicker
+import android.graphics.BitmapFactory
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.Dp
+import com.skarif.kairos.online.OnlineKind
+import com.skarif.kairos.ui.components.HintCard
+import com.skarif.kairos.ui.components.OnTabReselected
+import com.skarif.kairos.ui.components.SectionTitle
+import com.skarif.kairos.ui.components.TabHeader
+import com.skarif.kairos.ui.theme.Radius
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 @Composable
 fun SearchField(
     value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier,
-    container: Color = P.colors.card, height: androidx.compose.ui.unit.Dp = 60.dp,
+    container: Color = P.colors.card, height: Dp = 60.dp,
+    /** Runs when the keyboard's search key is pressed (after the keyboard is put away). */
+    onSubmit: () -> Unit = {},
 ) {
     val c = P.colors
-    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val focus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
     Row(
         modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(height / 2)).background(container)
-            .border(1.dp, c.hairlineSoft, RoundedCornerShape(height / 2))
+            .border(c.hairlineWidth, c.hairlineSoft, RoundedCornerShape(height / 2))
             // Tapping anywhere on the pill (not just the text) starts typing.
-            .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { focus.requestFocus() }
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { focus.requestFocus() }
             .padding(start = 20.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) Text(placeholder, style = T.body.copy(fontSize = 16.sp), color = c.muted)
+            if (value.isEmpty()) Text(placeholder, style = T.bodyLarge, color = c.muted)
             BasicTextField(
                 value, onChange, Modifier.fillMaxWidth().withFocusRequester(focus).semantics { contentDescription = placeholder },
                 singleLine = true,
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { focusManager.clearFocus() }), textStyle = T.body.copy(fontSize = 16.sp, color = c.text), cursorBrush = SolidColor(c.accent),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus(); onSubmit() }), textStyle = T.bodyLarge.copy(color = c.text), cursorBrush = SolidColor(c.accent),
             )
         }
         if (value.isNotEmpty()) CircleButton(Ic.Close, "Clear", { onChange("") }, size = height - 16.dp, container = c.tint)
@@ -111,7 +175,7 @@ fun SearchField(
     }
 }
 
-private fun Modifier.withFocusRequester(r: androidx.compose.ui.focus.FocusRequester): Modifier =
+private fun Modifier.withFocusRequester(r: FocusRequester): Modifier =
     this.then(Modifier.focusRequester(r))
 
 /**
@@ -129,7 +193,7 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
     val now by vm.now.collectAsStateWithLifecycle()
     val art by vm.artwork.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
-    var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
+    var tab by rememberSaveable { mutableStateOf(0) }
     var actionsFor by remember { mutableStateOf<SongEntity?>(null) }
     val albumGroups by vm.albums.collectAsStateWithLifecycle()
     val albums = remember(albumGroups) { albumGroups.sortedByDescending { it.songs.size } }
@@ -143,32 +207,39 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
     val suggestions by vm.onlineUi.suggestions.collectAsStateWithLifecycle()
     val onlineKind by vm.onlineUi.kind.collectAsStateWithLifecycle()
     val onlineNav = LocalOnlineNav.current
-    // Online build: one search with a scope, All (this phone first, then streaming), Online or On this phone.
-    var scopeSel by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
-    LaunchedEffect(scopeSel, onlineName) { if (onlineName != null) vm.onlineUi.setSearchOnline(scopeSel != 2) }
-    val showOnline = onlineName != null && scopeSel != 2 && q.isNotEmpty()
+    // Online build: the app-wide Offline / Online switch picks the side, like the artist and album
+    // pages: Online searches the streaming service only, Offline this phone only. Never mixed.
+    val view = rememberSourceView(vm)
+    LaunchedEffect(view.online, onlineName) { if (onlineName != null) vm.onlineUi.setSearchOnline(view.online) }
+    val showOnline = view.online && q.isNotEmpty()
+    // Offline side: All, Songs, Artists, Albums or Genres.
+    var localType by rememberSaveable { mutableStateOf(LocalType.ALL) }
 
     actionsFor?.let { s -> SongActionsDialog(vm, s, { onOpenCollection("album:$it") }) { actionsFor = null } }
 
-    val searchGrid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
-    val band = com.skarif.kairos.ui.motion.rememberRubberBand()
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    com.skarif.kairos.ui.components.OnTabReselected(vm, "search") { searchGrid.animateScrollToItem(0) }
-    val pastTitle by remember { androidx.compose.runtime.derivedStateOf { searchGrid.firstVisibleItemIndex > 0 } }
+    val searchGrid = rememberLazyGridState()
+    val band = rememberRubberBand()
+    val scope = rememberCoroutineScope()
+    OnTabReselected(vm, "search") { searchGrid.animateScrollToItem(0) }
+    val pastTitle by remember { derivedStateOf { searchGrid.firstVisibleItemIndex > 0 } }
+    // Scrolling the results puts the keyboard away, so the list isn't half hidden while you browse.
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(searchGrid.isScrollInProgress) { if (searchGrid.isScrollInProgress) focusManager.clearFocus() }
 
     // Everything matching on this phone: artists, albums, genres, then every song. Shared by the
     // phone-only scope and the top of the combined "All" scope.
-    val localResults: androidx.compose.foundation.lazy.grid.LazyGridScope.(Boolean) -> Unit = { showEmpty ->
+    val localResults: LazyGridScope.(Boolean, Int) -> Unit = { showEmpty, maxSongs ->
                 val nothing = results.isEmpty() && hits.artists.isEmpty() && hits.albums.isEmpty() && hits.genres.isEmpty()
                 if (nothing && showEmpty) {
                     item(span = { GridItemSpan(2) }) {
                         EmptyState(Ic.Search, "No results for \"$q\"", "Check the spelling, or try an artist, album or genre instead.")
                     }
                 }
-                if (hits.artists.isNotEmpty()) {
-                    item(span = { GridItemSpan(2) }, key = "h-artists") { SearchSection("Artists") }
+                val t = localType
+                if (hits.artists.isNotEmpty() && (t == LocalType.ALL || t == LocalType.ARTISTS)) {
+                    item(span = { GridItemSpan(2) }, key = "h-artists") { SearchSection("Artists", hits.artists.size) }
                     item(span = { GridItemSpan(2) }, key = "artists") {
-                        androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                             itemsIndexed(hits.artists, key = { _, it -> "sa" + it.name.lowercase() }, contentType = { _, _ -> "artist" }) { ai, a ->
                                 Column(
                                     Modifier.staggerIn(ai, offsetY = 0.dp, offsetX = 24.dp).width(92.dp).cardClick("Open ${a.name}", onLongClick = { menu("artist:${a.name}") }) { onOpenCollection("artist:${a.name}") },
@@ -176,16 +247,16 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
                                 ) {
                                     SongArt(vm, a.songs.first(), 84.dp, corner = 42.dp)
                                     Text(a.name, style = T.title.copy(fontSize = 14.sp), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${a.songs.size} songs", style = T.small.copy(fontSize = 11.sp), color = c.muted, maxLines = 1)
+                                    Text(countLabel(a.songs.size, "song"), style = T.small.copy(fontSize = 11.sp), color = c.muted, maxLines = 1)
                                 }
                             }
                         }
                     }
                 }
-                if (hits.albums.isNotEmpty()) {
-                    item(span = { GridItemSpan(2) }, key = "h-albums") { SearchSection("Albums") }
+                if (hits.albums.isNotEmpty() && (t == LocalType.ALL || t == LocalType.ALBUMS)) {
+                    item(span = { GridItemSpan(2) }, key = "h-albums") { SearchSection("Albums", hits.albums.size) }
                     item(span = { GridItemSpan(2) }, key = "albums") {
-                        androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             itemsIndexed(hits.albums, key = { _, it -> "sal" + it.id }, contentType = { _, _ -> "album" }) { gi, g ->
                                 Box(Modifier.staggerIn(gi, offsetY = 0.dp, offsetX = 24.dp).size(width = 160.dp, height = 214.dp)) {
                                     CoverTile(vm, g.songs.first(), key = "album:${g.id}", kicker = g.artist, title = g.title) { onOpenCollection("album:${g.id}") }
@@ -194,24 +265,32 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
                         }
                     }
                 }
-                if (hits.genres.isNotEmpty()) {
-                    item(span = { GridItemSpan(2) }, key = "h-genres") { SearchSection("Genres") }
+                if (hits.genres.isNotEmpty() && (t == LocalType.ALL || t == LocalType.GENRES)) {
+                    item(span = { GridItemSpan(2) }, key = "h-genres") { SearchSection("Genres", hits.genres.size) }
                     item(span = { GridItemSpan(2) }, key = "genres") {
-                        androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(hits.genres, key = { "sg" + it.name.lowercase() }, contentType = { "genre" }) { g ->
-                                Pill("${g.name}  ${g.songs.size}", { onOpenCollection("genre:${g.name}") })
+                                Pill("${g.name} · ${g.songs.size}", { onOpenCollection("genre:${g.name}") })
                             }
                         }
                     }
                 }
-                if (results.isNotEmpty()) {
-                    item(span = { GridItemSpan(2) }, key = "h-songs") { SearchSection("Songs  ${results.size}") }
-                    gridItemsIndexed(results, key = { _, s -> s.id }, span = { _, _ -> GridItemSpan(2) }, contentType = { _, _ -> "song" }) { i, s ->
+                if (results.isNotEmpty() && (t == LocalType.ALL || t == LocalType.SONGS)) {
+                    val shown = if (results.size > maxSongs) results.take(maxSongs) else results
+                    item(span = { GridItemSpan(2) }, key = "h-songs") { SearchSection("Songs", results.size) }
+                    gridItemsIndexed(shown, key = { _, s -> s.id }, span = { _, _ -> GridItemSpan(2) }, contentType = { _, _ -> "song" }) { i, s ->
                         Box(Modifier.animateItem()) {
                         SongRow(s, s.id == now.songId, vm, favourite = s.id in favs, onLongClick = { actionsFor = s }) {
-                            vm.play(results, i, "Search")
+                            // A search result stands alone: it starts its radio (the song, then similar ones),
+                            // the same as an online result, instead of queueing the other matches.
+                            vm.startRadio(s)
                             onOpenNowPlaying()
                         }
+                        }
+                    }
+                    if (shown.size < results.size) item(span = { GridItemSpan(2) }, key = "songs-more") {
+                        Row(Modifier.padding(horizontal = 18.dp)) {
+                            Pill("Show all ${results.size} songs", { localType = LocalType.SONGS }, icon = Ic.Music)
                         }
                     }
                 }
@@ -222,7 +301,7 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
             GridCells.Fixed(2),
             Modifier.fillMaxSize(),
             state = searchGrid,
-            flingBehavior = com.skarif.kairos.ui.motion.rememberIosFling(),
+            flingBehavior = rememberIosFling(),
             overscrollEffect = band,
             contentPadding = PaddingValues(bottom = 230.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -230,46 +309,39 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
         ) {
             item(span = { GridItemSpan(2) }) {
                 // Same header as Home, Library and Statistics.
-                com.skarif.kairos.ui.components.TabHeader(
+                TabHeader(
                     "Search",
                     left = { chip -> CircleButton(Ic.Menu, "Menu", onMenu, container = chip, content = c.text) },
                     right = { chip -> Box(Modifier.size(52.dp)) },
                     pull = { band.pull },
+                    // Once you type, the Offline / Online switch takes the title's place (like the artist pages).
+                    center = if (view.available && q.isNotEmpty()) ({ SourceToggle(view.online, view.set) }) else null,
                 ) { chip ->
-                    Text(mixedHeadline("Explore " to false, "your music" to true), Modifier.stretchTitle { band.pull }, style = T.h1.copy(fontSize = 34.sp, lineHeight = 38.sp), color = c.text)
+                    // The big headline gives way to the results as soon as you type.
+                    AnimatedVisibility(visible = q.isEmpty()) {
+                        Text(mixedHeadline("Explore " to false, "your music" to true), Modifier.stretchTitle { band.pull }, style = T.h1, color = c.text)
+                    }
                     SearchField(
                         q, vm::setQuery,
                         if (onlineName != null) "Songs, artists, albums, playlists" else "Songs, artists, albums, genres",
                         container = chip, height = 52.dp,
                     )
-                    // Online build: separate Online (Audio/Video/etc.) from Offline (On this phone) clearly.
-                    if (onlineName != null && q.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Pill("All", { scopeSel = 0 }, selected = scopeSel == 0)
-                                Pill("Online", { scopeSel = 1 }, selected = scopeSel == 1, icon = Ic.Discover)
-                                Pill("On this phone", { scopeSel = 2 }, selected = scopeSel == 2, icon = Ic.Music)
-                            }
-                            if (scopeSel != 2) {
-                                Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    com.skarif.kairos.online.OnlineKind.entries.forEach { k ->
-                                        val label = when (k) {
-                                            com.skarif.kairos.online.OnlineKind.SONGS -> "Audio (Songs)"
-                                            com.skarif.kairos.online.OnlineKind.VIDEOS -> "Video"
-                                            else -> k.label
-                                        }
-                                        Pill(label, { vm.onlineUi.setKind(k) }, selected = onlineKind == k)
-                                    }
-                                }
+                    // One row of type pills for the side that is showing; it scrolls sideways, so none is cut off.
+                    AnimatedVisibility(visible = q.isNotEmpty()) {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (showOnline) OnlineKind.entries.forEach { k ->
+                                Pill(k.label, { vm.onlineUi.setKind(k) }, selected = onlineKind == k)
+                            } else LocalType.entries.forEach { lt ->
+                                Pill(lt.label, { localType = lt }, selected = localType == lt)
                             }
                         }
                     }
                     if (q.isEmpty() && onlineName != null) {
-                        com.skarif.kairos.ui.components.HintCard(
+                        HintCard(
                             "search", "One search for everything",
                             listOf(
-                                "Type to search $onlineName and this phone together; matches on this phone come first.",
-                                "Pills under the box pick the scope: All, Online or On this phone.",
+                                "Type to search $onlineName (Online) or the music on this phone (Offline).",
+                                "Once you type, the Offline / Online switch at the top picks where to look; it is the same switch as on artist and album pages.",
                                 "Tap a song to play it with a radio after it. Hold it for more.",
                             ),
                             inset = 0.dp,
@@ -277,40 +349,37 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
                     }
                     if (q.isEmpty()) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Pill("Albums", { tab = 0 }, selected = tab == 0, icon = Ic.Music)
-                            Pill("Artists", { tab = 1 }, selected = tab == 1, icon = Ic.Home)
+                            Pill("Albums", { tab = 0 }, selected = tab == 0, icon = Ic.Disc)
+                            Pill("Artists", { tab = 1 }, selected = tab == 1, icon = Ic.Person)
                             Pill("Genres", { tab = 2 }, selected = tab == 2, icon = Ic.Wave)
                         }
                     }
                 }
             }
             if (showOnline) {
-                // All: every match on this phone first, then streaming. Online: streaming only.
-                if (scopeSel == 0 && (results.isNotEmpty() || hits.artists.isNotEmpty() || hits.albums.isNotEmpty() || hits.genres.isNotEmpty())) {
-                    item(span = { GridItemSpan(2) }, key = "phone-h") { SearchSection("On this phone") }
-                    localResults(this, false)
-                }
-                item(span = { GridItemSpan(2) }, key = "online-h") { SearchSection(onlineName ?: "Online") }
+                // Online: the streaming service only (the switch says which side this is, so no group label).
                 onlineSearchItems(
                     vm, onlineResults, suggestions, q, now.songId, favs,
                     onSuggestion = { vm.setQuery(it) },
                     onSong = { actionsFor = it },
                     onOpen = { item ->
                         when (item) {
-                            is com.skarif.kairos.online.OnlineItem.Track -> { vm.startRadio(item.song); onOpenNowPlaying() }
-                            is com.skarif.kairos.online.OnlineItem.Artist -> onlineNav.artist(item.id, item.name)
-                            is com.skarif.kairos.online.OnlineItem.Collection -> onlineNav.collection(item.id)
+                            is OnlineItem.Track -> { vm.startRadio(item.song); onOpenNowPlaying() }
+                            is OnlineItem.Artist -> onlineNav.artist(item.id, item.name)
+                            is OnlineItem.Collection -> onlineNav.collection(item.id)
                         }
                     },
                 )
             } else if (q.isNotEmpty()) {
-                localResults(this, true)
+                // Offline (or the offline build): this phone only. All shows a few songs under the
+                // artists, albums and genres; the Songs pill shows every one.
+                localResults(this, true, if (localType == LocalType.ALL) 8 else Int.MAX_VALUE)
             } else {
                 // (cover song, collection key, kicker, title)
                 val list = when (tab) {
                     0 -> albums.map { Quad(it.songs.first(), "album:${it.id}", it.artist, it.title) }
-                    1 -> artists.map { Quad(it.songs.first(), "artist:${it.name}", "${it.songs.size} songs", it.name) }
-                    else -> genres.map { Quad(it.songs.first(), "genre:${it.name}", "${it.songs.size} songs", it.name) }
+                    1 -> artists.map { Quad(it.songs.first(), "artist:${it.name}", countLabel(it.songs.size, "song"), it.name) }
+                    else -> genres.map { Quad(it.songs.first(), "genre:${it.name}", countLabel(it.songs.size, "song"), it.name) }
                 }
                 if (list.isEmpty() && tab == 2) {
                     item(span = { GridItemSpan(2) }) {
@@ -330,30 +399,43 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
 }
 
 @Composable
-private fun SearchSection(title: String) {
-    com.skarif.kairos.ui.components.SectionTitle(title, Modifier.padding(top = 8.dp))
+private fun SearchSection(title: String, count: Int? = null) {
+    SectionTitle(title, Modifier.padding(top = 8.dp), count = count)
 }
 
 /** Cover card that grows into the album/artist page when tapped. */
 @Composable
 fun CoverTile(vm: MainViewModel, song: SongEntity, key: String, kicker: String, title: String, onClick: () -> Unit) {
-    val img = rememberCover(vm, song)
+    // Long-press: the shared menu for this album, genre or mix (see LocalCollectionMenu).
+    val menu = LocalCollectionMenu.current
+    CoverTileFrame(key, kicker, title, onLongClick = { menu(key) }, onClick = onClick) {
+        val img = rememberCover(vm, song)
+        if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    }
+}
+
+/** [CoverTile] for an album or playlist from the streaming side (art from a URL). */
+@Composable
+fun RemoteCoverTile(vm: MainViewModel, art: String?, key: String, kicker: String, title: String, onLongClick: (() -> Unit)?, onClick: () -> Unit) {
+    CoverTileFrame(key, kicker, title, onLongClick, onClick) { RemoteFill(vm, art, Modifier.fillMaxSize()) }
+}
+
+/** A big cover with the kicker and title over its lower part: album grids, artist albums, liked albums. */
+@Composable
+private fun CoverTileFrame(key: String, kicker: String, title: String, onLongClick: (() -> Unit)?, onClick: () -> Unit, art: @Composable BoxScope.() -> Unit) {
     val c = P.colors
+    val shape = Shapes.card
     Box(
         Modifier.fillMaxWidth().height(214.dp)
-            .sharedCard("col-$key", RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.card))
-            .let { m ->
-                // Long-press: the shared menu for this album, genre or mix (see LocalCollectionMenu).
-                val menu = LocalCollectionMenu.current
-                m.cardClick("Open $title", onLongClick = { menu(key) }, onClick = onClick)
-            }
-            .clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.card)).background(c.tint),
+            .sharedCard("col-$key", shape)
+            .cardClick("Open $title", onLongClick = onLongClick, onClick = onClick)
+            .clip(shape).background(c.tint),
     ) {
-        if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        art()
         Box(Modifier.fillMaxWidth().height(110.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000)))))
         Column(Modifier.align(Alignment.BottomStart).padding(14.dp)) {
-            Text(kicker.uppercase(), style = T.small.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(title, style = T.title.copy(fontSize = 17.sp), color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(kicker.uppercase(), style = T.kicker, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = T.cardTitle, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -366,58 +448,74 @@ fun PlaylistsScreen(vm: MainViewModel, onBack: () -> Unit, onNew: () -> Unit, on
     val mixes by vm.mixes.collectAsStateWithLifecycle()
     val art by vm.artwork.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
-    var smart by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    val importM3u = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    var smart by rememberSaveable { mutableStateOf(false) }
+    val importM3u = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
     ) { uri -> if (uri != null) vm.importPlaylist(uri) }
     data class Tile(val key: String, val name: String, val sub: String, val songs: List<SongEntity>)
     // Smart lists that have nothing in them yet (Forgotten gems before you have any, On repeat...) are left out, as on Home.
     val smartMixes = remember(mixes) { mixes.filter { it.songs.isNotEmpty() } }
-    val tiles = if (smart) smartMixes.map { Tile(it.key, it.title, "${it.songs.size} songs", it.songs) }
+    val tiles = if (smart) smartMixes.map { Tile(it.key, it.title, countLabel(it.songs.size, "song"), it.songs) }
     else {
         // Favourites always comes first among your own playlists.
         val favs = mixes.firstOrNull { it.key == "favourites" }
-        listOfNotNull(favs?.let { Tile("favourites", "Favourites", "${it.songs.size} songs you love", it.songs) }) +
-            playlists.map { Tile("playlist:${it.id}", it.name, "${it.songs.size} songs", it.songs) }
+        listOfNotNull(favs?.let { Tile("favourites", "Favourites", if (it.songs.size == 1) "1 song you love" else "${it.songs.size} songs you love", it.songs) }) +
+            playlists.map { Tile("playlist:${it.id}", it.name, countLabel(it.songs.size, "song"), it.songs) }
     }
 
-    val band = com.skarif.kairos.ui.motion.rememberRubberBand()
+    // Online build: every streamed song across your playlists, for one "Download all" button.
+    val onlineInPlaylists = remember(playlists) { playlists.flatMap { it.songs }.filter { it.isOnline }.distinctBy { it.id } }
+    val downloadedIds by vm.onlineUi.downloadedIds.collectAsStateWithLifecycle()
+    val missing = onlineInPlaylists.count { it.id !in downloadedIds }
+    // Your own lists: Favourites (when it exists) plus every playlist. The pill used to guess "+ 1".
+    val ownCount = playlists.size + if (mixes.any { it.key == "favourites" }) 1 else 0
+
+    // Online build: playlists and albums saved from the online source sit on this page too, under their own label.
+    val savedOnline by vm.onlineUi.likedCollections.collectAsStateWithLifecycle()
+    val onlineNav = LocalOnlineNav.current
+    val showOnline = vm.onlineName != null && !smart && savedOnline.isNotEmpty()
+
+    val band = rememberRubberBand()
 
     ScreenBackground {
         LazyVerticalGrid(
             GridCells.Fixed(2),
-            Modifier.fillMaxSize().statusBarsPadding(),
-            flingBehavior = com.skarif.kairos.ui.motion.rememberIosFling(),
+            Modifier.fillMaxSize(),
+            flingBehavior = rememberIosFling(),
             overscrollEffect = band,
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 40.dp + navBarBottom() + LocalBottomClearance.current),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 40.dp + navBarBottom() + LocalBottomClearance.current),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item(span = { GridItemSpan(2) }) {
-                Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircleButton(Ic.Back, "Back", onBack)
-                        Box(Modifier.weight(1f))
-                        Pill("Import", { importM3u.launch(arrayOf("audio/x-mpegurl", "audio/mpegurl", "application/vnd.apple.mpegurl", "application/x-mpegurl", "text/plain", "*/*")) }, icon = Ic.Down)
-                        Box(Modifier.size(8.dp))
-                        Pill("New", onNew, icon = Ic.Plus)
-                        if (vm.onlineName != null) { Box(Modifier.size(8.dp)); Pill("From link", onImport, icon = Ic.DownArrow) }
+                PageHeader(mixedHeadline("Your " to false, "playlists" to true, ", made " to false, "your way" to true), onBack, name = "Playlists", band = band, inset = 18.dp) {
+                    ActionRow {
+                        Pill("New", onNew, icon = Ic.Plus, accent = true)
+                        Pill("Import file", { importM3u.launch(arrayOf("audio/x-mpegurl", "audio/mpegurl", "application/vnd.apple.mpegurl", "application/x-mpegurl", "text/plain", "*/*")) }, icon = Ic.Down)
+                        if (vm.onlineName != null) Pill("From link", onImport, icon = Ic.DownArrow)
+                        if (vm.onlineName != null && onlineInPlaylists.isNotEmpty()) Pill(
+                            if (missing == 0) "All downloaded" else "Download all · $missing",
+                            { if (missing > 0) vm.onlineUi.download(onlineInPlaylists) },
+                            selected = missing == 0, icon = if (missing == 0) Ic.Check else Ic.DownArrow,
+                        )
                     }
-                    Text(mixedHeadline("Your " to false, "playlists" to true, ", made " to false, "your way" to true), Modifier.stretchTitle { band.pull }, style = T.h1, color = c.text)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Pill("Made by you  ${tiles.size.takeIf { !smart } ?: (playlists.size + 1)}", { smart = false }, selected = !smart)
-                        Pill("Smart  ${smartMixes.size}", { smart = true }, selected = smart)
+                        Pill("Made by you · $ownCount", { smart = false }, selected = !smart)
+                        Pill("Smart · ${smartMixes.size}", { smart = true }, selected = smart)
                     }
                     if (smart) Text("Made from what you play. They change every day: open one and use Save as playlist to keep it.", style = T.small, color = c.muted)
                     if (tiles.isEmpty() && smart) EmptyState(Ic.Wave, "Nothing here yet", "Play a few songs and mixes made for you will show up.", inset = 0.dp)
                     else if (tiles.isEmpty()) EmptyState(Ic.PlaylistAdd, "No playlists yet", "Tap New to make one, or import an .m3u file.", inset = 0.dp, action = "New playlist", onAction = onNew)
                 }
             }
+            if (showOnline) item(span = { GridItemSpan(2) }, key = "grp-yours") {
+                GroupLabel("Yours, on this phone", Ic.Music)
+            }
             gridItemsIndexed(tiles, key = { _, it -> it.key }, contentType = { _, _ -> "playlist" }) { ti, t ->
                 Column(
-                    Modifier.animateItem().staggerIn(ti / 2, offsetY = 16.dp, startScale = 0.94f).sharedCard("col-${t.key}", RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.card))
+                    Modifier.animateItem().staggerIn(ti / 2, offsetY = 16.dp, startScale = 0.94f).sharedCard("col-${t.key}", Shapes.card)
                         .cardClick("Open ${t.name}", onLongClick = { menu(t.key) }) { onOpenCollection(t.key) }
-                        .cardSurface(com.skarif.kairos.ui.theme.Radius.card, c.card)
+                        .cardSurface(Radius.card, c.card)
                         .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -428,18 +526,40 @@ fun PlaylistsScreen(vm: MainViewModel, onBack: () -> Unit, onNew: () -> Unit, on
                     }
                 }
             }
+            if (showOnline) {
+                item(span = { GridItemSpan(2) }, key = "grp-online") {
+                    GroupLabel("${vm.onlineName} · saved", Ic.Discover, Modifier.padding(top = 14.dp))
+                }
+                gridItemsIndexed(savedOnline, key = { _, it -> "ol-${it.id}" }, contentType = { _, _ -> "onlinePlaylist" }) { ti, oc ->
+                    Column(
+                        Modifier.animateItem().staggerIn(ti / 2, offsetY = 16.dp, startScale = 0.94f)
+                            .cardClick("Open ${oc.title}") { onlineNav.collection(oc.id) }
+                            .cardSurface(Radius.card, c.card)
+                            .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(22.dp)).background(c.tint)) {
+                            RemoteFill(vm, oc.art, Modifier.fillMaxSize())
+                        }
+                        Column(Modifier.padding(horizontal = 6.dp)) {
+                            Text(oc.title, style = T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(listOfNotNull(if (oc.isAlbum) "Album" else "Playlist", oc.owner).joinToString(" · "), style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
 /** A playlist's own cover if you picked one, otherwise a grid of its album covers. */
 @Composable
-fun PlaylistArt(vm: MainViewModel, key: String, songs: List<SongEntity>, modifier: Modifier, corner: androidx.compose.ui.unit.Dp = 22.dp) {
+fun PlaylistArt(vm: MainViewModel, key: String, songs: List<SongEntity>, modifier: Modifier, corner: Dp = 22.dp) {
     val covers by vm.playlistCovers.collectAsStateWithLifecycle()
     val file = key.removePrefix("playlist:").toLongOrNull()?.takeIf { key.startsWith("playlist:") }?.let { covers[it] }
-    val img by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, file) {
+    val img by produceState<ImageBitmap?>(null, file) {
         value = file?.let { f ->
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { android.graphics.BitmapFactory.decodeFile(f.path)?.asImageBitmap() }
+            withContext(Dispatchers.IO) { BitmapFactory.decodeFile(f.path)?.asImageBitmap() }
         }
     }
     val i = img
@@ -451,7 +571,7 @@ fun PlaylistArt(vm: MainViewModel, key: String, songs: List<SongEntity>, modifie
 }
 
 @Composable
-fun Mosaic(vm: MainViewModel, songs: List<SongEntity>, modifier: Modifier, corner: androidx.compose.ui.unit.Dp = 22.dp) {
+fun Mosaic(vm: MainViewModel, songs: List<SongEntity>, modifier: Modifier, corner: Dp = 22.dp) {
     val c = P.colors
     val four = songs.distinctBy { it.albumId }.take(4)
     // One or two albums: a single cover or a pair, not a grid with empty squares.
@@ -502,13 +622,13 @@ fun NewPlaylistScreen(vm: MainViewModel, onDone: () -> Unit, initialSongs: List<
     }
     val songMap by vm.songMap.collectAsStateWithLifecycle()
     // Online build: songs from YouTube Music too, searched as you type (after a short pause).
-    var online by remember { mutableStateOf<List<com.skarif.kairos.data.db.SongEntity>>(emptyList()) }
+    var online by remember { mutableStateOf<List<SongEntity>>(emptyList()) }
     var onlineLoading by remember { mutableStateOf(false) }
-    val onlineSeen = remember { androidx.compose.runtime.mutableStateMapOf<Long, com.skarif.kairos.data.db.SongEntity>() }
-    if (vm.onlineName != null) androidx.compose.runtime.LaunchedEffect(find) {
+    val onlineSeen = remember { mutableStateMapOf<Long, SongEntity>() }
+    if (vm.onlineName != null) LaunchedEffect(find) {
         online = emptyList()
         if (find.isBlank()) return@LaunchedEffect
-        kotlinx.coroutines.delay(450)
+        delay(450)
         onlineLoading = true
         online = vm.onlineUi.searchSongs(find).filter { o -> songs.none { it.id == o.id } }
         online.forEach { onlineSeen[it.id] = it }
@@ -517,8 +637,8 @@ fun NewPlaylistScreen(vm: MainViewModel, onDone: () -> Unit, initialSongs: List<
     val pickedSongs = picked.mapNotNull { songMap[it] ?: onlineSeen[it] }
 
     ScreenBackground {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 12.dp + LocalBottomClearance.current), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            ScreenHeader("New playlist", onDone)
+        Column(Modifier.fillMaxSize().navigationBarsPadding().padding(start = 18.dp, end = 18.dp, bottom = 12.dp + LocalBottomClearance.current), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            BackTabHeader("New playlist", onDone, Modifier.bleed(18.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Mosaic(vm, pickedSongs, Modifier.size(104.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -527,7 +647,13 @@ fun NewPlaylistScreen(vm: MainViewModel, onDone: () -> Unit, initialSongs: List<
                 }
             }
             SearchField(find, { find = it }, "Find songs to add")
-            LazyColumn(Modifier.weight(1f).clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.card)).background(c.card.copy(alpha = 0.7f))) {
+            LazyColumn(Modifier.weight(1f).clip(Shapes.card).background(c.card.copy(alpha = 0.7f))) {
+                if (shown.isEmpty() && (vm.onlineName == null || find.isBlank())) item(key = "none") {
+                    Text(
+                        if (find.isBlank()) "No songs on this phone yet." else "No songs on this phone match \"${find.trim()}\".",
+                        Modifier.padding(14.dp), style = T.body, color = c.muted,
+                    )
+                }
                 items(shown, key = { it.id }, contentType = { "pick" }) { s -> Box(Modifier.animateItem()) { PickRow(vm, s, s.id in picked) { if (s.id in picked) picked.remove(s.id) else picked.add(s.id) } } }
                 if (vm.onlineName != null && find.isNotBlank()) {
                     item(key = "online-h") {
@@ -540,9 +666,9 @@ fun NewPlaylistScreen(vm: MainViewModel, onDone: () -> Unit, initialSongs: List<
                 }
             }
             Pill(
-                if (picked.isEmpty()) "Pick some songs" else "Create with ${picked.size} songs",
+                if (picked.isEmpty()) "Pick some songs" else "Create with ${countLabel(picked.size, "song")}",
                 { if (picked.isNotEmpty()) { vm.createPlaylist(name, picked.toList()); onDone() } },
-                accent = true, big = true, modifier = Modifier.fillMaxWidth(),
+                accent = picked.isNotEmpty(), big = true, modifier = Modifier.fillMaxWidth(),
             )
         }
     }
@@ -550,10 +676,10 @@ fun NewPlaylistScreen(vm: MainViewModel, onDone: () -> Unit, initialSongs: List<
 
 /** One song in the new-playlist picker, with a tick box. */
 @Composable
-private fun PickRow(vm: MainViewModel, s: com.skarif.kairos.data.db.SongEntity, on: Boolean, onToggle: () -> Unit) {
+private fun PickRow(vm: MainViewModel, s: SongEntity, on: Boolean, onToggle: () -> Unit) {
     val c = P.colors
                     Row(
-                        Modifier.fillMaxWidth().clickable(role = Role.Checkbox, onClick = onToggle)
+                        Modifier.fillMaxWidth().toggleable(on, role = Role.Checkbox) { onToggle() }
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -569,18 +695,33 @@ private fun PickRow(vm: MainViewModel, s: com.skarif.kairos.data.db.SongEntity, 
 @Composable
 private fun SearchFieldPlain(value: String, onChange: (String) -> Unit, placeholder: String) {
     val c = P.colors
-    Box(Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.item)).background(c.card).padding(horizontal = 18.dp), contentAlignment = Alignment.CenterStart) {
-        if (value.isEmpty()) Text(placeholder, style = T.body.copy(fontSize = 16.sp), color = c.muted)
+    Box(Modifier.fillMaxWidth().height(52.dp).clip(Shapes.item).background(c.card).padding(horizontal = 18.dp), contentAlignment = Alignment.CenterStart) {
+        if (value.isEmpty()) Text(placeholder, style = T.bodyLarge, color = c.muted)
         BasicTextField(value, onChange, Modifier.fillMaxWidth().semantics { contentDescription = "Playlist name" }, singleLine = true,
-            textStyle = T.body.copy(fontSize = 16.sp, color = c.text), cursorBrush = SolidColor(c.accent))
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.Words,
+                imeAction = ImeAction.Done,
+            ),
+            textStyle = T.bodyLarge.copy(color = c.text), cursorBrush = SolidColor(c.accent))
     }
 }
 
-/** Album, playlist, artist and mix screen. Design reference: the hotel screen hero. */
+/** Pages opened from the streaming side ("remote:<id>") share [CollectionScreen] with the library ones. */
+internal const val REMOTE_PREFIX = "remote:"
+
+/**
+ * Album, playlist, artist, genre and mix page — for the library and the streaming side alike.
+ * Every page is the same shape: a local side (songs on this phone), an online side (the
+ * streaming source), and an Offline / Online switch when both exist. Keys:
+ * - `album:`, `playlist:`, `artist:`, `genre:`, mix keys: library pages; the online side is found by name.
+ * - `remote:<id>`: an album or playlist from the streaming source; the local side is the same album on this phone, if any.
+ */
 @Composable
 fun CollectionScreen(
     vm: MainViewModel, key: String, onBack: () -> Unit, onOpenNowPlaying: () -> Unit, onOpenAlbum: (Long) -> Unit,
     onOpenCollection: (String) -> Unit = { k -> k.removePrefix("album:").toLongOrNull()?.let(onOpenAlbum) },
+    /** An online artist's page address when this page was opened from the online side; "_" or null finds them by name. */
+    onlineId: String? = null,
 ) {
     val c = P.colors
     // Re-read when the library, playlists or mixes change.
@@ -588,31 +729,81 @@ fun CollectionScreen(
     val playlists by vm.playlists.collectAsStateWithLifecycle()
     val mixes by vm.mixes.collectAsStateWithLifecycle()
     val now by vm.now.collectAsStateWithLifecycle()
-    val col = remember(key, songs, playlists, mixes) { vm.collection(key) }
+    val albumList by vm.albums.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    var attempt by remember { mutableIntStateOf(0) }
+
+    // A page from the streaming side: load it, then find the same album on this phone.
+    val isRemote = key.startsWith(REMOTE_PREFIX)
+    val remoteId = key.removePrefix(REMOTE_PREFIX)
+    val remote by produceState<Loadable<OnlineCollection>?>(null, key, attempt) {
+        if (isRemote) { value = Loadable.Loading; value = vm.onlineUi.collection(remoteId) }
+    }
+    val remoteData = (remote as? Loadable.Ready<*>)?.value as? OnlineCollection
+    val twin = remember(remoteData, albumList) { remoteData?.let { localTwin(it, albumList) } }
+    val localKey = if (isRemote) twin?.let { "album:${it.id}" } else key
+
+    val col = remember(localKey, songs, playlists, mixes) { localKey?.let(vm::collection) }
     var actionsFor by remember { mutableStateOf<SongEntity?>(null) }
     var menu by remember { mutableStateOf(false) }
-    val settings by vm.settings.collectAsStateWithLifecycle()
     // Genre filter for favourites, playlists and mixes ("Liked songs by genre").
-    var genreFilter by androidx.compose.runtime.saveable.rememberSaveable(key) { mutableStateOf<String?>(null) }
+    var genreFilter by rememberSaveable(key) { mutableStateOf<String?>(null) }
     val first = col?.songs?.firstOrNull()
     val cover = rememberCover(vm, first)
-    val isAlbum = key.startsWith("album:")
+    val isAlbum = if (isRemote) remoteData?.isAlbum == true else key.startsWith("album:")
+    val isArtist = key.startsWith("artist:")
+    val isGenre = key.startsWith("genre:")
     var actionIndex by remember { mutableStateOf(-1) }
     val genreChoices = remember(col) {
-        if (isAlbum || key.startsWith("genre:")) emptyList()
-        else col?.songs.orEmpty().flatMap { com.skarif.kairos.data.splitGenres(it.genre) }
+        if (isAlbum || isGenre) emptyList()
+        else col?.songs.orEmpty().flatMap { splitGenres(it.genre) }
             .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(12).map { it.key }
     }
     val shown = remember(col, genreFilter) {
-        val g = genreFilter
+        val g = genreFilter?.let(::genreKey)
         val all = col?.songs.orEmpty()
-        if (g == null) all
-        else all.filter { s -> com.skarif.kairos.data.splitGenres(s.genre).any { com.skarif.kairos.data.genreKey(it) == com.skarif.kairos.data.genreKey(g) } }
+        if (g == null) all else all.filter { s -> splitGenres(s.genre).any { genreKey(it) == g } }
     }
-    val isArtist = key.startsWith("artist:")
-    val isGenre = key.startsWith("genre:")
+    // Online build: an artist or album page also shows the online side, loaded alongside the library one.
+    val onlineOn = vm.onlineName != null && !settings.offlineMode
+    var showAllOnline by remember { mutableStateOf(false) }
+    val onlineArtist by produceState<Loadable<OnlineArtist>?>(null, key, onlineOn, attempt) {
+        if (isArtist && onlineOn) {
+            value = Loadable.Loading
+            value = vm.onlineUi.artist(onlineId ?: "_", key.removePrefix("artist:"))
+        }
+    }
+    val foundAlbum by produceState<Loadable<OnlineCollection?>?>(null, key, onlineOn, attempt, first?.albumId) {
+        val f = first
+        if (!isRemote && isAlbum && onlineOn && f != null) {
+            value = Loadable.Loading
+            value = vm.onlineUi.findAlbum(col?.title ?: f.album, vm.albumGroup(f.albumId)?.artist ?: f.artist)
+        }
+    }
+    // The online album or playlist on this page: the page itself when it came from the streaming side.
+    val onlineAlbum: Loadable<OnlineCollection?>? = if (isRemote) remote else foundAlbum
+    val onlineArtistData = (onlineArtist as? Loadable.Ready<*>)?.value as? OnlineArtist
+    val onlineAlbumData = (onlineAlbum as? Loadable.Ready<*>)?.value as? OnlineCollection
+    // An artist with nothing on the phone is played from the online songs instead.
+    val artistOnlyOnline = isArtist && col?.songs.isNullOrEmpty()
+    val playable = if (genreFilter == null && shown.isEmpty() && artistOnlyOnline) onlineArtistData?.songs.orEmpty() else shown
+    // Streaming-side pages always show their online songs, even in offline mode (they were opened on purpose).
+    val onlineSide = isRemote || onlineOn
+    val groups = onlineSide && (isArtist || isAlbum || isRemote)
+    // Offline / Online switch: one list at a time instead of two stacked groups. One app-wide
+    // position (moving it here moves it on every page); gone in offline mode.
+    val view = rememberSourceView(vm)
+    val onlineSongs = if (isArtist) onlineArtistData?.songs.orEmpty() else onlineAlbumData?.songs.orEmpty()
+    // Only when there are songs on this phone and an online side to switch to. It does not wait for
+    // the online side to load: the Online view says "loading" or "not found" itself, so the switch
+    // never jumps in and out of the header.
+    val showToggle = view.available && groups && (isArtist || isAlbum) && shown.isNotEmpty()
+    // No switch: a streaming page shows its online list, except in offline mode when the album is
+    // also on this phone (that copy plays; the streamed one can't).
+    val showOnline = if (showToggle) view.online else isRemote && (view.available || twin == null)
+    // Play and Shuffle play the list on screen, not the one hidden behind the switch.
+    val visibleSongs = if (showOnline) onlineSongs else playable
     val counts by vm.playCounts.collectAsStateWithLifecycle()
-    val albumList by vm.albums.collectAsStateWithLifecycle()
     val favs by vm.favorites.collectAsStateWithLifecycle()
     // Your most played songs by this artist (or in this genre); only songs you have played.
     val popular = remember(col, counts) {
@@ -622,168 +813,203 @@ fun CollectionScreen(
     val pageAlbums = remember(col, albumList) {
         if (!isArtist && !isGenre) emptyList()
         else col?.songs.orEmpty().mapNotNull { vm.albumGroup(it.albumId) }.distinctBy { it.id }
-            .sortedWith(compareByDescending<com.skarif.kairos.data.AlbumGroup> { it.year }.thenBy { it.title.lowercase() })
+            .sortedWith(compareByDescending<AlbumGroup> { it.year }.thenBy { it.title.lowercase() })
     }
     val pageArtists = remember(col) {
         if (!isGenre) emptyList()
-        else col?.songs.orEmpty().flatMap { com.skarif.kairos.data.splitArtists(it.artist) }
+        else col?.songs.orEmpty().flatMap { splitArtists(it.artist) }
             .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(12).map { it.key }
     }
+    // Online build: Download / Save to Music for the streamed songs on this page (a mixed
+    // playlist only counts its streamed songs). Follows the genre filter, like Play does.
+    val onlineShown = remember(shown) { if (vm.onlineName != null) shown.filter { it.isOnline } else emptyList() }
 
     val pid = col?.playlistId
-    val colTitle = col?.title ?: ""
+    val colTitle = remoteData?.let(::remoteTitle) ?: col?.title ?: ""
     actionsFor?.let { s ->
         val pos = if (pid != null && genreFilter == null) actionIndex else -1
         SongActionsDialog(vm, s, onOpenAlbum, inPlaylist = if (pos >= 0) pid!! to pos else null) { actionsFor = null }
     }
-    val pickCover = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(),
-    ) { uri -> if (uri != null && pid != null) vm.setPlaylistCover(pid, uri) }
-    val exportM3u = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("audio/x-mpegurl"),
-    ) { uri -> if (uri != null && pid != null) vm.exportPlaylist(pid, uri) }
-    if (menu) {
+    val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null && pid != null) vm.setPlaylistCover(pid, uri)
+    }
+    val exportM3u = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/x-mpegurl")) { uri ->
+        if (uri != null && pid != null) vm.exportPlaylist(pid, uri)
+    }
+    if (menu && localKey != null) {
         CollectionActionsSheet(
-            vm, key, onOpenCollection, onDismiss = { menu = false }, showOpen = false,
-            extra = if (pid == null) emptyList() else listOf(
-                SheetAction("Change cover", Ic.Palette) {
-                    pickCover.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
-                },
-                SheetAction("Use album covers", Ic.Disc) { vm.removePlaylistCover(pid) },
-                SheetAction("Export as .m3u", Ic.Share) { exportM3u.launch("$colTitle.m3u8") },
-            ),
+            vm, localKey, onOpenCollection, onDismiss = { menu = false }, showOpen = false,
+            extra = buildList {
+                // Smart Shuffle lives here, not as an unlabeled circle in the Play row.
+                add(SheetAction("Smart shuffle", Ic.Wave, selected = settings.smartShuffle) {
+                    vm.updateSettings { it.copy(smartShuffle = !it.smartShuffle) }
+                })
+                // The artist's round row has a Download circle; Save to Music lives here instead.
+                if (isArtist && onlineArtistData?.songs?.isNotEmpty() == true) add(
+                    SheetAction("Save to Music", Ic.Folder) { onlineArtistData.let { vm.onlineUi.saveToPhone(it.songs) } },
+                )
+                if (pid != null) {
+                    add(SheetAction("Change cover", Ic.Palette) { pickCover.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
+                    add(SheetAction("Use album covers", Ic.Disc) { vm.removePlaylistCover(pid) })
+                    add(SheetAction("Export as .m3u", Ic.Share) { exportM3u.launch("$colTitle.m3u8") })
+                }
+            },
             onDeleted = onBack,
         )
     }
 
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    val band = com.skarif.kairos.ui.motion.rememberRubberBand()
-    Box(Modifier.fillMaxSize().background(c.bg)) {
+    val listState = rememberLazyListState()
+    val band = rememberRubberBand()
+    // The same backdrop as every other page (album-art background, glow, glass), not a flat colour.
+    ScreenBackground {
         LazyColumn(
             Modifier.fillMaxSize(), state = listState,
-            flingBehavior = com.skarif.kairos.ui.motion.rememberIosFling(),
+            flingBehavior = rememberIosFling(),
             overscrollEffect = band,
             contentPadding = PaddingValues(bottom = 40.dp + navBarBottom() + LocalBottomClearance.current),
         ) {
-            item {
-                Box(Modifier.fillMaxWidth().height(400.dp)) {
-                    Box(
-                        Modifier.fillMaxWidth().height(380.dp)
-                            .sharedCard("col-$key", RoundedCornerShape(bottomStart = 46.dp, bottomEnd = 46.dp))
-                            // Apple Music header: scrolls up slower than the list (parallax), and when
-                            // pulled down at the top it stretches to fill the gap instead of leaving one.
-                            .graphicsLayer {
-                                val pull = band.pull
-                                if (pull > 0f) {
-                                    val s = (size.height + pull) / size.height
-                                    scaleX = s; scaleY = s
-                                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
-                                } else if (listState.firstVisibleItemIndex == 0) {
-                                    translationY = listState.firstVisibleItemScrollOffset * 0.45f
-                                }
-                            }
-                            .clip(RoundedCornerShape(bottomStart = 46.dp, bottomEnd = 46.dp)).background(c.accent),
-                    ) {
-                        if (cover != null || pid != null) {
-                            if (isAlbum && cover != null) Image(cover, "${col?.title} cover", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                            else PlaylistArt(vm, key, col?.songs.orEmpty(), Modifier.fillMaxSize(), corner = 0.dp)
+            // A streaming page still loading or failed: the hero's place holds a placeholder or the error.
+            if (isRemote && remoteData == null) {
+                item(key = "remote-wait") {
+                    Column {
+                        Row(Modifier.statusBarsPadding().padding(18.dp)) { CircleButton(Ic.Back, "Back", onBack) }
+                        when (val r = remote) {
+                            is Loadable.Failed -> Status(r.message, "Try again" to { attempt++ })
+                            else -> Box(Modifier.fillMaxWidth().height(380.dp).clip(RoundedCornerShape(bottomStart = 46.dp, bottomEnd = 46.dp)).background(c.tint))
                         }
-                        Box(Modifier.fillMaxWidth().height(240.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x73000000), Color(0xB3000000)))))
-                        Row(
-                            Modifier.fillMaxWidth()
-                                // Undo the stretch for the buttons, so they keep their size and place.
-                                .graphicsLayer {
-                                    val pull = band.pull
-                                    if (pull > 0f) {
-                                        val s = 380.dp.toPx() / (380.dp.toPx() + pull)
-                                        scaleX = s; scaleY = s
-                                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
-                                    }
-                                }
-                                .statusBarsPadding().padding(horizontal = 18.dp, vertical = 12.dp),
-                        ) {
-                            CircleButton(Ic.Back, "Back", onBack, container = Color(0xE6FFFFFF), content = Color(0xFF151515))
-                            Box(Modifier.weight(1f))
-                            CircleButton(Ic.More, if (pid != null) "Playlist options" else "More options", { menu = true }, container = Color(0x38FFFFFF), content = Color.White)
+                    }
+                }
+                if (remote !is Loadable.Failed) items(6, key = { "sk$it" }) { SkeletonRow() }
+                return@LazyColumn
+            }
+            item(key = "head") {
+                CollectionHero(
+                    title = if (remoteData != null) remoteTitle(remoteData) else col?.title ?: "Not found",
+                    subtitle = when {
+                        remoteData != null -> {
+                            val mins = remoteData.songs.sumOf { it.durationMs } / 60_000
+                            listOfNotNull(remoteData.owner, countLabel(remoteData.songs.size, "song"), "$mins min".takeIf { mins > 0 }).joinToString(" · ")
                         }
-                        Column(Modifier.align(Alignment.BottomStart).padding(start = 22.dp, end = 110.dp, bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (isAlbum && first != null) {
+                        artistOnlyOnline && onlineArtistData != null -> "${countLabel(onlineArtistData.songs.size, "song")} on ${vm.onlineName}"
+                        else -> col?.subtitle ?: ""
+                    },
+                    onBack = onBack, band = band, listState = listState,
+                    modifier = Modifier.sharedCard("col-$key", RoundedCornerShape(bottomStart = 46.dp, bottomEnd = 46.dp)),
+                    onMore = if (localKey != null) ({ menu = true }) else null,
+                    moreLabel = if (pid != null) "Playlist options" else "More options",
+                    topCenter = { if (showToggle) SourceToggle(view.online, view.set, onArt = true) },
+                    kicker = {
+                        when {
+                            remoteData != null -> HeroKicker(if (remoteData.isAlbum) "ALBUM" else "PLAYLIST")
+                            isAlbum && first != null -> {
                                 val albumArtist = vm.albumGroup(first.albumId)?.artist ?: first.artist
                                 Text(
                                     albumArtist,
                                     Modifier.clickable(role = Role.Button, onClickLabel = "Open artist") {
-                                        onOpenCollection("artist:${com.skarif.kairos.data.splitArtists(albumArtist).first()}")
+                                        onOpenCollection("artist:${splitArtists(albumArtist).first()}")
                                     },
                                     style = T.body.copy(fontWeight = FontWeight.SemiBold), color = Color.White,
                                 )
                             }
-                            Text(col?.title ?: "Not found", style = T.big.copy(fontSize = 38.sp, lineHeight = 40.sp), color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(col?.subtitle ?: "", style = T.small, color = Color.White.copy(alpha = 0.85f))
                         }
+                    },
+                ) {
+                    val artistPhoto = onlineArtistData?.art
+                    when {
+                        remoteData != null -> RemoteFill(vm, remoteData.art, Modifier.fillMaxSize())
+                        isArtist && artistPhoto != null -> RemoteFill(vm, artistPhoto, Modifier.fillMaxSize())
+                        isAlbum && cover != null -> Image(cover, "${col?.title} cover", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        cover != null || pid != null -> PlaylistArt(vm, key, col?.songs.orEmpty(), Modifier.fillMaxSize(), corner = 0.dp)
                     }
-                    CircleButton(
-                        Ic.Play, "Play all", { col?.songs?.let { if (it.isNotEmpty()) { vm.play(it, 0); onOpenNowPlaying() } } },
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(end = 22.dp), size = 76.dp,
-                        container = c.accent, content = c.onAccent, iconSize = 26.dp,
-                    )
                 }
             }
-            item {
-                Row(Modifier.fillMaxWidth().padding(18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Pill("Play", { if (shown.isNotEmpty()) { vm.play(shown, 0, colTitle); onOpenNowPlaying() } }, selected = true, big = true, icon = Ic.Play, modifier = Modifier.weight(1f))
-                    Pill(
-                        if (settings.smartShuffle) "Smart shuffle" else "Shuffle", { vm.shuffle(shown, from = colTitle); onOpenNowPlaying() },
-                        big = true, icon = Ic.Shuffle, modifier = Modifier.weight(1f),
-                    )
-                    // Smart Shuffle: mixes in a suggestion from your library every few songs.
-                    CircleButton(
-                        Ic.Wave, if (settings.smartShuffle) "Smart shuffle, on" else "Smart shuffle, off",
-                        { vm.updateSettings { it.copy(smartShuffle = !it.smartShuffle) } }, size = 60.dp,
-                        container = if (settings.smartShuffle) c.accent else c.card, content = if (settings.smartShuffle) c.onAccent else c.text,
+            if (isArtist) item(key = "artist-actions") {
+                ArtistActions(vm, onlineArtistData, onlineId ?: "_", visibleSongs, colTitle, settings.smartShuffle, onOpenNowPlaying)
+            } else {
+                item(key = "actions-play") {
+                    PlayShuffleRow(
+                        onPlay = { if (visibleSongs.isNotEmpty()) { vm.play(visibleSongs, 0, colTitle); onOpenNowPlaying() } },
+                        onShuffle = { vm.shuffle(visibleSongs, from = colTitle); onOpenNowPlaying() },
+                        modifier = Modifier.padding(18.dp),
+                        shuffleLabel = if (settings.smartShuffle) "Smart shuffle" else "Shuffle",
                     )
                 }
+                if (remoteData != null) item(key = "actions-more") {
+                    RemoteCollectionActions(vm, remoteId, remoteData, Modifier.padding(horizontal = 18.dp))
+                } else if (onlineShown.isNotEmpty()) item(key = "dl-all") {
+                    DownloadActions(vm, onlineShown, Modifier.padding(horizontal = 18.dp).padding(bottom = 6.dp))
+                }
             }
-            if (genreChoices.size >= 2) {
-                item {
-                    androidx.compose.foundation.lazy.LazyRow(
-                        contentPadding = PaddingValues(horizontal = 18.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
+            // Genre chips are for mixed lists (playlists, mixes). On an artist page they are
+            // just the artist's tags, not a filter anyone asked for.
+            if (!isArtist && genreChoices.size >= 2) {
+                item(key = "genres") {
+                    LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         item { Pill("All", { genreFilter = null }, selected = genreFilter == null) }
                         items(genreChoices, key = { "gf$it" }, contentType = { "chip" }) { g -> Pill(g, { genreFilter = if (genreFilter == g) null else g }, selected = genreFilter == g) }
                     }
                 }
                 val g = genreFilter
-                if (g != null) {
-                    item {
-                        Pill(
-                            "Save ${shown.size} songs as a playlist", { vm.createPlaylist("$colTitle: $g", shown.map { it.id }) },
-                            icon = Ic.PlaylistAdd, modifier = Modifier.padding(start = 18.dp, top = 10.dp),
-                        )
-                    }
+                if (g != null) item(key = "genre-save") {
+                    Pill(
+                        "Save ${countLabel(shown.size, "song")} as a playlist", { vm.createPlaylist("$colTitle: $g", shown.map { it.id }) },
+                        icon = Ic.PlaylistAdd, modifier = Modifier.padding(start = 18.dp, top = 10.dp),
+                    )
                 }
             }
             val list = shown
-            // Artist and genre pages: popular songs and albums first, then everything.
-            if (isArtist || isGenre) {
-                if (popular.isNotEmpty()) {
-                    item { PageSection("Popular") }
-                    itemsIndexed(popular, key = { i, s -> "pop$i-${s.id}" }, contentType = { _, _ -> "song" }) { i, s ->
-                        Box(Modifier.animateItem().staggerIn(i, offsetY = 10.dp)) {
-                            SongRow(s, s.id == now.songId, vm, favourite = s.id in favs, onLongClick = { actionsFor = s }) { vm.play(popular, i, colTitle); onOpenNowPlaying() }
+            if (!showOnline) {
+                if (!showToggle && groups && list.isNotEmpty()) item(key = "grp-phone") { GroupLabel("On this phone · ${countLabel(list.size, "song")}", Ic.Music) }
+                // Artist and genre pages: popular songs and artists first, then everything.
+                if (isArtist || isGenre) {
+                    if (popular.isNotEmpty()) {
+                        item(key = "pop-h") { PageSection("Popular") }
+                        itemsIndexed(popular, key = { i, s -> "pop$i-${s.id}" }, contentType = { _, _ -> "song" }) { i, s ->
+                            Box(Modifier.animateItem().staggerIn(i, offsetY = 10.dp)) {
+                                SongRow(s, s.id == now.songId, vm, favourite = s.id in favs, onLongClick = { actionsFor = s }) { vm.play(popular, i, colTitle); onOpenNowPlaying() }
+                            }
+                        }
+                    }
+                    if (isGenre && pageArtists.isNotEmpty()) {
+                        item(key = "ga-h") { PageSection("Artists") }
+                        item(key = "ga") {
+                            LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(pageArtists, key = { "ga$it" }, contentType = { "chip" }) { name -> Pill(name, { onOpenCollection("artist:$name") }) }
+                            }
+                        }
+                    }
+                    if (list.isNotEmpty()) item(key = "all-h") { PageSection("All songs") }
+                }
+                if (list.isEmpty() && col != null && !(groups && isArtist)) item(key = "empty") {
+                    EmptyState(
+                        if (pid != null) Ic.PlaylistAdd else Ic.Music,
+                        if (genreFilter != null) "No songs in $genreFilter" else if (pid != null) "This playlist is empty" else "No songs here",
+                        if (pid != null) "Hold any song in your library and choose Add to playlist." else "Songs will appear here once they're in your library.",
+                    )
+                }
+                itemsIndexed(list, key = { i, s -> "$i-${s.id}" }, contentType = { _, _ -> "song" }) { i, s ->
+                    // The first screenful of songs rises in one after another when the page opens; later changes glide.
+                    Box(Modifier.animateItem().staggerIn(i, offsetY = 10.dp)) {
+                        SongRow(s, s.id == now.songId, vm, favourite = s.id in favs, number = if (isAlbum) (s.track.takeIf { it > 0 } ?: (i + 1)) else null, onLongClick = { actionIndex = i; actionsFor = s }) {
+                            vm.play(list, i, colTitle)
+                            onOpenNowPlaying()
                         }
                     }
                 }
-                if (pageAlbums.size > 1 || (pageAlbums.size == 1 && isGenre)) {
-                    item { PageSection(if (isArtist) "Albums" else "Albums in ${col?.title}") }
-                    item {
-                        androidx.compose.foundation.lazy.LazyRow(
-                            contentPadding = PaddingValues(horizontal = 18.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
+                // A streaming page's album on this phone: a way to its library page.
+                if (isRemote && twin != null) item(key = "local-open") {
+                    Box(Modifier.fillMaxWidth().padding(18.dp), contentAlignment = Alignment.Center) {
+                        Pill("Open album in library", { onOpenCollection("album:${twin.id}") }, icon = Ic.Disc)
+                    }
+                }
+                // The artist's offline albums sit below the songs, not above them.
+                if ((isArtist || isGenre) && (pageAlbums.size > 1 || (pageAlbums.size == 1 && isGenre))) {
+                    item(key = "pa-h") { PageSection(if (isArtist) "Albums" else "Albums in ${col?.title}") }
+                    item(key = "pa") {
+                        LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             itemsIndexed(pageAlbums, key = { _, it -> "pa" + it.id }, contentType = { _, _ -> "album" }) { gi, g ->
                                 Box(Modifier.staggerIn(gi, offsetY = 0.dp, offsetX = 24.dp).size(width = 160.dp, height = 214.dp)) {
-                                    CoverTile(vm, g.songs.first(), key = "album:${g.id}", kicker = if (g.year > 0) "${g.year}" else "${g.songs.size} songs", title = g.title) {
+                                    CoverTile(vm, g.songs.first(), key = "album:${g.id}", kicker = if (g.year > 0) "${g.year}" else countLabel(g.songs.size, "song"), title = g.title) {
                                         onOpenCollection("album:${g.id}")
                                     }
                                 }
@@ -791,44 +1017,101 @@ fun CollectionScreen(
                         }
                     }
                 }
-                if (isGenre && pageArtists.isNotEmpty()) {
-                    item { PageSection("Artists") }
-                    item {
-                        androidx.compose.foundation.lazy.LazyRow(
-                            contentPadding = PaddingValues(horizontal = 18.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            items(pageArtists, key = { "ga$it" }, contentType = { "chip" }) { name -> Pill(name, { onOpenCollection("artist:$name") }) }
-                        }
-                    }
-                }
-                if (list.isNotEmpty()) item { PageSection("All songs") }
             }
-            if (list.isEmpty() && col != null) item {
-                EmptyState(
-                    if (pid != null) Ic.PlaylistAdd else Ic.Music,
-                    if (genreFilter != null) "No songs in $genreFilter" else if (pid != null) "This playlist is empty" else "No songs here",
-                    if (pid != null) "Hold any song in your library and choose Add to playlist." else "Songs will appear here once they're in your library.",
+            // The online side. Behind the switch it only renders in the Online view, where the
+            // switch is the label; a streaming page's own list needs no label (the hero says it).
+            if (onlineSide && (!showToggle || showOnline)) {
+                if (isArtist) onlineArtistGroup(
+                    vm, onlineArtist, onlineId ?: "_", showAllOnline, { showAllOnline = true }, { attempt++ },
+                    nowSongId = now.songId, favs = favs, showHeader = !showToggle,
+                    onSongMenu = { actionIndex = -1; actionsFor = it }, onOpenNowPlaying = onOpenNowPlaying,
+                ) else if (isAlbum || isRemote) onlineAlbumGroup(
+                    vm, onlineAlbum, { attempt++ },
+                    nowSongId = now.songId, favs = favs, showHeader = !showToggle && !isRemote,
+                    numbered = isAlbum, showDownloads = !isRemote,
+                    onSongMenu = { actionIndex = -1; actionsFor = it }, onOpenNowPlaying = onOpenNowPlaying,
                 )
-            }
-            if (list.isNotEmpty()) {
-                itemsIndexed(list, key = { i, s -> "$i-${s.id}" }, contentType = { _, _ -> "song" }) { i, s ->
-                    // The first screenful of songs rises in one after another when the page opens; later changes glide.
-                    Box(Modifier.animateItem().staggerIn(i, offsetY = 10.dp)) {
-                    SongRow(s, s.id == now.songId, vm, favourite = s.id in favs, number = if (isAlbum) (s.track.takeIf { it > 0 } ?: (i + 1)) else null, onLongClick = { actionIndex = i; actionsFor = s }) {
-                        vm.play(list, i, colTitle)
-                        onOpenNowPlaying()
-                    }
-                    }
-                }
             }
         }
     }
 }
 
+/** The streaming service prefixes titles with "Album – " / "Playlist – "; the kicker already says it. */
+private fun remoteTitle(col: OnlineCollection): String {
+    val kind = if (col.isAlbum) "Album" else "Playlist"
+    return col.title.removePrefix("$kind – ").removePrefix("$kind - ")
+}
+
+/** The same album on this phone as a streaming album, if the library has it. */
+private fun localTwin(col: OnlineCollection, albums: List<AlbumGroup>): AlbumGroup? {
+    if (!col.isAlbum) return null
+    val title = remoteTitle(col)
+    val sameTitle = albums.filter { it.title.equals(title, ignoreCase = true) }
+    val owner = col.owner
+    return sameTitle.firstOrNull { owner == null || it.artist.equals(owner, ignoreCase = true) || owner.contains(it.artist, ignoreCase = true) }
+        ?: sameTitle.firstOrNull()
+}
+
+/** Spotify's artist page: round buttons under the cover, Radio visible next to Play. */
+@Composable
+private fun ArtistActions(
+    vm: MainViewModel, artist: OnlineArtist?, onlineId: String, visibleSongs: List<SongEntity>, title: String,
+    smartShuffle: Boolean, onOpenNowPlaying: () -> Unit,
+) {
+    val c = P.colors
+    val liked by vm.onlineUi.likedArtists.collectAsStateWithLifecycle()
+    val dl = downloadState(vm, artist?.songs.orEmpty())
+    val ring by animateFloatAsState(if (dl.going > 0) dl.progress else 0f, tween(350, easing = LinearEasing), label = "dlRing")
+    val isLiked = artist != null && liked.any { it.id == onlineId || it.name.equals(artist.name, true) }
+    Row(Modifier.fillMaxWidth().padding(18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        CircleButton(
+            Ic.Play, "Play",
+            { if (visibleSongs.isNotEmpty()) { vm.play(visibleSongs, 0, title); onOpenNowPlaying() } },
+            size = 64.dp, container = c.accent, content = c.onAccent, iconSize = 26.dp,
+        )
+        CircleButton(Ic.Shuffle, if (smartShuffle) "Smart shuffle" else "Shuffle", { vm.shuffle(visibleSongs, from = title); onOpenNowPlaying() })
+        if (artist != null && artist.songs.isNotEmpty()) {
+            CircleButton(
+                if (isLiked) Ic.HeartFilled else Ic.Heart, if (isLiked) "Liked" else "Like",
+                { vm.onlineUi.toggleLike(OnlineItem.Artist(if (onlineId == "_") "_:${artist.name}" else onlineId, artist.name, artist.art, countLabel(artist.songs.size, "song"))) },
+                container = if (isLiked) c.accent else if (c.dark) c.chip else c.card,
+                content = if (isLiked) c.onAccent else c.text,
+            )
+            CircleButton(Ic.Radio, "Radio", { vm.startRadio(artist.songs.first()); onOpenNowPlaying() })
+            CircleButton(
+                if (dl.have == dl.total) Ic.Check else if (dl.going > 0) Ic.Close else Ic.DownArrow,
+                if (dl.have == dl.total) "Downloaded" else if (dl.going > 0) "Downloading" else "Download",
+                { if (dl.going > 0) dl.onCancel() else dl.onDownload() },
+                modifier = Modifier.downloadRing(if (dl.going > 0) ring else null, c.accent),
+                container = if (dl.have == dl.total) c.accent else if (c.dark) c.chip else c.card,
+                content = if (dl.have == dl.total) c.onAccent else c.text,
+            )
+        }
+    }
+}
+
+/** A streaming album or playlist's small icon actions (YouTube Music style): Like, Copy, Download, Save. */
+@Composable
+private fun RemoteCollectionActions(vm: MainViewModel, id: String, col: OnlineCollection, modifier: Modifier = Modifier) {
+    val liked by vm.onlineUi.likedCollections.collectAsStateWithLifecycle()
+    val isLiked = liked.any { it.id == id }
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        CoverAction(
+            if (isLiked) Ic.HeartFilled else Ic.Heart, if (isLiked) "Liked" else "Like",
+            { vm.onlineUi.toggleLike(OnlineItem.Collection(id, col.title, col.owner, col.art, col.isAlbum, col.songs.size)) },
+            modifier = Modifier.weight(1f), selected = isLiked,
+        )
+        CoverAction(Ic.PlaylistAdd, "Copy", { vm.createPlaylist(remoteTitle(col), col.songs.map { it.id }) }, modifier = Modifier.weight(1f))
+        DownloadCoverActions(vm, col.songs)
+    }
+}
+
 @Composable
 private fun PageSection(title: String) {
-    com.skarif.kairos.ui.components.SectionTitle(title, Modifier.padding(top = 18.dp, bottom = 8.dp))
+    SectionTitle(title, Modifier.padding(top = 18.dp, bottom = 8.dp))
 }
+
+/** The Offline side of Search: what kind of match to show. */
+private enum class LocalType(val label: String) { ALL("All"), SONGS("Songs"), ARTISTS("Artists"), ALBUMS("Albums"), GENRES("Genres") }
 
 private data class Quad(val song: SongEntity, val key: String, val kicker: String, val title: String)

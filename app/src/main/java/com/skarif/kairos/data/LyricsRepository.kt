@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.FileInputStream
+import android.net.ConnectivityManager
 
 /**
  * Finds lyrics for a song: embedded in the file's tags, and/or a .lrc file next to it, and, only
@@ -90,7 +91,7 @@ class LyricsRepository(
     private fun networkAllowed(s: Settings): Boolean {
         if (!s.fetchLyricsWifiOnly) return true
         return runCatching {
-            context.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered != true
+            context.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered != true
         }.getOrDefault(true)
     }
 

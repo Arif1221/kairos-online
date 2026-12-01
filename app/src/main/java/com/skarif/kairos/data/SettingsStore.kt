@@ -16,6 +16,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import androidx.datastore.preferences.core.floatPreferencesKey
+import com.skarif.kairos.playback.SongFade
+import java.util.Locale
 
 enum class ThemeMode { LIGHT, DARK, SYSTEM }
 
@@ -42,7 +45,7 @@ enum class SongSort(val label: String) {
 
 /**
  * How the song's progress bar looks. Every style except [BARS] is a small animated scene (the
- * "Seekbar Collection": 18 styles, numbered as in the design sheet). [tag] is the category chip.
+ * "Seekbar Collection": 16 styles; Dreamscape and Riverside were retired as near-copies of Starry Horizon and Coastal Tide). [tag] is the category chip.
  */
 enum class SeekStyle(val label: String, val blurb: String, val tag: String = "") {
     SAKURA("Sakura Flow", "Falling petals with flowing waves", "Japanese"),
@@ -51,7 +54,6 @@ enum class SeekStyle(val label: String, val blurb: String, val tag: String = "")
     COSMIC("Cosmic Orbit", "Orbiting particles and cosmic dust", "Space"),
     WAVE("Minimal Wave+", "Fluid waves with gentle motion", "Minimal"),
     MOUNTAIN("Mountain Dawn", "Moving clouds over mountain peaks", "Himalayan"),
-    RIVERSIDE("Riverside", "Flowing river with ripples and reflections", "Nature"),
     FIREFLY("Firefly Grove", "Floating fireflies in a quiet forest", "Forest"),
     LANTERN("Lantern Festival", "Drifting lanterns with warm glow", "East Asian"),
     COASTAL("Coastal Tide", "Rolling waves with sunset reflections", "Ocean"),
@@ -62,8 +64,18 @@ enum class SeekStyle(val label: String, val blurb: String, val tag: String = "")
     WINTER("Winter Snow", "Gentle snowfall in a calm night", "Winter"),
     AUTUMN("Autumn Leaves", "Falling leaves with soft breeze", "Seasonal"),
     FIREWORKS("Festival Fireworks", "Fireworks blooming over the river", "Celebration"),
-    DREAM("Dreamscape", "A surreal, dreamlike journey", "Fantasy"),
     BARS("Classic Bars", "The original bar waveform"),
+    ;
+
+    companion object {
+        /**
+         * Retired styles and the near-identical one that took their place, so a saved choice or an
+         * older backup lands on the closest look instead of the default.
+         */
+        private val RETIRED = mapOf("DREAM" to STARRY, "RIVERSIDE" to COASTAL)
+
+        fun fromName(name: String?): SeekStyle? = name?.let { n -> entries.firstOrNull { it.name == n } ?: RETIRED[n] }
+    }
 }
 
 /** How lively the animated seekbar and the Home card are. [speed] scales time, [amp] scales wave height. */
@@ -94,6 +106,12 @@ data class Settings(
     val look: Look = Look(),
     /** Online build: no network use at all. Streaming, online search, lyrics fetching and update checks stop; the phone's music and downloads stay. */
     val offlineMode: Boolean = false,
+    /**
+     * The Offline / Online switch on artist, album, playlist, Artists and Albums pages. One value
+     * for all of them, so moving it on one page moves it everywhere: 0 = Offline (songs on this
+     * phone), 1 = Online, -1 = never chosen (Online). Hidden, and Offline, in offline mode.
+     */
+    val collectionSource: Int = -1,
     val readEmbeddedLyrics: Boolean = true,
     val readLrcFiles: Boolean = true,
     val lyricsPreference: LyricsPreference = LyricsPreference.EMBEDDED,
@@ -129,6 +147,10 @@ data class Settings(
     val eqGains: List<Float> = List(10) { 0f },
     val bassBoost: Int = 0,
     val virtualizer: Int = 0,
+    /** Extra level in dB on top of the automatic headroom, [EQ_PREAMP_MIN] to [EQ_PREAMP_MAX]. */
+    val eqPreamp: Float = 0f,
+    /** Curves the listener saved; the built-in ones are in [BUILTIN_EQ_PRESETS]. */
+    val eqPresets: List<EqPreset> = emptyList(),
     val onboarded: Boolean = false,
     val songSort: SongSort = SongSort.TITLE,
     val sortDescending: Boolean = false,
@@ -170,6 +192,10 @@ data class Settings(
     val skipSilence: Boolean = false,
     /** Soft fade at the end of a song and the start of the next, in seconds; 0 is off. See [com.skarif.kairos.playback.SongFade]. */
     val songFadeSeconds: Int = 0,
+    /** Sleep timer: last minutes picked, last song count (0 = the timer counts minutes), and the fade toggle. */
+    val sleepMinutes: Int = 30,
+    val sleepSongs: Int = 0,
+    val sleepFade: Boolean = true,
     /** Pause when the music volume is turned all the way down, and play again when it comes back. */
     val pauseOnMute: Boolean = false,
     /** Play again when headphones or a car reconnect, if they were what stopped the music. */
@@ -192,7 +218,7 @@ data class Settings(
     val minDurationMs: Long get() = minSongSeconds.coerceIn(0, MAX_MIN_SONG_SECONDS) * 1000L
     /** The language translations go to: the phone's language, or the one picked in Settings. */
     val translateTargetLang: String
-        get() = if (translateTo == "system") java.util.Locale.getDefault().language.takeIf { it.isNotBlank() } ?: "en" else translateTo
+        get() = if (translateTo == "system") Locale.getDefault().language.takeIf { it.isNotBlank() } ?: "en" else translateTo
 }
 
 const val DEFAULT_MIN_SONG_SECONDS = 30
@@ -229,7 +255,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         val colorFromArt = booleanPreferencesKey("color_from_art")
         val fixedColor = intPreferencesKey("fixed_color")
         val blur = booleanPreferencesKey("blur")
-        val glow = androidx.datastore.preferences.core.floatPreferencesKey("bg_glow")
+        val glow = floatPreferencesKey("bg_glow")
         val pureBlack = booleanPreferencesKey("pure_black")
         val seekStyle = stringPreferencesKey("seek_style")
         val seekMotion = stringPreferencesKey("seek_motion")
@@ -237,6 +263,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         val look = stringPreferencesKey("look")
         val embedded = booleanPreferencesKey("lyrics_embedded")
         val offline = booleanPreferencesKey("offline_mode")
+        val collectionSource = intPreferencesKey("collection_source")
         val lrc = booleanPreferencesKey("lyrics_lrc")
         val lyricsPref = stringPreferencesKey("lyrics_pref")
         val lrcFolders = stringSetPreferencesKey("lrc_folders")
@@ -260,6 +287,8 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         val eqGains = stringPreferencesKey("eq_gains")
         val bass = intPreferencesKey("bass_boost")
         val virt = intPreferencesKey("virtualizer")
+        val eqPreamp = floatPreferencesKey("eq_preamp")
+        val eqPresets = stringPreferencesKey("eq_presets")
         val onboarded = booleanPreferencesKey("onboarded")
         val sort = stringPreferencesKey("song_sort")
         val sortDesc = booleanPreferencesKey("sort_desc")
@@ -281,9 +310,12 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         val downloadToPhone = booleanPreferencesKey("download_to_phone")
         val downloadMode = stringPreferencesKey("download_mode")
         val rememberDownloadChoice = booleanPreferencesKey("remember_download_choice")
-        val streamCacheMb = androidx.datastore.preferences.core.intPreferencesKey("stream_cache_mb")
+        val streamCacheMb = intPreferencesKey("stream_cache_mb")
         val skipSilence = booleanPreferencesKey("skip_silence")
         val songFade = intPreferencesKey("song_fade_seconds")
+        val sleepMinutes = intPreferencesKey("sleep_minutes")
+        val sleepSongs = intPreferencesKey("sleep_songs")
+        val sleepFade = booleanPreferencesKey("sleep_fade")
         val pauseOnMute = booleanPreferencesKey("pause_on_mute")
         val resumeOnReconnect = booleanPreferencesKey("resume_on_reconnect")
         val scrobble = booleanPreferencesKey("scrobble")
@@ -315,11 +347,12 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             blurBackground = p[K.blur] ?: d.blurBackground,
             backgroundGlow = (p[K.glow] ?: d.backgroundGlow).coerceIn(0f, 1f),
             pureBlack = p[K.pureBlack] ?: d.pureBlack,
-            seekStyle = enumOr(p[K.seekStyle], d.seekStyle),
+            seekStyle = SeekStyle.fromName(p[K.seekStyle]) ?: d.seekStyle,
             seekMotion = enumOr(p[K.seekMotion], d.seekMotion),
             homeCardStyle = enumOr(p[K.homeCardStyle], d.homeCardStyle),
             look = Look.fromJson(p[K.look]),
             offlineMode = p[K.offline] ?: d.offlineMode,
+            collectionSource = p[K.collectionSource] ?: d.collectionSource,
             readEmbeddedLyrics = p[K.embedded] ?: d.readEmbeddedLyrics,
             readLrcFiles = p[K.lrc] ?: d.readLrcFiles,
             lyricsPreference = enumOr(p[K.lyricsPref], d.lyricsPreference),
@@ -343,6 +376,8 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             eqGains = p[K.eqGains]?.split(',')?.mapNotNull { it.toFloatOrNull() }?.takeIf { it.size == 10 } ?: d.eqGains,
             bassBoost = p[K.bass] ?: d.bassBoost,
             virtualizer = p[K.virt] ?: d.virtualizer,
+            eqPreamp = (p[K.eqPreamp] ?: d.eqPreamp).coerceIn(EQ_PREAMP_MIN, EQ_PREAMP_MAX),
+            eqPresets = decodeEqPresets(p[K.eqPresets]),
             onboarded = p[K.onboarded] ?: d.onboarded,
             songSort = enumOr(p[K.sort], d.songSort),
             sortDescending = p[K.sortDesc] ?: d.sortDescending,
@@ -365,7 +400,10 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             rememberDownloadChoice = p[K.rememberDownloadChoice] ?: (p[K.downloadToPhone] != null),
             streamCacheMb = p[K.streamCacheMb] ?: d.streamCacheMb,
             skipSilence = p[K.skipSilence] ?: d.skipSilence,
-            songFadeSeconds = com.skarif.kairos.playback.SongFade.clampSeconds(p[K.songFade] ?: d.songFadeSeconds),
+            songFadeSeconds = SongFade.clampSeconds(p[K.songFade] ?: d.songFadeSeconds),
+            sleepMinutes = (p[K.sleepMinutes] ?: d.sleepMinutes).coerceIn(5, 180),
+            sleepSongs = (p[K.sleepSongs] ?: d.sleepSongs).coerceIn(0, 20),
+            sleepFade = p[K.sleepFade] ?: d.sleepFade,
             pauseOnMute = p[K.pauseOnMute] ?: d.pauseOnMute,
             resumeOnReconnect = p[K.resumeOnReconnect] ?: d.resumeOnReconnect,
             scrobble = p[K.scrobble] ?: d.scrobble,
@@ -390,6 +428,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         p[K.homeCardStyle] = s.homeCardStyle.name
         p[K.look] = s.look.toJson()
         p[K.offline] = s.offlineMode
+        p[K.collectionSource] = s.collectionSource
         p[K.embedded] = s.readEmbeddedLyrics
         p[K.lrc] = s.readLrcFiles
         p[K.lyricsPref] = s.lyricsPreference.name
@@ -413,6 +452,8 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         p[K.eqGains] = s.eqGains.joinToString(",")
         p[K.bass] = s.bassBoost
         p[K.virt] = s.virtualizer
+        p[K.eqPreamp] = s.eqPreamp.coerceIn(EQ_PREAMP_MIN, EQ_PREAMP_MAX)
+        p[K.eqPresets] = encodeEqPresets(s.eqPresets)
         p[K.onboarded] = s.onboarded
         p[K.sort] = s.songSort.name
         p[K.sortDesc] = s.sortDescending
@@ -435,6 +476,9 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         p[K.streamCacheMb] = s.streamCacheMb
         p[K.skipSilence] = s.skipSilence
         p[K.songFade] = s.songFadeSeconds
+        p[K.sleepMinutes] = s.sleepMinutes
+        p[K.sleepSongs] = s.sleepSongs
+        p[K.sleepFade] = s.sleepFade
         p[K.pauseOnMute] = s.pauseOnMute
         p[K.resumeOnReconnect] = s.resumeOnReconnect
         p[K.scrobble] = s.scrobble

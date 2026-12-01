@@ -1,5 +1,6 @@
 package com.skarif.kairos.data
 
+import java.util.Locale
 /** The tiles at the top of Library (online build). [id] is what is stored, so never rename one. */
 enum class LibraryCard(val id: String, val label: String, val blurb: String) {
     FAVOURITES("favourites", "Favourites", "Songs you hearted"),
@@ -30,5 +31,5 @@ object ContentCountries {
     /** "IN" or "in" → "IN"; anything that is not two letters → "" (the phone's region). */
     fun normalise(code: String?): String = code?.trim()?.uppercase()?.takeIf { it.length == 2 && it.all { c -> c in 'A'..'Z' } } ?: ""
 
-    fun name(code: String): String = if (code.isEmpty()) "Phone's region" else java.util.Locale("", code).getDisplayCountry(java.util.Locale.ENGLISH).ifBlank { code }
+    fun name(code: String): String = if (code.isEmpty()) "Phone's region" else Locale("", code).getDisplayCountry(Locale.ENGLISH).ifBlank { code }
 }

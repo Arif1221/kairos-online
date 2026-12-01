@@ -1,11 +1,11 @@
 package com.skarif.kairos.ui.screens
 
 import androidx.compose.animation.animateColorAsState
+import com.skarif.kairos.ui.theme.Shapes
 import androidx.compose.animation.core.tween
 import com.skarif.kairos.ui.motion.staggerIn
 import com.skarif.kairos.ui.components.cardSurface
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,10 +14,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,14 +28,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skarif.kairos.ui.MainViewModel
+import com.skarif.kairos.ui.countLabel
 import com.skarif.kairos.ui.StatsRange
 import com.skarif.kairos.ui.components.CircleButton
+import com.skarif.kairos.ui.components.cardClick
 import com.skarif.kairos.ui.components.HatchedBars
 import com.skarif.kairos.ui.components.Ic
 import com.skarif.kairos.ui.components.ScreenBackground
@@ -47,6 +46,26 @@ import kotlinx.coroutines.launch
 import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.T
 import com.skarif.kairos.ui.theme.mixedHeadline
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalDensity
+import com.skarif.kairos.data.Recap
+import com.skarif.kairos.ui.components.ActionRow
+import com.skarif.kairos.ui.components.OnTabReselected
+import com.skarif.kairos.ui.components.Pill
+import com.skarif.kairos.ui.components.ShareBar
+import com.skarif.kairos.ui.components.TabHeader
+import com.skarif.kairos.ui.motion.Motion
+import com.skarif.kairos.ui.motion.rememberIosFling
+import com.skarif.kairos.ui.motion.rememberRubberBand
+import com.skarif.kairos.ui.theme.Radius
+import java.text.NumberFormat
+import java.time.Month
+import java.time.format.TextStyle
+import java.util.Locale
 
 /** Short duration: "45s", "12m", "3h 05m". */
 fun hoursText(ms: Long): String {
@@ -59,18 +78,23 @@ fun hoursText(ms: Long): String {
     }
 }
 
-private fun plural(n: Int, one: String, many: String = one + "s") = "$n " + if (n == 1) one else many
+
+/** 12408 -> "12,408" (in the phone's own style). */
+private fun num(n: Int): String = NumberFormat.getIntegerInstance().format(n)
 
 /** Listening statistics. Follows the theme; the chart card carries the accent. */
 @Composable
-fun StatsScreen(vm: MainViewModel, onMenu: () -> Unit, onSettings: () -> Unit) {
+fun StatsScreen(
+    vm: MainViewModel, onMenu: () -> Unit, onSettings: () -> Unit,
+    onOpenCollection: (String) -> Unit = {}, onOpenNowPlaying: () -> Unit = {},
+) {
     val c = P.colors
     val st by vm.stats.collectAsStateWithLifecycle()
     val range by vm.statsRange.collectAsStateWithLifecycle()
-    var story by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    var story by rememberSaveable { mutableStateOf(false) }
     val rangeName = when (range) {
-        com.skarif.kairos.ui.StatsRange.WEEK -> "week"; com.skarif.kairos.ui.StatsRange.MONTH -> "month"
-        com.skarif.kairos.ui.StatsRange.YEAR -> "year"; com.skarif.kairos.ui.StatsRange.ALL -> "time with Kairos"
+        StatsRange.WEEK -> "week"; StatsRange.MONTH -> "month"
+        StatsRange.YEAR -> "year"; StatsRange.ALL -> "time with Kairos"
     }
     if (story) WrappedStory(vm, st, rangeName) { story = false }
     val sel by vm.selectedBar.collectAsStateWithLifecycle()
@@ -81,20 +105,20 @@ fun StatsScreen(vm: MainViewModel, onMenu: () -> Unit, onSettings: () -> Unit) {
     val max = (st.bars.maxOfOrNull { it.listenedMs } ?: 0L).coerceAtLeast(1L)
 
     val scroll = rememberScrollState()
-    val band = com.skarif.kairos.ui.motion.rememberRubberBand()
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    com.skarif.kairos.ui.components.OnTabReselected(vm, "stats") { scroll.animateScrollTo(0, com.skarif.kairos.ui.motion.Motion.sheet()) }
-    val pastTitle by androidx.compose.runtime.remember { androidx.compose.runtime.derivedStateOf { scroll.value > with(density) { 140.dp.toPx() } } }
+    val band = rememberRubberBand()
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    OnTabReselected(vm, "stats") { scroll.animateScrollTo(0, Motion.sheet()) }
+    val pastTitle by remember { derivedStateOf { scroll.value > with(density) { 140.dp.toPx() } } }
 
     ScreenBackground {
         Column(
             Modifier.fillMaxSize()
-                .verticalScroll(scroll, overscrollEffect = band, flingBehavior = com.skarif.kairos.ui.motion.rememberIosFling())
+                .verticalScroll(scroll, overscrollEffect = band, flingBehavior = rememberIosFling())
                 .padding(bottom = 230.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            com.skarif.kairos.ui.components.TabHeader(
+            TabHeader(
                 "Statistics",
                 left = { chip -> CircleButton(Ic.Menu, "Menu", onMenu, container = chip, content = c.text) },
                 right = { chip -> CircleButton(Ic.Settings, "Settings", onSettings, container = chip, content = c.text) },
@@ -109,15 +133,15 @@ fun StatsScreen(vm: MainViewModel, onMenu: () -> Unit, onSettings: () -> Unit) {
                     )
                     Text(st.change, style = T.small.copy(fontFeatureSettings = "tnum"), color = c.muted)
                 }
-                if (st.plays > 0) Row {
-                    com.skarif.kairos.ui.components.Pill("Play $rangeName story", { story = true }, icon = Ic.Play, accent = true)
+                if (st.plays > 0) ActionRow {
+                    Pill("Play $rangeName story", { story = true }, icon = Ic.Play, accent = true)
                 }
             }
             val hairline = c.hairline
             val cardBg = c.cardSoft
             Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(
-                Modifier.staggerIn(0, offsetY = 18.dp).fillMaxWidth().clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.card)).background(c.accent).padding(16.dp),
+                Modifier.staggerIn(0, offsetY = 18.dp).fillMaxWidth().clip(Shapes.card).background(c.accent).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -133,7 +157,7 @@ fun StatsScreen(vm: MainViewModel, onMenu: () -> Unit, onSettings: () -> Unit) {
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Box(
-                                    Modifier.height(34.dp).clip(RoundedCornerShape(17.dp)).background(pillBg).padding(horizontal = 12.dp),
+                                    Modifier.height(34.dp).clip(Shapes.pill).background(pillBg).padding(horizontal = 12.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(r.label, style = T.label.copy(fontSize = 13.sp), color = pillFg)
@@ -157,29 +181,20 @@ fun StatsScreen(vm: MainViewModel, onMenu: () -> Unit, onSettings: () -> Unit) {
                     inset = 0.dp,
                 )
             }
-            if (st.plays > 0) Text("OVERVIEW", Modifier.padding(start = 6.dp, top = 4.dp), style = T.kicker, color = c.muted)
-            if (st.plays > 0) Row(Modifier.staggerIn(1, offsetY = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatTile("PLAYS", "${st.plays}", Modifier.weight(1f))
-                StatTile("SONGS", "${st.uniqueSongs}", Modifier.weight(1f))
-            }
-            if (st.plays > 0) Row(Modifier.staggerIn(2, offsetY = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatTile("DAILY AVG", hoursText(st.avgPerDayMs), Modifier.weight(1f))
-                StatTile("STREAK", plural(st.streakDays, "day"), Modifier.weight(1f))
-            }
-            if (st.plays > 0) Row(Modifier.staggerIn(3, offsetY = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatTile("COMPLETED", "${st.completedPct}%", Modifier.weight(1f))
-                StatTile("PEAK HOUR", st.peakHour.ifEmpty { "–" }, Modifier.weight(1f))
-            }
-
             if (st.top.isNotEmpty()) Column(
-                Modifier.staggerIn(4, offsetY = 18.dp).fillMaxWidth().cardSurface(com.skarif.kairos.ui.theme.Radius.card, cardBg)
+                Modifier.staggerIn(1, offsetY = 18.dp).fillMaxWidth().cardSurface(Radius.card, cardBg)
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Text("TOP SONGS", style = T.kicker, color = c.muted)
                 val mostListened = st.top.maxOf { it.listenedMs }.coerceAtLeast(1L)
                 st.top.forEachIndexed { i, t ->
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // Tap a top song to play the list from there.
+                    Column(
+                        Modifier.clip(Shapes.small)
+                            .cardClick("Play ${t.song.title}") { vm.play(st.top.map { it.song }, i, "Top songs"); onOpenNowPlaying() },
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
                             "${i + 1}",
@@ -189,33 +204,51 @@ fun StatsScreen(vm: MainViewModel, onMenu: () -> Unit, onSettings: () -> Unit) {
                         )
                         SongArt(vm, t.song, 46.dp, corner = 14.dp)
                         Column(Modifier.weight(1f)) {
-                            Text(t.song.title, style = T.title.copy(fontSize = 15.sp), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(plural(t.plays, "play"), style = T.small.copy(fontFeatureSettings = "tnum"), color = c.muted)
+                            Text(t.song.title, style = T.rowTitle, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(countLabel(t.plays, "play"), style = T.small.copy(fontFeatureSettings = "tnum"), color = c.muted)
                         }
                         Text(hoursText(t.listenedMs), style = T.num, color = c.text)
                     }
                     // Same share bar as Top artists, indented to sit under the title.
-                    com.skarif.kairos.ui.components.ShareBar(t.listenedMs.toFloat() / mostListened, if (i == 0) c.accent else c.accent.copy(alpha = 0.55f), Modifier.padding(start = 90.dp), height = 5.dp)
+                    ShareBar(t.listenedMs.toFloat() / mostListened, if (i == 0) c.accent else c.accent.copy(alpha = 0.55f), Modifier.padding(start = 90.dp), height = 5.dp)
                     }
                 }
             }
 
+            if (st.plays > 0) Text("OVERVIEW", Modifier.padding(start = 6.dp, top = 4.dp), style = T.kicker, color = c.muted)
+            if (st.plays > 0) Row(Modifier.staggerIn(2, offsetY = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StatTile("PLAYS", num(st.plays), Modifier.weight(1f))
+                StatTile("SONGS", num(st.uniqueSongs), Modifier.weight(1f))
+            }
+            if (st.plays > 0) Row(Modifier.staggerIn(3, offsetY = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StatTile("DAILY AVG", hoursText(st.avgPerDayMs), Modifier.weight(1f))
+                StatTile("STREAK", countLabel(st.streakDays, "day"), Modifier.weight(1f))
+            }
+            if (st.plays > 0) Row(Modifier.staggerIn(4, offsetY = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StatTile("COMPLETED", "${st.completedPct}%", Modifier.weight(1f))
+                StatTile("PEAK HOUR", st.peakHour.ifEmpty { "–" }, Modifier.weight(1f))
+            }
+
             if (st.topArtists.isNotEmpty()) {
                 Column(
-                    Modifier.staggerIn(5, offsetY = 18.dp).fillMaxWidth().cardSurface(com.skarif.kairos.ui.theme.Radius.card, cardBg)
+                    Modifier.staggerIn(5, offsetY = 18.dp).fillMaxWidth().cardSurface(Radius.card, cardBg)
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     Text("TOP ARTISTS", style = T.kicker, color = c.muted)
                     val most = st.topArtists.first().second.coerceAtLeast(1L)
                     st.topArtists.forEachIndexed { i, (name, ms) ->
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        // Tap an artist to open their page.
+                        Column(
+                            Modifier.clip(Shapes.small).cardClick("Open $name") { onOpenCollection("artist:$name") },
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("${i + 1}", style = T.num.copy(fontWeight = FontWeight.Bold), color = if (i == 0) c.accent else c.muted)
-                                Text(name, Modifier.weight(1f), style = T.title.copy(fontSize = 15.sp), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(name, Modifier.weight(1f), style = T.rowTitle, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(hoursText(ms), style = T.num, color = c.text)
                             }
-                            com.skarif.kairos.ui.components.ShareBar(ms.toFloat() / most, c.accent)
+                            ShareBar(ms.toFloat() / most, c.accent)
                         }
                     }
                 }
@@ -224,29 +257,29 @@ fun StatsScreen(vm: MainViewModel, onMenu: () -> Unit, onSettings: () -> Unit) {
             Text("Stats update while you listen.", style = T.small, color = c.muted)
             }
         }
-        CompactTitleBar("Statistics", pastTitle) { scope.launch { scroll.animateScrollTo(0, com.skarif.kairos.ui.motion.Motion.sheet()) } }
+        CompactTitleBar("Statistics", pastTitle) { scope.launch { scroll.animateScrollTo(0, Motion.sheet()) } }
     }
 }
 
 /** Wrapped-style "your year in music", from your own listening on this phone. */
 @Composable
-private fun RecapCard(vm: MainViewModel, r: com.skarif.kairos.data.Recap) {
+private fun RecapCard(vm: MainViewModel, r: Recap) {
     val c = P.colors
-    val month = java.time.Month.of(r.topMonth).getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
+    val month = Month.of(r.topMonth).getDisplayName(TextStyle.FULL, Locale.getDefault())
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(com.skarif.kairos.ui.theme.Radius.card)).background(c.ink).padding(20.dp),
+        Modifier.fillMaxWidth().clip(Shapes.card).background(c.ink).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text("Your ${r.year} in music", style = T.small.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), color = c.inkFg.copy(alpha = 0.7f))
-        Text("${java.text.NumberFormat.getIntegerInstance().format(r.minutes)} minutes", style = T.big.copy(fontSize = 36.sp, lineHeight = 38.sp), color = c.inkFg)
+        Text("Your ${r.year} in music", style = T.smallBold, color = c.inkFg.copy(alpha = 0.7f))
+        Text("${num(r.minutes.toInt())} ${if (r.minutes == 1L) "minute" else "minutes"}", style = T.big.copy(fontSize = 36.sp, lineHeight = 38.sp), color = c.inkFg)
         Text(
-            "${plural(r.plays, "play")} of ${plural(r.songs, "song")} by ${plural(r.artists, "artist")}" +
+            "${countLabel(r.plays, "play")} of ${countLabel(r.songs, "song")} by ${countLabel(r.artists, "artist")}" +
                 (if (r.newArtists > 0) ", ${r.newArtists} of them new to you" else "") + ". You listened most in $month.",
             style = T.body, color = c.inkFg.copy(alpha = 0.85f),
         )
         r.topArtists.firstOrNull()?.let { (name, _) -> RecapLine("Top artist", name) }
         r.topGenre?.let { RecapLine("Top genre", it) }
-        Text("Top songs", style = T.small.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), color = c.inkFg.copy(alpha = 0.7f))
+        Text("Top songs", style = T.smallBold, color = c.inkFg.copy(alpha = 0.7f))
         r.topSongs.forEachIndexed { i, (song, ms) ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("${i + 1}", Modifier.width(18.dp), style = T.title, color = c.inkFg.copy(alpha = 0.6f))
@@ -275,7 +308,7 @@ private fun StatTile(label: String, value: String, modifier: Modifier) {
     val c = P.colors
     val hairline = c.hairline
     Column(
-        modifier.cardSurface(com.skarif.kairos.ui.theme.Radius.item)
+        modifier.cardSurface(Radius.item)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {

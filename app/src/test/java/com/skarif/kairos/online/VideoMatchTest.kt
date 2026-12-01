@@ -17,6 +17,29 @@ class VideoMatchTest {
         assertEquals(1, i)
     }
 
+    @Test fun aSongWithOnlyItsTopicAudioHasNoVideo() {
+        // The bug: the Topic art track (the song's own audio over its cover) matched perfectly, so a
+        // song with no music video looked like it had one and Video never fell back to the sound.
+        assertNull(
+            pick(
+                "Sorry", "Justin Bieber", 200,
+                Candidate("Sorry", "Justin Bieber - Topic", 200, 90_000_000),
+                Candidate("Justin Bieber - Sorry (Official Audio)", "JustinBieberVEVO", 200, 10_000_000),
+                Candidate("Sorry (Audio)", "Justin Bieber", 200, 1_000_000),
+            ),
+        )
+        assertNull(VideoMatch.pick("Sorry", "Justin Bieber", 200, listOf(Candidate("Sorry", "Justin Bieber - Topic", 200, 90_000_000)), relaxed = true))
+    }
+
+    @Test fun theRealVideoStillWinsNextToTheTopicAudio() {
+        val i = pick(
+            "Sorry", "Justin Bieber", 200,
+            Candidate("Sorry", "Justin Bieber - Topic", 200, 90_000_000),
+            Candidate("Justin Bieber - Sorry (PURPOSE : The Movement)", "JustinBieberVEVO", 205, 3_000_000_000),
+        )
+        assertEquals(1, i)
+    }
+
     @Test fun skipsCoversAndLiveTakes() {
         assertNull(
             pick(
