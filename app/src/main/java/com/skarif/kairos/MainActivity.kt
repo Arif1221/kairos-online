@@ -53,6 +53,8 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.navigation.compose.rememberNavController
 import com.skarif.kairos.ui.MainViewModel
 import com.skarif.kairos.ui.components.CircleButton
@@ -285,6 +287,15 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
         val entry by nav.currentBackStackEntryAsState()
         val route = entry?.destination?.route
         LaunchedEffect(route) { PerfLog.state("screen", route) }
+        // The keyboard belongs to the field on the page it was opened on: changing page or pulling up
+        // the player puts it away (it used to stay up over the next page or the player).
+        val focusManager = LocalFocusManager.current
+        val keyboard = LocalSoftwareKeyboardController.current
+        val playerLeaving by remember { derivedStateOf { player.progress.value > 0.05f } }
+        LaunchedEffect(route, playerLeaving) {
+            focusManager.clearFocus(force = true)
+            keyboard?.hide()
+        }
         val playerUp by remember { derivedStateOf { player.progress.value > 0.5f } }
         // The player exists only with a song, and not during onboarding.
         val playerShown = route != null && route != "onboarding" && song != null

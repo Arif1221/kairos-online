@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.4.11 — 2026-12-01
+
+- Fixed a crash in "Pick a video": the app closed as soon as the search results appeared
+- Video for online songs: an official upload that is only the cover over the audio (many artists post their songs this way) no longer counts as the song's video, so the player falls back to audio with the "No video" note. Saved matches are checked again
+- The keyboard closes when you change page or open the player, instead of staying up over them
+
 ## 0.9.4.10 — 2026-12-01
 
 - Video for online songs, the rest of the fix: a song found as a video (from Home, Quick picks or search, not from an official "Topic" channel) was taken as its own video without any check, so lyric videos and still-picture uploads still turned Video on and "played" the cover. Now it counts only if YouTube marks it as an official music video; otherwise the real video is searched for, and with none the player falls back to audio. Saved matches are checked again

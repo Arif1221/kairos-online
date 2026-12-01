@@ -453,6 +453,20 @@ internal object YouTubeMusic : OnlineMusic {
      * _UGC (anyone's upload: lyric videos, fan edits), _ATV (an album's art track), and so on.
      * Null when it couldn't be asked. Remembered per id.
      */
+    /**
+     * True when the upload is a still picture over the audio, as many official "videos" are
+     * (Cigarettes After Sex's, for one). YouTube encodes a picture that never changes at a tiny
+     * bitrate: a real 720p video needs about 1-2 bits per pixel each second, a still one a tenth
+     * of that. Measured on the upload's own picture streams (the extraction is kept and reused if
+     * the video is then played). Unknown (no bitrates, or the lookup failed) counts as moving.
+     */
+    private fun isStillPicture(videoId: String): Boolean = runCatching {
+        val streams = infoFor(videoId).videoOnlyStreams.filter { it.width >= 320 && it.height >= 320 && it.bitrate > 0 }
+        if (streams.isEmpty()) return@runCatching false
+        val perPixel = streams.map { it.bitrate.toDouble() / (it.width.toDouble() * it.height) }.sorted()
+        perPixel[perPixel.size / 2] < STILL_BITS_PER_PIXEL
+    }.getOrDefault(false)
+
     private fun musicVideoType(videoId: String): String? {
         videoTypes.get(videoId)?.let { return it }
         val page = runCatching { innerTube("next", org.json.JSONObject().put("videoId", videoId)) }.getOrNull() ?: return null
@@ -732,7 +746,7 @@ internal object YouTubeMusic : OnlineMusic {
         // video only when YouTube says it is an official music video. Most such uploads are lyric
         // videos or a still picture over the audio, which made the player "play" a picture.
         // Anything else falls through to the normal search for the song's real video.
-        if (song.album == VIDEO_ALBUM && musicVideoType(song.fileName) == "MUSIC_VIDEO_TYPE_OMV") {
+        if (song.album == VIDEO_ALBUM && musicVideoType(song.fileName) == "MUSIC_VIDEO_TYPE_OMV" && !isStillPicture(song.fileName)) {
             videos.put(song.fileName, song.fileName)
             prefs?.edit()?.putString(song.fileName, song.fileName)?.apply()
             return@withContext song.fileName
@@ -781,7 +795,8 @@ internal object YouTubeMusic : OnlineMusic {
         for (i in ranked.take(3)) {
             val vid = runCatching { YoutubeStreamLinkHandlerFactory.getInstance().getId(usable[i].url) }.getOrNull() ?: continue
             when (musicVideoType(vid)) {
-                "MUSIC_VIDEO_TYPE_OMV" -> { best = i; break }
+                // Many artists' official uploads are still the cover over the audio; those don't count.
+                "MUSIC_VIDEO_TYPE_OMV" -> if (!isStillPicture(vid)) { best = i; break }
                 null -> unsure = true // couldn't ask: not evidence either way
                 else -> {}
             }
@@ -1105,4 +1120,6 @@ internal object YouTubeMusic : OnlineMusic {
  * rejected: many of them are a song's own audio over its cover, which made Video show a still
  * picture and never fall back. v2 starts clean, so every song is looked up again with the fixed picker.
  */
-private const val VIDEO_MATCH_PREFS = "video_matches_v4"
+private const val VIDEO_MATCH_PREFS = "video_matches_v5"
+/** Below this many bits per pixel per second, an upload is taken for a still picture (see isStillPicture). */
+private const val STILL_BITS_PER_PIXEL = 0.2

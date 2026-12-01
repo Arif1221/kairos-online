@@ -75,7 +75,6 @@ import com.skarif.kairos.ui.theme.T
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.TextButton
@@ -781,10 +780,11 @@ private fun VideoPickerDialog(vm: MainViewModel, song: SongEntity, onDismiss: ()
                     modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = c.accent,
                 )
                 list.isEmpty() -> Text("No videos came up for this song.", color = c.muted, style = T.body)
-                else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                // A plain Column: the dialog's text slot already scrolls, and a LazyColumn inside a
+                // scrolling box gets an endless height and crashes the app as soon as results arrive.
+                else -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     val shown = list.take(12)
-                    items(shown.size) { i ->
-                        val v = shown[i]
+                    for (v in shown) {
                         Column(
                             Modifier.fillMaxWidth()
                                 .clip(Shapes.small)
