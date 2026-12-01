@@ -798,11 +798,76 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun backupToFolderNow() = runAutoBackup(force = true)
 
-    private val AUTO_BACKUPS_KEPT = 5
+    private val _autoEvery = MutableStateFlow(backupPrefs.getInt("auto_every_days", 7))
+    /** Days between automatic backups: 1, 7 or 30. */
+    val autoBackupEvery: StateFlow<Int> = _autoEvery.asStateFlow()
+    private val _autoKeep = MutableStateFlow(backupPrefs.getInt("auto_keep", 5))
+    /** How many automatic backups stay in the folder; older ones are removed. */
+    val autoBackupKeep: StateFlow<Int> = _autoKeep.asStateFlow()
+
+    fun setAutoBackupEvery(days: Int) { backupPrefs.edit().putInt("auto_every_days", days).apply(); _autoEvery.value = days }
+    fun setAutoBackupKeep(n: Int) { backupPrefs.edit().putInt("auto_keep", n).apply(); _autoKeep.value = n }
+
+    /** One backup file in the automatic folder. */
+    class FolderBackup(val name: String, val uri: Uri, val bytes: Long, val modified: Long)
+
+    private val _folderBackups = MutableStateFlow<List<FolderBackup>>(emptyList())
+    /** The backups in the automatic folder, newest first (read by [refreshFolderBackups]). */
+    val folderBackups: StateFlow<List<FolderBackup>> = _folderBackups.asStateFlow()
+
+    fun refreshFolderBackups() {
+        val tree = _autoFolder.value ?: run { _folderBackups.value = emptyList(); return }
+        viewModelScope.launch(Dispatchers.IO) {
+            _folderBackups.value = runCatching {
+                val resolver = getApplication<Application>().contentResolver
+                val treeUri = Uri.parse(tree)
+                val treeId = DocumentsContract.getTreeDocumentId(treeUri)
+                val out = ArrayList<FolderBackup>()
+                resolver.query(
+                    DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeId),
+                    arrayOf(
+                        DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                        DocumentsContract.Document.COLUMN_SIZE, DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+                    ), null, null, null,
+                )?.use { c ->
+                    while (c.moveToNext()) {
+                        val name = c.getString(1) ?: continue
+                        if (!name.startsWith("kairos-") || !name.endsWith(".json")) continue
+                        out += FolderBackup(name, DocumentsContract.buildDocumentUriUsingTree(treeUri, c.getString(0)), c.getLong(2), c.getLong(3))
+                    }
+                }
+                out.sortedByDescending { it.name }
+            }.getOrDefault(emptyList())
+        }
+    }
+
+    /** Writes a fresh backup into the app's share folder and opens the share sheet (Drive, mail, chat…). */
+    fun shareBackup(context: Context) {
+        if (_backupBusy.value) return
+        _backupBusy.value = true
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val json = backup.export(ct.db.songs().observeAll().first(), playlistCovers.value, appVersionName())
+                backup.preview(json)
+                val dir = File(context.cacheDir, "share").apply { mkdirs() }
+                dir.listFiles()?.filter { it.name.startsWith("kairos-backup-") }?.forEach { it.delete() }
+                val file = File(dir, "kairos-backup-${java.time.LocalDate.now()}.json")
+                file.writeText(json)
+                val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".share", file)
+                val send = Intent(Intent.ACTION_SEND).setType("application/json").putExtra(Intent.EXTRA_STREAM, uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                withContext(Dispatchers.Main) {
+                    context.startActivity(Intent.createChooser(send, "Send backup").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+                markBackedUp(System.currentTimeMillis())
+            }.onFailure { toast("Couldn't make the backup: ${it.message}") }
+            _backupBusy.value = false
+        }
+    }
 
     private fun runAutoBackup(force: Boolean) {
         val tree = _autoFolder.value ?: return
-        if (!force && System.currentTimeMillis() - _autoLast.value < 7L * 24 * 3600 * 1000) return
+        if (!force && System.currentTimeMillis() - _autoLast.value < _autoEvery.value * 24L * 3600 * 1000 - 3600_000L) return
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 val json = backup.export(ct.db.songs().observeAll().first(), playlistCovers.value, appVersionName())
@@ -830,12 +895,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 // Newest five kept (names sort by date); the one just written is always one of them.
                 kids.filter { it.second.startsWith("kairos-auto-") && it.second.endsWith(".json") }
-                    .sortedByDescending { it.second }.drop(AUTO_BACKUPS_KEPT - 1).forEach { delete(it.first) }
+                    .sortedByDescending { it.second }.drop(_autoKeep.value - 1).forEach { delete(it.first) }
                 val at = System.currentTimeMillis()
                 backupPrefs.edit().putLong("auto_last", at).apply()
                 markBackedUp(at)
                 _autoLast.value = at
-            }.onSuccess { _autoError.value = null; if (force) toast("Backed up to your folder") }
+            }.onSuccess { _autoError.value = null; refreshFolderBackups(); if (force) toast("Backed up to your folder") }
                 .onFailure {
                     // Shown on the Backup page too, so a weekly backup that quietly stopped working is noticed.
                     _autoError.value = it.message ?: "The folder can't be written to"

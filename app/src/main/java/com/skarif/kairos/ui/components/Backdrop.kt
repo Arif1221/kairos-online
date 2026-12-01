@@ -1,5 +1,7 @@
 package com.skarif.kairos.ui.components
 
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.asImageBitmap
@@ -380,12 +382,22 @@ fun ScreenBackground(modifier: Modifier = Modifier, content: @Composable BoxScop
     val source = rememberGraphicsLayer()
     val frost = rememberGraphicsLayer()
     val glass = remember(source, frost) { GlassState(source, frost) }
-    Box(modifier.fillMaxSize()) {
+    // Liquid glass on this page bends the background, so the background goes into a layer it can read.
+    val liquid = P.style.template == com.skarif.kairos.data.AppTemplate.MEADOW
+    val bgLayer = rememberGraphicsLayer()
+    val backdropLayer = remember(bgLayer) { BackdropLayer(bgLayer) }
+    Box(modifier.fillMaxSize().then(if (liquid) Modifier.onGloballyPositioned { backdropLayer.origin = it.positionInRoot() } else Modifier)) {
         // Offscreen: the backdrop is rendered into its own texture and only re-rendered when it
         // changes (motion tick, new cover). Without it Android re-executes all of its full-screen
         // draws on every frame of anything on top, such as a scrolling list, even while it is still.
-        Box(Modifier.matchParentSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.backdrop())
-        CompositionLocalProvider(LocalGlass provides glass) {
+        if (liquid) Box(
+            Modifier.matchParentSize().drawWithContent {
+                bgLayer.record { this@drawWithContent.drawContent() }
+                drawLayer(bgLayer)
+            }.backdrop(),
+        )
+        else Box(Modifier.matchParentSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.backdrop())
+        CompositionLocalProvider(LocalGlass provides glass, LocalBackdropLayer provides if (liquid) backdropLayer else null) {
             // The page is recorded into a layer only while the small title bar is showing (it is the
             // only thing that reads it). While hidden the page draws straight, as before the glass bar.
             Box(

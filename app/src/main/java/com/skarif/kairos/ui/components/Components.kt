@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.components
 
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -99,6 +100,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -223,9 +226,11 @@ fun CircleButton(
             .size(size)
             .pressScale(interaction)
             .then(if (st.softTiles && needsBorder) Modifier.shadow(10.dp, shape, ambientColor = st.shadow.copy(alpha = 0.16f), spotColor = st.shadow.copy(alpha = 0.20f)) else Modifier)
-            .clip(shape)
-            .background(bg)
-            .then(if (needsBorder) Modifier.border(c.hairlineWidth, if (st.glass) c.line else c.hairlineSoft, shape) else Modifier)
+            .then(
+                // Meadow: liquid glass. Others: the fill and a hairline.
+                if (needsBorder && st.template == com.skarif.kairos.data.AppTemplate.MEADOW) Modifier.liquidGlass(shape)
+                else Modifier.clip(shape).background(bg).then(if (needsBorder) Modifier.border(c.hairlineWidth, if (st.glass) c.line else c.hairlineSoft, shape) else Modifier),
+            )
             .clickable(interactionSource = interaction, indication = ripple(), role = Role.Button) { view.tick(); onClick() },
         contentAlignment = Alignment.Center,
     ) {
@@ -298,15 +303,17 @@ fun Pill(
         }
         wasSelected = selected
     }
+    val liquid = template == com.skarif.kairos.data.AppTemplate.MEADOW && !accent && !selected
     Row(
         modifier
             .height(when { big -> 60.dp; small -> 34.dp; else -> 44.dp })
             .graphicsLayer { scaleX = pop.value; scaleY = pop.value }
             .pressScale(interaction, 0.96f)
+            .then(if (liquid) Modifier.liquidGlass(RoundedCornerShape(50)) else Modifier)
             .clip(RoundedCornerShape(50))
-            .background(bgA)
+            .background(if (liquid) Color.Transparent else bgA)
             .then(
-                if (!accent && !selected) Modifier.border(
+                if (!accent && !selected && !liquid) Modifier.border(
                     if (template == com.skarif.kairos.data.AppTemplate.KAIROS) c.hairlineWidth else 1.dp,
                     when (template) { com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.White.copy(alpha = 0.3f); com.skarif.kairos.data.AppTemplate.MEADOW -> c.line; else -> c.hairlineSoft },
                     RoundedCornerShape(50),
@@ -432,11 +439,34 @@ fun CoverAction(
     }
 }
 
+/**
+ * The one big highlighted card on a tool page (the sleep timer's countdown, the equalizer's band):
+ * Kairos fills it with the album colour; Meadow makes it liquid glass; Midnight an outline on black
+ * with a faint glow of the album colour. [content] gets the colour for text on it.
+ */
+@Composable
+fun HeroCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.(fg: Color) -> Unit) {
+    val c = P.colors
+    when (P.style.template) {
+        com.skarif.kairos.data.AppTemplate.MEADOW -> Column(
+            modifier.fillMaxWidth().liquidGlass(Shapes.card, Color.White.copy(alpha = 0.26f)).padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) { content(c.text) }
+        com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Column(
+            modifier.fillMaxWidth().clip(Shapes.card)
+                .background(Brush.radialGradient(listOf(c.accent.copy(alpha = 0.22f), Color.Transparent)))
+                .border(1.dp, Color.White.copy(alpha = 0.22f), Shapes.card).padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) { content(c.text) }
+        else -> Card(modifier, color = c.accent) { content(c.onAccent) }
+    }
+}
+
 /** Rounded content card from the design. */
 @Composable
 fun Card(modifier: Modifier = Modifier, color: Color = P.colors.card, content: @Composable ColumnScope.() -> Unit) {
     // Midnight has no boxes: each group is a flat section on black, set off by a thin line above it.
-    if (P.style.template == com.skarif.kairos.data.AppTemplate.MIDNIGHT) {
+    if (P.style.template == com.skarif.kairos.data.AppTemplate.MIDNIGHT && color == P.colors.card) {
         val line = P.colors.line
         Column(
             modifier.fillMaxWidth().drawBehind { drawLine(line, Offset(0f, 0f), Offset(size.width, 0f), 0.5.dp.toPx()) }.padding(horizontal = 4.dp, vertical = 18.dp),
@@ -588,15 +618,51 @@ fun WaveformSeek(
     }
 }
 
+/**
+ * Settings that don't apply right now (another choice overrides them, or the phone can't do it): shown
+ * dimmed, not touchable, with one line saying why, instead of silently doing nothing.
+ */
 @Composable
-fun ToggleRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit, subtitle: String? = null) {
+fun Gate(enabled: Boolean, reason: String?, content: @Composable ColumnScope.() -> Unit) {
+    val c = P.colors
+    val a by animateFloatAsState(if (enabled) 1f else 0.38f, tween(200), label = "gate")
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        AnimatedVisibility(!enabled && reason != null) {
+            Row(
+                Modifier.fillMaxWidth().clip(Shapes.small).background(c.chip).padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Ic.Info, null, tint = c.muted, modifier = Modifier.size(18.dp))
+                Text(reason ?: "", style = T.small, color = c.text)
+            }
+        }
+        Box {
+            Column(
+                Modifier.fillMaxWidth().graphicsLayer { alpha = a }
+                    .then(if (enabled) Modifier else Modifier.clearAndSetSemantics { reason?.let { contentDescription = it }; disabled() }),
+                verticalArrangement = Arrangement.spacedBy(14.dp), content = content,
+            )
+            if (!enabled) Box(
+                Modifier.matchParentSize().pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial).changes.forEach { it.consume() }
+                    }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+fun ToggleRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit, subtitle: String? = null, enabled: Boolean = true) {
     val c = P.colors
     Row(
         Modifier
             .settingAnchor(title)
             .fillMaxWidth()
             .heightIn(min = 52.dp)
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
+            .graphicsLayer { alpha = if (enabled) 1f else 0.38f }
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -1133,7 +1199,9 @@ fun KairosDialog(
         val view = androidx.compose.ui.platform.LocalView.current
         SideEffect { (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.setDimAmount(0f) }
         LaunchedEffect(Unit) { appear.animateTo(1f, Motion.ios(0.38f, 0.78f)) }
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        // Midnight's pop-ups rise from the bottom like its menus; the others appear in the middle.
+        val fromBottom = st.template == com.skarif.kairos.data.AppTemplate.MIDNIGHT
+        Box(Modifier.fillMaxSize(), contentAlignment = if (fromBottom) Alignment.BottomCenter else Alignment.Center) {
             Box(
                 Modifier.fillMaxSize()
                     .graphicsLayer { alpha = appear.value.coerceIn(0f, 1f) }
@@ -1142,13 +1210,17 @@ fun KairosDialog(
             )
             Column(
                 modifier
-                    .padding(horizontal = 28.dp)
+                    .then(if (fromBottom) Modifier.navigationBarsPadding().padding(horizontal = 10.dp, vertical = 10.dp) else Modifier.padding(horizontal = 28.dp))
                     .widthIn(max = 440.dp)
                     .fillMaxWidth()
                     .graphicsLayer {
                         val v = appear.value
-                        val s = 1.1f - 0.1f * v
-                        scaleX = s; scaleY = s
+                        if (fromBottom) {
+                            translationY = (1f - v) * 120.dp.toPx()
+                        } else {
+                            val s = 1.1f - 0.1f * v
+                            scaleX = s; scaleY = s
+                        }
                         alpha = v.coerceIn(0f, 1f)
                         shadowElevation = 24.dp.toPx() * v.coerceIn(0f, 1f)
                         shape = Shapes.card
@@ -1169,7 +1241,8 @@ fun KairosDialog(
                 if (text != null) Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { text() }
                 FlowRow(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    // Meadow centres its buttons under the text, like its reference's pill actions.
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, if (st.template == com.skarif.kairos.data.AppTemplate.MEADOW) Alignment.CenterHorizontally else Alignment.End),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     dismissButton?.invoke()

@@ -1,5 +1,7 @@
 package com.skarif.kairos.ui.components
 
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.scale
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,6 +14,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
@@ -64,11 +67,16 @@ internal fun DrawScope.drawFrost(
     app: GraphicsLayer, frost: GraphicsLayer,
     srcLeft: Float, srcTop: Float, dstLeft: Float, dstTop: Float,
     w: Float, h: Float, blurPx: Float,
+    /** Above 1: the content under the glass is magnified a little, like a lens (Meadow's liquid glass). */
+    lens: Float = 1f,
 ) {
     if (w < 1f || h < 1f) return
     // Same radius as last frame: keep the effect (setting a new one makes the layer re-validate).
     frost.setBlur(blurPx)
-    frost.record(IntSize(w.toInt(), h.toInt())) { translate(-srcLeft, -srcTop) { drawLayer(app) } }
+    frost.record(IntSize(w.toInt(), h.toInt())) {
+        if (lens == 1f) translate(-srcLeft, -srcTop) { drawLayer(app) }
+        else scale(lens, lens, pivot = Offset(w / 2f, h / 2f)) { translate(-srcLeft, -srcTop) { drawLayer(app) } }
+    }
     translate(dstLeft, dstTop) { drawLayer(frost) }
 }
 
@@ -102,6 +110,8 @@ fun frostTint(base: Color, real: Boolean, lift: Float = 0f): Color {
 @Composable
 fun Modifier.frosted(
     shape: Shape, base: Color, blur: Dp = 22.dp, lift: Float = 0f, edge: Boolean = true,
+    /** Above 1: liquid glass, the content under it magnified like a lens. */
+    lens: Float = 1f,
     /** Read while drawing; false skips the blur (the bar is moving or fading away) and draws a firmer tint. */
     active: () -> Boolean = { true },
 ): Modifier {
@@ -118,7 +128,7 @@ fun Modifier.frosted(
         .clip(shape)
         .drawBehind {
             if (active()) {
-                drawFrost(app, frost, origin.x, origin.y, 0f, 0f, size.width, size.height, blur.toPx())
+                drawFrost(app, frost, origin.x, origin.y, 0f, 0f, size.width, size.height, blur.toPx(), lens)
                 drawRect(tint)
             } else drawRect(tint.copy(alpha = 0.95f))
         }
@@ -147,3 +157,80 @@ fun Modifier.glassBar(shape: Shape): Modifier {
     val edge = Brush.verticalGradient(listOf(Color.White.copy(alpha = top), Color.White.copy(alpha = bottom)))
     return this.clip(shape).background(fill).border(if (dark) 0.5.dp else 1.dp, edge, shape)
 }
+
+/**
+ * The page's background as a layer (recorded by ScreenBackground), with where that page sits on the
+ * screen, so glass on the page can bend and blur the background under it without ever sampling
+ * itself (which would loop).
+ */
+class BackdropLayer(val layer: GraphicsLayer) {
+    var origin by mutableStateOf(Offset.Zero)
+}
+
+val LocalBackdropLayer = staticCompositionLocalOf<BackdropLayer?> { null }
+
+/**
+ * Liquid glass (Meadow): a clear, thick pane rather than a milky one. The background under it is
+ * blurred and slightly magnified, as a lens does, so colours bend toward the edges; light catches the
+ * top-left edge and pools along the bottom; the rim is bright where light hits and fades round the far
+ * side. Real bending and blur need Android 12 and a page background to bend (inside the player or a
+ * pop-up the pane keeps its highlights and tint only).
+ */
+@Composable
+fun Modifier.liquidGlass(
+    shape: Shape,
+    tint: Color = Color.White.copy(alpha = 0.14f),
+    blur: Dp = 16.dp,
+    /** How much the pane magnifies what's under it. */
+    lens: Float = 1.12f,
+): Modifier {
+    val bg = LocalBackdropLayer.current
+    val real = bg != null && Build.VERSION.SDK_INT >= 31
+    val frost = rememberGraphicsLayer()
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    val dark = P.colors.dark
+    return this
+        .then(if (real) Modifier.onGloballyPositioned { origin = it.positionInRoot() } else Modifier)
+        .clip(shape)
+        .drawBehind {
+            if (real && bg != null) {
+                val src = origin - bg.origin
+                frost.setBlur(blur.toPx())
+                frost.record(IntSize(size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1))) {
+                    scale(lens, lens, pivot = Offset(size.width / 2f, size.height / 2f)) {
+                        translate(-src.x, -src.y) { drawLayer(bg.layer) }
+                    }
+                }
+                drawLayer(frost)
+            }
+            drawRect(if (real) tint else tint.copy(alpha = (tint.alpha + 0.3f).coerceAtMost(0.9f)))
+            // Light on the glass: a sheen from the top left, and a glow gathered along the bottom.
+            drawRect(Brush.linearGradient(
+                0f to Color.White.copy(alpha = if (dark) 0.14f else 0.30f), 0.42f to Color.Transparent,
+                start = Offset(0f, 0f), end = Offset(size.width * 0.7f, size.height),
+            ))
+            drawRect(Brush.verticalGradient(0.65f to Color.Transparent, 1f to Color.White.copy(alpha = if (dark) 0.06f else 0.16f)))
+        }
+        .glassLight(shape, dark)
+}
+
+
+/** The light on a pane of liquid glass: a rim bright where light hits, dim on the far side, and the glass's thickness. */
+fun Modifier.glassLight(shape: Shape, dark: Boolean): Modifier = this
+    .drawWithContent {
+        drawContent()
+        val outline = shape.createOutline(size, layoutDirection, this)
+        // The rim: brightest where the light hits (top left), dim on the far side, a second catch at the bottom right.
+        drawOutline(
+            outline,
+            Brush.linearGradient(
+                0f to Color.White.copy(alpha = if (dark) 0.55f else 0.95f),
+                0.45f to Color.White.copy(alpha = if (dark) 0.08f else 0.25f),
+                1f to Color.White.copy(alpha = if (dark) 0.30f else 0.70f),
+                start = Offset(0f, 0f), end = Offset(size.width, size.height),
+            ),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(1.2.dp.toPx()),
+        )
+        // A soft inner edge, the thickness of the glass.
+        drawOutline(outline, Color.White.copy(alpha = if (dark) 0.05f else 0.12f), style = androidx.compose.ui.graphics.drawscope.Stroke(6.dp.toPx()))
+    }

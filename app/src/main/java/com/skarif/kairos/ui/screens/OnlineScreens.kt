@@ -1310,7 +1310,8 @@ fun PlaylistImportScreen(vm: MainViewModel, onBack: () -> Unit, onOpenPlaylist: 
                             Text(st.name, style = T.h2, color = c.text)
                             Text(
                                 "Made a playlist with ${st.found} of ${st.total} songs." +
-                                    if (st.maybeCut) " ${st.provider.ifBlank { "The service" }} only shared the first 100 this time." else "",
+                                    if (st.maybeCut) " ${st.provider.ifBlank { "The service" }} only shared the first 100 this time." +
+                                        (st.whyCut?.let { "\n($it)" } ?: "") else "",
                                 style = T.body, color = c.muted,
                             )
                             ActionRow {

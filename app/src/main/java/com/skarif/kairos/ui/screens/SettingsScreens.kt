@@ -2,6 +2,8 @@ package com.skarif.kairos.ui.screens
 
 import androidx.compose.ui.draw.shadow
 import com.skarif.kairos.ui.components.TemplatePicker
+import com.skarif.kairos.ui.components.Gate
+import com.skarif.kairos.data.AppTemplate
 import androidx.compose.runtime.CompositionLocalProvider
 import com.skarif.kairos.ui.components.settingAnchor
 import com.skarif.kairos.ui.components.LocalSettingTarget
@@ -330,6 +332,9 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     ) { page = "online" }
                 }
                 HubGroup {
+                    HubRow(Ic.Disc, "Templates", "${s.look.template.label}: the whole look in one tap") { page = "templates" }
+                }
+                HubGroup {
                     HubRow(Ic.Palette, "Appearance", "${s.themeMode.name.lowercase().replaceFirstChar { it.uppercase() }} theme, $kind, background") { page = "appearance" }
                     HubRow(Ic.Wave, "Player", "${s.seekStyle.label} seekbar, ${s.look.controls.label.lowercase()} buttons, mini player") { page = "player" }
                     HubRow(Ic.Lyrics, "Lyrics", "Sources, word by word, translation, look") { page = "lyrics" }
@@ -349,24 +354,30 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 }
             } else {
                 val title = when (pg) {
-                    "appearance" -> "Appearance"; "player" -> "Player"; "lyrics" -> "Lyrics"
+                    "templates" -> "Templates"; "appearance" -> "Appearance"; "player" -> "Player"; "lyrics" -> "Lyrics"
                     "audio" -> "Audio and playback"; "library" -> "Library"; "online" -> "Online"; "backup" -> "Backup and data"; "general" -> "General"; else -> "About"
                 }
                 Header(title, { page = null })
                 BackHandler { page = null }
             }
 
-            if (pg == "appearance") {
-            Card(Modifier) {
-                SectionHeading("Templates")
-                Text("A whole look in one tap: colours, buttons, type, background, player and cover shape. Everything stays adjustable below.", style = T.small, color = c.muted)
-                TemplatePicker(s.look.template) { t -> vm.updateSettings { t.applyTo(it) } }
+            if (pg == "templates") {
+                TemplatesPage(s) { t -> vm.updateSettings { t.applyTo(it) } }
             }
+
+            if (pg == "appearance") {
+            val tpl = s.look.template
             Card(Modifier) {
                 SectionHeading("Theme")
-                Segmented(listOf("Light", "Dark", "System"), s.themeMode.ordinal, { i ->
-                    vm.updateSettings { it.copy(themeMode = ThemeMode.entries[i]) }
-                })
+                Gate(
+                    tpl == AppTemplate.KAIROS,
+                    "${tpl.label} is made for ${if (tpl.dark == true) "dark" else "light"} mode. Switch to Kairos in Templates to choose.",
+                ) {
+                    Segmented(listOf("Light", "Dark", "System"), s.themeMode.ordinal, { i ->
+                        vm.updateSettings { it.copy(themeMode = ThemeMode.entries[i]) }
+                    })
+                }
+                Gate(!s.look.systemColor, "System colours is on, so the colour comes from your wallpaper.") {
                 Text("Colour", style = T.title, color = c.text)
                 // One row that scrolls sideways, instead of three wrapped rows of swatches.
                 Row(
@@ -416,13 +427,19 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     )
                     Text("The app tunes this colour a little so it stays readable in the light and dark theme.", style = T.small, color = c.muted)
                 }
+                }
                 ChoiceRow("Colour style", ColorStyle.entries, s.look.colorStyle, { it.label }) { st -> vm.updateSettings { it.copy(look = it.look.copy(colorStyle = st)) } }
                 Text(s.look.colorStyle.blurb + ", whichever colour is used.", style = T.small, color = c.muted)
                 ToggleRow(
                     "System colours", s.look.systemColor, { v -> vm.updateSettings { it.copy(look = it.look.copy(systemColor = v)) } },
                     if (Build.VERSION.SDK_INT >= 31) "Takes the accent from your wallpaper (Material You), over the choice above" else "Needs Android 12 or newer",
+                    enabled = Build.VERSION.SDK_INT >= 31,
                 )
-                ToggleRow("Pure black in dark mode", s.pureBlack, { v -> vm.updateSettings { it.copy(pureBlack = v) } }, "Saves battery on AMOLED screens")
+                val darkPossible = s.themeMode != ThemeMode.LIGHT && tpl.dark != false
+                ToggleRow(
+                    "Pure black in dark mode", s.pureBlack, { v -> vm.updateSettings { it.copy(pureBlack = v) } },
+                    if (darkPossible) "Saves battery on AMOLED screens" else "Only in dark mode", enabled = darkPossible,
+                )
             }
 
             Card(Modifier) {
@@ -502,6 +519,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                             Pill("Remove picture", vm::removeBackgroundImage, icon = Ic.Close)
                         }
                     }
+                    Gate(s.look.background != BackgroundMode.SOLID, "Solid has no cover colour to glow.") {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("Background glow", style = T.title, color = c.text)
                         Text("${(s.backgroundGlow * 100).toInt()}%", style = T.num, color = c.accent)
@@ -517,6 +535,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                         ),
                     )
                     Text("More glow lets the cover's colour show through; less keeps text on a darker, calmer background.", style = T.small, color = c.muted)
+                    }
                 }
             }
 
@@ -568,6 +587,9 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
             }
 
             if (pg == "player") {
+            val ownBar = s.look.layout == PlayerLayout.ORBIT || s.look.layout == PlayerLayout.PHOTO
+            val barWhy = if (s.look.layout == PlayerLayout.ORBIT) "The Orbit layout uses its ring as the seekbar, so these don't show in the player."
+                else "The Photo layout has its own thin seekbar, so these don't show in the player."
             Card(Modifier) {
                 SectionHeading("Player look")
                 Text("A look sets the seekbar, knob and buttons together. Your theme, colours and font stay as they are; Power saving also turns off what moves on its own.", style = T.small, color = c.muted)
@@ -579,6 +601,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
 
             Card(Modifier) {
                 SectionHeading("Seekbar")
+                Gate(!ownBar, barWhy) {
                 Text("How the song's progress looks in the player. Eighteen animated scenes, coloured by the album (see Seekbar colours below).", style = T.small, color = c.muted)
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(s.seekStyle.label, style = T.label, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -606,10 +629,12 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 )
                 ChoiceRow("Seekbar colours", SeekSync.entries, s.look.seekSync, { it.label }) { sy -> vm.updateSettings { it.copy(look = it.look.copy(seekSync = sy)) } }
                 Text("Album colour recolours the whole scene to match the cover, and changes with each song.", style = T.small, color = c.muted)
+                }
             }
 
             Card(Modifier) {
                 SectionHeading("Seekbar size")
+                Gate(!ownBar, barWhy) {
                 ChoiceRow("Seekbar knob", KnobStyle.entries, s.look.knob, { it.label }) { k -> vm.updateSettings { it.copy(look = it.look.copy(knob = k)) } }
                 // Still: the bar above already moves, and two running scenes cost battery for no reason.
                 SeekPreview(
@@ -652,11 +677,14 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 Text("The line along the played part and its glow.", style = T.small, color = c.muted)
                 ChoiceRow("Edge line style", EdgeStyle.entries, s.look.edgeStyle, { it.label }) { e -> vm.updateSettings { it.copy(look = it.look.copy(edgeStyle = e)) } }
                 ChoiceRow("Outline", OutlineStyle.entries, s.look.outlineStyle, { it.label }) { o -> vm.updateSettings { it.copy(look = it.look.copy(outlineStyle = o)) } }
+                }
             }
 
             Card(Modifier) {
                 SectionHeading("Buttons, layout and visualizer")
-                ChoiceRow("Playback buttons", ControlStyle.entries, s.look.controls, { it.label }) { cs -> vm.updateSettings { it.copy(look = it.look.copy(controls = cs)) } }
+                Gate(!ownBar, if (s.look.layout == PlayerLayout.ORBIT) "Orbit always uses thin outlined buttons." else "Photo uses glass buttons on the cover.") {
+                    ChoiceRow("Playback buttons", ControlStyle.entries, s.look.controls, { it.label }) { cs -> vm.updateSettings { it.copy(look = it.look.copy(controls = cs)) } }
+                }
                 ChoiceRow("Now Playing layout", PlayerLayout.entries, s.look.layout, { it.label }) { l -> vm.updateSettings { it.copy(look = it.look.copy(layout = l)) } }
                 Text(
                     when (s.look.layout) {
@@ -667,12 +695,14 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     },
                     style = T.small, color = c.muted,
                 )
+                Gate(!ownBar, "The visualizer shows in the Classic and Card layouts.") {
                 ChoiceRow("Visualizer", VisualizerStyle.entries, s.look.visualizer, { it.label }) { v -> vm.updateSettings { it.copy(look = it.look.copy(visualizer = v)) } }
                 Text(
                     "Moves with the real music above the seek bar in the full player. It reads the audio as it plays, only while it is on screen. " +
                         "Songs played as compressed pass-through or offload can't be read, and the bars stay flat.",
                     style = T.small, color = c.muted,
                 )
+                }
             }
 
             Card(Modifier) {
@@ -684,10 +714,13 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 ToggleRow(
                     "Frosted glass", s.look.frostedGlass, { v -> vm.updateSettings { it.copy(look = it.look.copy(frostedGlass = v)) } },
                     if (Build.VERSION.SDK_INT >= 31) "Blurred glass behind the dock and mini player" else "Needs Android 12 or newer",
+                    enabled = Build.VERSION.SDK_INT >= 31,
                 )
                 ToggleRow(
                     "Reactive glow", s.look.reactiveGlow, { v -> vm.updateSettings { it.copy(look = it.look.copy(reactiveGlow = v)) } },
-                    "The Blur background's glow pulses softly with the bass while music plays",
+                    if (s.blurBackground && s.look.background == BackgroundMode.BLUR) "The Blur background's glow pulses softly with the bass while music plays"
+                    else "Only with the Blur background (Appearance)",
+                    enabled = s.blurBackground && s.look.background == BackgroundMode.BLUR,
                 )
             }
 
@@ -784,7 +817,9 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 SectionHeading("Fetching")
                 ToggleRow(
                     "Fetch lyrics online", s.fetchLyricsOnline, { v -> vm.updateSettings { it.copy(fetchLyricsOnline = v) } },
+                    if (s.offlineMode) "Offline mode is on: no lookups" else
                     "When a song has none, look it up on the sources below. Each sees only the title, artist, album and length; lyrics are saved so each song is fetched once",
+                    enabled = !s.offlineMode,
                 )
                 if (s.fetchLyricsOnline) {
                     Text("Fetch", style = T.title, color = c.text)
@@ -1044,10 +1079,11 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     else "Off: streaming and online search are available alongside the music on this phone.",
                 )
             }
-            vm.onlineName?.let { source -> StreamingCard(vm, source) }
+            vm.onlineName?.let { source -> Gate(!s.offlineMode, "Offline mode is on: nothing streams.") { StreamingCard(vm, source) } }
             vm.onlineName?.let { DownloadsCard(vm) }
             Card(Modifier) {
                 SectionHeading("Hide from online results")
+                Gate(!s.offlineMode, "Offline mode is on: there are no online results.") {
                 Text("Songs on this phone are never hidden. Applies to search, playlists, radio and Explore.", style = T.small, color = c.muted)
                 ToggleRow(
                     "Hide explicit songs", s.hideExplicit, { v -> vm.updateSettings { it.copy(hideExplicit = v) } },
@@ -1061,6 +1097,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     "Hide non-musical results", s.hideNonMusical, { v -> vm.updateSettings { it.copy(hideNonMusical = v) } },
                     "Podcasts, interviews, reactions and very long streams, found by title and length. Best effort.",
                 )
+                }
             }
             Card(Modifier) {
                 SectionHeading("Default content country")

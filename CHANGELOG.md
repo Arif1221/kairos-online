@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.4.14 — 2026-12-01
+
+- New app icon: the record from the welcome screen, with a matching themed icon
+- Onboarding reworked: pick Kairos, Meadow or Midnight with a big live preview, and the rest of setup follows that look (its own welcome picture, progress, buttons and scan screen); the feature tour is now three lines on the welcome
+- Settings: Templates has its own page, showing what the template sets and a reset if you changed parts of it. Settings that don't apply right now are dimmed with the reason (theme in Meadow/Midnight, colour under System colours, pure black in light mode, seekbar and buttons in the Orbit and Photo players, online options in offline mode, and more)
+- Backup: send a backup straight to Drive, email or chat; automatic backups daily, weekly or monthly, keeping 3, 5 or 10; restore any backup listed in the folder with one tap
+- Meadow liquid glass: cards, buttons, pills, the dock and mini player bend and blur what's under them
+- Templates reach the side menu, pop-ups, lyrics buttons, the queue's pinned song, the sleep timer and the equalizer
+- Midnight player: one seekbar (the ring), and the whole cover and ring are bigger
+- Player menu: Audio quality and Video quality submenus, applied at once
+- Spotify import: more ways to read past 100 songs, and when it still stops at 100 it says why
+
 ## 0.9.4.13 — 2026-12-01
 
 - Blur background, fixed: softer, and in the light theme the cover is washed toward white instead of each pixel being brightened (that turned the dark parts of a cover into teal and orange blotches). Artwork in the light theme gets the same fix

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed icon (Android 13+) for the record: the disc's rim and a few grooves, the arc, and the K. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2.2" android:pathData="M54,24.10a29.90,29.90 0 1,1 0,59.80a29.90,29.90 0 1,1 0,-59.80z" />
+    <path android:strokeColor="#59FFFFFF" android:strokeWidth="0.6" android:pathData="M54,29.00a25.00,25.00 0 1,1 0,50.00a25.00,25.00 0 1,1 0,-50.00z" />
+    <path android:strokeColor="#59FFFFFF" android:strokeWidth="0.6" android:pathData="M54,34.50a19.50,19.50 0 1,1 0,39.00a19.50,19.50 0 1,1 0,-39.00z" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.4" android:strokeLineCap="round"
+        android:pathData="M66.99,46.50A15.0,15.0 0 0,1 63.64,65.49" />
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.5" android:scaleY="0.5">
+        <path android:strokeColor="#80FFFFFF" android:strokeWidth="12" android:strokeLineCap="round" android:pathData="M52,54L65,41" />
+        <path android:strokeColor="#80FFFFFF" android:strokeWidth="12" android:strokeLineCap="round" android:pathData="M52,54L65,67" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="13" android:strokeLineCap="round" android:pathData="M41.8,40.6V67.4" />
+        <path android:fillColor="#FFFFFFFF"
+            android:pathData="M50.4,50.6c0,-1 1.1,-1.6 1.9,-1.1l5.2,3.4c0.8,0.5 0.8,1.6 0,2.1l-5.2,3.4c-0.8,0.5 -1.9,-0.1 -1.9,-1.1z" />
+    </group>
+</vector>

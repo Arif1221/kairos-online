@@ -567,7 +567,9 @@ fun PlayerSheet(
         // (tint chosen from the cover, see frostTint); without one it stays the old near-opaque colour.
         val appLayer = LocalAppLayer.current
         val miniFrost = rememberGraphicsLayer()
-        val miniBg = if (appLayer != null) frostTint(c.mini, true) else c.mini
+        // Meadow: liquid glass, clearer, with what's behind magnified like a lens.
+        val liquidMini = P.style.template == com.skarif.kairos.data.AppTemplate.MEADOW
+        val miniBg = if (appLayer != null) frostTint(c.mini, true, lift = if (liquidMini) -0.4f else 0f) else c.mini
 
         // 1. The surface: a floating card when collapsed, the whole screen when open. It is drawn
         // full size and clipped to the sheet's shape, so the blurred backdrop inside is drawn once
@@ -589,7 +591,7 @@ fun PlayerSheet(
                     // Only the resting mini player is blurred: a growing sheet re-blurring each frame is what made opening lag.
                     if (p > 0.01f) return@drawBehind
                     val r = sheetRect(p)
-                    drawFrost(appLayer, miniFrost, r.left, r.top, r.left, r.top, r.width, r.height, 22.dp.toPx())
+                    drawFrost(appLayer, miniFrost, r.left, r.top, r.left, r.top, r.width, r.height, (if (liquidMini) 10.dp else 22.dp).toPx(), if (liquidMini) 1.14f else 1f)
                 },
             )
             Box(

@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.components.liquidGlass
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.draw.shadow
 import com.skarif.kairos.ui.components.ShelfRow
@@ -432,7 +433,7 @@ private fun CoverTileFrame(key: String, kicker: String, title: String, onLongCli
                 Column(Modifier.align(Alignment.BottomStart).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         kicker, style = T.small, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.18f)).border(1.dp, Color.White.copy(alpha = 0.55f), CircleShape).padding(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.liquidGlass(CircleShape).padding(horizontal = 10.dp, vertical = 4.dp),
                     )
                     Text(title, style = T.title.copy(fontSize = 19.sp, lineHeight = 23.sp), color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }

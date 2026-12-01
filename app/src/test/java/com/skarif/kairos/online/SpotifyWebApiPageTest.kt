@@ -15,4 +15,11 @@ class SpotifyWebApiPageTest {
         assertEquals(2, tracks.size)
         assertEquals("The Kid LAROI, Justin Bieber", tracks[1].artist)
     }
+
+    @org.junit.Test
+    fun tokenFoundOutsideTheUsualPlace() {
+        val tok = "BQ" + "a".repeat(60)
+        val html = """<script id="__NEXT_DATA__" type="application/json">{"props":{"x":{"accessToken":"$tok"}}}</script>"""
+        org.junit.Assert.assertEquals(tok, SpotifyImport.accessToken(html))
+    }
 }

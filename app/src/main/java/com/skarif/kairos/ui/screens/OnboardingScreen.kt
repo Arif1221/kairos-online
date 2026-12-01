@@ -117,6 +117,16 @@ import com.skarif.kairos.ui.components.KairosLogo
 import com.skarif.kairos.ui.components.PlayerControls
 import com.skarif.kairos.ui.components.SeekPreview
 
+import com.skarif.kairos.data.AppTemplate
+import com.skarif.kairos.ui.components.liquidGlass
+import com.skarif.kairos.ui.components.drawPreview
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.animation.Crossfade
+import kotlin.math.cos
+import kotlin.math.sin
+
 val audioPermission: String
     get() = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
 
@@ -124,7 +134,7 @@ fun hasAudioPermission(context: Context): Boolean =
     ContextCompat.checkSelfPermission(context, audioPermission) == PackageManager.PERMISSION_GRANTED
 
 private const val STEPS = 4
-private val STEP_NAMES = listOf("Welcome", "What it does", "Make it yours", "Your music")
+private val STEP_NAMES = listOf("Welcome", "Your style", "Make it yours", "Your music")
 
 private val ONBOARD_SWATCHES = listOf(
     0xFFBD3657.toInt() to "Raspberry", 0xFF288278.toInt() to "Teal", 0xFF5B85B4.toInt() to "Blue",
@@ -134,12 +144,13 @@ private val ONBOARD_SWATCHES = listOf(
 
 /**
  * First run: four short steps you can go back through, then finding your songs.
- * 1. Welcome, over a slowly turning record.
- * 2. What Kairos does: one headline card and six tiles that rise in, no scrolling needed on most phones.
- * 3. Make it yours: theme, pure black, album colours, font and player layout (all applied live), and the
- *    online lyrics opt-in (off).
- * 4. Your music: what the permission is for as a short checklist, then the permission. If it is refused,
- *    a card explains and the button opens Android's settings for the app.
+ * 1. Welcome: the template's own hero (Kairos a turning record, Meadow a floating glass disc, Midnight
+ *    an orbit), the headline and three things Kairos does.
+ * 2. Your style: Kairos, Meadow or Midnight, shown big and applied live, so the rest of setup is
+ *    already in the chosen look.
+ * 3. Make it yours: colours, font, player layout and the online lyrics opt-in, only what fits the
+ *    chosen template.
+ * 4. Your music: what the permission is for, then the permission (or Android's settings if refused).
  * Then the scan, counting up, and into the library.
  */
 @Composable
@@ -198,17 +209,7 @@ fun OnboardingScreen(vm: MainViewModel, onDone: () -> Unit) {
                 val shownStep = if (scanning) STEPS - 1 else step
                 val showSkip = step < STEPS - 1 || (scanning && scan !is ScanState.Done)
                 Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Row(
-                        // While the step text is showing, the dots stay quiet instead of announcing it twice.
-                        Modifier.weight(1f).then(if (showSkip) Modifier.androidxSemantics("Step ${shownStep + 1} of $STEPS") else Modifier),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        repeat(STEPS) { i ->
-                            val w by animateDpAsState(if (i == shownStep) 26.dp else 8.dp, Motion.spatial(), label = "dot")
-                            val col by animateColorAsState(if (i <= shownStep) c.accent else c.line, tween(250), label = "dotC")
-                            Box(Modifier.width(w).height(8.dp).clip(CircleShape).background(col))
-                        }
-                    }
+                    StepProgress(shownStep, Modifier.weight(1f).then(if (showSkip) Modifier.androidxSemantics("Step ${shownStep + 1} of $STEPS") else Modifier))
                     if (showSkip) Text(
                         // Skip is real: it leaves setup without asking for anything.
                         "Skip", style = T.label, color = c.muted,
@@ -231,7 +232,7 @@ fun OnboardingScreen(vm: MainViewModel, onDone: () -> Unit) {
             ) { page ->
                 when (page) {
                     0 -> WelcomeStep(vm.onlineName)
-                    1 -> TourStep(vm.onlineName)
+                    1 -> StyleStep(vm)
                     2 -> ChoicesStep(vm)
                     3 -> MusicStep(denied, vm.onlineName)
                     else -> ScanStep(scan)
@@ -245,7 +246,7 @@ fun OnboardingScreen(vm: MainViewModel, onDone: () -> Unit) {
                 step == 0 -> Pill("Get started", { step++ }, accent = true, big = true, modifier = Modifier.fillMaxWidth())
                 // Steps 2 and 3: a visible way back as well as the back gesture.
                 step < STEPS - 1 -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CircleButton(Ic.Back, "Back", { step-- }, size = 56.dp, container = c.card)
+                    CircleButton(Ic.Back, "Back", { step-- }, size = 56.dp)
                     Pill("Continue", { step++ }, accent = true, big = true, modifier = Modifier.weight(1f))
                 }
                 else -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -304,31 +305,167 @@ private fun Modifier.rise(enter: Animatable<Float, *>, k: Int): Modifier = graph
     translationY = (1f - t) * 24.dp.toPx()
 }
 
+/** The progress marker in the template's own style: Kairos dots, Meadow dots on glass, Midnight thin lines. */
+@Composable
+private fun StepProgress(shown: Int, modifier: Modifier) {
+    val c = P.colors
+    when (P.style.template) {
+        AppTemplate.MIDNIGHT -> Row(modifier.padding(end = 24.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            repeat(STEPS) { i ->
+                val col by animateColorAsState(if (i <= shown) Color.White else Color.White.copy(alpha = 0.18f), tween(250), label = "lineC")
+                Box(Modifier.weight(1f).height(2.dp).clip(CircleShape).background(col))
+            }
+        }
+        else -> Box(modifier, contentAlignment = Alignment.CenterStart) {
+            val meadow = P.style.template == AppTemplate.MEADOW
+            Row(
+                (if (meadow) Modifier.liquidGlass(CircleShape).padding(horizontal = 12.dp, vertical = 9.dp) else Modifier),
+                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                repeat(STEPS) { i ->
+                    val w by animateDpAsState(if (i == shown) 26.dp else 8.dp, Motion.spatial(), label = "dot")
+                    val on = if (meadow) c.text else c.accent
+                    val col by animateColorAsState(if (i <= shown) on else c.line, tween(250), label = "dotC")
+                    Box(Modifier.width(w).height(8.dp).clip(CircleShape).background(col))
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun WelcomeStep(online: String?) {
     val c = P.colors
     val enter = rememberEntrance()
+    val template = P.style.template
     // Scrolls when the room runs out (short screen, big font); otherwise the content is centred.
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val room = maxHeight
-        val record = (room * 0.36f).coerceIn(120.dp, 250.dp)
-    Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = room),
-        verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically),
+        val hero = (room * 0.34f).coerceIn(120.dp, 240.dp)
+        val centred = template == AppTemplate.MIDNIGHT
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = room),
+            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+            horizontalAlignment = if (centred) Alignment.CenterHorizontally else Alignment.Start,
+        ) {
+            val heroMod = Modifier.align(Alignment.CenterHorizontally).size(hero).rise(enter, 0)
+            when (template) {
+                AppTemplate.MEADOW -> GlassHero(heroMod)
+                AppTemplate.MIDNIGHT -> OrbitHero(heroMod)
+                else -> SpinningRecord(heroMod)
+            }
+            Text(
+                mixedHeadline("Welcome to\nKairos " to false, "Music" to true), Modifier.rise(enter, 1),
+                style = T.h1.copy(fontSize = 44.sp, lineHeight = 48.sp, textAlign = if (centred) TextAlign.Center else TextAlign.Start),
+                color = c.text,
+            )
+            Text(
+                if (online != null) "Your music and all of $online, played beautifully. No account, no ads, no tracking."
+                else "Your music, on your phone, played beautifully. No account, no ads, no tracking.",
+                Modifier.rise(enter, 2),
+                style = T.body.copy(fontSize = 16.sp, lineHeight = 23.sp, textAlign = if (centred) TextAlign.Center else TextAlign.Start),
+                color = c.muted,
+            )
+            // What it does, in three lines rather than a page of tiles.
+            Column(Modifier.fillMaxWidth().rise(enter, 3).cardSurface(Radius.card, c.card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Highlight(
+                    if (online != null) Ic.Discover else Ic.Music,
+                    if (online != null) "Stream, watch and download from $online, or bring a Spotify playlist over"
+                    else "MP3, FLAC, Opus and more, by album, artist, genre and folder",
+                )
+                Highlight(Ic.Lyrics, "Synced lyrics that light up word by word, shared as cards")
+                Highlight(Ic.Radio, "Daily mixes, song radio and Smart Shuffle from what you play")
+            }
+            MadeBy(Modifier.rise(enter, 4))
+        }
+    }
+}
+
+@Composable
+private fun Highlight(icon: ImageVector, text: String) {
+    val c = P.colors
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconChip(icon, 32.dp)
+        Text(text, style = T.small, color = c.text)
+    }
+}
+
+/** A small icon in the template's chip: Kairos filled accent, Meadow glass, Midnight an outline. */
+@Composable
+private fun IconChip(icon: ImageVector, size: androidx.compose.ui.unit.Dp) {
+    val c = P.colors
+    when (P.style.template) {
+        AppTemplate.MEADOW -> Box(Modifier.size(size).liquidGlass(CircleShape, Color.White.copy(alpha = 0.30f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = c.text, modifier = Modifier.size(size * 0.5f))
+        }
+        AppTemplate.MIDNIGHT -> Box(Modifier.size(size).clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = c.text, modifier = Modifier.size(size * 0.5f))
+        }
+        else -> Box(Modifier.size(size).clip(Shapes.art).background(c.accent), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = c.onAccent, modifier = Modifier.size(size * 0.5f))
+        }
+    }
+}
+
+/** Meadow's hero: the logo in a round pane of liquid glass, floating gently over a pool of colour. */
+@Composable
+private fun GlassHero(modifier: Modifier) {
+    val c = P.colors
+    val t = rememberClock()
+    BoxWithConstraints(
+        modifier.drawBehind {
+            val r = size.minDimension / 2
+            val drift = Offset(cos(t * 0.6f) * r * 0.18f, sin(t * 0.8f) * r * 0.14f)
+            drawCircle(Brush.radialGradient(listOf(c.accent.copy(alpha = 0.55f), Color.Transparent), center + drift, r * 1.1f), r * 1.1f, center + drift)
+            drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.7f), Color.Transparent), center - drift, r * 0.8f), r * 0.8f, center - drift)
+        },
+        contentAlignment = Alignment.Center,
     ) {
-        SpinningRecord(Modifier.align(Alignment.CenterHorizontally).size(record).rise(enter, 0))
-        Text(
-            mixedHeadline("Welcome to\nKairos " to false, "Music" to true), Modifier.rise(enter, 1),
-            style = T.h1.copy(fontSize = 46.sp, lineHeight = 50.sp), color = c.text,
-        )
-        Text(
-            if (online != null) "Your music and all of $online, played beautifully. No account, no ads, no tracking."
-            else "Your music, on your phone, played beautifully. No account, no ads, no tracking.",
-            Modifier.rise(enter, 2), style = T.body.copy(fontSize = 17.sp, lineHeight = 24.sp), color = c.muted,
-        )
-        MadeBy(Modifier.rise(enter, 3))
+        val side = minOf(maxWidth, maxHeight) * 0.78f
+        Box(
+            Modifier.size(side).graphicsLayer { translationY = sin(t * 1.1f) * 6.dp.toPx() }
+                .liquidGlass(CircleShape, Color.White.copy(alpha = 0.22f)),
+            contentAlignment = Alignment.Center,
+        ) { KairosLogo(side * 0.62f) }
     }
+}
+
+/** Midnight's hero: the logo as a round cover inside a thin ring, a point of light circling it. */
+@Composable
+private fun OrbitHero(modifier: Modifier) {
+    val c = P.colors
+    val t = rememberClock()
+    BoxWithConstraints(
+        modifier.drawBehind {
+            val r = size.minDimension / 2 * 0.94f
+            drawCircle(Brush.radialGradient(listOf(c.accent.copy(alpha = 0.35f), Color.Transparent), center, r * 1.3f), r * 1.3f, center)
+            drawCircle(Color.White.copy(alpha = 0.16f), r, center, style = Stroke(1.5.dp.toPx()))
+            val sweep = 120f
+            val start = (t * 40f) % 360f
+            drawArc(
+                Brush.sweepGradient(listOf(Color.Transparent, Color.White), center), start, sweep, false,
+                topLeft = center - Offset(r, r), size = Size(r * 2, r * 2), style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round),
+            )
+            val a = Math.toRadians((start + sweep).toDouble())
+            drawCircle(Color.White, 5.dp.toPx(), center + Offset((cos(a) * r).toFloat(), (sin(a) * r).toFloat()))
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        KairosLogo(minOf(maxWidth, maxHeight) * 0.66f)
     }
+}
+
+/** Seconds since this appeared, ticking every frame (still when animations are off). */
+@Composable
+private fun rememberClock(): Float {
+    var t by remember { mutableStateOf(0f) }
+    val still = rememberReducedMotion()
+    LaunchedEffect(still) {
+        if (still) return@LaunchedEffect
+        val start = withFrameNanos { it }
+        while (true) t = (withFrameNanos { it } - start) / 1e9f
+    }
+    return t
 }
 
 /**
@@ -395,78 +532,63 @@ private fun SpinningRecord(modifier: Modifier) {
     }
 }
 
+/** Pick the whole look: a big live preview of the chosen template, and the three to choose from. */
 @Composable
-private fun TourStep(online: String?) {
+private fun StyleStep(vm: MainViewModel) {
     val c = P.colors
+    val s by vm.settings.collectAsStateWithLifecycle()
     val enter = rememberEntrance()
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Spacer(Modifier.height(18.dp))
-        Text(mixedHeadline("What " to false, "Kairos" to true, " does" to false), Modifier.rise(enter, 0), style = T.h1, color = c.text)
-        Spacer(Modifier.height(2.dp))
-        // The headline card: streaming for the online build, otherwise the library itself.
-        TourHero(
-            if (online != null) Ic.Discover else Ic.Music,
-            if (online != null) "Stream anything" else "Your whole library",
-            if (online != null) "Search $online, play the video when a song has one, download songs for offline, or bring a Spotify playlist over."
-            else "MP3, FLAC, M4A, OGG, Opus and WAV by song, album, artist and genre, with playlists and the folders you choose.",
-            Modifier.rise(enter, 1),
-        )
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TourTile(Ic.Lyrics, "Synced lyrics", "Words light up as they're sung. Read from your files or fetched, and shared as cards.", enter, 2)
-            TourTile(
-                Ic.Radio, "Made for you",
-                if (online != null) "Daily mixes, song radio and Smart Shuffle, plus endless radio for what you stream."
-                else "Daily mixes, song radio and Smart Shuffle from what you play. Nothing leaves your phone.",
-                enter, 3,
-            )
+    val sel = s.look.template
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Spacer(Modifier.height(12.dp))
+        Text(mixedHeadline("Pick your " to false, "style" to true), Modifier.rise(enter, 0), style = T.h1, color = c.text)
+        Text("Each one changes the whole app: colours, buttons, type and the player. Switch any time in Settings.", Modifier.rise(enter, 1), style = T.body, color = c.muted)
+        // The chosen one, big, in its own colours.
+        Box(Modifier.fillMaxWidth().rise(enter, 2), contentAlignment = Alignment.Center) {
+            Crossfade(sel, animationSpec = tween(300), label = "stylePreview") { t ->
+                Canvas(Modifier.width(176.dp).height(293.dp).clip(RoundedCornerShapeOf(28.dp))) {
+                    val k = size.width / 132.dp.toPx()
+                    scale(k, k, pivot = Offset.Zero) { drawPreview(t, c.accent, size.width / k, size.height / k) }
+                }
+            }
         }
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TourTile(Ic.Palette, "Your look", "${SeekStyle.entries.size} animated seek bars, six fonts and colours taken from the album art.", enter, 4)
-            TourTile(Ic.Sliders, "Hi-fi sound", "Hi-res and bit-perfect USB output, a 10-band equalizer and volume levelling.", enter, 5)
-        }
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TourTile(Ic.Stats, "Your listening", "Time listened, top songs and artists, and a year-in-review story.", enter, 6)
-            TourTile(Ic.Queue, "In control", "Drag to reorder the queue, shake to reshuffle, and a sleep timer that fades out.", enter, 7)
+        Column(Modifier.rise(enter, 3), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            AppTemplate.entries.forEach { t ->
+                StyleOption(t, t == sel) { if (t != sel) vm.updateSettings { t.applyTo(it) } }
+            }
         }
         Spacer(Modifier.height(4.dp))
     }
 }
 
-@Composable
-private fun TourHero(icon: ImageVector, title: String, body: String, modifier: Modifier) {
-    val c = P.colors
-    Row(
-        modifier.fillMaxWidth().cardSurface(Radius.card, c.card).padding(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(52.dp).clip(Shapes.art).background(c.accent), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = c.onAccent, modifier = Modifier.size(24.dp))
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, style = T.title, color = c.text)
-            Text(body, style = T.small, color = c.muted)
-        }
-    }
-}
+private fun RoundedCornerShapeOf(r: androidx.compose.ui.unit.Dp) = androidx.compose.foundation.shape.RoundedCornerShape(r)
 
-/** A small feature tile; two sit side by side and match in height. */
 @Composable
-private fun RowScope.TourTile(icon: ImageVector, title: String, body: String, enter: Animatable<Float, *>, k: Int) {
-    // Checkerboard over the 2-wide grid (k runs 2..7): filled and soft icon chips alternate, so the tiles are not all alike.
-    val soft = ((k - 2) / 2 + (k - 2) % 2) % 2 == 1
+private fun StyleOption(t: AppTemplate, on: Boolean, onClick: () -> Unit) {
     val c = P.colors
-    Column(
-        Modifier.weight(1f).fillMaxHeight().rise(enter, k).cardSurface(Radius.item, c.card).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+    val ring by animateColorAsState(if (on) c.text else Color.Transparent, tween(220), label = "styleRing")
+    Row(
+        Modifier.fillMaxWidth().cardSurface(Radius.item, c.card)
+            .border(2.dp, ring, Shapes.item)
+            .selectable(selected = on, role = Role.RadioButton, onClick = onClick).padding(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier.size(38.dp).clip(Shapes.art).background(if (soft) c.accent.copy(alpha = 0.16f) else c.accent),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(icon, null, tint = if (soft) c.accent else c.onAccent, modifier = Modifier.size(20.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(t.label, style = T.title, color = c.text)
+            Text(
+                when (t) {
+                    AppTemplate.KAIROS -> "Warm and bold, coloured by each album. Light or dark."
+                    AppTemplate.MEADOW -> "Bright and airy: the cover fills the page, liquid glass buttons."
+                    AppTemplate.MIDNIGHT -> "Black and calm: a round cover in a ring, thin type, a glow."
+                },
+                style = T.small, color = c.muted,
+            )
         }
-        Text(title, style = T.title, color = c.text)
-        Text(body, style = T.small, color = c.muted)
+        Box(
+            Modifier.size(24.dp).clip(CircleShape)
+                .then(if (on) Modifier.background(c.text) else Modifier.border(1.5.dp, c.muted, CircleShape)),
+            contentAlignment = Alignment.Center,
+        ) { if (on) Icon(Ic.Check, null, tint = c.bg, modifier = Modifier.size(14.dp)) }
     }
 }
 
@@ -475,14 +597,16 @@ private fun ChoicesStep(vm: MainViewModel) {
     val c = P.colors
     val s by vm.settings.collectAsStateWithLifecycle()
     val enter = rememberEntrance()
+    val kairos = s.look.template == AppTemplate.KAIROS
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(12.dp))
         Text(mixedHeadline("Make it " to false, "yours" to true), Modifier.rise(enter, 0), style = T.h1, color = c.text)
         Text("Everything here changes right away, and can be changed later in Settings.", Modifier.rise(enter, 1), style = T.body, color = c.muted)
         // Colours: theme first, then where the accent comes from, all in one card.
         ChoiceCard(Modifier.rise(enter, 2)) {
             CardTitle(Ic.Palette, "Colours")
-            Segmented(listOf("Light", "Dark", "System"), s.themeMode.ordinal, { i -> vm.updateSettings { it.copy(themeMode = ThemeMode.entries[i]) } })
+            // Meadow is made for light and Midnight for black: only Kairos offers the mode here.
+            if (kairos) Segmented(listOf("Light", "Dark", "System"), s.themeMode.ordinal, { i -> vm.updateSettings { it.copy(themeMode = ThemeMode.entries[i]) } })
             ToggleRow("Colours from the album art", s.colorFromArt, { v -> vm.updateSettings { it.copy(colorFromArt = v) } }, "The whole app takes on each song's colours")
             AnimatedVisibility(
                 visible = !s.colorFromArt,
@@ -512,7 +636,7 @@ private fun ChoicesStep(vm: MainViewModel) {
                     }
                 }
             }
-            ToggleRow("Pure black in dark mode", s.pureBlack, { v -> vm.updateSettings { it.copy(pureBlack = v) } }, "Saves battery on AMOLED screens")
+            if (kairos) ToggleRow("Pure black in dark mode", s.pureBlack, { v -> vm.updateSettings { it.copy(pureBlack = v) } }, "Saves battery on AMOLED screens")
         }
         // The player: a live preview, then the two choices that shape it.
         ChoiceCard(Modifier.rise(enter, 3)) {
@@ -527,11 +651,14 @@ private fun ChoicesStep(vm: MainViewModel) {
                 )
                 PlayerControls(s.look.controls, true, {}, {}, {}, scale = 0.72f)
             }
-            Text("Look", style = T.smallStrong, color = c.muted)
-            Segmented(
-                LookPreset.entries.map { it.label }, LookPreset.entries.indexOfFirst { it.matches(s) },
-                { i -> vm.updateSettings { LookPreset.entries[i].applyTo(it) } },
-            )
+            // Seek bar presets belong to Kairos; the other templates bring their own.
+            if (kairos) {
+                Text("Look", style = T.smallStrong, color = c.muted)
+                Segmented(
+                    LookPreset.entries.map { it.label }, LookPreset.entries.indexOfFirst { it.matches(s) },
+                    { i -> vm.updateSettings { LookPreset.entries[i].applyTo(it) } },
+                )
+            }
             Text("Layout", style = T.smallStrong, color = c.muted)
             Segmented(
                 PlayerLayout.entries.map { it.label }, s.look.layout.ordinal,
@@ -573,9 +700,9 @@ private fun ChoicesStep(vm: MainViewModel) {
 private fun CardTitle(icon: ImageVector, title: String) {
     val c = P.colors
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(30.dp).clip(CircleShape).background(c.accent.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+        if (P.style.template == AppTemplate.KAIROS) Box(Modifier.size(30.dp).clip(CircleShape).background(c.accent.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = c.accent, modifier = Modifier.size(16.dp))
-        }
+        } else IconChip(icon, 30.dp)
         Text(title, style = T.title, color = c.text)
     }
 }
@@ -619,13 +746,15 @@ private fun MusicStep(denied: Boolean, online: String?) {
     Column(Modifier.fillMaxSize().verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Spacer(Modifier.height(10.dp))
         // Your songs, gathering: three discs fanned out.
+        // Midnight's covers are round, as in its player.
+        val discShape = if (P.style.template == AppTemplate.MIDNIGHT) CircleShape else Shapes.card
         Box(Modifier.fillMaxWidth().height(170.dp).rise(enter, 0), contentAlignment = Alignment.Center) {
             listOf(-1, 1, 0).forEach { k ->
                 Box(
                     Modifier.size(120.dp).graphicsLayer {
                         translationX = k * 58.dp.toPx(); rotationZ = k * 10f
-                        shadowElevation = 10.dp.toPx(); shape = Shapes.card
-                    }.clip(Shapes.card).background(
+                        shadowElevation = 10.dp.toPx(); shape = discShape
+                    }.clip(discShape).background(
                         Brush.linearGradient(listOf(c.accent, lerp(c.accent, if (k == 0) Color.White else Color.Black, 0.35f))),
                     ),
                     contentAlignment = Alignment.Center,
@@ -664,9 +793,9 @@ private fun MusicStep(denied: Boolean, online: String?) {
 private fun CheckLine(text: String) {
     val c = P.colors
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(26.dp).clip(CircleShape).background(c.accent), contentAlignment = Alignment.Center) {
+        if (P.style.template == AppTemplate.KAIROS) Box(Modifier.size(26.dp).clip(CircleShape).background(c.accent), contentAlignment = Alignment.Center) {
             Icon(Ic.Check, null, tint = c.onAccent, modifier = Modifier.size(15.dp))
-        }
+        } else IconChip(Ic.Check, 26.dp)
         Text(text, style = T.body, color = c.text)
     }
 }
@@ -675,6 +804,7 @@ private fun CheckLine(text: String) {
 private fun ScanStep(scan: ScanState) {
     val c = P.colors
     val found = (scan as? ScanState.Done)?.songs ?: 0
+    val template = P.style.template
     // Count up to the number found, quickly, so it lands while you watch.
     val shown = remember { Animatable(0f) }
     LaunchedEffect(found) { if (found > 0) shown.animateTo(found.toFloat(), tween(1200, easing = FastOutSlowInEasing)) else shown.snapTo(0f) }
@@ -695,14 +825,22 @@ private fun ScanStep(scan: ScanState) {
             Modifier.fillMaxWidth().height((room * 0.4f).coerceIn(150.dp, 240.dp)).drawBehind {
                 val r = size.minDimension / 2.4f
                 val p = pulse.value
-                if (p > 0f) drawCircle(c.accent.copy(alpha = 0.35f * (1f - p)), r * (0.8f + 0.5f * p), center, style = Stroke(2.dp.toPx()))
-                drawCircle(c.accent, r * 0.8f, center)
+                val ink = if (template == AppTemplate.KAIROS) c.accent else c.text
+                if (p > 0f) drawCircle(ink.copy(alpha = 0.35f * (1f - p)), r * (0.8f + 0.5f * p), center, style = Stroke(2.dp.toPx()))
+                when (template) {
+                    AppTemplate.MIDNIGHT -> {
+                        drawCircle(Brush.radialGradient(listOf(c.accent.copy(alpha = 0.35f), Color.Transparent), center, r), r, center)
+                        drawCircle(Color.White.copy(alpha = 0.5f), r * 0.8f, center, style = Stroke(1.5.dp.toPx()))
+                    }
+                    AppTemplate.MEADOW -> drawCircle(Color.White.copy(alpha = 0.55f), r * 0.8f, center)
+                    else -> drawCircle(c.accent, r * 0.8f, center)
+                }
             },
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 if (scan is ScanState.Done) "%,d".format(shown.value.toInt()) else "…",
-                style = T.big.copy(fontSize = 54.sp, lineHeight = 56.sp), color = c.onAccent,
+                style = T.big.copy(fontSize = 54.sp, lineHeight = 56.sp), color = if (template == AppTemplate.KAIROS) c.onAccent else c.text,
             )
         }
         Text(

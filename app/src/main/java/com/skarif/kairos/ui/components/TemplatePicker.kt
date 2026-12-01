@@ -61,9 +61,7 @@ fun TemplatePicker(selected: AppTemplate, onPick: (AppTemplate) -> Unit) {
     }
 }
 
-private fun DrawScope.drawPreview(t: AppTemplate, accent: Color) {
-    val w = size.width
-    val h = size.height
+internal fun DrawScope.drawPreview(t: AppTemplate, accent: Color, w: Float = size.width, h: Float = size.height) {
     fun line(x: Float, y: Float, len: Float, color: Color, th: Float = 7f) =
         drawRoundRect(color, Offset(x, y), Size(len, th), CornerRadius(th / 2f))
     when (t) {

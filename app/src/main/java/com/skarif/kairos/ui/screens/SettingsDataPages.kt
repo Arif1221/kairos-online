@@ -1,5 +1,7 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.components.Segmented
+import androidx.compose.runtime.LaunchedEffect
 import android.net.Uri
 import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -93,6 +95,11 @@ fun BackupPage(vm: MainViewModel, onConfirmClear: () -> Unit) {
     val autoFolder by vm.autoBackupFolder.collectAsStateWithLifecycle()
     val autoLast by vm.autoBackupLast.collectAsStateWithLifecycle()
     val autoError by vm.autoBackupError.collectAsStateWithLifecycle()
+    val every by vm.autoBackupEvery.collectAsStateWithLifecycle()
+    val keep by vm.autoBackupKeep.collectAsStateWithLifecycle()
+    val inFolder by vm.folderBackups.collectAsStateWithLifecycle()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(autoFolder) { vm.refreshFolderBackups() }
     val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
         if (uri != null) vm.backupTo(uri)
     }
@@ -140,6 +147,7 @@ fun BackupPage(vm: MainViewModel, onConfirmClear: () -> Unit) {
             Pill("Restore", { if (!busy) restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
                 Modifier.weight(1f), icon = Ic.Up)
         }
+        Pill("Send to Drive, email or chat", { vm.shareBackup(ctx) }, Modifier.fillMaxWidth(), icon = Ic.Share)
         Text(
             "One portable file. Restoring only adds: nothing you have now is deleted, and you choose what to bring back.",
             style = T.small, color = c.muted,
@@ -151,7 +159,7 @@ fun BackupPage(vm: MainViewModel, onConfirmClear: () -> Unit) {
         SectionHeading("Automatic backup")
         if (autoFolder == null) {
             Text(
-                "Once a week, a dated backup goes to a folder you choose; the newest five are kept. " +
+                "A dated backup goes to a folder you choose, as often as you like, and only the newest few are kept. " +
                     "Pick a folder that syncs (Drive, Syncthing) and it survives losing this phone.",
                 style = T.small, color = c.muted,
             )
@@ -164,8 +172,8 @@ fun BackupPage(vm: MainViewModel, onConfirmClear: () -> Unit) {
                     Text(
                         when {
                             autoError != null -> "Last try failed: $autoError"
-                            autoLast > 0 -> "Weekly · last ${ago(autoLast)}"
-                            else -> "Weekly · none yet"
+                            autoLast > 0 -> "${everyLabel(every)} · last ${ago(autoLast)}"
+                            else -> "${everyLabel(every)} · none yet"
                         },
                         style = T.small, color = if (autoError != null) c.accent else c.muted,
                     )
@@ -175,6 +183,23 @@ fun BackupPage(vm: MainViewModel, onConfirmClear: () -> Unit) {
                 Pill("Run now", { if (!busy) vm.backupToFolderNow() }, Modifier.weight(1f), icon = Ic.Refresh)
                 Pill("Change", { pickAutoFolder.launch(null) }, Modifier.weight(1f), icon = Ic.Folder)
                 Pill("Off", { vm.disableAutoBackup() }, icon = Ic.Close)
+            }
+            Text("How often", style = T.smallStrong, color = c.muted)
+            Segmented(listOf("Daily", "Weekly", "Monthly"), listOf(1, 7, 30).indexOf(every).coerceAtLeast(0), { i -> vm.setAutoBackupEvery(listOf(1, 7, 30)[i]) })
+            Text("Keep", style = T.smallStrong, color = c.muted)
+            Segmented(listOf("3 newest", "5 newest", "10 newest"), listOf(3, 5, 10).indexOf(keep).coerceAtLeast(0), { i -> vm.setAutoBackupKeep(listOf(3, 5, 10)[i]) })
+            Text("Runs when you open Kairos and it's due.", style = T.small, color = c.muted)
+            if (inFolder.isNotEmpty()) {
+                Text("In this folder", style = T.smallStrong, color = c.muted)
+                inFolder.take(10).forEach { b ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(if (b.modified > 0) dateTime(b.modified) else b.name, style = T.body, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${b.bytes / 1024} KB${if (b.name.startsWith("kairos-auto-")) "" else " · by hand"}", style = T.small, color = c.muted)
+                        }
+                        Pill("Restore", { if (!busy) vm.restoreFrom(b.uri) }, icon = Ic.Up)
+                    }
+                }
             }
         }
     }
@@ -380,3 +405,5 @@ private fun UpdateCard(vm: MainViewModel) {
         }
     }
 }
+
+private fun everyLabel(days: Int) = when (days) { 1 -> "Daily"; 30 -> "Monthly"; else -> "Weekly" }

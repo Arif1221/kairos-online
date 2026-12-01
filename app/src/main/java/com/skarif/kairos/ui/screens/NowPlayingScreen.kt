@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.components.liquidGlass
 import kotlin.math.roundToInt
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -1000,7 +1001,8 @@ private fun OrbitFirstPage(
     val wDp = LocalConfiguration.current.screenWidthDp.toFloat()
     val ringDp = CoverLayout.orbitRingDp(wDp, pageDp)
     val coverDp = CoverLayout.orbitCoverDp(wDp, pageDp)
-    Column(Modifier.fillMaxWidth().height((pageDp.dp - navDp).coerceAtLeast(0.dp))) {
+    // The whole screen tall, so the cards below (Lyrics, Up next) start under the screen edge, not over the player.
+    Column(Modifier.fillMaxWidth().height(pageDp.dp)) {
         Spacer(Modifier.height(statusDp))
         Box(Modifier.fillMaxWidth().height(CoverLayout.ORBIT_BAR_DP.dp).padding(horizontal = 10.dp)) {
             OrbitIcon(Ic.Down, "Close player", Modifier.align(Alignment.CenterStart)) { ctrl.collapse() }
@@ -1028,21 +1030,14 @@ private fun OrbitFirstPage(
         }
         Spacer(Modifier.height(18.dp))
         OrbitRing(vm, s, ringDp, coverDp, ctrl, onSkip, hasPrev, hasNext)
-        Spacer(Modifier.weight(0.6f))
-        // A plain seek bar and volume under the ring, thin lines on black.
-        run {
-            val now by vm.now.collectAsStateWithLifecycle()
-            val duration = (now.durationMs.takeIf { it > 0 } ?: s.durationMs).coerceAtLeast(1L)
-            val position = rememberLivePosition(vm)
-            Box(Modifier.padding(horizontal = 26.dp)) { PhotoProgress(position, duration) { vm.seekTo(it) } }
-        }
-        Spacer(Modifier.weight(0.6f))
+        // The ring is the seek bar (with the time under the cover), so there's no second one here.
+        Spacer(Modifier.weight(1f))
         Box(Modifier.padding(horizontal = 22.dp)) { controls() }
         // The volume under the controls, as its own line.
         Box(Modifier.padding(horizontal = 34.dp).padding(top = 10.dp)) { SimpleVolume() }
         Spacer(Modifier.weight(0.7f))
         OrbitDock(vm, s, Modifier.padding(horizontal = 18.dp), onHome = { ctrl.collapse() }, onQueue = onQueue, onLyrics = onLyrics, onEqualizer = onEqualizer, onSleep = onSleep)
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(16.dp + navDp))
     }
 }
 
@@ -1236,7 +1231,7 @@ private fun PhotoFirstPage(
     val melt = lerp(base.accent, Color.Black, 0.25f)
     CompositionLocalProvider(LocalPlayerColors provides c) {
         Box(
-            Modifier.fillMaxWidth().height((pageDp.dp - navDp).coerceAtLeast(0.dp))
+            Modifier.fillMaxWidth().height(pageDp.dp)
                 .drawBehind {
                     // Over the cover (drawn underneath by the sheet): clear at the top, the album colour at the bottom.
                     drawRect(Brush.verticalGradient(
@@ -1267,8 +1262,7 @@ private fun PhotoFirstPage(
                 // Where it's playing from, as a glass chip.
                 Text(
                     (from ?: s.album).ifBlank { "Now playing" }, style = T.small, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.16f)).border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape)
-                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                    modifier = Modifier.liquidGlass(CircleShape).padding(horizontal = 14.dp, vertical = 7.dp),
                 )
                 Spacer(Modifier.height(14.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1304,9 +1298,7 @@ private fun PhotoFirstPage(
                     OrbitIcon(Ic.Queue, "Queue", tint = Color.White, onClick = onQueue)
                 }
                 Spacer(Modifier.height(18.dp))
-                // The home indicator line, as in the reference.
-                Box(Modifier.align(Alignment.CenterHorizontally).size(120.dp, 4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.6f)))
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(14.dp + navDp))
             }
         }
     }
@@ -1316,7 +1308,7 @@ private fun PhotoFirstPage(
 @Composable
 private fun GlassRing(content: @Composable () -> Unit) {
     Box(
-        Modifier.size(56.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.14f)).border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape),
+        Modifier.size(56.dp).liquidGlass(CircleShape),
         contentAlignment = Alignment.Center,
     ) { content() }
 }
@@ -1345,8 +1337,7 @@ private fun GlassVolume() {
     }
     val shown by animateFloatAsState(level, tween(120), label = "glassVolume")
     BoxWithConstraints(
-        Modifier.fillMaxWidth().height(52.dp).clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.12f)).border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+        Modifier.fillMaxWidth().height(52.dp).liquidGlass(CircleShape, Color.White.copy(alpha = 0.1f))
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
@@ -1367,7 +1358,7 @@ private fun GlassVolume() {
         val full = maxWidth
         val fill = (full * shown).coerceAtLeast(110.dp).coerceAtMost(full)
         // The level: a brighter glass pill.
-        Box(Modifier.width(fill).fillMaxHeight().clip(CircleShape).background(Color.White.copy(alpha = 0.22f)).border(1.dp, Color.White.copy(alpha = 0.6f), CircleShape))
+        Box(Modifier.width(fill).fillMaxHeight().liquidGlass(CircleShape, Color.White.copy(alpha = 0.2f)))
         Row(Modifier.fillMaxSize().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Volume", style = T.small, color = Color.White)
             Spacer(Modifier.weight(1f))

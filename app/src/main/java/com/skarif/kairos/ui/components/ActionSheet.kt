@@ -246,7 +246,9 @@ fun ActionSheet(
                             .using(SizeTransform(clip = false) { _, _ -> Motion.sheet() })
                     },
                     label = "sheetPage",
-                ) { page ->
+                ) { opened ->
+                    // The submenu as the menu has it now, so a choice made in it (keepOpen) shows its tick at once.
+                    val page = opened?.let { o -> (quick + groups.flatten()).firstOrNull { it.submenu != null && it.label.substringBefore(" · ") == o.label.substringBefore(" · ") } ?: o }
                     Column(
                         Modifier.fillMaxWidth().nestedScroll(pull).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(12.dp),

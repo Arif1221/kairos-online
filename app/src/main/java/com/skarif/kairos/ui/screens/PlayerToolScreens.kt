@@ -1,5 +1,8 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.components.HeroCard
+import androidx.compose.foundation.border
+import com.skarif.kairos.ui.components.liquidGlass
 import androidx.compose.animation.togetherWith
 import com.skarif.kairos.ui.theme.Shapes
 import com.skarif.kairos.ui.components.cardClick
@@ -301,8 +304,20 @@ fun QueuePane(vm: MainViewModel, onBack: () -> Unit, onSaveAsPlaylist: () -> Uni
             }
 
             // Pinned: the current song stays on screen however far you scroll.
+            // Kairos: an album-colour card. Meadow: liquid glass with dark words. Midnight: an outline on black.
+            val template = P.style.template
+            val pinFg = when (template) { com.skarif.kairos.data.AppTemplate.MEADOW, com.skarif.kairos.data.AppTemplate.MIDNIGHT -> c.text; else -> c.onAccent }
+            val pinInk = when (template) { com.skarif.kairos.data.AppTemplate.MEADOW -> c.text; com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.Black; else -> c.accent }
+            val pinFill = when (template) { com.skarif.kairos.data.AppTemplate.MEADOW -> Color.White; com.skarif.kairos.data.AppTemplate.MIDNIGHT -> c.text; else -> c.onAccent }
             Column(
-                Modifier.padding(horizontal = 18.dp).fillMaxWidth().clip(Shapes.card).background(c.accent)
+                Modifier.padding(horizontal = 18.dp).fillMaxWidth()
+                    .then(
+                        when (template) {
+                            com.skarif.kairos.data.AppTemplate.MEADOW -> Modifier.liquidGlass(Shapes.card, Color.White.copy(alpha = 0.3f))
+                            com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Modifier.clip(Shapes.card).border(1.dp, Color.White.copy(alpha = 0.22f), Shapes.card)
+                            else -> Modifier.clip(Shapes.card).background(c.accent)
+                        },
+                    )
                     .cardClick("Show in queue") {
                         scope.launch { list.animateScrollToItem((shownPos - 1).coerceAtLeast(0)) }
                     }
@@ -313,20 +328,20 @@ fun QueuePane(vm: MainViewModel, onBack: () -> Unit, onSaveAsPlaylist: () -> Uni
                     // The player layer draws the cover here, moving it in from the big hero.
                     Spacer(Modifier.size(56.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(cur?.title ?: "Nothing playing", style = T.title.copy(fontSize = 18.sp), color = c.onAccent, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(cur?.artist ?: "", style = T.small, color = c.onAccent.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(cur?.title ?: "Nothing playing", style = T.title.copy(fontSize = 18.sp), color = pinFg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(cur?.artist ?: "", style = T.small, color = pinFg.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     CircleButton(
                         if (now.isPlaying) Ic.Pause else Ic.Play, if (now.isPlaying) "Pause" else "Play", vm::toggle,
-                        size = 48.dp, container = c.onAccent, content = c.accent,
+                        size = 48.dp, container = pinFill, content = pinInk,
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LiveProgressLine(vm, now.durationMs, c.onAccent, Modifier.weight(1f))
-                    val on = c.onAccent
+                    LiveProgressLine(vm, now.durationMs, pinFg, Modifier.weight(1f))
+                    val on = pinFg
                     CircleButton(
                         Ic.Shuffle, if (now.shuffle) "Shuffle, on" else "Shuffle, off", vm::toggleShuffle, size = 40.dp, iconSize = 18.dp,
-                        container = if (now.shuffle) on else on.copy(alpha = 0.14f), content = if (now.shuffle) c.accent else on,
+                        container = if (now.shuffle) on else on.copy(alpha = 0.14f), content = if (now.shuffle) pinInk else on,
                     )
                     CircleButton(
                         if (now.repeatMode == Player.REPEAT_MODE_ONE) Ic.RepeatOne else Ic.Repeat,
@@ -667,11 +682,11 @@ fun EqualizerSheet(vm: MainViewModel, onBack: () -> Unit) {
                 if (activeName == null) {
                     Text("Custom curve. Save it to keep it.", style = T.small, color = c.muted)
                 }
-                Card(color = c.accent) {
+                HeroCard { heroFg ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(Modifier.weight(1f)) {
-                            Text("${BANDS[band]} Hz band", style = T.title, color = c.onAccent)
-                            Text("Drag the bars, or step by 1 dB", style = T.small, color = c.onAccent.copy(alpha = 0.8f))
+                            Text("${BANDS[band]} Hz band", style = T.title, color = heroFg)
+                            Text("Drag the bars, or step by 1 dB", style = T.small, color = heroFg.copy(alpha = 0.8f))
                         }
                         CircleButton(Ic.Minus, "Lower ${BANDS[band]} hertz", { nudge(band, -1f) }, size = 44.dp, container = if (P.colors.dark) P.colors.chip else Color.White, content = P.colors.text)
                         CircleButton(Ic.Plus, "Raise ${BANDS[band]} hertz", { nudge(band, 1f) }, size = 44.dp, container = if (P.colors.dark) P.colors.chip else Color.White, content = P.colors.text)
@@ -759,16 +774,16 @@ fun SleepTimerSheet(vm: MainViewModel, onBack: () -> Unit) {
                 CircleButton(Ic.Close, "Close", close)
             }
             if (sleep.active) {
-                Card(color = c.accent) {
+                HeroCard { heroFg ->
                     val text = when {
                         sleep.endOfSong -> "End of song"
                         sleep.bySongs -> "${sleep.songsLeft} songs"
                         else -> formatTime((sleep.endsAt - nowMs).coerceAtLeast(0))
                     }
-                    Text(text, style = T.big, color = c.onAccent)
+                    Text(text, style = T.big, color = heroFg)
                     Text(
                         if (sleep.bySongs) songLine(sleep.songsLeft) else "Music stops at ${clock.format(Date(sleep.endsAt))}",
-                        style = T.smallStrong, color = c.onAccent,
+                        style = T.smallStrong, color = heroFg,
                     )
                 }
                 if (!sleep.bySongs) {
@@ -782,7 +797,7 @@ fun SleepTimerSheet(vm: MainViewModel, onBack: () -> Unit) {
                 Segmented(listOf("Minutes", "Songs"), if (songMode) 1 else 0, { songMode = it == 1 })
                 // Which way the number rolls: up when you add, down when you take away.
                 val dir = remember { intArrayOf(1) }
-                Card(color = c.accent) {
+                HeroCard { heroFg ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircleButton(Ic.Minus, if (songMode) "One song less" else "Five minutes less", {
                             dir[0] = -1
@@ -799,11 +814,11 @@ fun SleepTimerSheet(vm: MainViewModel, onBack: () -> Unit) {
                                             slideOutVertically(Motion.snappy()) { if (up) -it / 2 else it / 2 })
                                 },
                                 label = "sleepMinutes",
-                            ) { label -> Text(label, style = T.big, color = c.onAccent) }
+                            ) { label -> Text(label, style = T.big, color = heroFg) }
                             Text(
                                 if (songMode) songLine(songs)
                                 else "Music stops at ${clock.format(Date(System.currentTimeMillis() + minutes * 60_000L))}",
-                                style = T.smallStrong, color = c.onAccent,
+                                style = T.smallStrong, color = heroFg,
                             )
                         }
                         CircleButton(Ic.Plus, if (songMode) "One song more" else "Five minutes more", {
@@ -811,7 +826,7 @@ fun SleepTimerSheet(vm: MainViewModel, onBack: () -> Unit) {
                             if (songMode) songs = (songs + 1).coerceAtMost(20) else minutes = (minutes + 5).coerceAtMost(180)
                         }, size = 44.dp, container = if (P.colors.dark) P.colors.chip else Color.White, content = P.colors.text)
                     }
-                    PillMeter(if (songMode) songs.coerceAtMost(12) else (minutes / 5).coerceAtMost(12), 12, c.onAccent)
+                    PillMeter(if (songMode) songs.coerceAtMost(12) else (minutes / 5).coerceAtMost(12), 12, heroFg)
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (songMode) {

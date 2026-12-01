@@ -22,14 +22,14 @@ object CoverLayout {
     /** Title and artist, with the heart. */
     const val ORBIT_TITLE_DP = 86f
     /** Outer diameter of the glass ring. */
-    fun orbitRingDp(widthDp: Float, windowDp: Float): Float = minOf(widthDp * 0.66f, windowDp * 0.36f).coerceIn(200f, 330f)
+    fun orbitRingDp(widthDp: Float, windowDp: Float): Float = minOf(widthDp * 0.80f, windowDp * 0.42f).coerceIn(220f, 400f)
     /** Diameter of the round cover inside the ring. */
-    fun orbitCoverDp(widthDp: Float, windowDp: Float): Float = orbitRingDp(widthDp, windowDp) * 0.62f
+    fun orbitCoverDp(widthDp: Float, windowDp: Float): Float = orbitRingDp(widthDp, windowDp) * 0.74f
     /** Where the ring's centre is, from the top of the screen. */
     fun orbitCentreDp(statusDp: Float, widthDp: Float, windowDp: Float): Float =
         statusDp + ORBIT_BAR_DP + ORBIT_TITLE_DP + 18f + orbitRingDp(widthDp, windowDp) / 2f
     /** How far apart the covers sit while swiping: the neighbours peek in at the screen's edges. */
-    fun orbitSlotDp(widthDp: Float): Float = widthDp * 0.47f
+    fun orbitSlotDp(widthDp: Float): Float = widthDp * 0.56f
 
     /** Photo (the Meadow template): the cover's height, as a share of the screen. */
     const val PHOTO_SHARE = 0.86f

@@ -1,5 +1,10 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.components.glassLight
+import com.skarif.kairos.ui.components.frosted
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.border
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.foundation.shape.CircleShape
 import com.skarif.kairos.ui.components.SourceToggle
@@ -162,18 +167,27 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
         translationX = (1f - p) * -18.dp.toPx()
     }
 
+    val template = P.style.template
+    val meadow = template == com.skarif.kairos.data.AppTemplate.MEADOW
+    val midnight = template == com.skarif.kairos.data.AppTemplate.MIDNIGHT
+
     @Composable
     fun DrawerRow(item: DrawerItem) {
         val here = item.route == current
-        val rowBg by animateColorAsState(if (here) c.accent.copy(alpha = 0.14f) else Color.Transparent, tween(200), label = "drawerRow")
+        // Where you are: Kairos tints the row; Meadow lifts it as a glass pill; Midnight only lights the words.
+        val rowBg by animateColorAsState(
+            when { !here -> Color.Transparent; meadow -> Color.White.copy(alpha = 0.5f); midnight -> Color.Transparent; else -> c.accent.copy(alpha = 0.14f) },
+            tween(200), label = "drawerRow",
+        )
         val press = remember { MutableInteractionSource() }
         Row(
             Modifier
                 .fillMaxWidth()
                 .height(50.dp)
                 .pressScale(press, 0.97f)
-                .clip(Shapes.small)
+                .clip(if (meadow) CircleShape else Shapes.small)
                 .background(rowBg)
+                .then(if (meadow && here) Modifier.border(1.dp, c.line, CircleShape) else Modifier)
                 .selectable(here, interactionSource = press, indication = ripple(), role = Role.Button) {
                     close { onNavigate(item.route) }
                 }
@@ -181,10 +195,12 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Icon(item.icon, null, tint = if (here) c.accent else c.text, modifier = Modifier.size(21.dp))
+            // Midnight: a small dot in the album colour marks where you are.
+            if (midnight) Box(Modifier.size(5.dp).clip(CircleShape).background(if (here) c.accent else Color.Transparent))
+            Icon(item.icon, null, tint = if (here) c.accent else if (midnight) c.text.copy(alpha = 0.7f) else c.text, modifier = Modifier.size(21.dp))
             Text(
                 item.label, Modifier.weight(1f),
-                style = T.label.copy(fontWeight = if (here) FontWeight.ExtraBold else FontWeight.SemiBold),
+                style = T.label.copy(fontWeight = if (template != com.skarif.kairos.data.AppTemplate.KAIROS) (if (here) FontWeight.SemiBold else FontWeight.Normal) else if (here) FontWeight.ExtraBold else FontWeight.SemiBold),
                 color = if (here) c.accent else c.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             item.badge?.let { b ->
@@ -200,7 +216,7 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
     @Composable
     fun Group(title: String, items: List<DrawerItem>, index: Int) {
         Column(Modifier.arrive(index), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, Modifier.padding(start = 12.dp, bottom = 4.dp).semantics { heading() }, style = T.kicker, color = c.muted)
+            Text(title, Modifier.padding(start = 12.dp, bottom = 4.dp).semantics { heading() }, style = if (midnight) T.kicker.copy(letterSpacing = 2.sp) else T.kicker, color = c.muted)
             items.forEach { DrawerRow(it) }
         }
     }
@@ -213,14 +229,18 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
                 .background(Color(0x80000000))
                 .clickable(interactionSource = null, indication = null, onClickLabel = "Close menu") { close() },
         )
+        // Meadow: a floating pane of liquid glass with a margin round it. Midnight: a black panel with a
+        // thin edge. Kairos: the page-coloured panel with rounded outer corners.
+        val panelShape = if (meadow) RoundedCornerShape(36.dp) else RoundedCornerShape(topEnd = 32.dp, bottomEnd = 32.dp)
         Column(
             Modifier
+                .then(if (meadow) Modifier.statusBarsPadding().navigationBarsPadding().padding(10.dp) else Modifier)
                 .fillMaxHeight()
                 .width(drawerW)
                 .graphicsLayer {
-                    translationX = -widthPx * (1f - shownFraction())
-                    shadowElevation = 18.dp.toPx() * shownFraction()
-                    shape = RoundedCornerShape(topEnd = 32.dp, bottomEnd = 32.dp)
+                    translationX = -(widthPx + if (meadow) 20.dp.toPx() else 0f) * (1f - shownFraction())
+                    shadowElevation = (if (midnight) 0.dp else 18.dp).toPx() * shownFraction()
+                    shape = panelShape
                     clip = true
                 }
                 .semantics { paneTitle = "Menu" }
@@ -242,9 +262,14 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
                         dragPx = (dragPx + d).let { if (it > 0f) it * 0.25f else it }.coerceIn(-widthPx, 24.dp.toPx())
                     }
                 }
-                .background(c.bg)
-                .statusBarsPadding()
-                .navigationBarsPadding(),
+                .then(
+                    when {
+                        meadow -> Modifier.frosted(panelShape, Color(0xFFF3F5EF), blur = 12.dp, lift = -0.3f, lens = 1.08f).glassLight(panelShape, c.dark)
+                        midnight -> Modifier.background(Color(0xFF07060A)).drawBehind { drawLine(Color.White.copy(alpha = 0.12f), Offset(size.width - 0.5f, 0f), Offset(size.width - 0.5f, size.height), 1f) }
+                        else -> Modifier.background(c.bg)
+                    },
+                )
+                .then(if (meadow) Modifier else Modifier.statusBarsPadding().navigationBarsPadding()),
         ) {
             // ---- Who and what
             Column(Modifier.padding(start = 18.dp, end = 14.dp, top = 12.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -267,7 +292,39 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
                 cur?.let { song ->
                     val src = if (song.volume == ONLINE_VOLUME) "Online" else "On this phone"
                     val media = if (videoActive) "Video" else "Audio"
-                    Row(
+                    when {
+                        // Meadow: the cover as a photo card, the song on it in white, a white play pill.
+                        meadow -> Box(
+                            Modifier.arrive(1).fillMaxWidth().height(150.dp).clip(RoundedCornerShape(28.dp))
+                                .cardClick("Open now playing") { close { onNavigate("now") } },
+                        ) {
+                            val cover = rememberCover(vm, song)
+                            cover?.let { androidx.compose.foundation.Image(it, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
+                            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Transparent, 0.4f to Color.Transparent, 1f to Color(0xA6000000))))
+                            Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(song.title, style = T.rowTitle, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("$media · $src", style = T.small, color = Color.White.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                CircleButton(if (isPlaying) Ic.Pause else Ic.Play, if (isPlaying) "Pause" else "Play", vm::toggle, size = 42.dp, container = Color.White, content = Color(0xFF161915), iconSize = 18.dp)
+                            }
+                        }
+                        // Midnight: the cover as a round disc, thin words, an outlined play button.
+                        midnight -> Row(
+                            Modifier.arrive(1).fillMaxWidth().cardClick("Open now playing") { close { onNavigate("now") } }.padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            Box(Modifier.size(56.dp).clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape).padding(4.dp)) { SongArt(vm, song, 48.dp, corner = 24.dp) }
+                            Column(Modifier.weight(1f)) {
+                                Text(song.title, style = T.rowTitle, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("$media · $src", style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Box(
+                                Modifier.size(42.dp).clip(CircleShape).border(1.5.dp, Color.White.copy(alpha = 0.6f), CircleShape).clickable(role = Role.Button, onClickLabel = if (isPlaying) "Pause" else "Play") { vm.toggle() },
+                                contentAlignment = Alignment.Center,
+                            ) { Icon(if (isPlaying) Ic.Pause else Ic.Play, null, tint = c.text, modifier = Modifier.size(18.dp)) }
+                        }
+                        else -> Row(
                         Modifier
                             .arrive(1)
                             .fillMaxWidth()
@@ -286,7 +343,8 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
                         CircleButton(if (isPlaying) Ic.Pause else Ic.Play, if (isPlaying) "Pause" else "Play", vm::toggle, size = 40.dp, container = c.accent, content = c.onAccent, iconSize = 18.dp)
                     }
                 }
-            }
+                    }
+                }
             // ---- Where to go
             Column(
                 Modifier

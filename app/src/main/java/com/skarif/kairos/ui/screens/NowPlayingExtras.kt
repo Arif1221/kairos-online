@@ -142,8 +142,28 @@ fun PlayerMenu(
         )))
     } else emptyList()
     // Audio and video quality for online songs, here as well as in Settings > Streaming.
+    // Quality right in the menu: tap one and it's set (applies from the next song or video).
+    val st by vm.settings.collectAsStateWithLifecycle()
     val qualityAction = if (vm.onlineName != null && song.volume == ONLINE_VOLUME) {
-        listOf(SheetAction("Quality", Ic.Wave, keepOpen = true) { quality = true })
+        val audioNow = if (st.autoStreamQuality) "Auto" else st.streamQuality.label
+        val audio = listOf(
+            SheetAction("Auto", if (st.autoStreamQuality) Ic.Check else null, selected = st.autoStreamQuality, keepOpen = true, subtitle = "Follows how fast your connection is") {
+                vm.updateSettings { it.copy(autoStreamQuality = true) }
+            },
+        ) + StreamQuality.entries.reversed().map { q ->
+            val on = !st.autoStreamQuality && st.streamQuality == q
+            SheetAction(q.label, if (on) Ic.Check else null, selected = on, keepOpen = true, subtitle = "About ${q.kbps} kbps") {
+                vm.updateSettings { it.copy(autoStreamQuality = false, streamQuality = q) }
+            }
+        }
+        val video = VideoQuality.entries.map { q ->
+            val on = st.videoQuality == q
+            SheetAction(q.label, if (on) Ic.Check else null, selected = on, keepOpen = true) { vm.updateSettings { it.copy(videoQuality = q) } }
+        }
+        listOf(
+            SheetAction("Audio quality · $audioNow", Ic.Wave, submenu = audio),
+            SheetAction("Video quality · ${st.videoQuality.label}", Ic.Video, submenu = video),
+        )
     } else emptyList()
     when {
         picker -> VideoPickerDialog(vm, song) { picker = false; onDismiss() }

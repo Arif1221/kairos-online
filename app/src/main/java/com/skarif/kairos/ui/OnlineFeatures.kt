@@ -494,6 +494,7 @@ class OnlineFeatures(
         data class Done(
             val name: String, val playlistId: Long, val found: Int, val total: Int,
             val missing: List<SpotifyImport.Track>, val maybeCut: Boolean,
+            val whyCut: String? = null,
             /** "Spotify", "YouTube Music" or "Deezer". */
             val provider: String = "",
         ) : ImportState
@@ -604,7 +605,7 @@ class OnlineFeatures(
                 val id = ct.db.playlists().create(list.name, songs.map { it.id })
                 _import.value = ImportState.Done(
                     list.name, id, songs.size, list.tracks.size,
-                    list.tracks.filterIndexed { i, _ -> found[i] == null }, list.maybeCut, fetched.provider,
+                    list.tracks.filterIndexed { i, _ -> found[i] == null }, list.maybeCut, list.whyCut, fetched.provider,
                 )
             } catch (e: CancellationException) {
                 throw e

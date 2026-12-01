@@ -24,6 +24,8 @@ object SpotifyImport {
         val name: String, val owner: String?, val cover: String?, val tracks: List<Track>,
         /** True once the whole list was read past the embed's 100-song limit. */
         val full: Boolean = false,
+        /** When [maybeCut]: what stopped the rest from being read (shown, so a report pins it down). */
+        val whyCut: String? = null,
     ) {
         /** The embed stops at 100; a longer playlist comes in cut short unless [full]. */
         val maybeCut get() = !full && tracks.size >= 100
@@ -67,14 +69,17 @@ object SpotifyImport {
     /** The persisted-query hash of the web player's playlist query; read from its script, kept for the session. */
     @Volatile private var cachedHash: String? = null
 
-    /** The anonymous access token carried by the embed page, or null. */
+    /** The anonymous access token carried by the embed page, or null. Looked for anywhere in the page. */
     fun accessToken(html: String): String? {
         val json = Regex("""<script id="__NEXT_DATA__" type="application/json">(.*?)</script>""", RegexOption.DOT_MATCHES_ALL)
-            .find(html)?.groupValues?.get(1) ?: return null
-        return runCatching {
-            JSONObject(json).optJSONObject("props")?.optJSONObject("pageProps")?.optJSONObject("state")
-                ?.optJSONObject("settings")?.optJSONObject("session")?.optString("accessToken")?.takeIf { it.isNotBlank() }
-        }.getOrNull()
+            .find(html)?.groupValues?.get(1)
+        val nested = json?.let { j ->
+            runCatching {
+                JSONObject(j).optJSONObject("props")?.optJSONObject("pageProps")?.optJSONObject("state")
+                    ?.optJSONObject("settings")?.optJSONObject("session")?.optString("accessToken")?.takeIf { it.isNotBlank() }
+            }.getOrNull()
+        }
+        return nested ?: Regex(""""accessToken"\s*:\s*"([A-Za-z0-9_\-]{40,})"""").find(html)?.groupValues?.get(1)
     }
 
     /** The playlist query's sha256 hash inside a web-player script, or null. */
@@ -104,12 +109,21 @@ object SpotifyImport {
         return Page(tracks, content.optInt("totalCount", tracks.size))
     }
 
-    private fun http(url: String, token: String? = null, body: String? = null): String {
+    private const val DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    private const val WEB_PLAYER_ID = "d8a5ed958d274c2e8ee717e6a4b0971d"
+    /** Last resort when no script gives the hash away; widely used, but Spotify may retire it. */
+    private const val KNOWN_HASH = "19ff1327c29e99c208c86d7a9d8f1929cfdf3d3202a0ff4253c821f1901aa94d"
+
+    private fun http(
+        url: String, token: String? = null, body: String? = null,
+        ua: String = UA, clientToken: String? = null,
+    ): String {
         val c = URL(url).openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 15_000
             c.readTimeout = 25_000
-            c.setRequestProperty("User-Agent", UA)
+            c.setRequestProperty("User-Agent", ua)
+            if (clientToken != null) c.setRequestProperty("client-token", clientToken)
             if (token != null) {
                 c.setRequestProperty("Authorization", "Bearer $token")
                 c.setRequestProperty("Accept", "application/json")
@@ -121,7 +135,7 @@ object SpotifyImport {
                 c.setRequestProperty("Content-Type", "application/json;charset=UTF-8")
                 c.outputStream.use { it.write(body.toByteArray()) }
             }
-            if (c.responseCode !in 200..299) error("HTTP ${c.responseCode}")
+            if (c.responseCode !in 200..299) error("HTTP ${c.responseCode} from ${URL(url).host}")
             return c.inputStream.use { it.readBytes().decodeToString() }
         } finally {
             c.disconnect()
@@ -129,30 +143,58 @@ object SpotifyImport {
     }
 
     /** Finds the query hash in the web player's own scripts (it changes whenever Spotify ships a new build). */
-    private fun discoverHash(): String? {
-        val home = http("https://open.spotify.com/")
-        val scripts = Regex("""<script[^>]+src="([^"]+\.js)"""").findAll(home).map { it.groupValues[1] }
-            .filter { "web-player" in it || "webplayer" in it }.distinct().take(8).toList()
-        for (src in scripts) {
-            val url = if (src.startsWith("http")) src else "https://open.spotify.com$src"
-            val hash = runCatching { findPlaylistHash(http(url)) }.getOrNull()
-            if (hash != null) return hash
+    private fun discoverHash(id: String): String? {
+        for (page in listOf("https://open.spotify.com/playlist/$id", "https://open.spotify.com/")) {
+            val html = runCatching { http(page, ua = DESKTOP_UA) }.getOrNull() ?: continue
+            val scripts = Regex("""<script[^>]+src="([^"]+\.js)"""").findAll(html).map { it.groupValues[1] }
+                .sortedByDescending { "web-player" in it || "webplayer" in it || "xpui" in it }.distinct().take(12).toList()
+            for (src in scripts) {
+                val url = if (src.startsWith("http")) src else "https://open.spotify.com$src"
+                val hash = runCatching { findPlaylistHash(http(url, ua = DESKTOP_UA)) }.getOrNull()
+                if (hash != null) return hash
+            }
         }
         return null
     }
 
-    private fun queryPage(token: String, hash: String, id: String, offset: Int): String {
+    /** The "client token" the web player sends next to its access token; newer endpoints ask for it. */
+    private fun clientToken(): String? = runCatching {
+        val device = java.util.UUID.randomUUID().toString().replace("-", "")
+        val req = JSONObject().put(
+            "client_data",
+            JSONObject().put("client_version", "1.2.52.442.g0f7a8b1e").put("client_id", WEB_PLAYER_ID).put(
+                "js_sdk_data",
+                JSONObject().put("device_brand", "unknown").put("device_model", "unknown").put("os", "windows")
+                    .put("os_version", "NT 10.0").put("device_id", device).put("device_type", "computer"),
+            ),
+        ).toString()
+        val c = URL("https://clienttoken.spotify.com/v1/clienttoken").openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 15_000; c.readTimeout = 20_000
+            c.requestMethod = "POST"; c.doOutput = true
+            c.setRequestProperty("User-Agent", DESKTOP_UA)
+            c.setRequestProperty("Content-Type", "application/json"); c.setRequestProperty("Accept", "application/json")
+            c.outputStream.use { it.write(req.toByteArray()) }
+            if (c.responseCode !in 200..299) return null
+            JSONObject(c.inputStream.use { it.readBytes().decodeToString() })
+                .optJSONObject("granted_token")?.optString("token")?.takeIf { it.isNotBlank() }
+        } finally {
+            c.disconnect()
+        }
+    }.getOrNull()
+
+    private fun queryPage(token: String, hash: String, id: String, offset: Int, ct: String?): String {
         val vars = JSONObject().put("uri", "spotify:playlist:$id").put("offset", offset).put("limit", PAGE)
             .put("enableWatchFeedEntrypoint", false)
         val ext = JSONObject().put("persistedQuery", JSONObject().put("version", 1).put("sha256Hash", hash))
         val post = JSONObject().put("variables", vars).put("operationName", "fetchPlaylist").put("extensions", ext).toString()
         // The newer endpoint takes a POST; the older one a GET. Either answers the same query.
-        return runCatching { http("https://api-partner.spotify.com/pathfinder/v2/query", token, post) }.getOrElse {
+        return runCatching { http("https://api-partner.spotify.com/pathfinder/v2/query", token, post, clientToken = ct) }.getOrElse {
             fun enc(x: String) = URLEncoder.encode(x, "UTF-8")
             http(
                 "https://api-partner.spotify.com/pathfinder/v1/query?operationName=fetchPlaylist" +
                     "&variables=${enc(vars.toString())}&extensions=${enc(ext.toString())}",
-                token,
+                token, clientToken = ct,
             )
         }
     }
@@ -173,14 +215,14 @@ object SpotifyImport {
     }.getOrNull()
 
     /** Every song of playlist [id] through the Web API, 100 a request. Throws on any failure. */
-    private fun viaWebApi(id: String, token: String, onProgress: (Int, Int) -> Unit): List<Track> {
+    private fun viaWebApi(id: String, token: String, ct: String?, onProgress: (Int, Int) -> Unit): List<Track> {
         val all = ArrayList<Track>()
         var offset = 0
         var total = Int.MAX_VALUE
         var pages = 0
         val fields = URLEncoder.encode("total,items(track(name,duration_ms,artists(name)))", "UTF-8")
         while (offset < total && pages < MAX_PAGES) {
-            val body = http("https://api.spotify.com/v1/playlists/$id/tracks?offset=$offset&limit=$PAGE&fields=$fields", token)
+            val body = http("https://api.spotify.com/v1/playlists/$id/tracks?offset=$offset&limit=$PAGE&fields=$fields", token, clientToken = ct)
             val (tracks, t) = parseWebApiPage(body) ?: error("Unreadable page")
             total = t
             if (tracks.isEmpty()) break
@@ -195,47 +237,51 @@ object SpotifyImport {
 
     /**
      * The whole playlist behind [first] (what the embed page gave). Blocking; call it off the main thread.
-     * Any failure returns [first] unchanged, so a longer playlist still comes in as its first 100.
+     * Any failure returns [first] unchanged (with [Source.whyCut] saying what failed), so a longer
+     * playlist still comes in as its first 100.
      */
     fun fetchAll(id: String, embedHtml: String, first: Source, onProgress: (Int, Int) -> Unit = { _, _ -> }): Source {
         if (first.tracks.size < PAGE) return first.copy(full = true) // the embed held it all
-        val token = accessToken(embedHtml) ?: return first
-        // First the plain Web API with the embed's own token (one simple request per 100 songs, no
-        // query hash to find); then the web player's query as before.
-        runCatching { viaWebApi(id, token, onProgress) }.getOrNull()
+        val token = accessToken(embedHtml) ?: return first.copy(whyCut = "no token in Spotify's page")
+        val ct = clientToken()
+        val why = ArrayList<String>()
+        if (ct == null) why += "no client token"
+        // 1. The plain Web API with the embed's own token: one simple request per 100 songs.
+        runCatching { viaWebApi(id, token, ct, onProgress) }
+            .onFailure { why += "web API: ${it.message}" }.getOrNull()
             ?.takeIf { it.size > first.tracks.size }
             ?.let { return first.copy(tracks = it, full = true) }
-        return try {
-            var hash = cachedHash ?: discoverHash()?.also { cachedHash = it } ?: return first
-            val all = ArrayList<Track>()
-            var total = Int.MAX_VALUE
-            var offset = 0
-            var pages = 0
-            var retried = false
-            while (offset < total && pages < MAX_PAGES) {
-                val page = try {
-                    parsePage(queryPage(token, hash, id, offset))
-                } catch (e: Exception) {
-                    // A stale hash: look it up again once, then give up.
-                    if (retried || pages > 0) throw e
-                    retried = true
-                    cachedHash = null
-                    hash = discoverHash()?.also { cachedHash = it } ?: throw e
-                    parsePage(queryPage(token, hash, id, offset))
-                } ?: break
-                if (page.tracks.isEmpty() && page.total <= offset) break
-                total = page.total
-                all += page.tracks
-                offset += PAGE
-                pages++
-                onProgress(all.size, total)
-                Thread.sleep(120)
+        // 2. The web player's own query, with the hash from its scripts, else the known one.
+        val hashes = LinkedHashSet<String>()
+        cachedHash?.let { hashes += it }
+        runCatching { discoverHash(id) }.getOrNull()?.let { hashes += it } ?: run { why += "query hash not found" }
+        hashes += KNOWN_HASH
+        for (hash in hashes) {
+            try {
+                val all = ArrayList<Track>()
+                var total = Int.MAX_VALUE
+                var offset = 0
+                var pages = 0
+                while (offset < total && pages < MAX_PAGES) {
+                    val page = parsePage(queryPage(token, hash, id, offset, ct)) ?: error("unreadable answer")
+                    if (page.tracks.isEmpty() && page.total <= offset) break
+                    total = page.total
+                    all += page.tracks
+                    offset += PAGE
+                    pages++
+                    onProgress(all.size, total)
+                    Thread.sleep(120)
+                }
+                if (all.size > first.tracks.size) {
+                    cachedHash = hash
+                    return first.copy(tracks = all, full = all.size >= total)
+                }
+                why += "query gave ${all.size}"
+            } catch (e: Exception) {
+                why += "query: ${e.message}"
             }
-            // Only trust it if it really went past the embed's list.
-            if (all.size > first.tracks.size) first.copy(tracks = all, full = all.size >= total) else first
-        } catch (e: Exception) {
-            first
         }
+        return first.copy(whyCut = why.distinct().joinToString("; "))
     }
 
     /** Lower-case title without "(feat. …)", "- Remastered 2011" and the like, for matching. */

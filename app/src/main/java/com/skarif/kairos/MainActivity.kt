@@ -1,5 +1,6 @@
 package com.skarif.kairos
 
+import com.skarif.kairos.ui.components.glassLight
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.layout.size
 import com.skarif.kairos.ui.screens.SongArt
@@ -744,7 +745,9 @@ private fun Dock(
     val dockShape = RoundedCornerShape(40.dp)
     Row(
         modifier
-            .frosted(dockShape, dockBase, lift = -0.10f, active = frostOn).padding(8.dp),
+            .frosted(dockShape, dockBase, blur = if (template == com.skarif.kairos.data.AppTemplate.MEADOW) 10.dp else 22.dp, lift = if (template == com.skarif.kairos.data.AppTemplate.MEADOW) -0.45f else -0.10f, active = frostOn, lens = if (template == com.skarif.kairos.data.AppTemplate.MEADOW) 1.14f else 1f)
+            .then(if (template == com.skarif.kairos.data.AppTemplate.MEADOW) Modifier.glassLight(dockShape, c.dark) else Modifier)
+            .padding(8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

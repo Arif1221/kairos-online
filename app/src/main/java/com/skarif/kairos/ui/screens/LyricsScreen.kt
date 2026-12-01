@@ -129,6 +129,12 @@ import kotlinx.coroutines.withContext
 
 // Follow the theme, like every other page: dark text on the light background, white on the dark one.
 private val Glass: Color @Composable get() = if (P.colors.dark) Color(0x2EFFFFFF) else Color(0x14000000)
+/** The round buttons on the lyrics page: liquid glass in Meadow, bare icons in Midnight, the soft glass otherwise. */
+private val ButtonGlass: Color @Composable get() = when (P.style.template) {
+    com.skarif.kairos.data.AppTemplate.MEADOW -> P.colors.chip
+    com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.Transparent
+    else -> Glass
+}
 private val Dim: Color @Composable get() = P.colors.text.copy(alpha = 0.7f)
 private val Fg: Color @Composable get() = P.colors.text
 
@@ -183,7 +189,7 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                CircleButton(Ic.Down, "Back to now playing", onBack, size = 44.dp, container = Glass, content = Fg)
+                CircleButton(Ic.Down, "Back to now playing", onBack, size = 44.dp, container = ButtonGlass, content = Fg)
                 // The player layer draws the cover here (it shrinks from the big hero into this spot).
                 Spacer(Modifier.size(40.dp))
                 Column(Modifier.weight(1f)) {
@@ -196,13 +202,13 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
                 if (!big) CircleButton(
                     if (getPanel) Ic.Close else Ic.DownArrow, if (getPanel) "Hide download" else "Download lyrics",
                     { getPanel = !getPanel; if (getPanel) options = false },
-                    size = 44.dp, container = if (getPanel) c.ink else Glass, content = if (getPanel) c.inkFg else Fg,
+                    size = 44.dp, container = if (getPanel) c.ink else ButtonGlass, content = if (getPanel) c.inkFg else Fg,
                 )
                 val synced = (state as? LyricsState.Ready)?.lyrics?.synced == true
                 if (synced && !big) {
                     CircleButton(
                         if (options) Ic.Close else Ic.Sliders, if (options) "Hide timing" else "Lyrics timing", { options = !options; if (options) getPanel = false },
-                        size = 44.dp, container = if (options) c.ink else Glass, content = if (options) c.inkFg else Fg,
+                        size = 44.dp, container = if (options) c.ink else ButtonGlass, content = if (options) c.inkFg else Fg,
                     )
                 }
             }

@@ -57,6 +57,10 @@ fun Modifier.cardSurface(radius: Dp = Radius.card, color: Color = P.colors.cardS
     // Lavender: cards float on a soft lilac shadow. Glass templates: a brighter edge, like light on glass.
     val lifted = if (st.softTiles) this.shadow(14.dp, shape, ambientColor = st.shadow.copy(alpha = 0.18f), spotColor = st.shadow.copy(alpha = 0.22f)) else this
     val edge = if (st.glass) P.colors.line else P.colors.hairline
+    // Meadow: liquid glass for the app's own card surfaces (a colour of the caller's own stays solid).
+    if (st.template == com.skarif.kairos.data.AppTemplate.MEADOW && (color == P.colors.cardSoft || color == P.colors.card)) {
+        return lifted.liquidGlass(shape, Color.White.copy(alpha = 0.2f))
+    }
     return lifted.clip(shape).background(color).border(P.colors.hairlineWidth, edge, shape)
 }
 
@@ -91,7 +95,7 @@ fun SectionTitle(
                 Text(title, Modifier.weight(1f).semantics { heading() }, style = T.h2.copy(fontSize = 24.sp), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (action != null) Text(
                     action,
-                    Modifier.padding(vertical = 8.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.5f)).border(1.dp, c.line, CircleShape)
+                    Modifier.padding(vertical = 8.dp).liquidGlass(CircleShape, Color.White.copy(alpha = 0.3f))
                         .cardClick(action, onClick = onAction).padding(horizontal = 14.dp, vertical = 7.dp),
                     style = T.small, color = c.text,
                 )

@@ -10,6 +10,7 @@ data class SettingEntry(val title: String, val page: String, val pageLabel: Stri
 }
 
 object SettingsIndex {
+    private const val TEMPLATES = "templates"
     private const val APPEARANCE = "appearance"
     private const val GENERAL = "general"
     private const val PLAYER = "player"
@@ -23,12 +24,12 @@ object SettingsIndex {
     private fun e(title: String, page: String, keywords: String = "", row: String? = null) = SettingEntry(title, page, labelOf(page), keywords, row)
 
     fun labelOf(page: String) = when (page) {
-        APPEARANCE -> "Appearance"; PLAYER -> "Player"; LYRICS -> "Lyrics"
+        TEMPLATES -> "Templates"; APPEARANCE -> "Appearance"; PLAYER -> "Player"; LYRICS -> "Lyrics"
         AUDIO -> "Audio and playback"; LIBRARY -> "Library"; ONLINE -> "Online"; BACKUP -> "Backup and data"; GENERAL -> "General"; else -> "About"
     }
 
     val entries: List<SettingEntry> = listOf(
-        e("Templates", APPEARANCE, "theme look style meadow midnight lavender kairos design whole app preset"),
+        e("Templates", TEMPLATES, "theme look style meadow midnight kairos design whole app preset reset"),
         e("Theme", APPEARANCE, "light dark system mode night day"),
         e("Accent colour", APPEARANCE, "color swatch album fixed custom hue", row = "Colour"),
         e("Colour style", APPEARANCE, "color palette vivid soft mono deep expressive warm cool saturation flavour"),
