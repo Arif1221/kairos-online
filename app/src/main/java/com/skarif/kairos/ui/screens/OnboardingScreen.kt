@@ -558,7 +558,7 @@ private fun ChoicesStep(vm: MainViewModel) {
             CardTitle(Ic.Lyrics, "Lyrics")
             ToggleRow(
                 "Fetch lyrics online", s.fetchLyricsOnline, { v -> vm.updateSettings { it.copy(fetchLyricsOnline = v) } },
-                "When a song has none, look them up (LRCLIB first; more sources in Settings). Only the title, artist, album and length are sent." +
+                "When a song has none, look them up, word-by-word sources first (change them in Settings). Only the title, artist, album and length are sent." +
                     if (vm.onlineName == null) " Off means Kairos never goes online." else " Streamed songs always get lyrics from there.",
             )
         }

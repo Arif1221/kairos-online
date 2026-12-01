@@ -49,7 +49,7 @@ class LookTest {
             .let { org.json.JSONObject(it).apply { remove("font"); remove("background"); remove("bgImageVersion") }.toString() }
         val l = Look.fromJson(phase1)
         assertEquals(AppFont.URBANIST, l.font)
-        assertEquals(BackgroundMode.BLUR, l.background)
+        assertEquals(BackgroundMode.GRADIENT, l.background)
         assertEquals(0, l.bgImageVersion)
         assertEquals(KnobStyle.PILL, l.knob)
     }
@@ -57,7 +57,7 @@ class LookTest {
     @Test fun unknownFontAndBackgroundNamesFallBack() {
         val l = Look.fromJson("""{"font":"COMIC","background":"HOLOGRAM","bgImageVersion":-5}""")
         assertEquals(AppFont.URBANIST, l.font)
-        assertEquals(BackgroundMode.BLUR, l.background)
+        assertEquals(BackgroundMode.GRADIENT, l.background)
         assertEquals(0, l.bgImageVersion)
     }
 
@@ -120,7 +120,7 @@ class LookTest {
         assertTrue(l.miniLike && l.miniNext && l.miniProgress)
         assertEquals(1f, l.lyricsScale, 0f)
         assertEquals(1f, l.lyricsSpacing, 0f)
-        assertEquals(LyricsAlign.LEFT, l.lyricsAlign)
+        assertEquals(LyricsAlign.CENTER, l.lyricsAlign)
         assertFalse(l.blockScreenshots)
     }
 
@@ -141,7 +141,7 @@ class LookTest {
         val l = Look.fromJson("""{"lyricsScale":9,"lyricsSpacing":-3,"lyricsAlign":"DIAGONAL"}""")
         assertEquals(Look.MAX_LYRICS_SCALE, l.lyricsScale, 0f)
         assertEquals(Look.MIN_LYRICS_SPACING, l.lyricsSpacing, 0f)
-        assertEquals(LyricsAlign.LEFT, l.lyricsAlign)
+        assertEquals(LyricsAlign.CENTER, l.lyricsAlign)
     }
 
     @Test fun appTabsFindTheirRoutes() {

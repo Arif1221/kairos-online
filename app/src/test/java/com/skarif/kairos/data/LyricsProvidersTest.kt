@@ -5,7 +5,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LyricsProvidersTest {
-    @Test fun nothingStoredIsLrclibOnlyAsItAlwaysWas() = assertEquals(listOf(LyricsProviderId.LRCLIB), LyricsProviderId.decode(null))
+    @Test fun nothingStoredIsEverySourceWordTimedFirst() = assertEquals(
+        listOf(LyricsProviderId.NETEASE, LyricsProviderId.KUGOU, LyricsProviderId.LRCLIB, LyricsProviderId.LRCRED, LyricsProviderId.LYRICS_OVH, LyricsProviderId.YOUTUBE_MUSIC),
+        LyricsProviderId.decode(null),
+    )
 
     @Test fun theOrderIsKept() {
         val list = listOf(LyricsProviderId.KUGOU, LyricsProviderId.LRCLIB, LyricsProviderId.NETEASE)

@@ -13,7 +13,11 @@ enum class LyricsProviderId(val label: String, val host: String, val note: Strin
     val available: Boolean get() = this != YOUTUBE_MUSIC || com.skarif.kairos.online.Flavor.online != null
 
     companion object {
-        val DEFAULT = listOf(LRCLIB)
+        /**
+         * Word-by-word sources first (they're the best there is), then line-timed ones, plain text
+         * last. All are on; each is asked only until one has word timing (see OnlineLyrics.ask).
+         */
+        val DEFAULT = listOf(NETEASE, KUGOU, LRCLIB, LRCRED, LYRICS_OVH, YOUTUBE_MUSIC)
 
         /** "NETEASE,LRCLIB" back to a list; unknown names are dropped, repeats are kept once, nothing stored is the default. */
         fun decode(stored: String?): List<LyricsProviderId> {

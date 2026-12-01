@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.4.7 — 2026-12-01
+
+- Scrolling, the cause of swipes "suddenly" not working anywhere (Home shelves, rows, the player): when a touch interrupted a list springing back from its end, the list kept a tiny stretch forever, and a list with a stretch counts as still moving, so every later touch went to it and sideways swipes on shelves and rows inside it were ignored until the page was dragged again. The stretch now always springs back. Flings also end when they've visibly stopped instead of crawling for another second, during which touches went to the list too
+- Scrolling: a row can be swiped sideways while the list is still gliding from a flick (the touch that stops the list used to cancel the swipe, so rows only answered once the list had come to rest). On the player, the cover only takes sideways swipes (change song): vertical drags on it now scroll the player like anywhere else, and pull it closed from the top, instead of the cover guessing the direction from the first few pixels and closing the player on an upward drag
+- Settings: choices from a list (Interface size and the others with four or more options) are applied once the list has closed, not while it slides away; changing Interface size could leave the sheet stuck. The player's cover now follows an Interface size or layout change instead of staying where the old one put it
+- Lyrics: every online source is on, word-by-word ones first (NetEase, Kugou), then line-timed (LRCLIB, lrc.red), plain text last (lyrics.ovh, YouTube Music). Fetching lyrics online is on by default, and line-timed lyrics are upgraded to word-timed ones when a source has them
+- New defaults: lyrics centred, Gradient background. Applied once to existing installs too (lyrics online and sources, word timing, centred lyrics, Gradient); change them afterwards and they stay changed
+
 ## 0.9.4.6 — 2026-12-01
 
 - Performance: the lyrics page no longer rebuilds its whole list five times a second while a song plays (the playback position was read where it shouldn't be); only the line being sung updates. The sung line's glowing text is drawn once and reused, so the karaoke sweep no longer redraws the glyphs and their glow every frame. Moving lines (the scroll cascade) no longer rebuild their blur each frame, and blur effects are shared between lines. Instrumental breaks off screen no longer keep an animation ticking. Play and pause no longer re-check the whole app

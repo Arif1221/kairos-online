@@ -2,6 +2,7 @@ package com.skarif.kairos.ui.screens
 
 import com.skarif.kairos.ui.theme.Shapes
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -170,7 +171,6 @@ fun NowPlayingPane(
     val k = fit.scale // everything under the cover is sized by this (see CoverLayout.fit)
     val scope = rememberCoroutineScope()
     val tracker = remember { VelocityTracker() }
-    var axis by remember { mutableIntStateOf(0) } // 0 undecided, 1 sideways, 2 down
     val liked = s.id in favs
     val from by vm.playingFrom.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -282,52 +282,50 @@ fun NowPlayingPane(
                                 },
                             )
                         }
+                        // Two gestures, never both on one drag:
+                        //  - Vinyl: turn the record to scrub (one full turn is 10 seconds of music).
+                        //  - Otherwise: a sideways swipe changes song. Only sideways: the cover no longer
+                        //    takes vertical drags, so those scroll the player (and pull it closed from the
+                        //    top) like anywhere else. Before, any drag on the cover was taken, its direction
+                        //    guessed from the first few pixels, and an upward drag closed the player instead
+                        //    of scrolling it.
                         .pointerInput(s.id, hasPrev, hasNext, ctrl.vinyl) {
-                            // Vinyl: turn the record to scrub. One full turn is 10 seconds of music.
-                            var turned = 0f
-                            detectDragGestures(
-                                onDragStart = { tracker.resetTracking(); axis = 0; turned = 0f; if (ctrl.vinyl) ctrl.vinylHeld = true },
-                                onDragEnd = {
-                                    val v = tracker.calculateVelocity()
-                                    if (ctrl.vinyl) {
+                            if (ctrl.vinyl) {
+                                var turned = 0f
+                                detectDragGestures(
+                                    onDragStart = { turned = 0f; ctrl.vinylHeld = true },
+                                    onDragEnd = {
                                         ctrl.vinylHeld = false
                                         val to = vm.position.value + (turned / 360f * 10_000f).toLong()
                                         vm.seekTo(to.coerceIn(0L, (vm.now.value.durationMs - 500).coerceAtLeast(0L)))
-                                    } else if (axis == 2) {
-                                        ctrl.settle(v.y)
-                                    } else {
-                                        // Shared swipe rule: 72 dp or a quick flick, same as everywhere else.
-                                        val dir = Swipe.decide(ctrl.skipX.value, v.x, density)
-                                        onSkip(dir, v.x)
-                                    }
-                                },
-                                onDragCancel = {
-                                    if (ctrl.vinyl) ctrl.vinylHeld = false
-                                    else if (axis == 2) ctrl.settle(0f) else onSkip(0, 0f)
-                                },
-                            ) { change, amount ->
-                                change.consume()
-                                tracker.addPosition(change.uptimeMillis, change.position)
-                                if (ctrl.vinyl) {
-                                    // The angle the finger swept around the record's centre.
+                                    },
+                                    onDragCancel = { ctrl.vinylHeld = false },
+                                ) { change, _ ->
+                                    change.consume()
                                     val c0 = Offset(size.width / 2f, size.height / 2f)
                                     fun deg(o: Offset) = Math.toDegrees(atan2((o.y - c0.y).toDouble(), (o.x - c0.x).toDouble())).toFloat()
                                     var d = deg(change.position) - deg(change.previousPosition)
                                     if (d > 180f) d -= 360f else if (d < -180f) d += 360f
                                     turned += d
                                     ctrl.vinylAngle += d
-                                    return@detectDragGestures
                                 }
-                                // Lock to one direction from the first movement: change song or close, never both.
-                                if (axis == 0) axis = if (abs(amount.x) >= abs(amount.y)) 1 else 2
-                                if (axis == 1) {
-                                    // Resist at the ends of the queue.
-                                    val nx = ctrl.skipX.value + amount.x
-                                    val edge = (nx > 0 && !hasPrev) || (nx < 0 && !hasNext)
-                                    scope.launch(start = CoroutineStart.UNDISPATCHED) { ctrl.skipX.snapTo(if (edge) ctrl.skipX.value + amount.x * 0.3f else nx) }
-                                } else {
-                                    ctrl.dragBy(amount.y)
-                                }
+                                return@pointerInput
+                            }
+                            detectHorizontalDragGestures(
+                                onDragStart = { tracker.resetTracking() },
+                                onDragEnd = {
+                                    // Shared swipe rule: 72 dp or a quick flick, same as everywhere else.
+                                    val vx = tracker.calculateVelocity().x
+                                    onSkip(Swipe.decide(ctrl.skipX.value, vx, density), vx)
+                                },
+                                onDragCancel = { onSkip(0, 0f) },
+                            ) { change, dx ->
+                                change.consume()
+                                tracker.addPosition(change.uptimeMillis, change.position)
+                                // Resist at the ends of the queue.
+                                val nx = ctrl.skipX.value + dx
+                                val edge = (nx > 0 && !hasPrev) || (nx < 0 && !hasNext)
+                                scope.launch(start = CoroutineStart.UNDISPATCHED) { ctrl.skipX.snapTo(if (edge) ctrl.skipX.value + dx * 0.3f else nx) }
                             }
                         },
                 )

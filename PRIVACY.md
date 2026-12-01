@@ -15,7 +15,7 @@ Nothing. Kairos Music does not collect, sell or share any personal data, and it 
 To stream, the app connects directly from your phone to:
 
 - **YouTube** (youtube.com, googlevideo.com, ytimg.com, googleusercontent.com): search, stream addresses, audio and cover images. YouTube receives your IP address and what you search for and play, as with any YouTube client. Google's privacy policy applies to that traffic.
-- **Lyrics services**, only when you fetch lyrics online (Settings > Lyrics). You choose which ones are asked and in what order; only LRCLIB is on until you add more, and a service that is off is never contacted. Each one you turn on receives the title, artist, album and length of the song being looked up (lyrics.ovh gets just artist and title; NetEase and Kugou are searched with title and artist), plus your IP address, as with any web request:
+- **Lyrics services**, when you fetch lyrics online (on by default; turn it off in Settings > Lyrics). You choose which ones are asked and in what order. All are on by default, word-by-word sources first; they are asked one after another only until one has word-timed lyrics, and a service you turn off is never contacted. Each one you turn on receives the title, artist, album and length of the song being looked up (lyrics.ovh gets just artist and title; NetEase and Kugou are searched with title and artist), plus your IP address, as with any web request:
   - **LRCLIB** (lrclib.net)
   - **NetEase Cloud Music** (music.163.com), which can have lyrics timed word by word
   - **Kugou** (lyrics.kugou.com), which can have lyrics timed word by word

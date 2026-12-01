@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import androidx.datastore.preferences.core.floatPreferencesKey
 import com.skarif.kairos.playback.SongFade
 import java.util.Locale
@@ -118,14 +119,14 @@ data class Settings(
     /** Folders the user granted through the system picker, used to find .lrc files. */
     val lrcFolderUris: Set<String> = emptySet(),
     /** Look lyrics up on lrclib.net when the song has none (off by default: the app is offline otherwise). */
-    val fetchLyricsOnline: Boolean = false,
+    val fetchLyricsOnline: Boolean = true,
     val onlineLyricsType: OnlineLyricsType = OnlineLyricsType.SYNCED,
     /** The online services to ask, in order. Only LRCLIB until the user adds more. */
     val lyricsProviders: List<LyricsProviderId> = LyricsProviderId.DEFAULT,
     /** Prefer lyrics timed word by word (the line fills as it is sung) over line-timed ones. */
     val wordLyrics: Boolean = true,
     /** Also replace line-synced lyrics from your own files with word-by-word ones, when a service has them. */
-    val upgradeToWordLyrics: Boolean = false,
+    val upgradeToWordLyrics: Boolean = true,
     /** Look up lyrics automatically only on Wi-Fi (or any unmetered network). Downloads you ask for always go. */
     val fetchLyricsWifiOnly: Boolean = false,
     val lyricsMissRetry: MissRetry = MissRetry.WEEK,
@@ -271,6 +272,8 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         val onlineType = stringPreferencesKey("lyrics_online_type")
         val lyricsProviders = stringPreferencesKey("lyrics_providers")
         val wordLyrics = booleanPreferencesKey("lyrics_words")
+        /** Which round of changed defaults has been applied to this install (see [applyNewDefaults]). */
+        val defaultsRound = intPreferencesKey("defaults_round")
         val upgradeWords = booleanPreferencesKey("lyrics_upgrade_words")
         val fetchWifiOnly = booleanPreferencesKey("lyrics_fetch_wifi_only")
         val missRetry = stringPreferencesKey("lyrics_miss_retry")
@@ -333,6 +336,33 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
 
     /** Reads the stored settings directly, for decisions that must not see the defaults. */
     suspend fun load(): Settings = read(ds.data.first())
+
+    init {
+        scope.launch { applyNewDefaults() }
+    }
+
+    /**
+     * New defaults that should reach existing installs too, applied once per round. Round 1
+     * (0.9.4.7): lyrics fetched online, word-by-word sources first (all sources on), word timing
+     * preferred and upgraded to, lyrics centred, Gradient background. Changing any of them
+     * afterwards sticks: a round never runs twice.
+     */
+    private suspend fun applyNewDefaults() {
+        ds.edit { p ->
+            if ((p[K.defaultsRound] ?: 0) >= 1) return@edit
+            val s = read(p)
+            write(p, s.copy(
+                blurBackground = true, // the switch that shows the background at all
+                fetchLyricsOnline = true,
+                lyricsProviders = LyricsProviderId.DEFAULT,
+                wordLyrics = true,
+                upgradeToWordLyrics = true,
+                onlineLyricsType = OnlineLyricsType.SYNCED,
+                look = s.look.copy(lyricsAlign = LyricsAlign.CENTER, background = BackgroundMode.GRADIENT),
+            ))
+            p[K.defaultsRound] = 1
+        }
+    }
 
     suspend fun update(change: (Settings) -> Settings) {
         ds.edit { p -> write(p, change(read(p))) }

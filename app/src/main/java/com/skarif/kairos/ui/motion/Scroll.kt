@@ -1,5 +1,7 @@
 package com.skarif.kairos.ui.motion
 
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
 import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.DecayAnimationSpec
 import androidx.compose.animation.core.animate
@@ -49,6 +51,9 @@ import androidx.compose.animation.core.AnimationSpec
 /** iOS decelerates by 0.998 per ms; Compose's exponential decay × 0.5 is about the same. */
 private val IosDecay: DecayAnimationSpec<Float> = exponentialDecay(frictionMultiplier = 0.5f)
 
+/** Below this speed a fling has visibly stopped; ending it there gives touches back to what is under them. */
+private const val FLING_REST_PX_PER_S = 60f
+
 private class IosFling(private val decay: DecayAnimationSpec<Float>) : FlingBehavior {
     override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
         if (abs(initialVelocity) < 1f) return initialVelocity
@@ -61,6 +66,10 @@ private class IosFling(private val decay: DecayAnimationSpec<Float>) : FlingBeha
             left = velocity
             // Reached the end: stop and hand the remaining speed to the rubber band.
             if (abs(delta - used) > 0.5f) cancelAnimation()
+            // The last crawl (under ~1 px a frame) is invisible but long, and while a list is
+            // flinging every touch goes to the list: a shelf or row under the finger couldn't be
+            // swiped sideways for a second after the list looked still. End it there.
+            else if (abs(velocity) < FLING_REST_PX_PER_S) { left = 0f; cancelAnimation() }
         }
         return if (abs(left) < 1f) 0f else left
     }
@@ -91,7 +100,11 @@ class RubberBand : OverscrollEffect {
     private fun relax(p: Float, d: Float): Float =
         if (p == 0f || d == 0f || sign(d) == sign(p)) 0f else if (abs(d) >= abs(p)) -p else d
 
+    /** Springs a stretch left behind back to rest (see [settle]); cancelled by any new scroll. */
+    private var relaxJob: Job? = null
+
     override fun applyToScroll(delta: Offset, source: NestedScrollSource, performScroll: (Offset) -> Offset): Offset {
+        relaxJob?.cancel()
         // Flings scroll normally; what they can't use comes back to applyToFling as speed.
         if (source != NestedScrollSource.UserInput) return performScroll(delta)
         val undo = Offset(relax(stretch.x, delta.x), relax(stretch.y, delta.y))
@@ -105,6 +118,7 @@ class RubberBand : OverscrollEffect {
     }
 
     override suspend fun applyToFling(velocity: Velocity, performFling: suspend (Velocity) -> Velocity) {
+        relaxJob?.cancel()
         if (stretch != Offset.Zero) {
             // A stretch can be left behind when a touch interrupts the spring-back (the touch
             // cancels it mid-way). If this fling heads back into the content, it must still scroll:
@@ -132,9 +146,33 @@ class RubberBand : OverscrollEffect {
     private fun headsIntoContent(pulled: Float, velocity: Float) =
         pulled != 0f && abs(velocity) > 50f && sign(velocity) != sign(pulled)
 
-    private suspend fun settle(vx: Float, vy: Float, spec: AnimationSpec<Float>) = coroutineScope {
-        launch { animate(stretch.x, 0f, vx, spec) { v, _ -> stretch = Offset(v, stretch.y) } }
-        launch { animate(stretch.y, 0f, vy, spec) { v, _ -> stretch = Offset(stretch.x, v) } }
+    private suspend fun settle(vx: Float, vy: Float, spec: AnimationSpec<Float>) {
+        try {
+            coroutineScope {
+                launch { animate(stretch.x, 0f, vx, spec) { v, _ -> stretch = Offset(v, stretch.y) } }
+                launch { animate(stretch.y, 0f, vy, spec) { v, _ -> stretch = Offset(stretch.x, v) } }
+            }
+        } finally {
+            // A touch cancelled the spring-back half way. If that touch then does something else
+            // (a sideways swipe on a row or shelf, a tap), no scroll or fling ever comes back here
+            // and the stretch would stay forever. A list with a stretch counts as "still moving",
+            // so every later touch went straight to it: rows and shelves stopped taking sideways
+            // swipes until the page was dragged again. Spring it back shortly unless a scroll
+            // takes over first.
+            if (stretch != Offset.Zero) scheduleRelax()
+        }
+    }
+
+    private fun scheduleRelax() {
+        val scope = (node as Modifier.Node).takeIf { it.isAttached }?.coroutineScope ?: run { stretch = Offset.Zero; return }
+        relaxJob?.cancel()
+        relaxJob = scope.launch {
+            delay(120)
+            coroutineScope {
+                launch { animate(stretch.x, 0f, 0f, Motion.ios(0.35f, 1f)) { v, _ -> stretch = Offset(v, stretch.y) } }
+                launch { animate(stretch.y, 0f, 0f, Motion.ios(0.35f, 1f)) { v, _ -> stretch = Offset(stretch.x, v) } }
+            }
+        }
     }
 
     private fun Offset.snapTiny() = Offset(if (abs(x) < 0.5f) 0f else x, if (abs(y) < 0.5f) 0f else y)

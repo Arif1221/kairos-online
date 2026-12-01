@@ -462,7 +462,9 @@ fun PlayerSheet(
         }
         val pageRect = remember { Animatable(pageTarget(ctrl.page), Rect.VectorConverter) }
         val pageRadius = remember { Animatable(pageCorners(ctrl.page), Offset.VectorConverter) }
-        LaunchedEffect(ctrl.page, w, h, card) {
+        // Keyed on everything the targets are measured from, Interface size (density) and the cover size included:
+        // without them a size or layout change left the cover where the old layout had it.
+        LaunchedEffect(ctrl.page, w, h, card, ctrl.density, heroHeightPx, cardSidePx, statusTop) {
             launch { pageRect.animateTo(pageTarget(ctrl.page), Motion.sheet()) }
             launch { pageRadius.animateTo(pageCorners(ctrl.page), Motion.sheet()) }
         }

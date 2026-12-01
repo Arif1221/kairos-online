@@ -62,9 +62,22 @@ fun <T> ChoiceRow(
         }
         if (note != null) Text(note, style = T.small, color = c.muted)
     }
+    // The choice is applied once the sheet has finished closing, not while it slides away. Some
+    // choices rebuild the whole app (Interface size changes every measurement, a layout or theme
+    // change re-lays out the player); doing that under the closing sheet is what left it stuck.
+    var chosen by remember { mutableStateOf<Any?>(NONE) }
     if (open) ActionSheet(
         title = title,
-        groups = listOf(options.map { o -> SheetAction(label(o), selected = o == selected) { onSelect(o) } }),
-        onDismiss = { open = false },
+        groups = listOf(options.map { o -> SheetAction(label(o), selected = o == selected) { if (o != selected) chosen = o } }),
+        onDismiss = {
+            open = false
+            val pick = chosen
+            chosen = NONE
+            @Suppress("UNCHECKED_CAST")
+            if (pick !== NONE) onSelect(pick as T)
+        },
     )
 }
+
+/** "Nothing chosen" for [ChoiceRow]; null can be a real choice. */
+private object NONE

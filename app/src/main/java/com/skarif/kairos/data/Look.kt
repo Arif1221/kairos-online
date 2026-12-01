@@ -101,7 +101,7 @@ data class Look(
     /** The background glow pulses softly with the bass while music plays (only in the Blur background). Off by default: it redraws the page more often. */
     val reactiveGlow: Boolean = false,
     val font: AppFont = AppFont.URBANIST,
-    val background: BackgroundMode = BackgroundMode.BLUR,
+    val background: BackgroundMode = BackgroundMode.GRADIENT,
     /** Goes up each time a new background picture is saved, so the backdrop knows to load it again. */
     val bgImageVersion: Int = 0,
     val visualizer: VisualizerStyle = VisualizerStyle.OFF,
@@ -129,7 +129,7 @@ data class Look(
     val lyricsScale: Float = 1f,
     /** Gap between lyric lines, 1 = as designed. */
     val lyricsSpacing: Float = 1f,
-    val lyricsAlign: LyricsAlign = LyricsAlign.LEFT,
+    val lyricsAlign: LyricsAlign = LyricsAlign.CENTER,
     /** Hide the app in the recent-apps view and block screenshots and screen recording. */
     val blockScreenshots: Boolean = false,
     /** Lines further from the one being sung are blurred more. Off: every line is sharp. */
@@ -279,6 +279,7 @@ enum class LookPreset(
     DEFAULT(
         "Default", "The player as Kairos ships it",
         SeekStyle.WAVE, SeekMotion.NORMAL, KnobStyle.GLOW, ControlStyle.CIRCLE, layout = PlayerLayout.CLASSIC,
+        background = BackgroundMode.GRADIENT,
     ),
     MINIMAL(
         "Minimal", "A slim, calm seekbar, a small dot and plain buttons",

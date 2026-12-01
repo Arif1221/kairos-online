@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -562,9 +563,12 @@ fun SwipeActions(
                             val ev = awaitPointerEvent()
                             val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                             if (!ch.pressed) break
-                            // The list (or anything else) took the gesture first: not ours.
-                            if (!dragging && ch.isConsumed) return@awaitEachGesture
-                            val d = ch.positionChange()
+                            // The list took a vertical drag first: not ours. A consumed touch alone doesn't
+                            // count: a list that is still gliding from a flick consumes the touch that stops
+                            // it, and bailing on that meant no row could be swiped until the list came to rest.
+                            if (!dragging && ch.isConsumed && abs(total.y + ch.positionChangeIgnoreConsumed().y) >= abs(total.x + ch.positionChangeIgnoreConsumed().x)) return@awaitEachGesture
+                            // Raw movement: a touch the gliding list consumed still moved.
+                            val d = ch.positionChangeIgnoreConsumed()
                             tracker.addPosition(ch.uptimeMillis, ch.position)
                             if (!dragging) {
                                 total += d
