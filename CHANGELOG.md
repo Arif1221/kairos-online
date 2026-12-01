@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.4.8 — 2026-12-01
+
+- Side menu narrower: about 70% of the screen (at most 296 dp) instead of all but 56 dp, so the rows don't sit in a wide empty panel
+- Song changes: the app's colour now switches to the new song's at once instead of fading over 0.7 s. That fade recoloured every screen on every frame (the open player included), which is what made changing song stutter; the background still crossfades
+- Gradient background toned down: the song's colours at three quarters strength under a slightly thicker veil
+- Scrolling: lists, shelves and pages now glide the standard Android way after a flick. The custom iOS-style glide was about twice as long, and its last second crawled invisibly; while a list is gliding it takes every touch, so shelves, rows and the cover missed sideways swipes until it finally stopped. The iOS-style stretch at the ends of lists (and the large titles that grow with it) stays
+
 ## 0.9.4.7 — 2026-12-01
 
 - Scrolling, the cause of swipes "suddenly" not working anywhere (Home shelves, rows, the player): when a touch interrupted a list springing back from its end, the list kept a tiny stretch forever, and a list with a stretch counts as still moving, so every later touch went to it and sideways swipes on shelves and rows inside it were ignored until the page was dragged again. The stretch now always springs back. Flings also end when they've visibly stopped instead of crawling for another second, during which touches went to the list too

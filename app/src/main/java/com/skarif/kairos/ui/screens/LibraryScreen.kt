@@ -106,7 +106,6 @@ import com.skarif.kairos.data.LibraryCard
 import com.skarif.kairos.data.LibraryCards
 import com.skarif.kairos.data.libraryLetter
 import com.skarif.kairos.ui.components.OnTabReselected
-import com.skarif.kairos.ui.motion.rememberIosFling
 import com.skarif.kairos.ui.motion.rememberRubberBand
 import com.skarif.kairos.ui.theme.Radius
 
@@ -263,7 +262,6 @@ fun LibraryScreen(
             GridCells.Fixed(cols),
             Modifier.fillMaxSize(),
             state = grid,
-            flingBehavior = rememberIosFling(),
             overscrollEffect = band,
             contentPadding = PaddingValues(bottom = 230.dp),
             // Build rows a screen ahead while idle (pausable composition spreads it over frames).

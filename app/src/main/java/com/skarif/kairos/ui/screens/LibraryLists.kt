@@ -39,7 +39,6 @@ import com.skarif.kairos.ui.components.PageHeader
 import com.skarif.kairos.ui.components.SourceToggle
 import androidx.compose.runtime.LaunchedEffect
 import com.skarif.kairos.ui.motion.rememberRubberBand
-import com.skarif.kairos.ui.motion.rememberIosFling
 
 /**
  * Every artist: the ones on this phone (Offline), and the ones you liked online (Online), behind
@@ -61,7 +60,6 @@ fun ArtistsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenCollection: (Stri
     ScreenBackground {
         LazyColumn(
             Modifier.fillMaxSize(),
-            flingBehavior = rememberIosFling(),
             overscrollEffect = band,
             contentPadding = PaddingValues(bottom = 40.dp + navBarBottom() + LocalBottomClearance.current),
         ) {
@@ -129,7 +127,6 @@ fun AlbumsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenCollection: (Strin
         LazyVerticalGrid(
             GridCells.Fixed(cols),
             Modifier.fillMaxSize(),
-            flingBehavior = rememberIosFling(),
             overscrollEffect = band,
             contentPadding = PaddingValues(bottom = 40.dp + navBarBottom() + LocalBottomClearance.current),
             horizontalArrangement = Arrangement.spacedBy(10.dp),

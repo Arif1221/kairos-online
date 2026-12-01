@@ -82,7 +82,6 @@ import androidx.compose.ui.platform.LocalDensity
 import com.skarif.kairos.data.ThemeMode
 import com.skarif.kairos.data.db.ONLINE_VOLUME
 import com.skarif.kairos.ui.motion.Motion
-import com.skarif.kairos.ui.motion.rememberIosFling
 
 /**
  * The side menu. It slides in from the left edge on the sheet spring while the page behind dims,
@@ -111,7 +110,8 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val screenW = LocalConfiguration.current.screenWidthDp
-    val drawerW = (screenW - 56).coerceIn(260, 360).dp
+    // About 70% of the screen, at most 296 dp: wider left the rows with a lot of empty space.
+    val drawerW = (screenW * 0.7f).toInt().coerceIn(248, 296).dp
     val widthPx = with(density) { drawerW.toPx() }
     // 0 closed, 1 open. The finger's pull is [dragPx] (≤ 0), applied on top in the same frame.
     val open = remember { Animatable(0f) }
@@ -291,7 +291,7 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
             Column(
                 Modifier
                     .weight(1f)
-                    .verticalScroll(rememberScrollState(), flingBehavior = rememberIosFling())
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {

@@ -116,7 +116,6 @@ import com.skarif.kairos.lyrics.LyricLine
 import com.skarif.kairos.ui.components.Pill
 import com.skarif.kairos.ui.components.ShareCard
 import com.skarif.kairos.ui.motion.Motion
-import com.skarif.kairos.ui.motion.rememberIosFling
 import kotlin.math.exp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -435,7 +434,6 @@ private fun LyricsList(
     LazyColumn(
         state = list,
         modifier = Modifier.fillMaxSize().onSizeChanged { viewport = it.height },
-        flingBehavior = rememberIosFling(),
         contentPadding = PaddingValues(start = 26.dp, end = 26.dp, top = 64.dp, bottom = 260.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {

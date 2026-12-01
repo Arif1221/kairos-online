@@ -125,7 +125,6 @@ import com.skarif.kairos.ui.components.SceneSeek
 import com.skarif.kairos.ui.components.WaveformSeek
 import com.skarif.kairos.ui.motion.Motion
 import com.skarif.kairos.ui.motion.Swipe
-import com.skarif.kairos.ui.motion.rememberIosFling
 import com.skarif.kairos.ui.theme.LocalCoverShape
 import com.skarif.kairos.ui.theme.Radius
 import kotlin.math.abs
@@ -868,7 +867,7 @@ fun PageColumn(spacing: Dp = 18.dp, content: @Composable ColumnScope.() -> Unit)
         androidx.compose.runtime.CompositionLocalProvider(LocalHeaderPull provides { band.pull }) {
         Column(
             Modifier.fillMaxSize()
-                .verticalScroll(rememberScrollState(), overscrollEffect = band, flingBehavior = rememberIosFling())
+                .verticalScroll(rememberScrollState(), overscrollEffect = band)
                 .navigationBarsPadding()
                 .padding(start = 18.dp, end = 18.dp, bottom = 40.dp + LocalBottomClearance.current),
             verticalArrangement = Arrangement.spacedBy(spacing),

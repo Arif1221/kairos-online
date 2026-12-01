@@ -103,7 +103,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import com.skarif.kairos.ui.motion.rememberRubberBand
-import com.skarif.kairos.ui.motion.rememberIosFling
 import com.skarif.kairos.data.splitGenres
 import com.skarif.kairos.data.genreKey
 import com.skarif.kairos.data.splitArtists
@@ -301,7 +300,6 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
             GridCells.Fixed(2),
             Modifier.fillMaxSize(),
             state = searchGrid,
-            flingBehavior = rememberIosFling(),
             overscrollEffect = band,
             contentPadding = PaddingValues(bottom = 230.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -481,7 +479,6 @@ fun PlaylistsScreen(vm: MainViewModel, onBack: () -> Unit, onNew: () -> Unit, on
         LazyVerticalGrid(
             GridCells.Fixed(2),
             Modifier.fillMaxSize(),
-            flingBehavior = rememberIosFling(),
             overscrollEffect = band,
             contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 40.dp + navBarBottom() + LocalBottomClearance.current),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -864,7 +861,6 @@ fun CollectionScreen(
     ScreenBackground {
         LazyColumn(
             Modifier.fillMaxSize(), state = listState,
-            flingBehavior = rememberIosFling(),
             overscrollEffect = band,
             contentPadding = PaddingValues(bottom = 40.dp + navBarBottom() + LocalBottomClearance.current),
         ) {

@@ -141,7 +141,6 @@ import com.skarif.kairos.data.db.SongEntity
 import com.skarif.kairos.playback.QueueEntry
 import com.skarif.kairos.ui.components.KairosDialog
 import com.skarif.kairos.ui.motion.Motion
-import com.skarif.kairos.ui.motion.rememberIosFling
 import kotlin.math.round
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -356,7 +355,6 @@ fun QueuePane(vm: MainViewModel, onBack: () -> Unit, onSaveAsPlaylist: () -> Uni
                 Box(Modifier.weight(1f)) {
                     LazyColumn(
                         Modifier.fillMaxSize(), state = list,
-                        flingBehavior = rememberIosFling(),
                         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 2.dp, bottom = 120.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
@@ -635,7 +633,7 @@ fun EqualizerSheet(vm: MainViewModel, onBack: () -> Unit) {
 
     KairosSheet(onBack) { close ->
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState(), flingBehavior = rememberIosFling()).navigationBarsPadding()
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()
                 .padding(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {

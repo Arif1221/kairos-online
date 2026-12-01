@@ -258,8 +258,12 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
         // The style is applied last, so Mono really is grey even if the tuning above would have kept some colour.
         ColorStyles.apply(ArtworkRepository.tuneAccent(picked, dark), look.colorStyle, dark)
     }
-    val accent by animateColorAsState(Color(tuned), tween(700), label = "accent")
-    val onAccent by animateColorAsState(Color(ArtworkRepository.onColorFor(tuned)), tween(700), label = "onAccent")
+    // Not animated. A 700 ms fade to each song's colour changed the app's colours on every frame
+    // of it, and every screen (the open player included) reads them: the whole app recomposed
+    // 40-odd times on each song change, which is the stutter when a song changes. The background
+    // already crossfades between songs, so the switch doesn't look abrupt.
+    val accent = Color(tuned)
+    val onAccent = Color(ArtworkRepository.onColorFor(tuned))
 
     val target = if (dark && settings.pureBlack) {
         // AMOLED: true black everywhere, surfaces only a step above it, so the whole screen goes

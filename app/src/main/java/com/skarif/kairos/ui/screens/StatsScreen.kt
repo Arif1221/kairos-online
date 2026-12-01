@@ -59,7 +59,6 @@ import com.skarif.kairos.ui.components.Pill
 import com.skarif.kairos.ui.components.ShareBar
 import com.skarif.kairos.ui.components.TabHeader
 import com.skarif.kairos.ui.motion.Motion
-import com.skarif.kairos.ui.motion.rememberIosFling
 import com.skarif.kairos.ui.motion.rememberRubberBand
 import com.skarif.kairos.ui.theme.Radius
 import java.text.NumberFormat
@@ -114,7 +113,7 @@ fun StatsScreen(
     ScreenBackground {
         Column(
             Modifier.fillMaxSize()
-                .verticalScroll(scroll, overscrollEffect = band, flingBehavior = rememberIosFling())
+                .verticalScroll(scroll, overscrollEffect = band)
                 .padding(bottom = 230.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {

@@ -76,7 +76,6 @@ import com.skarif.kairos.ui.components.SceneBackdrop
 import com.skarif.kairos.ui.components.SectionTitle
 import com.skarif.kairos.ui.components.rememberSceneClock
 import com.skarif.kairos.ui.motion.Motion
-import com.skarif.kairos.ui.motion.rememberIosFling
 import com.skarif.kairos.ui.motion.rememberRubberBand
 import com.skarif.kairos.ui.player.LocalPlayer
 import com.skarif.kairos.ui.theme.Radius
@@ -137,7 +136,7 @@ fun HomeScreen(
     ScreenBackground {
         Column(
             Modifier.fillMaxSize()
-                .verticalScroll(scroll, overscrollEffect = band, flingBehavior = rememberIosFling())
+                .verticalScroll(scroll, overscrollEffect = band)
                 .navigationBarsPadding()
                 .padding(bottom = LocalBottomClearance.current + 100.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp),

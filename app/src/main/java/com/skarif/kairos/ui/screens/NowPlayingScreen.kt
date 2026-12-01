@@ -111,7 +111,6 @@ import com.skarif.kairos.ui.components.SheetAction
 import com.skarif.kairos.ui.components.VolumeSlider
 import com.skarif.kairos.ui.motion.PlayerMotion
 import com.skarif.kairos.ui.motion.Swipe
-import com.skarif.kairos.ui.motion.rememberIosFling
 import com.skarif.kairos.ui.player.CoverLayout
 import com.skarif.kairos.ui.player.PlayerController
 import com.skarif.kairos.ui.player.PlayerPage
@@ -264,7 +263,7 @@ fun NowPlayingPane(
             }
         }
     }
-    Column(Modifier.fillMaxSize().nestedScroll(pullToClose).verticalScroll(ctrl.mainScroll, flingBehavior = rememberIosFling()).navigationBarsPadding()) {
+    Column(Modifier.fillMaxSize().nestedScroll(pullToClose).verticalScroll(ctrl.mainScroll).navigationBarsPadding()) {
         Box(Modifier.fillMaxWidth().height(coverBottom + 16.dp)) {
             Box(Modifier.fillMaxWidth().height(coverBottom).then(if (card) Modifier else Modifier.clip(RoundedCornerShape(bottomStart = 46.dp, bottomEnd = 46.dp)))) {
                 Box(

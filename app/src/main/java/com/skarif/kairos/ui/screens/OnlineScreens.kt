@@ -123,7 +123,6 @@ import com.skarif.kairos.ui.components.Hints
 import com.skarif.kairos.ui.components.SectionTitle
 import com.skarif.kairos.ui.components.ShareBar
 import com.skarif.kairos.ui.components.SmoothProgressBar
-import com.skarif.kairos.ui.motion.rememberIosFling
 import com.skarif.kairos.ui.motion.rememberRubberBand
 import com.skarif.kairos.ui.theme.Radius
 import java.time.LocalTime
@@ -413,7 +412,6 @@ fun ExploreScreen(
         LazyColumn(
             Modifier.fillMaxSize(),
             state = list,
-            flingBehavior = rememberIosFling(),
             overscrollEffect = band,
             contentPadding = PaddingValues(bottom = 230.dp),
             verticalArrangement = Arrangement.spacedBy(26.dp),
@@ -744,7 +742,6 @@ fun DownloadsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenNowPlaying: () 
     ScreenBackground {
         LazyColumn(
             Modifier.fillMaxSize(),
-            flingBehavior = rememberIosFling(),
             contentPadding = PaddingValues(bottom = 40.dp + navBarBottom() + LocalBottomClearance.current),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -1055,7 +1052,6 @@ fun ShelfScreen(vm: MainViewModel, key: String, onBack: () -> Unit, onOpenNowPla
     ScreenBackground {
         LazyColumn(
             Modifier.fillMaxSize(),
-            flingBehavior = rememberIosFling(),
             contentPadding = PaddingValues(bottom = 40.dp + navBarBottom() + LocalBottomClearance.current),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -1096,7 +1092,6 @@ fun PlaylistImportScreen(vm: MainViewModel, onBack: () -> Unit, onOpenPlaylist: 
     ScreenBackground {
         LazyColumn(
             Modifier.fillMaxSize(),
-            flingBehavior = rememberIosFling(),
             contentPadding = PaddingValues(bottom = 40.dp + navBarBottom() + LocalBottomClearance.current),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

@@ -35,7 +35,8 @@ import androidx.compose.animation.core.AnimationSpec
 
 /*
  * Scrolling, iOS style.
- * - [rememberIosFling]: a fling that glides longer and slows evenly, like UIScrollView.
+ * Flings are Android's own: the longer iOS-style glide kept lists "moving" after they looked
+ * still, and a moving list takes every touch, so shelves and rows missed sideways swipes.
  * - [RubberBand]: pulling past either end stretches the content with growing resistance and
  *   springs back; a fling that hits the end overshoots a little and settles.
  *
@@ -48,35 +49,7 @@ import androidx.compose.animation.core.AnimationSpec
  * to the pull (large titles growing) create one with [rememberRubberBand] and read [RubberBand.pull].
  */
 
-/** iOS decelerates by 0.998 per ms; Compose's exponential decay × 0.5 is about the same. */
-private val IosDecay: DecayAnimationSpec<Float> = exponentialDecay(frictionMultiplier = 0.5f)
 
-/** Below this speed a fling has visibly stopped; ending it there gives touches back to what is under them. */
-private const val FLING_REST_PX_PER_S = 60f
-
-private class IosFling(private val decay: DecayAnimationSpec<Float>) : FlingBehavior {
-    override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
-        if (abs(initialVelocity) < 1f) return initialVelocity
-        var left = initialVelocity
-        var last = 0f
-        AnimationState(0f, initialVelocity).animateDecay(decay) {
-            val delta = value - last
-            val used = scrollBy(delta)
-            last = value
-            left = velocity
-            // Reached the end: stop and hand the remaining speed to the rubber band.
-            if (abs(delta - used) > 0.5f) cancelAnimation()
-            // The last crawl (under ~1 px a frame) is invisible but long, and while a list is
-            // flinging every touch goes to the list: a shelf or row under the finger couldn't be
-            // swiped sideways for a second after the list looked still. End it there.
-            else if (abs(velocity) < FLING_REST_PX_PER_S) { left = 0f; cancelAnimation() }
-        }
-        return if (abs(left) < 1f) 0f else left
-    }
-}
-
-@Composable
-fun rememberIosFling(): FlingBehavior = remember { IosFling(IosDecay) }
 
 /** The stretch at the ends of a scrollable. [pull] is in pixels; positive = pulled down/right. */
 @Stable

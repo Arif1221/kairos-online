@@ -84,6 +84,9 @@ import kotlin.math.abs
  * what is on screen and fades the newest cover in from there.
  */
 
+/** How strongly the Gradient background shows the song's colours (1 = full). */
+private const val GRADIENT_STRENGTH = 0.75f
+
 /** The current and previous blurred covers, shared by every page and the player. */
 @Stable
 class BackdropState {
@@ -413,8 +416,9 @@ fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
                             cur?.let { drawStill(it, a * f) }
                         }
                         BackgroundMode.GRADIENT -> {
-                            state.previousTints?.let { drawTintGradient(it, a * state.previousBase, c.dark) }
-                            state.tints?.let { drawTintGradient(it, a * f, c.dark) }
+                            // Toned down: the song's colours at three quarters strength.
+                            state.previousTints?.let { drawTintGradient(it, a * state.previousBase * GRADIENT_STRENGTH, c.dark) }
+                            state.tints?.let { drawTintGradient(it, a * f * GRADIENT_STRENGTH, c.dark) }
                         }
                         BackgroundMode.AURORA -> {
                             if (f < 1f && state.older == null && (state.previous == null || state.previousBase < 1f) && !pure) drawTints(ambient, a, t, c.dark, state.glow, 0.75f)
@@ -441,7 +445,7 @@ fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
                 // a picture needs the least, the drifting blur (the busiest) the most.
                 val lookVeil = when (state.mode) {
                     BackgroundMode.ARTWORK, BackgroundMode.IMAGE -> 0.45f
-                    BackgroundMode.GRADIENT -> 0.55f
+                    BackgroundMode.GRADIENT -> 0.7f
                     BackgroundMode.AURORA -> 0.7f
                     else -> 1f
                 }
