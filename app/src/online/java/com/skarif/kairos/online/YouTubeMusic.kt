@@ -928,8 +928,9 @@ internal object YouTubeMusic : OnlineMusic {
             val app = context.applicationContext
             val id = song.fileName
             // The quality it's already playing or streamed at, so those bytes are reused instead of fetched again.
-            val q = pinned[id]
-                ?: StreamQuality.values().reversed().firstOrNull { StreamCache.isComplete(app, cacheKey(id, it)) }
+            // Never below the download setting: a song streamed at Data saver is fetched again at the chosen tier.
+            val q = pinned[id]?.takeIf { it >= quality }
+                ?: StreamQuality.values().reversed().firstOrNull { it >= quality && StreamCache.isComplete(app, cacheKey(id, it)) }
                 ?: quality
             pinned.putIfAbsent(id, q)
             val key = cacheKey(id, q)
@@ -938,22 +939,15 @@ internal object YouTubeMusic : OnlineMusic {
                 .setCacheWriteDataSinkFactory(null) // read what's there, don't fill the stream cache too
                 .setUpstreamDataSourceFactory(resolving { q })
                 .setCacheKeyFactory { key }
-            val source = CacheDataSource.Factory()
-                .setCache(StreamCache.downloads(app))
-                .setUpstreamDataSourceFactory(streamed)
-                .setCacheKeyFactory { key }
-                .createDataSource()
-            val spec = DataSpec.Builder().setUri(mediaUri(song)).setKey(key).build()
-            val writer = CacheWriter(source, spec, null) { length, done, _ -> if (length > 0) progress(done.toFloat() / length) }
-            coroutineScope {
-                val work = async(Dispatchers.IO) { writer.cache() }
-                try {
-                    work.await()
-                } catch (e: CancellationException) {
-                    writer.cancel() // CacheWriter blocks its thread; this makes it stop
-                    throw e
-                }
+            val newSource = {
+                CacheDataSource.Factory()
+                    .setCache(StreamCache.downloads(app))
+                    .setUpstreamDataSourceFactory(streamed)
+                    .setCacheKeyFactory { key }
+                    .createDataSource()
             }
+            val total = runCatching { lengthOf(streamUrl(id, q)) }.getOrNull()
+            cacheInChunks(newSource, StreamCache.downloads(app), mediaUri(song), key, total, progress)
             if (!StreamCache.isComplete(StreamCache.downloads(app), key)) throw IOException("Download of $id didn't finish")
         }
     }
@@ -965,38 +959,88 @@ internal object YouTubeMusic : OnlineMusic {
         app.getSharedPreferences("video_download_matches", Context.MODE_PRIVATE).edit().putString(song.fileName, videoId).apply()
         val q = qualityFor(app, videoId) { quality }
         val videoKey = videoCacheKey(videoId, q, VideoQuality.AUTO)
-        val videoSpec = DataSpec.Builder().setUri(videoUri(videoId)).setKey(videoKey).build()
-        val videoSource = CacheDataSource.Factory()
-            .setCache(StreamCache.videoDownloads(app))
-            .setUpstreamDataSourceFactory(videoDataSourceFactory(app, videoId, q, VideoQuality.AUTO))
-            .setCacheKeyFactory { videoKey }
-            .createDataSource()
-        val videoWriter = CacheWriter(videoSource, videoSpec, null) { length, done, _ ->
-            if (length > 0) progress((done.toFloat() / length * 0.5f).coerceIn(0f, 0.5f))
+        val videoUpstream = videoDataSourceFactory(app, videoId, q, VideoQuality.AUTO)
+        val newVideoSource = {
+            CacheDataSource.Factory()
+                .setCache(StreamCache.videoDownloads(app))
+                .setUpstreamDataSourceFactory(videoUpstream)
+                .setCacheKeyFactory { videoKey }
+                .createDataSource()
         }
-        try {
-            coroutineScope {
-                val work = async(Dispatchers.IO) { videoWriter.cache() }
-                try { work.await() } catch (e: CancellationException) { videoWriter.cancel(); throw e }
-            }
-        } finally { videoSource.close() }
+        val videoTotal = runCatching { lengthOf(videoStreamUrl(videoId, q, VideoQuality.AUTO)) }.getOrNull()
+        cacheInChunks(newVideoSource, StreamCache.videoDownloads(app), videoUri(videoId), videoKey, videoTotal) { p -> progress((p * 0.5f).coerceIn(0f, 0.5f)) }
 
         // Video playback merges the picture with that video's own audio track. Persist that audio
         // under the same key used by audioUri(videoId), so the merged source works offline too.
         val audioKey = cacheKey(videoId, q)
-        val audioSource = audioDownloadDataSourceFactory(app, videoId, q)
-        val audioSpec = DataSpec.Builder().setUri(audioUri(videoId)).setKey(audioKey).build()
-        val audioWriter = CacheWriter(audioSource, audioSpec, null) { length, done, _ ->
-            if (length > 0) progress((0.5f + done.toFloat() / length * 0.5f).coerceIn(0.5f, 1f))
+        val audioTotal = runCatching { lengthOf(streamUrl(videoId, q)) }.getOrNull()
+        cacheInChunks({ audioDownloadDataSourceFactory(app, videoId, q) }, StreamCache.downloads(app), audioUri(videoId), audioKey, audioTotal) { p ->
+            progress((0.5f + p * 0.5f).coerceIn(0.5f, 1f))
         }
-        try {
-            coroutineScope {
-                val work = async(Dispatchers.IO) { audioWriter.cache() }
-                try { work.await() } catch (e: CancellationException) { audioWriter.cancel(); throw e }
-            }
-        } finally { audioSource.close() }
         if (!StreamCache.isComplete(StreamCache.videoDownloads(app), videoKey)) throw IOException("Video download of $videoId didn't finish")
         if (!StreamCache.isComplete(StreamCache.downloads(app), audioKey)) throw IOException("Video audio download of $videoId didn't finish")
+        progress(1f)
+    }
+
+    /** The file's size from a stream URL's clen parameter, or null. */
+    private fun lengthOf(url: String): Long? =
+        Regex("""[?&]clen=(\d+)""").find(url)?.groupValues?.get(1)?.toLongOrNull()?.takeIf { it > 0 }
+
+    /**
+     * Saves [uri] into [cache] under [key]. YouTube slows one long request down to about playing
+     * speed, so when the size is known the file is fetched as [DL_CHUNK] pieces, [DL_PARALLEL] at a
+     * time (each a short request it serves at full speed). Unknown size: one request, as before.
+     */
+    private suspend fun cacheInChunks(
+        newSource: () -> DataSource, cache: androidx.media3.datasource.cache.Cache, uri: Uri, key: String,
+        total: Long?, progress: (Float) -> Unit,
+    ) = coroutineScope {
+        if (total == null) {
+            val source = newSource()
+            val writer = CacheWriter(source as CacheDataSource, DataSpec.Builder().setUri(uri).setKey(key).build(), null) { length, done, _ ->
+                if (length > 0) progress(done.toFloat() / length)
+            }
+            try {
+                val work = async(Dispatchers.IO) { writer.cache() }
+                try { work.await() } catch (e: CancellationException) { writer.cancel(); throw e }
+            } finally { runCatching { source.close() } }
+            return@coroutineScope
+        }
+        // The length goes in first, so the finished file counts as complete.
+        cache.applyContentMetadataMutations(
+            key, androidx.media3.datasource.cache.ContentMetadataMutations().also {
+                androidx.media3.datasource.cache.ContentMetadataMutations.setContentLength(it, total)
+            },
+        )
+        val starts = (0 until total step DL_CHUNK).toList()
+        val done = java.util.concurrent.atomic.AtomicLongArray(starts.size)
+        val gate = kotlinx.coroutines.sync.Semaphore(DL_PARALLEL)
+        val report = { progress((((0 until done.length()).sumOf { done.get(it) }).toFloat() / total).coerceIn(0f, 1f)) }
+        starts.mapIndexed { i, start ->
+            async(Dispatchers.IO) {
+                gate.acquire()
+                try {
+                    val len = minOf(DL_CHUNK, total - start)
+                    if (cache.isCached(key, start, len)) { done.set(i, len); report(); return@async }
+                    var attempt = 0
+                    while (true) {
+                        val source = newSource() as CacheDataSource
+                        val writer = CacheWriter(source, DataSpec.Builder().setUri(uri).setKey(key).setPosition(start).setLength(len).build(), null) { _, cached, _ ->
+                            done.set(i, cached); report()
+                        }
+                        try {
+                            runInterruptible { writer.cache() }
+                            break
+                        } catch (e: CancellationException) {
+                            writer.cancel(); throw e
+                        } catch (e: Exception) {
+                            if (++attempt >= 3) throw e
+                            kotlinx.coroutines.delay(500L * attempt)
+                        } finally { runCatching { source.close() } }
+                    }
+                } finally { gate.release() }
+            }
+        }.awaitAll()
         progress(1f)
     }
 
@@ -1008,6 +1052,9 @@ internal object YouTubeMusic : OnlineMusic {
                 ?: StreamQuality.values().reversed().firstOrNull { StreamCache.isComplete(context, cacheKey(videoId, it)) }
                 ?: setting()
         }
+
+    private val DL_CHUNK = 1L shl 21 // 2 MB
+    private val DL_PARALLEL = 4
 
     private val http by lazy {
         DefaultHttpDataSource.Factory()

@@ -130,7 +130,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
             .put("translateLyrics", s.translateLyrics).put("translateTo", s.translateTo)
             .put("showRomanization", s.showRomanization).put("romanizationAsMain", s.romanizationAsMain)
             .put("outputMode", s.outputMode.name)
-            .put("streamQuality", s.streamQuality.name).put("autoStreamQuality", s.autoStreamQuality).put("dataSaverOnMobile", s.dataSaverOnMobile)
+            .put("streamQuality", s.streamQuality.name).put("autoStreamQuality", s.autoStreamQuality).put("downloadQuality", s.downloadQuality.name).put("dataSaverOnMobile", s.dataSaverOnMobile)
             .put("downloadMode", s.downloadMode.name).put("rememberDownloadChoice", s.rememberDownloadChoice)
             .put("streamCacheMb", s.streamCacheMb)
             .put("skipSilence", s.skipSilence).put("songFadeSeconds", s.songFadeSeconds)
@@ -357,6 +357,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
                     outputMode = enum("outputMode", OutputMode.entries.toTypedArray(), n.outputMode),
                     streamQuality = enum("streamQuality", StreamQuality.entries.toTypedArray(), n.streamQuality),
                     autoStreamQuality = p.optBoolean("autoStreamQuality", n.autoStreamQuality),
+                    downloadQuality = enum("downloadQuality", StreamQuality.entries.toTypedArray(), n.downloadQuality),
                     dataSaverOnMobile = p.optBoolean("dataSaverOnMobile", n.dataSaverOnMobile),
                     downloadMode = enum("downloadMode", DownloadMode.entries.toTypedArray(), n.downloadMode),
                     rememberDownloadChoice = p.optBoolean("rememberDownloadChoice", n.rememberDownloadChoice),

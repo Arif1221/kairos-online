@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.4.15 — 2026-12-01
+
+- Faster downloads: each file comes in small pieces, several at once (YouTube slows one long request to playing speed), two songs download together, and a failed piece is retried instead of the whole song
+- New Download quality setting (Data saver, Normal, High), separate from streaming; a song streamed at Data saver no longer gets saved at Data saver
+- Gradient background no longer moves
+
 ## 0.9.4.14 — 2026-12-01
 
 - New app icon: the record from the welcome screen, with a matching themed icon

@@ -93,6 +93,7 @@ object SettingsIndex {
         e("Video quality", ONLINE, "1080p 720p 480p 360p picture resolution auto"),
         e("Data saver on mobile data", ONLINE, "metered cellular 4g 5g wifi"),
         e("Lyrics as subtitles on videos", ONLINE, "captions video karaoke"),
+        e("Download quality", ONLINE, "download bitrate kbps high normal data saver offline save"),
         e("Downloads", ONLINE, "offline save m4a storage cache delete", row = "Downloads"),
         e("Lyrics in the mini player", PLAYER, "mini bar current line artist"),
         e("Performance log", BACKUP, "lag stutter frames slow jank debug"),

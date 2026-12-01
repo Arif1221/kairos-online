@@ -57,8 +57,8 @@ object StreamTier {
         }
     }
 
-    /** Downloads are kept, so they use the chosen tier, or High with Auto. */
-    fun forDownload(s: Settings): StreamQuality = if (s.autoStreamQuality) StreamQuality.HIGH else s.streamQuality
+    /** Downloads are kept, so they have their own setting (High unless changed), apart from streaming. */
+    fun forDownload(s: Settings): StreamQuality = s.downloadQuality
 }
 /** Picture quality of online videos. [AUTO] follows the stream quality / data saver (about 720p, the smallest on data saver). */
 enum class VideoQuality(val label: String, val maxHeight: Int) { AUTO("Auto", 0), P360("360p", 360), P480("480p", 480), P720("720p", 720), P1080("1080p", 1080) }
@@ -199,6 +199,8 @@ data class Settings(
     val streamQuality: StreamQuality = StreamQuality.HIGH,
     /** Online flavor only: pick the tier for each song from how fast the connection is right now (see [StreamTier]). */
     val autoStreamQuality: Boolean = true,
+    /** Online flavor only: the tier downloads are saved at (videos follow it: High about 720p). */
+    val downloadQuality: StreamQuality = StreamQuality.HIGH,
     /** Online flavor only: picture quality of videos. */
     val videoQuality: VideoQuality = VideoQuality.AUTO,
     /** Show the song's synced lyrics as subtitles over a playing video. */
@@ -332,6 +334,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         val ignoreArticles = booleanPreferencesKey("ignore_articles")
         val streamQuality = stringPreferencesKey("stream_quality")
         val autoStreamQuality = booleanPreferencesKey("auto_stream_quality")
+        val downloadQuality = stringPreferencesKey("download_quality")
         val videoQuality = stringPreferencesKey("video_quality")
         val videoSubtitles = booleanPreferencesKey("video_subtitles")
         val miniLyrics = booleanPreferencesKey("mini_lyrics")
@@ -448,6 +451,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             ignoreArticles = p[K.ignoreArticles] ?: d.ignoreArticles,
             streamQuality = enumOr(p[K.streamQuality], d.streamQuality),
             autoStreamQuality = p[K.autoStreamQuality] ?: d.autoStreamQuality,
+            downloadQuality = enumOr(p[K.downloadQuality], d.downloadQuality),
             videoQuality = enumOr(p[K.videoQuality], d.videoQuality),
             videoSubtitles = p[K.videoSubtitles] ?: d.videoSubtitles,
             miniLyrics = p[K.miniLyrics] ?: d.miniLyrics,
@@ -525,6 +529,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         p[K.ignoreArticles] = s.ignoreArticles
         p[K.streamQuality] = s.streamQuality.name
         p[K.autoStreamQuality] = s.autoStreamQuality
+        p[K.downloadQuality] = s.downloadQuality.name
         p[K.videoQuality] = s.videoQuality.name
         p[K.videoSubtitles] = s.videoSubtitles
         p[K.miniLyrics] = s.miniLyrics

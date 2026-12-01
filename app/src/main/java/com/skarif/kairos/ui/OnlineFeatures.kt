@@ -1086,7 +1086,8 @@ class OnlineFeatures(
                     cacheChanged.value++
                 }
             }
-            scope.launch { runDownloads() }
+            // Two songs at a time; each also fetches its file in parallel pieces.
+            repeat(2) { scope.launch { runDownloads() } }
             // One quiet update check per launch, once there is a connection.
             scope.launch {
                 networkUp.filter { it }.first()

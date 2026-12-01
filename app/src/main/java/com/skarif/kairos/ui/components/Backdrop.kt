@@ -245,8 +245,8 @@ fun rememberBackdrop(
     // The living background: ticks at about 30 fps while music plays (15 when paused), and the frame
     // clock stops when the app isn't visible, so this costs nothing in the background.
     LaunchedEffect(playing, enabled, art, mode, reactive) {
-        // Only Gradient and Aurora move; Blur and the others are still, so they cost no frames at all.
-        if (!enabled || (mode != BackgroundMode.GRADIENT && mode != BackgroundMode.AURORA)) { state.speed = 0f; state.pulse = 0f; return@LaunchedEffect }
+        // Only Aurora moves; Gradient, Blur and the others are still, so they cost no frames at all.
+        if (!enabled || mode != BackgroundMode.AURORA) { state.speed = 0f; state.pulse = 0f; return@LaunchedEffect }
         // Paused, and already at rest: nothing to animate.
         if (!playing && IDLE_SPEED == 0f && state.speed == 0f && state.pulse == 0f) return@LaunchedEffect
         val live = reactive && playing
@@ -452,8 +452,9 @@ fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
                             cur?.let { drawStill(it, a * f) }
                         }
                         BackgroundMode.GRADIENT -> {
-                            state.previousTints?.let { drawFrostedGradient(it, a * state.previousBase * (1f - f), t, c.dark, state.glow) }
-                            state.tints?.let { drawFrostedGradient(it, a * f, t, c.dark, state.glow) }
+                            // Still: always drawn at the same moment of its old drift.
+                            state.previousTints?.let { drawFrostedGradient(it, a * state.previousBase * (1f - f), 0f, c.dark, state.glow) }
+                            state.tints?.let { drawFrostedGradient(it, a * f, 0f, c.dark, state.glow) }
                             drawRect(grain, alpha = a * (if (c.dark) 0.55f else 0.4f))
                         }
                         BackgroundMode.AURORA -> {

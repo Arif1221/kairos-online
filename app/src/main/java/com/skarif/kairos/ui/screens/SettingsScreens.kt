@@ -505,7 +505,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     Text(
                         when (s.look.background) {
                             BackgroundMode.BLUR -> "The cover, softly blurred and still, like the lyric share card. Costs nothing while it shows."
-                            BackgroundMode.GRADIENT -> "The cover's colours as a slowly moving frosted wash, with a fine grain like frosted glass."
+                            BackgroundMode.GRADIENT -> "The cover's colours as a still frosted wash, with a fine grain like frosted glass. Costs nothing while it shows."
                             BackgroundMode.ARTWORK -> "The cover itself, sharp enough to recognise, and still."
                             BackgroundMode.IMAGE -> "Your own picture, still. A copy is kept inside the app and isn't part of backups."
                             BackgroundMode.SOLID -> "No cover: the plain theme colour. The calmest, and the lightest on battery."
@@ -1322,6 +1322,17 @@ private fun DownloadsCard(vm: MainViewModel) {
                 DownloadMode.AUDIO_VIDEO -> "Audio and the matched music video are kept inside Kairos for offline playback. Video downloads use additional storage."
                 DownloadMode.SAVE_TO_PHONE -> "Saves an M4A file with title, artist and cover in Music/${com.skarif.kairos.data.PhoneSaver.FOLDER}. Other apps can play it."
             },
+            style = T.small, color = c.muted,
+        )
+
+        Text("Download quality", style = T.title, color = c.text)
+        Segmented(StreamQuality.entries.map { it.label }, s.downloadQuality.ordinal, { i ->
+            vm.updateSettings { it.copy(downloadQuality = StreamQuality.entries[i]) }
+        })
+        Text(
+            "Separate from streaming, so Auto or Data saver while streaming never makes a download worse. " +
+                "A song already played in full is saved at the quality it played at, without fetching it again. " +
+                "Videos follow this too; Save to phone always takes the best M4A.",
             style = T.small, color = c.muted,
         )
 
