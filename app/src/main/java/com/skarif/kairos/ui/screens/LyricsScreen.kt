@@ -55,6 +55,12 @@ import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.text.style.ResolvedTextDirection
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -553,7 +559,7 @@ private fun LyricsList(
                     mainText,
                     Modifier.fillMaxWidth()
                         .graphicsLayer { if (isCur) compositingStrategy = CompositingStrategy.Offscreen }
-                        .then(if (isCur) Modifier.karaoke(position, start, end, fillLine, offsetMs) { layout } else Modifier)
+                        .then(if (isCur) Modifier.karaoke(position, start, end, fillLine, offsetMs, glow = P.colors.dark, motion = lyricsLook.lyricsAnimations) { layout } else Modifier)
                         // The text (with its glow) is recorded once into its own layer and replayed: the
                         // sweep above redraws every frame, but the glyphs and the blurred shadow aren't redrawn.
                         .graphicsLayer(),
@@ -568,7 +574,7 @@ private fun LyricsList(
                         lineHeight = (if (big) 52.sp else 40.sp) * (if (bg) 0.72f else 1f) * lyricsLook.lyricsScale,
                         fontWeight = if (bg) FontWeight.Bold else FontWeight.ExtraBold, letterSpacing = (-0.6).sp,
                         textAlign = align,
-                        shadow = if (isCur && P.colors.dark) Shadow(Color.White.copy(alpha = 0.45f), blurRadius = 10f) else null,
+                        shadow = if (isCur && P.colors.dark) Shadow(Color.White.copy(alpha = 0.55f), blurRadius = 10f) else null,
                     ),
                     color = Fg,
                     onTextLayout = { layout = it },
@@ -653,9 +659,11 @@ private fun BreathingDots(position: State<Long>, startMs: Long, endMs: Long, mod
 private fun Modifier.karaoke(
     position: State<Long>, startMs: Long, endMs: Long,
     line: LyricLine, offsetMs: Long,
+    glow: Boolean, motion: Boolean,
     layout: () -> TextLayoutResult?,
 ): Modifier = drawWithContent {
-    drawContent()
+    val lw = layout()
+    if (lw == null || !motion || !line.hasWords() || !drawWords(lw, line, position.value - offsetMs, endMs - offsetMs, glow)) drawContent()
     val l = layout() ?: return@drawWithContent
     val feather = 36.dp.toPx()
     fun dim(x: Float, top: Float, h: Float, feathered: Boolean) {
@@ -701,6 +709,72 @@ private fun Modifier.karaoke(
         if (covered >= widths[i]) continue
         dim(left + covered, top, h, feathered = covered > 0f)
     }
+}
+
+private val bloomPaint = Paint().apply { blendMode = BlendMode.Plus }
+
+/**
+ * Word-by-word motion for a line with word times, like Apple Music: each word rises a little while
+ * it is sung and settles back once it's done, and in dark themes the word being sung blooms.
+ *
+ * The line is still one Text recorded once into a layer; each word is that layer replayed through a
+ * clip around the word, moved up by the word's own lift. A replay is a display-list draw, not a new
+ * layout, so this costs a handful of draw calls per frame for the one current line.
+ * Returns false (draw the plain line) for right-to-left text, where the clip order would be wrong.
+ */
+private fun ContentDrawScope.drawWords(l: TextLayoutResult, line: LyricLine, pos: Long, lineEnd: Long, glow: Boolean): Boolean {
+    val text = line.text
+    val starts = line.wordStarts
+    val chars = line.wordChars
+    val n = starts.size
+    if (n == 0 || text.isEmpty() || l.getParagraphDirection(0) == ResolvedTextDirection.Rtl) return false
+    val liftMax = 3.dp.toPx()
+    val rows = l.lineCount
+    val covered = BooleanArray(rows)
+    fun rowTop(r: Int) = if (r == 0) 0f else l.getLineTop(r)
+    fun rowBottom(r: Int) = if (r == rows - 1) size.height else l.getLineBottom(r)
+    for (k in 0 until n) {
+        val from = chars[k].coerceIn(0, text.length)
+        if (from >= text.length) continue
+        val row = l.getLineForOffset(from)
+        covered[row] = true
+        val prevSameRow = k > 0 && chars[k - 1] in 0 until text.length && l.getLineForOffset(chars[k - 1]) == row
+        val nextChar = if (k + 1 < n) chars[k + 1] else -1
+        val nextSameRow = nextChar in 0 until text.length && l.getLineForOffset(nextChar) == row
+        val left = if (prevSameRow) l.getHorizontalPosition(from, true) else 0f
+        val right = if (nextSameRow) l.getHorizontalPosition(nextChar, true) else size.width
+        if (right <= left) continue
+        val t0 = starts[k]
+        val t1 = when {
+            k + 1 < n -> starts[k + 1]
+            line.wordsEndMs > t0 -> line.wordsEndMs
+            else -> minOf(lineEnd, t0 + WordFill.LAST_WORD_MS).coerceAtLeast(t0 + 1)
+        }
+        val pw = ((pos - t0).toFloat() / (t1 - t0).coerceAtLeast(1)).coerceIn(0f, 1f)
+        // Up with the singing (ease out), then back down over 0.6 s once the word is over.
+        val up = 1f - (1f - pw) * (1f - pw) * (1f - pw)
+        val after = ((pos - t1) / 600f).coerceIn(0f, 1f)
+        val down = 1f - after * after * (3f - 2f * after)
+        val dy = -liftMax * up * down
+        val top = rowTop(row)
+        val bottom = rowBottom(row)
+        clipRect(left, top, right, bottom) {
+            translate(0f, dy) {
+                this@drawWords.drawContent()
+                // The word being sung glows brighter: the same glyphs and their soft shadow added on top.
+                val bloom = if (glow && pos in t0..t1) 0.55f * kotlin.math.sin(Math.PI.toFloat() * pw) else 0f
+                if (bloom > 0.02f) {
+                    bloomPaint.alpha = bloom
+                    drawContext.canvas.saveLayer(Rect(left, top - liftMax, right, bottom), bloomPaint)
+                    this@drawWords.drawContent()
+                    drawContext.canvas.restore()
+                }
+            }
+        }
+    }
+    // Rows where no word starts (leading text before the first timed word): drawn as they are.
+    for (r in 0 until rows) if (!covered[r]) clipRect(0f, rowTop(r), size.width, rowBottom(r)) { this@drawWords.drawContent() }
+    return true
 }
 
 /**

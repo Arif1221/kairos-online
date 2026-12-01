@@ -726,13 +726,17 @@ internal object YouTubeMusic : OnlineMusic {
             if (saved.isNotBlank()) { videos.put(song.fileName, saved); return@withContext saved }
             if (saved.isEmpty()) return@withContext null
         }
-        // Found as a video (Videos tab, or a region where song search is empty): it is its own video.
-        if (song.album == VIDEO_ALBUM) {
+        videos.get(song.fileName)?.let { return@withContext it.ifEmpty { null } }
+        init
+        // Found as a video (Videos tab, Home, or a region where song search is empty): it is its own
+        // video only when YouTube says it is an official music video. Most such uploads are lyric
+        // videos or a still picture over the audio, which made the player "play" a picture.
+        // Anything else falls through to the normal search for the song's real video.
+        if (song.album == VIDEO_ALBUM && musicVideoType(song.fileName) == "MUSIC_VIDEO_TYPE_OMV") {
+            videos.put(song.fileName, song.fileName)
             prefs?.edit()?.putString(song.fileName, song.fileName)?.apply()
             return@withContext song.fileName
         }
-        videos.get(song.fileName)?.let { return@withContext it.ifEmpty { null } }
-        init
         // Search with the song's plain name and first artist: "(From ...)" and "feat." only dilute the results.
         val query = "${VideoMatch.coreTitle(song.title)} ${song.artist.split(',', '&').first().trim()}".trim()
         fun lookup(filter: String) = runCatching {
@@ -1101,4 +1105,4 @@ internal object YouTubeMusic : OnlineMusic {
  * rejected: many of them are a song's own audio over its cover, which made Video show a still
  * picture and never fall back. v2 starts clean, so every song is looked up again with the fixed picker.
  */
-private const val VIDEO_MATCH_PREFS = "video_matches_v3"
+private const val VIDEO_MATCH_PREFS = "video_matches_v4"

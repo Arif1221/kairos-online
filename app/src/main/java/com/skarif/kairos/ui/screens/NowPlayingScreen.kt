@@ -324,7 +324,7 @@ fun NowPlayingPane(
                                 // Resist at the ends of the queue.
                                 val nx = ctrl.skipX.value + dx
                                 val edge = (nx > 0 && !hasPrev) || (nx < 0 && !hasNext)
-                                scope.launch(start = CoroutineStart.UNDISPATCHED) { ctrl.skipX.snapTo(if (edge) ctrl.skipX.value + dx * 0.3f else nx) }
+                                ctrl.skipX.snapNow(if (edge) ctrl.skipX.value + dx * 0.3f else nx)
                             }
                         },
                 )

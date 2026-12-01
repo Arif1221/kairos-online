@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import com.skarif.kairos.ui.motion.PlayerMotion
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -330,6 +333,10 @@ fun rememberBackdrop(
         // A change that arrives mid-fade: what is on screen is the old cover under the half-visible
         // current one. Keep exactly that (old at full, current at the opacity it had) and fade the new
         // cover in from nothing, so quick skipping doesn't pop.
+        // The crossfade draws two or three full-screen pictures for 0.6 s, and the new one's first
+        // draw uploads it to the GPU: wait until the cover has finished sliding / the player has
+        // finished opening, so the two don't share frames.
+        if (state.current != null) snapshotFlow { PlayerMotion.animating }.first { !it }
         val interrupted = state.fade.value < 1f
         state.older = if (interrupted) state.previous else null
         state.previousBase = if (interrupted) state.fade.value else 1f

@@ -59,7 +59,9 @@ class ArtworkRepository(private val context: Context) {
                 }
             }
         }.getOrNull()
-        bmp?.also { bitmaps.put(key, it) }
+        // Start the GPU upload now, in the background, instead of inside the first frame that draws
+        // it: a shelf of new covers uploaded mid-scroll was a 60-90 ms frame.
+        bmp?.also { it.prepareToDraw(); bitmaps.put(key, it) }
     }
 
     /** Art at [url] (online albums, playlists, artists), cached like song art. */
@@ -67,7 +69,7 @@ class ArtworkRepository(private val context: Context) {
 
     suspend fun loadUrl(url: String, sizePx: Int): Bitmap? = withContext(Dispatchers.IO) {
         val key = "u$url@$sizePx"
-        bitmaps.get(key) ?: runCatching { loadRemote(url, sizePx) }.getOrNull()?.also { bitmaps.put(key, it) }
+        bitmaps.get(key) ?: runCatching { loadRemote(url, sizePx) }.getOrNull()?.also { it.prepareToDraw(); bitmaps.put(key, it) }
     }
 
     /**

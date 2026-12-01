@@ -5,6 +5,11 @@ import com.skarif.kairos.ui.components.drawFrost
 import com.skarif.kairos.ui.components.frostTint
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.animate
+import androidx.compose.runtime.snapshots.Snapshot
+import kotlinx.coroutines.currentCoroutineContext
+import kotlin.math.sign
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -138,6 +143,47 @@ import kotlinx.coroutines.withTimeoutOrNull
 enum class PlayerPage { MAIN, LYRICS, QUEUE }
 
 /**
+ * The cover's sideways offset. Unlike an Animatable it can be moved *synchronously* during
+ * composition: when a new song arrives, the offset is corrected in the same frame the new covers
+ * are drawn in. With an Animatable the correction ran one frame later, so for one frame the middle
+ * slot showed the wrong cover (the flash on swipe) or the new cover centred (the jump on Next).
+ */
+@Stable
+class SkipOffset {
+    var value by mutableFloatStateOf(0f)
+        private set
+    /** Speed of the running slide, px/s, so a correction can carry it on. */
+    var velocity = 0f
+        private set
+    private var job: Job? = null
+    /** True while a slide runs, so heavy work (the recolour) can wait for it. */
+    var running by mutableStateOf(false)
+        private set
+
+    /** Stops any slide and sets the offset now. Safe to call from composition or a gesture. */
+    fun snapNow(x: Float) { stop(); value = x; velocity = 0f }
+
+    /** Stops the running slide (its coroutine ends), keeping where it is and how fast it went. */
+    fun stop() { job?.cancel(); job = null; running = false }
+
+    /** Moves the offset by [dx] now, stopping the running slide; the caller restarts it. */
+    fun shiftNow(dx: Float) { stop(); value += dx }
+
+    suspend fun animateTo(target: Float, spec: AnimationSpec<Float>, initialVelocity: Float = velocity) {
+        stop()
+        val me = currentCoroutineContext()[Job]
+        job = me
+        running = true
+        try {
+            animate(value, target, initialVelocity, spec) { v, vel -> value = v; velocity = vel }
+            velocity = 0f
+        } finally {
+            if (job === me) { job = null; running = false }
+        }
+    }
+}
+
+/**
  * The player is one surface with a single [progress]: 0 is the mini player above the dock,
  * 1 is full screen. Fingers, buttons and the back gesture all move the same number, so the
  * mini player, the cover and the full player are always one connected thing.
@@ -147,7 +193,7 @@ class PlayerController(private val scope: CoroutineScope) {
     val progress = Animatable(0f)
     var page by mutableStateOf(PlayerPage.MAIN)
     /** Sideways offset of the cover while swiping between songs. */
-    val skipX = Animatable(0f)
+    val skipX = SkipOffset()
     /**
      * A cover swipe changed song and is waiting for the new song to arrive: -1 next, 1 previous while
      * the cover is still sliding; -2 / 2 once the slide has finished.
@@ -330,30 +376,34 @@ fun PlayerSheet(
     // by one cover width so nothing jumps, and finish the slide from there with the same speed.
     // (Before, the song changed only after the slide had finished: 0.6-0.8 s later than the buttons.)
     val lastQueuePos = remember { intArrayOf(now.queuePosition) }
-    LaunchedEffect(s.id) {
+    val seenSong = remember { longArrayOf(s.id) }
+    // Runs in composition, so the offset is right in the very frame the new covers are drawn.
+    // Read without observing: progress changes every frame and must not recompose this.
+    val arriving = Snapshot.withoutReadObservation {
+        if (seenSong[0] == s.id) return@withoutReadObservation false
+        seenSong[0] = s.id
         val dir = ctrl.pendingSkip
         ctrl.pendingSkip = 0
         val step = now.queuePosition - lastQueuePos[0]
         lastQueuePos[0] = now.queuePosition
-        // A swipe whose slide had already finished: the neighbour is sitting in the middle, and it is
-        // the new song's cover. Just re-centre, no second slide. (This case used to be taken for a
-        // button press: the cover jumped to the other side and slid in again.)
-        if (abs(dir) == 2) { ctrl.skipX.snapTo(0f); return@LaunchedEffect }
-        if (dir == 0) {
-            // Changed by a button or by the song ending (not a swipe): the new cover slides in from its side, the
-            // same motion as a swipe. Only for a neighbour step with the full player open on its main page.
-            if (abs(step) == 1 && ctrl.progress.value > 0.98f && ctrl.page == PlayerPage.MAIN && !wantsVideo && !ctrl.vinyl) {
-                // From wherever the cover is now: pressing Next again mid-slide continues the motion
-                // instead of snapping back to the edge.
-                ctrl.skipX.snapTo(ctrl.skipX.value + step * ctrl.coverWidth.coerceAtLeast(1f))
-                ctrl.skipX.animateTo(0f, Motion.sheet())
-            } else ctrl.skipX.snapTo(0f)
-            return@LaunchedEffect
-        }
-        val v = ctrl.skipX.velocity
         val width = ctrl.coverWidth.coerceAtLeast(1f)
-        ctrl.skipX.snapTo(ctrl.skipX.value - dir * width)
-        ctrl.skipX.animateTo(0f, Motion.sheet(), initialVelocity = v)
+        if (dir != 0) {
+            // A swipe: the neighbour sliding in *is* the current cover now. Shift by one cover width
+            // so nothing moves on screen; the slide carries on from there (or is already centred).
+            ctrl.skipX.shiftNow(-sign(dir.toFloat()) * width)
+            abs(dir) == 1
+        } else if (abs(step) == 1 && ctrl.progress.value > 0.98f && ctrl.page == PlayerPage.MAIN && !wantsVideo && !ctrl.vinyl) {
+            // Next/previous button or the song ending: the new cover slides in from its side, from
+            // wherever the cover is now, so pressing Next again mid-slide continues the motion.
+            ctrl.skipX.shiftNow(step * width)
+            true
+        } else {
+            ctrl.skipX.snapNow(0f)
+            false
+        }
+    }
+    LaunchedEffect(s.id) {
+        if (arriving) ctrl.skipX.animateTo(0f, Motion.sheet())
     }
 
     val open by remember { derivedStateOf { ctrl.progress.value > 0.001f } }
@@ -422,12 +472,12 @@ fun PlayerSheet(
 
     // Publish "the player is animating" for work that should wait (see PlayerMotion).
     LaunchedEffect(ctrl) {
-        snapshotFlow { ctrl.progress.isRunning || ctrl.dragging }
+        snapshotFlow { ctrl.progress.isRunning || ctrl.dragging || ctrl.skipX.running }
             .collect {
                 PlayerMotion.animating = it
                 PerfLog.state(
                     "player",
-                    when { !it -> null; ctrl.dragging -> "dragging"; ctrl.progress.targetValue > 0.5f -> "opening"; else -> "closing" },
+                    when { !it -> null; ctrl.dragging -> "dragging"; ctrl.skipX.running -> "cover slide"; ctrl.progress.targetValue > 0.5f -> "opening"; else -> "closing" },
                 )
             }
     }
@@ -707,8 +757,14 @@ fun PlayerSheet(
         // is open. Building them on the first frame of opening is what froze the animation
         // (it showed half-open, then fully open: "two frames").
         var warm by remember { mutableStateOf(false) }
-        // After app start has settled, not during its first frames.
-        LaunchedEffect(Unit) { delay(1200); warm = true }
+        // After app start has settled, not during its first frames: wait until the main thread has
+        // gone idle (nothing left to do), so it never lands on Home's first images or a scroll.
+        LaunchedEffect(Unit) {
+            delay(1500)
+            awaitMainIdle()
+            snapshotFlow { PlayerMotion.animating }.first { !it }
+            warm = true
+        }
         if (open || warm || ctrl.warmRequested) {
             SideEffect { ctrl.pagesBuilt = true }
             Box(
@@ -976,4 +1032,16 @@ private fun DrawScope.drawTonearm(alpha: Float, down: Float) {
 private fun coverAttach(p: Float): Float {
     val t = (p / 0.4f).coerceIn(0f, 1f)
     return t * t * (3f - 2f * t)
+}
+
+/** Suspends until the main thread's message queue has nothing left to run (or 3 s, at most). */
+private suspend fun awaitMainIdle() {
+    withTimeoutOrNull(3000) {
+        kotlinx.coroutines.suspendCancellableCoroutine<Unit> { cont ->
+            val queue = android.os.Looper.getMainLooper().queue
+            val handler = android.os.MessageQueue.IdleHandler { if (cont.isActive) cont.resume(Unit) {}; false }
+            queue.addIdleHandler(handler)
+            cont.invokeOnCancellation { queue.removeIdleHandler(handler) }
+        }
+    }
 }

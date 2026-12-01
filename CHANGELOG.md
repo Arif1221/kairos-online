@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.4.10 — 2026-12-01
+
+- Video for online songs, the rest of the fix: a song found as a video (from Home, Quick picks or search, not from an official "Topic" channel) was taken as its own video without any check, so lyric videos and still-picture uploads still turned Video on and "played" the cover. Now it counts only if YouTube marks it as an official music video; otherwise the real video is searched for, and with none the player falls back to audio. Saved matches are checked again
+- Changing song: no more flash or jump of the cover. The cover's position is now corrected in the very frame the new song appears (it was one frame late, so a swipe briefly showed the wrong cover and Next showed the new cover centred before sliding in)
+- Changing song is lighter: the background crossfade and the app's recolour wait until the cover has finished sliding, instead of landing in the middle of it
+- Home and lists: covers are prepared for the screen in the background as they load, not in the frame that first shows them (the cause of short stutters while shelves filled in)
+- Opening the app: the full player is pre-built only once the app has finished starting and is idle, not at a fixed moment during startup
+- Word-by-word lyrics: each word rises a little as it's sung and settles back after, and in dark themes the word being sung glows brighter. Off with lyrics animations
+
 ## 0.9.4.9 — 2026-12-01
 
 - Video for online songs, fixed at the root: a song with no music video was still matched to a lyric video, a fan upload or a slowed/reverb edit (the audio over a still picture), so Video "played" a picture and never fell back to audio. Now a match only counts when YouTube Music itself marks it as an official music video (the same rule its own Song/Video switch uses); the best three matches are checked. No official video means the switch falls back to audio with the "No video" note. Earlier matches are looked up again once
