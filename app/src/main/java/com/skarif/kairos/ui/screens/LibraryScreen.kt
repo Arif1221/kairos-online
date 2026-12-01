@@ -288,7 +288,7 @@ fun LibraryScreen(
                 Column {
                 // The reference layout: grouped tile sections, then Recently Played. Inside this
                 // item so the A-Z scroller's item count (HEADER_ITEMS) stays the same.
-                LibrarySections(vm, onOpenCollection, onPlaylists, onDownloads)
+                LibrarySections(vm, onOpenCollection, onPlaylists, onDownloads, onFolders)
                 if (hasLocal) Box(Modifier.padding(horizontal = 18.dp, vertical = 18.dp)) {
                 var tabsWidthPx by remember { mutableStateOf(0) }
                 val tabsDensity = LocalDensity.current
@@ -593,7 +593,7 @@ private data class LibraryTileData(val icon: ImageVector, val label: String, val
 /**
  * The shortcuts at the top of Library: two across, wide enough that names never cut off. Only what
  * the tabs below don't already cover (Artists, Albums and Genres are tabs; liked online artists
- * and albums are the Online side of those pages; Folders is in the menu and Settings), and an
+ * and albums are the Online side of those pages), Music folders (choose and add folders), and an
  * empty Downloads or Recently played is left out instead of showing "0".
  */
 @Composable
@@ -602,8 +602,11 @@ private fun LibrarySections(
     onOpenCollection: (String) -> Unit,
     onPlaylists: () -> Unit,
     onDownloads: () -> Unit,
+    onFolders: () -> Unit,
 ) {
     val favs by vm.favorites.collectAsStateWithLifecycle()
+    val folders by vm.folders.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { if (folders.isEmpty()) vm.loadFolders() }
     val playlists by vm.playlists.collectAsStateWithLifecycle()
     val downloads by vm.onlineUi.downloadedIds.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -615,6 +618,10 @@ private fun LibrarySections(
         if (shown(LibraryCard.PLAYLISTS)) LibraryTileData(Ic.Queue, "Playlists", countLabel(playlists.size, "playlist"), onPlaylists) else null,
         if (vm.onlineName != null && downloads.isNotEmpty() && shown(LibraryCard.DOWNLOADS)) LibraryTileData(Ic.DownArrow, "Downloads", countLabel(downloads.size, "song"), onDownloads) else null,
         if (recent > 0 && shown(LibraryCard.RECENT)) LibraryTileData(Ic.Clock, "Recently played", countLabel(recent, "song")) { onOpenCollection("lastplayed") } else null,
+        if (shown(LibraryCard.FOLDERS)) LibraryTileData(
+            Ic.Folder, "Music folders",
+            countLabel(folders.count { it.key !in settings.excludedFolders }, "folder"), onFolders,
+        ) else null,
     )
     if (tiles.isEmpty()) return
     val c = P.colors

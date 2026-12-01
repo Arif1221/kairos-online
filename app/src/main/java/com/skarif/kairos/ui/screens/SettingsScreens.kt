@@ -3,6 +3,7 @@ package com.skarif.kairos.ui.screens
 import androidx.compose.ui.draw.shadow
 import com.skarif.kairos.ui.components.TemplatePicker
 import com.skarif.kairos.ui.components.Gate
+import com.skarif.kairos.ui.UpdateState
 import com.skarif.kairos.data.AppTemplate
 import androidx.compose.runtime.CompositionLocalProvider
 import com.skarif.kairos.ui.components.settingAnchor
@@ -349,6 +350,19 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     HubRow(Ic.Folder, "Backup and data", "Backup, restore, history, performance log") { page = "backup" }
                 }
                 HubGroup {
+                    if (vm.onlineAvailable) {
+                        val u by vm.onlineUi.update.collectAsStateWithLifecycle()
+                        HubRow(
+                            Ic.Refresh, "Check for updates",
+                            when (u) {
+                                is UpdateState.Available -> "Version ${(u as UpdateState.Available).version} is out: tap to update"
+                                UpdateState.Checking -> "Checking…"
+                                UpdateState.UpToDate -> "You're up to date"
+                                UpdateState.Failed -> "Couldn't check: tap to try again"
+                                else -> "Tap to check GitHub now"
+                            },
+                        ) { if (u is UpdateState.Available) vm.onlineUi.showUpdate() else vm.onlineUi.checkForUpdate() }
+                    }
                     HubRow(Ic.Info, "About", "Kairos, credits and services") { page = "about" }
                 }
                 }
@@ -1187,6 +1201,12 @@ fun FoldersScreen(vm: MainViewModel, onBack: () -> Unit) {
                     }
                 }
             }
+            // A folder Android hasn't indexed yet (copied over USB, made by a file manager): pick it here.
+            val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
+                if (uri != null) vm.addFolder(uri)
+            }
+            Pill("Add a folder", { pickFolder.launch(null) }, icon = Ic.Plus, modifier = Modifier.fillMaxWidth())
+            Text("Pick any folder with music: it's switched on, Android is asked to index its songs, and the library scans.", style = T.small, color = c.muted)
             Pill(
                 if (scan == ScanState.Scanning) "Scanning…" else if (total == 0) "Nothing to scan" else "Scan ${files(total)}",
                 { if (total == 0) vm.notify("Switch on a folder with music first") else vm.scanNow() },

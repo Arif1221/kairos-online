@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.4.16 — 2026-12-02
+
+- Music folders is back as a Library tile, with a new Add a folder button: pick any folder and its songs are indexed and added
+- Check for updates is now on the main Settings page, with the current status
+
 ## 0.9.4.15 — 2026-12-01
 
 - Faster downloads: each file comes in small pieces, several at once (YouTube slows one long request to playing speed), two songs download together, and a failed piece is retried instead of the whole song

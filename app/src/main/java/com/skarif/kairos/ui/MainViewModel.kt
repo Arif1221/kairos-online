@@ -1070,6 +1070,57 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Add a folder picked by the user: switches it (and its subfolders) on, asks Android to index the
+     * audio files in it (a folder copied over USB or by a file manager may not be indexed yet), then scans.
+     */
+    private val AUDIO_EXT = setOf("mp3", "flac", "m4a", "aac", "ogg", "opus", "wav", "wma", "alac", "aiff", "ape", "mka", "wv")
+
+    fun addFolder(tree: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val app = getApplication<Application>()
+            val docId = runCatching { DocumentsContract.getTreeDocumentId(tree) }.getOrNull() ?: return@launch
+            val volume = docId.substringBefore(':')
+            val rel = docId.substringAfter(':', "").trim('/').let { if (it.isEmpty()) "" else "$it/" }
+            val root = if (volume.equals("primary", true)) "/storage/emulated/0/" else "/storage/$volume/"
+            // Every audio file under it, a few levels deep.
+            val paths = ArrayList<String>()
+            fun walk(id: String, depth: Int) {
+                if (depth > 6 || paths.size > 5000) return
+                runCatching {
+                    app.contentResolver.query(
+                        DocumentsContract.buildChildDocumentsUriUsingTree(tree, id),
+                        arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_MIME_TYPE),
+                        null, null, null,
+                    )?.use { c ->
+                        while (c.moveToNext()) {
+                            val child = c.getString(0) ?: continue
+                            val mime = c.getString(1) ?: ""
+                            when {
+                                mime == DocumentsContract.Document.MIME_TYPE_DIR -> walk(child, depth + 1)
+                                mime.startsWith("audio/") || child.substringAfterLast('.').lowercase() in AUDIO_EXT ->
+                                    paths += root + child.substringAfter(':')
+                            }
+                        }
+                    }
+                }
+            }
+            walk(docId, 0)
+            ct.settings.update { st -> st.copy(excludedFolders = st.excludedFolders.filterTo(HashSet()) { !it.startsWith(rel) }) }
+            if (paths.isNotEmpty()) kotlinx.coroutines.withTimeoutOrNull(60_000) { kotlinx.coroutines.suspendCancellableCoroutine<Unit> { cont ->
+                var left = paths.size
+                android.media.MediaScannerConnection.scanFile(app, paths.toTypedArray(), null) { _, _ ->
+                    synchronized(paths) { if (--left == 0 && cont.isActive) cont.resumeWith(Result.success(Unit)) }
+                }
+            } }
+            withContext(Dispatchers.Main) {
+                notify(if (paths.isEmpty()) "No audio files found in that folder" else "Added ${paths.size} files from /${rel.trimEnd('/')}")
+                loadFolders()
+                scanNow()
+            }
+        }
+    }
+
     fun loadFolders() {
         viewModelScope.launch { _folders.value = ct.scanner.listFolders(settings.value.minDurationMs) }
     }

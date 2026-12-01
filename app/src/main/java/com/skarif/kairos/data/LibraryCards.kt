@@ -9,6 +9,7 @@ enum class LibraryCard(val id: String, val label: String, val blurb: String) {
     LIKED_ALBUMS("liked_albums", "Liked albums", "Albums and playlists you liked online"),
     DOWNLOADS("downloads", "Downloads", "Songs saved for offline"),
     RECENT("recent", "Recently played", "What you played lately"),
+    FOLDERS("folders", "Music folders", "Where Kairos looks for music, and adding a folder"),
 }
 
 object LibraryCards {
