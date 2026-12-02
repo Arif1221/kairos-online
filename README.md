@@ -20,12 +20,17 @@
 Kairos Music plays the music already on your phone (MP3, FLAC, M4A/AAC, OGG, Opus, WAV) and streams audio, or video for songs that have one, from YouTube Music and YouTube. No account, no ads, no tracking. It is built with Jetpack Compose and Media3 (ExoPlayer).
 
 <p align="center">
-  <img src="docs/screenshots/home.webp" width="23%" alt="Home: greeting, smart playlists and a Continue listening card" />
-  <img src="docs/screenshots/player.webp" width="23%" alt="Now playing: album art, format chip and waveform seek bar" />
-  <img src="docs/screenshots/library.webp" width="23%" alt="Library: songs with A–Z index, shuffle and sort" />
-  <img src="docs/screenshots/settings.webp" width="23%" alt="Settings: theme, colour from album art and lyrics options" />
+  <img src="docs/screenshots/player.webp" width="23%" alt="Now playing: a video playing in the player, with the Audio/Video switch, Starry Horizon seekbar and volume slider" />
+  <img src="docs/screenshots/lyrics.webp" width="23%" alt="Lyrics: word-by-word synced lyrics in Focus view" />
+  <img src="docs/screenshots/search.webp" width="23%" alt="Online search: YouTube Music results with the Offline/Online switch" />
+  <img src="docs/screenshots/settings.webp" width="23%" alt="Settings: Make it yours — Online, Templates, Appearance, Player and Lyrics" />
 </p>
-<p align="center"><sub>Screens shared with offline Kairos.</sub></p>
+<p align="center">
+  <img src="docs/screenshots/online.webp" width="23%" alt="Settings, Online: streaming quality, video quality and data saver on mobile data" />
+  <img src="docs/screenshots/templates.webp" width="23%" alt="Templates: a whole look in one tap — Kairos, Meadow and Midnight" />
+  <img src="docs/screenshots/seekbar.webp" width="23%" alt="Seekbar settings: the Starry Horizon scene, reactive animation and album-colour options" />
+</p>
+<p align="center"><sub>Kairos Music (online build) on Android.</sub></p>
 
 ## Features
 
