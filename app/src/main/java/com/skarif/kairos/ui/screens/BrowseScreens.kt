@@ -1,5 +1,11 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.data.PlaylistsOrder
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
+import androidx.activity.compose.BackHandler
 import com.skarif.kairos.ui.components.liquidGlass
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.draw.shadow
@@ -485,6 +491,8 @@ fun PlaylistsScreen(vm: MainViewModel, onBack: () -> Unit, onNew: () -> Unit, on
     val art by vm.artwork.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     var smart by rememberSaveable { mutableStateOf(false) }
+    var findPlaylist by rememberSaveable { mutableStateOf("") }
+    val lastPlayed by vm.lastPlayedAt.collectAsStateWithLifecycle()
     val importM3u = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri -> if (uri != null) vm.importPlaylist(uri) }
@@ -495,8 +503,18 @@ fun PlaylistsScreen(vm: MainViewModel, onBack: () -> Unit, onNew: () -> Unit, on
     else {
         // Favourites always comes first among your own playlists.
         val favs = mixes.firstOrNull { it.key == "favourites" }
-        listOfNotNull(favs?.let { Tile("favourites", "Favourites", if (it.songs.size == 1) "1 song you love" else "${it.songs.size} songs you love", it.songs) }) +
-            playlists.map { Tile("playlist:${it.id}", it.name, countLabel(it.songs.size, "song"), it.songs) }
+        // Pinned first, then the chosen order; Find narrows by name.
+        val pinned = settings.pinnedPlaylists
+        val q = findPlaylist.trim()
+        val ordered = when (settings.playlistsOrder) {
+            PlaylistsOrder.RECENT -> playlists.sortedByDescending { it.id }
+            PlaylistsOrder.OLDEST -> playlists.sortedBy { it.id }
+            PlaylistsOrder.AZ -> playlists.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+            PlaylistsOrder.SIZE -> playlists.sortedByDescending { it.songs.size }
+            PlaylistsOrder.PLAYED -> playlists.sortedByDescending { p -> p.songs.maxOfOrNull { lastPlayed[it.id] ?: 0L } ?: 0L }
+        }.sortedByDescending { it.id.toString() in pinned }.filter { q.isEmpty() || it.name.contains(q, true) }
+        listOfNotNull(favs?.takeIf { q.isEmpty() }?.let { Tile("favourites", "Favourites", if (it.songs.size == 1) "1 song you love" else "${it.songs.size} songs you love", it.songs) }) +
+            ordered.map { Tile("playlist:${it.id}", it.name, countLabel(it.songs.size, "song"), it.songs) }
     }
 
     // Online build: every streamed song across your playlists, for one "Download all" button.
@@ -533,6 +551,15 @@ fun PlaylistsScreen(vm: MainViewModel, onBack: () -> Unit, onNew: () -> Unit, on
                         )
                     }
                     PillGroup(listOf(false, true), smart, { if (it) "Smart · ${smartMixes.size}" else "Made by you · $ownCount" }, { smart = it }, gap = 6.dp)
+                    if (!smart && playlists.size > 1) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(Modifier.weight(1f)) { PickerSearch(findPlaylist, { findPlaylist = it }) }
+                            Pill(settings.playlistsOrder.label, {
+                                val all = PlaylistsOrder.entries
+                                vm.updateSettings { it.copy(playlistsOrder = all[(it.playlistsOrder.ordinal + 1) % all.size]) }
+                            }, icon = Ic.Sort)
+                        }
+                    }
                     if (smart) Text("Made from what you play. They change every day: open one and use Save as playlist to keep it.", style = T.small, color = c.muted)
                     if (tiles.isEmpty() && smart) EmptyState(Ic.Wave, "Nothing here yet", "Play a few songs and mixes made for you will show up.", inset = 0.dp)
                     else if (tiles.isEmpty()) EmptyState(Ic.PlaylistAdd, "No playlists yet", "Tap New to make one, or import an .m3u file.", inset = 0.dp, action = "New playlist", onAction = onNew)
@@ -551,7 +578,10 @@ fun PlaylistsScreen(vm: MainViewModel, onBack: () -> Unit, onNew: () -> Unit, on
                 ) {
                     PlaylistArt(vm, t.key, t.songs, Modifier.fillMaxWidth().aspectRatio(1f))
                     Column(Modifier.padding(horizontal = 6.dp)) {
-                        Text(t.name, style = T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            if (t.key.removePrefix("playlist:") in settings.pinnedPlaylists) Icon(Ic.Pin, "Pinned", tint = c.accent, modifier = Modifier.size(14.dp))
+                            Text(t.name, style = T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                         Text(t.sub, style = T.small, color = c.muted)
                     }
                 }
@@ -723,7 +753,7 @@ private fun PickRow(vm: MainViewModel, s: SongEntity, on: Boolean, onToggle: () 
 }
 
 @Composable
-private fun SearchFieldPlain(value: String, onChange: (String) -> Unit, placeholder: String) {
+internal fun SearchFieldPlain(value: String, onChange: (String) -> Unit, placeholder: String) {
     val c = P.colors
     Box(Modifier.fillMaxWidth().height(52.dp).clip(Shapes.item).background(c.card).padding(horizontal = 18.dp), contentAlignment = Alignment.CenterStart) {
         if (value.isEmpty()) Text(placeholder, style = T.bodyLarge, color = c.muted)
@@ -789,11 +819,23 @@ fun CollectionScreen(
         else col?.songs.orEmpty().flatMap { splitGenres(it.genre) }
             .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(12).map { it.key }
     }
-    val shown = remember(col, genreFilter) {
+    // Find in this list (playlists and Favourites), as on Spotify.
+    var find by rememberSaveable(key) { mutableStateOf("") }
+    // Each shown song with its place in the whole list, so removing works while filtered.
+    val shownIndexed = remember(col, genreFilter, find) {
         val g = genreFilter?.let(::genreKey)
-        val all = col?.songs.orEmpty()
-        if (g == null) all else all.filter { s -> splitGenres(s.genre).any { genreKey(it) == g } }
+        val q = find.trim()
+        col?.songs.orEmpty().withIndex().filter { (_, s) ->
+            (g == null || splitGenres(s.genre).any { genreKey(it) == g }) &&
+                (q.isEmpty() || s.title.contains(q, true) || s.artist.contains(q, true) || s.album.contains(q, true))
+        }
     }
+    val shown = remember(shownIndexed) { shownIndexed.map { it.value } }
+    // Selecting several songs: indices into [shown].
+    var selecting by remember(key) { mutableStateOf(false) }
+    val picked = remember(key) { mutableStateListOf<Int>() }
+    LaunchedEffect(shownIndexed) { picked.retainAll { it in shownIndexed.indices }; if (picked.isEmpty()) selecting = false }
+    BackHandler(selecting) { selecting = false; picked.clear() }
     // Online build: an artist or album page also shows the online side, loaded alongside the library one.
     val onlineOn = vm.onlineName != null && !settings.offlineMode
     var showAllOnline by remember { mutableStateOf(false) }
@@ -857,8 +899,12 @@ fun CollectionScreen(
     val pid = col?.playlistId
     val colTitle = remoteData?.let(::remoteTitle) ?: col?.title ?: ""
     actionsFor?.let { s ->
-        val pos = if (pid != null && genreFilter == null) actionIndex else -1
-        SongActionsDialog(vm, s, onOpenAlbum, inPlaylist = if (pos >= 0) pid!! to pos else null) { actionsFor = null }
+        val pos = if (pid != null) shownIndexed.getOrNull(actionIndex)?.index ?: -1 else -1
+        val at = actionIndex
+        SongActionsDialog(
+            vm, s, onOpenAlbum, inPlaylist = if (pos >= 0) pid!! to pos else null,
+            onSelect = if (at in shown.indices) ({ picked.clear(); picked.add(at); selecting = true }) else null,
+        ) { actionsFor = null }
     }
     val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null && pid != null) vm.setPlaylistCover(pid, uri)
@@ -890,7 +936,7 @@ fun CollectionScreen(
 
     val listState = rememberLazyListState()
     // The same backdrop as every other page (album-art background, glow, glass), not a flat colour.
-    ScreenBackground {
+    ScreenBackground { Box(Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize(), state = listState,
             contentPadding = PaddingValues(bottom = 40.dp + navBarBottom() + LocalBottomClearance.current),
@@ -984,6 +1030,10 @@ fun CollectionScreen(
                     )
                 }
             }
+            // Find in playlist: for your own long lists.
+            if ((pid != null || key == "favourites") && col?.songs.orEmpty().size >= 12 && !showOnline) item(key = "find") {
+                Box(Modifier.padding(horizontal = 18.dp, vertical = 6.dp)) { PickerSearch(find, { find = it }, "Find in ${if (pid != null) "playlist" else "Favourites"}") }
+            }
             val list = shown
             if (!showOnline) {
                 if (!showToggle && groups && list.isNotEmpty()) item(key = "grp-phone") { GroupLabel("On this phone · ${countLabel(list.size, "song")}", Ic.Music) }
@@ -1017,9 +1067,17 @@ fun CollectionScreen(
                 itemsIndexed(list, key = { i, s -> "$i-${s.id}" }, contentType = { _, _ -> "song" }) { i, s ->
                     // The first screenful of songs rises in one after another when the page opens; later changes glide.
                     Box(Modifier.animateItem().staggerIn(i, offsetY = 10.dp)) {
-                        SongRow(s, s.id == now.songId, vm, favourite = s.id in favs, number = if (isAlbum) (s.track.takeIf { it > 0 } ?: (i + 1)) else null, onLongClick = { actionIndex = i; actionsFor = s }) {
-                            vm.play(list, i, colTitle)
-                            onOpenNowPlaying()
+                        val toggle = { if (i in picked) picked.remove(i) else picked.add(i); if (picked.isEmpty()) selecting = false }
+                        SongRow(
+                            s, s.id == now.songId, vm, favourite = s.id in favs,
+                            number = if (isAlbum) (s.track.takeIf { it > 0 } ?: (i + 1)) else null,
+                            onLongClick = { if (selecting) toggle() else { actionIndex = i; actionsFor = s } },
+                            selected = if (selecting) i in picked else null,
+                        ) {
+                            if (selecting) toggle() else {
+                                vm.play(list, i, colTitle)
+                                onOpenNowPlaying()
+                            }
                         }
                     }
                 }
@@ -1060,7 +1118,19 @@ fun CollectionScreen(
                 )
             }
         }
-    }
+        AnimatedVisibility(
+            selecting, Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut(),
+        ) {
+            SelectionBar(
+                vm, picked.sorted().mapNotNull { shown.getOrNull(it) }, shown.size,
+                onSelectAll = { picked.clear(); picked.addAll(shown.indices) },
+                onClear = { picked.clear(); selecting = false },
+                onRemove = pid?.let { id -> { vm.removeFromPlaylistAt(id, picked.mapNotNull { shownIndexed.getOrNull(it)?.index }.toSet()) } },
+                modifier = Modifier.padding(bottom = 12.dp + navBarBottom() + LocalBottomClearance.current),
+            )
+        }
+    } }
 }
 
 /** The streaming service prefixes titles with "Album – " / "Playlist – "; the kicker already says it. */

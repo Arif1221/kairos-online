@@ -290,6 +290,15 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                 if (s != null) player.expand() else vm.notify("Play a song first")
             }
         }
+        // The dock's play button: with nothing loaded it starts something picked for you (the mix for
+        // this time of day, or a taste-weighted shuffle of the library), then shows the player.
+        val dockPlay: () -> Unit = {
+            openScope.launch {
+                if (vm.currentSong.value == null && !vm.playForYou()) { vm.notify("Add some music first"); return@launch }
+                val s = withTimeoutOrNull(2500) { vm.currentSong.first { it != null } }
+                if (s != null) player.expand()
+            }
+        }
 
         val entry by nav.currentBackStackEntryAsState()
         val route = entry?.destination?.route
@@ -601,7 +610,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     if (song != null) Spacer(Modifier.height(74.dp)) // room for the mini player
-                    Dock(route = route, tabs = settings.look.dockTabs, onTab = { if (it == route) vm.reselectTab(it) else nav.tab(it) }, onNow = openPlayer, frostOn = { player.progress.value < 0.01f },
+                    Dock(route = route, tabs = settings.look.dockTabs, onTab = { if (it == route) vm.reselectTab(it) else nav.tab(it) }, onNow = dockPlay, frostOn = { player.progress.value < 0.01f },
                         orb = if (settings.look.template == com.skarif.kairos.data.AppTemplate.MIDNIGHT && song != null) ({ SongArt(vm, song, 60.dp, corner = 30.dp) }) else null)
                 }
             }
@@ -649,6 +658,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
             collectionMenu?.let { k ->
                 CollectionActionsSheet(vm, k, ::openCollection, onDismiss = { collectionMenu = null })
             }
+            com.skarif.kairos.ui.screens.PlaylistPickerSheet(vm)
 
             when (tool) {
                 Tool.SLEEP -> SleepTimerSheet(vm, onBack = { tool = null })

@@ -1,5 +1,7 @@
 package com.skarif.kairos.ui.screens
 
+import androidx.compose.runtime.mutableStateListOf
+import androidx.activity.compose.BackHandler
 import androidx.compose.material3.HorizontalDivider
 import com.skarif.kairos.ui.components.cardSurface
 import com.skarif.kairos.ui.theme.Shapes
@@ -225,7 +227,14 @@ fun LibraryScreen(
             .sortedBy { if (it.first == '#') ' ' else it.first }
     }
 
-    actionsFor?.let { s -> SongActionsDialog(vm, s, onOpenAlbum) { actionsFor = null } }
+    // Selecting several songs (Select songs in a song's menu), by id.
+    val picked = remember { mutableStateListOf<Long>() }
+    var selecting by remember { mutableStateOf(false) }
+    LaunchedEffect(tab) { if (tab != LibTab.SONGS) { picked.clear(); selecting = false } }
+    BackHandler(selecting) { picked.clear(); selecting = false }
+    actionsFor?.let { s ->
+        SongActionsDialog(vm, s, onOpenAlbum, onSelect = { picked.clear(); picked.add(s.id); selecting = true }) { actionsFor = null }
+    }
     if (creating) {
         var name by remember { mutableStateOf("") }
         KairosDialog(
@@ -407,9 +416,16 @@ fun LibraryScreen(
                         itemsIndexed(run.songs, key = { _, s -> s.id }, span = { _, _ -> GridItemSpan(maxLineSpan) }, contentType = { _, _ -> "song" }) { i, s ->
                             // Rows glide into place when the filter or sort changes, instead of jumping.
                             Box(Modifier.animateItem().staggerIn(run.start + i, offsetY = 10.dp).padding(end = if (letters.isNotEmpty()) 22.dp else 0.dp)) {
-                                SongRow(s, playing = s.id == now.songId, vm, favourite = s.id in favs, onLongClick = { actionsFor = s }) {
-                                    vm.play(shownSongs, run.start + i, "Your library")
-                                    onOpenNowPlaying()
+                                val toggle = { if (s.id in picked) picked.remove(s.id) else picked.add(s.id); if (picked.isEmpty()) selecting = false }
+                                SongRow(
+                                    s, playing = s.id == now.songId, vm, favourite = s.id in favs,
+                                    onLongClick = { if (selecting) toggle() else actionsFor = s },
+                                    selected = if (selecting) s.id in picked else null,
+                                ) {
+                                    if (selecting) toggle() else {
+                                        vm.play(shownSongs, run.start + i, "Your library")
+                                        onOpenNowPlaying()
+                                    }
                                 }
                             }
                         }
@@ -526,6 +542,19 @@ fun LibraryScreen(
                     modifier = Modifier.padding(end = 2.dp, top = 120.dp, bottom = 200.dp),
                 )
             }
+        }
+        AnimatedVisibility(
+            selecting, Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut(),
+        ) {
+            val byId = remember(shownSongs) { shownSongs.associateBy { it.id } }
+            SelectionBar(
+                vm, picked.mapNotNull { byId[it] }, shownSongs.size,
+                onSelectAll = { picked.clear(); picked.addAll(shownSongs.map { it.id }) },
+                onClear = { picked.clear(); selecting = false }, onRemove = null,
+                // A tab page: clear of the dock and the mini player.
+                modifier = Modifier.padding(bottom = 168.dp + navBarBottom()),
+            )
         }
     }
 }

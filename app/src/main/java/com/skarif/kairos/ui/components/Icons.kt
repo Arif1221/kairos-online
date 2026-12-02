@@ -49,6 +49,8 @@ object Ic {
     val Moon by lazy { stroke("moon", "M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z") }
     val Queue by lazy { stroke("queue", "M3 6h13M3 12h13M3 18h8M17 15l5 3-5 3z") }
     val Check by lazy { stroke("check", "M20 6 9 17l-5-5") }
+    val Pin by lazy { stroke("pin", "M12 17v5M9 3h6l-1 6 3 3v2H7v-2l3-3z") }
+    val SelectMany by lazy { stroke("select", "M9 11l2 2 4-4M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z") }
     val Music by lazy { stroke("music", "M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z") }
     val Palette by lazy { stroke("palette", "M12 3a9 9 0 1 0 0 18c1 0 1.5-.8 1.5-1.6 0-1-.8-1.4-.8-2.4 0-1 .8-1.5 1.8-1.5H17a4 4 0 0 0 4-4c0-4.6-4-8.5-9-8.5z") }
     val Sliders by lazy { stroke("sliders", "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4") }

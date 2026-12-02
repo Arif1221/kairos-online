@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.4.18 — 2026-12-02
+
+- Add to playlist, like Spotify: ticks on playlists that already have the song, search, New playlist, add to and remove from several at once with one Undo, never a duplicate
+- Select many songs (Select songs in a song's menu) in Library, playlists, albums, artists and Favourites: play, play next, add to playlists, like, remove or download them together
+- Find in playlist for longer playlists and Favourites
+- Playlists page: pin to top, choose the order (recent, oldest, A to Z, most songs, recently played) and find by name
+- Downloads lists the songs you saved to the phone too
+- The dock's play button, with nothing playing, starts something picked for you
+
 ## 0.9.4.17 — 2026-12-02
 
 - Lyrics share card: the background is back to the original soft blur, with no panel over it

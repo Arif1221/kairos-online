@@ -233,6 +233,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // updates on every song change and every 15 s while playing.
     val playCounts: StateFlow<Map<Long, Int>> = events.map { e -> e.groupingBy { it.songId }.eachCount() }
         .flowOn(Dispatchers.Default).state(emptyMap())
+    /** When each song was last played (ms), for "Recently played" on the Playlists page. */
+    val lastPlayedAt: StateFlow<Map<Long, Long>> = events.map { e ->
+        val m = HashMap<Long, Long>(); for (x in e) if (x.startedAt > (m[x.songId] ?: 0L)) m[x.songId] = x.startedAt; m as Map<Long, Long>
+    }.flowOn(Dispatchers.Default).state(emptyMap())
 
     /** Albums merged across MediaStore ids; see [groupAlbums]. */
     // Downloaded online songs have no real album (id 0): they'd all land in one fake album.
@@ -1520,6 +1524,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Shuffle the whole library (or a big list), leaving out hidden and snoozed songs. */
+    /**
+     * The dock's play button with nothing loaded: something picked for you. The mix for this time of
+     * day when there is one, else your library shuffled by taste (Smart shuffle). False if the library is empty.
+     */
+    fun playForYou(): Boolean {
+        val day = mixes.value.firstOrNull { it.key == "daylist" }?.songs.orEmpty()
+        if (day.size >= 8) { shuffle(day, smart = true, from = mixes.value.first { it.key == "daylist" }.title); return true }
+        val all = songs.value.filter { it.id !in blocked.value }
+        if (all.isEmpty()) return false
+        shuffle(all, smart = true, from = "Picked for you")
+        return true
+    }
+
     fun shuffleAll(list: List<SongEntity>, from: String? = "Your library") = shuffle(list.filter { it.id !in blocked.value }.ifEmpty { list }, smart = false, from = from)
 
     // ---------------------------------------------------------------- hide, snooze, taste
@@ -1794,6 +1811,64 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 notify("Added to favourites")
             }
         }
+    }
+
+    // ---------------------------------------------------------------- Spotify-style playlist picking
+
+    private val _playlistPick = MutableStateFlow<List<Long>?>(null)
+    /** Songs waiting for the "Add to playlist" picker (null: picker closed). */
+    val playlistPick: StateFlow<List<Long>?> = _playlistPick.asStateFlow()
+
+    fun pickPlaylist(songIds: List<Long>) { if (songIds.isNotEmpty()) _playlistPick.value = songIds }
+    fun closePlaylistPick() { _playlistPick.value = null }
+
+    /**
+     * The picker's Done: [songIds] go to the end of each playlist in [addTo] (only the songs it doesn't
+     * already have), and leave each in [removeFrom]. One Undo puts every touched playlist back.
+     */
+    fun applyPlaylistPicks(songIds: List<Long>, addTo: Set<Long>, removeFrom: Set<Long>) {
+        val touched = playlists.value.filter { it.id in addTo || it.id in removeFrom }
+        if (touched.isEmpty()) return
+        val before = touched.associate { it.id to it.songs.map { s -> s.id } }
+        val wanted = songIds.distinct()
+        viewModelScope.launch {
+            keepOnlineIds(wanted)
+            for (p in touched) {
+                val ids = before.getValue(p.id)
+                val next = if (p.id in addTo) ids + wanted.filter { it !in ids } else ids.filter { it !in wanted }
+                if (next != ids) ct.db.playlists().replaceSongs(p.id, next)
+            }
+        }
+        val added = touched.filter { it.id in addTo }
+        val removed = touched.filter { it.id in removeFrom }
+        val text = when {
+            added.size == 1 && removed.isEmpty() -> "Added to ${added[0].name}"
+            added.isEmpty() && removed.size == 1 -> "Removed from ${removed[0].name}"
+            removed.isEmpty() -> "Added to ${added.size} playlists"
+            added.isEmpty() -> "Removed from ${removed.size} playlists"
+            else -> "Saved in ${added.size}, removed from ${removed.size}"
+        }
+        notify(text) { viewModelScope.launch { before.forEach { (id, ids) -> ct.db.playlists().replaceSongs(id, ids) } } }
+    }
+
+    /** New playlist from the picker, holding [songIds]; returns at once (the list updates when it's made). */
+    fun createPlaylistWith(name: String, songIds: List<Long>) = createPlaylist(name, songIds)
+
+    fun togglePinPlaylist(id: Long) {
+        val key = id.toString()
+        val pinned = key in settings.value.pinnedPlaylists
+        updateSettings { it.copy(pinnedPlaylists = if (pinned) it.pinnedPlaylists - key else it.pinnedPlaylists + key) }
+        notify(if (pinned) "Unpinned" else "Pinned to the top")
+    }
+
+    /** Removes the songs at [indices] of a playlist in one go; Undo puts them back. */
+    fun removeFromPlaylistAt(id: Long, indices: Set<Int>) {
+        val p = playlists.value.firstOrNull { it.id == id } ?: return
+        val before = p.songs.map { it.id }
+        val after = before.filterIndexed { i, _ -> i !in indices }
+        if (after.size == before.size) return
+        viewModelScope.launch { ct.db.playlists().replaceSongs(id, after) }
+        notify("Removed ${countLabel(before.size - after.size, "song")} from ${p.name}") { viewModelScope.launch { ct.db.playlists().replaceSongs(id, before) } }
     }
 
     fun createPlaylist(name: String, songIds: List<Long>) {

@@ -165,6 +165,10 @@ data class Settings(
     val outputMode: OutputMode = OutputMode.HI_RES,
     val replayGain: ReplayGainMode = ReplayGainMode.OFF,
     val excludedFolders: Set<String> = emptySet(),
+    /** Playlists pinned to the top of the Playlists page (ids as text). */
+    val pinnedPlaylists: Set<String> = emptySet(),
+    /** How the Playlists page orders your playlists. */
+    val playlistsOrder: PlaylistsOrder = PlaylistsOrder.RECENT,
     /** Songs shorter than this many seconds are left out of the library (ringtones, voice notes). 0 keeps everything. */
     val minSongSeconds: Int = DEFAULT_MIN_SONG_SECONDS,
     val eqEnabled: Boolean = false,
@@ -312,6 +316,8 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         val output = stringPreferencesKey("output_mode")
         val replayGain = stringPreferencesKey("replay_gain")
         val excluded = stringSetPreferencesKey("excluded_folders")
+        val pinnedPlaylists = stringSetPreferencesKey("pinned_playlists")
+        val playlistsOrder = stringPreferencesKey("playlists_order")
         val skipShort = booleanPreferencesKey("skip_short") // legacy: read only, replaced by minSongSeconds
         val minSongSeconds = intPreferencesKey("min_song_seconds")
         val eqEnabled = booleanPreferencesKey("eq_enabled")
@@ -431,6 +437,8 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             outputMode = enumOr(p[K.output], d.outputMode),
             replayGain = enumOr(p[K.replayGain], d.replayGain),
             excludedFolders = p[K.excluded] ?: d.excludedFolders,
+            pinnedPlaylists = p[K.pinnedPlaylists] ?: d.pinnedPlaylists,
+            playlistsOrder = enumOr(p[K.playlistsOrder], d.playlistsOrder),
             minSongSeconds = minSongSecondsFrom(p[K.minSongSeconds], p[K.skipShort]),
             eqEnabled = p[K.eqEnabled] ?: d.eqEnabled,
             eqGains = p[K.eqGains]?.split(',')?.mapNotNull { it.toFloatOrNull() }?.takeIf { it.size == 10 } ?: d.eqGains,
@@ -509,6 +517,8 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         p[K.output] = s.outputMode.name
         p[K.replayGain] = s.replayGain.name
         p[K.excluded] = s.excludedFolders
+        p[K.pinnedPlaylists] = s.pinnedPlaylists
+        p[K.playlistsOrder] = s.playlistsOrder.name
         p[K.minSongSeconds] = s.minSongSeconds.coerceIn(0, MAX_MIN_SONG_SECONDS)
         p[K.eqEnabled] = s.eqEnabled
         p[K.eqGains] = s.eqGains.joinToString(",")
@@ -556,4 +566,9 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
 
     private inline fun <reified E : Enum<E>> enumOr(name: String?, default: E): E =
         name?.let { n -> enumValues<E>().firstOrNull { it.name == n } } ?: default
+}
+
+/** Order of your playlists on the Playlists page (pinned ones always first). */
+enum class PlaylistsOrder(val label: String) {
+    RECENT("Recently made"), OLDEST("Oldest first"), AZ("A to Z"), SIZE("Most songs"), PLAYED("Recently played"),
 }

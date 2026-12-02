@@ -28,6 +28,7 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.draggable
@@ -185,9 +186,13 @@ fun SongRow(
     swipe: Boolean = true,
     /** Pass from the list's screen so a long list doesn't collect favourites once per row. */
     favourite: Boolean? = null,
+    /** Non-null while the list is selecting: shows a tick circle, and taps toggle. */
+    selected: Boolean? = null,
     onClick: () -> Unit,
 ) {
-    if (swipe) {
+    if (selected != null) {
+        SongRowContent(song, playing, vm, number, onLongClick, onClick, selected)
+    } else if (swipe) {
         val fav = favourite ?: (song.id in vm.favorites.collectAsStateWithLifecycle().value)
         SwipeActions(
             "Play next", Ic.Queue, { vm.playNext(listOf(song)) },
@@ -200,7 +205,7 @@ fun SongRow(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SongRowContent(song: SongEntity, playing: Boolean, vm: MainViewModel, number: Int?, onLongClick: (() -> Unit)?, onClick: () -> Unit) {
+private fun SongRowContent(song: SongEntity, playing: Boolean, vm: MainViewModel, number: Int?, onLongClick: (() -> Unit)?, onClick: () -> Unit, selected: Boolean? = null) {
     val c = P.colors
     // The highlight and its text colours ease in and out as the song starts and stops.
     // The playing song: Kairos fills it with the album colour; Meadow lifts it as milky glass;
@@ -222,13 +227,21 @@ private fun SongRowContent(song: SongEntity, playing: Boolean, vm: MainViewModel
             .background(rowBg)
             .combinedClickable(
                 interactionSource = interaction, indication = ripple(),
-                role = Role.Button, onClickLabel = "Play", onClick = onClick,
+                role = if (selected != null) Role.Checkbox else Role.Button, onClickLabel = if (selected != null) "Select" else "Play", onClick = onClick,
                 onLongClickLabel = "More options", onLongClick = onLongClick,
             )
             .padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        if (selected != null) {
+            val tick by animateColorAsState(if (selected) c.accent else Color.Transparent, tween(160), label = "sel")
+            Box(
+                Modifier.size(26.dp).clip(CircleShape).background(tick)
+                    .then(if (selected) Modifier else Modifier.border(1.5.dp, c.muted, CircleShape)),
+                contentAlignment = Alignment.Center,
+            ) { if (selected) Icon(Ic.Check, "Selected", tint = c.onAccent, modifier = Modifier.size(15.dp)) }
+        }
         if (number != null) {
             Text("$number", Modifier.width(26.dp).padding(start = 6.dp), style = T.small.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"), color = fg, maxLines = 1)
         } else {
@@ -267,6 +280,8 @@ fun SongActionsDialog(
     onOpenArtist: ((String) -> Unit)? = null,
     /** Extra rows, shown as their own group (the player adds radio, speed, sleep, EQ and info). */
     extra: List<SheetAction> = emptyList(),
+    /** Lists that support it: start selecting songs, with this one picked. */
+    onSelect: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -315,6 +330,7 @@ fun SongActionsDialog(
     )
 
     val here = buildList {
+        if (onSelect != null) add(SheetAction("Select songs", Ic.SelectMany, onClick = onSelect))
         if (inPlaylist != null) {
             val (pid, pos) = inPlaylist
             val size = playlists.firstOrNull { it.id == pid }?.songs?.size ?: 0
@@ -368,20 +384,14 @@ fun SongActionsDialog(
     )
 }
 
-/** "Add to playlist" with every playlist as a second page; the songs go to the end. */
+/** "Add to playlist": opens the playlist picker (ticks, search, New playlist), as on Spotify. */
+@Suppress("UNUSED_PARAMETER")
 fun addToPlaylistAction(
     vm: MainViewModel,
     playlists: List<PlaylistUi>,
     songIds: List<Long>,
     exceptId: Long? = null,
-) = SheetAction(
-    "Add to playlist", Ic.PlaylistAdd,
-    submenu = playlists.filter { it.id != exceptId }.map { p ->
-        SheetAction(p.name, Ic.Music) {
-            vm.addToPlaylistNamed(p.id, songIds)
-        }
-    },
-)
+) = SheetAction("Add to playlist", Ic.PlaylistAdd) { vm.pickPlaylist(songIds) }
 
 /**
  * Room to leave at the bottom of a pushed page (not a tab) so its last item can scroll clear of
@@ -846,6 +856,7 @@ fun CollectionActionsSheet(
             val manage = if (isMix) listOf(
                 SheetAction("Save as playlist", Ic.PlaylistAdd) { vm.createPlaylist(col.title, songs.map { it.id }) },
             ) else if (pid == null) emptyList() else listOf(
+                SheetAction(if (pid.toString() in vm.settings.value.pinnedPlaylists) "Unpin" else "Pin to top", Ic.Pin) { vm.togglePinPlaylist(pid) },
                 SheetAction("Rename", Ic.Edit, keepOpen = true) { renaming = true },
                 SheetAction("Sort by", Ic.Sort, submenu = PlaylistSort.entries.map { o -> SheetAction(o.label) { vm.sortPlaylist(pid, o) } }),
                 SheetAction("Duplicate playlist", Ic.PlaylistAdd) { vm.duplicatePlaylist(pid) },

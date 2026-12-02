@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.data.db.isOnline
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.shadow
 import com.skarif.kairos.ui.components.ActionSheet
@@ -815,6 +816,12 @@ fun DownloadsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenNowPlaying: () 
     val now by vm.now.collectAsStateWithLifecycle()
     val favs by vm.favorites.collectAsStateWithLifecycle()
     var actionsFor by remember { mutableStateOf<SongEntity?>(null) }
+    // Songs saved to the phone (M4A files in Music/Kairos), as the library sees them.
+    val library by vm.songs.collectAsStateWithLifecycle()
+    val onPhone = remember(library) {
+        val dir = "${android.os.Environment.DIRECTORY_MUSIC}/${com.skarif.kairos.data.PhoneSaver.FOLDER}"
+        library.filter { !it.isOnline && it.folder.trimEnd('/').equals(dir, ignoreCase = true) }.sortedByDescending { it.dateAddedSec }
+    }
     // Overall progress of the current batch. Finished songs leave the busy map, so the biggest
     // the queue has been is remembered, and the bar counts finished songs as full.
     var peak by remember { mutableStateOf(0) }
@@ -841,7 +848,8 @@ fun DownloadsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenNowPlaying: () 
                         inset = 0.dp,
                     )
                     Text(
-                        if (downloads.isEmpty() && going.isEmpty()) "Nothing downloaded yet. Hold an online song and tap Download, or use Download all on an album or playlist."
+                        if (downloads.isEmpty() && going.isEmpty() && onPhone.isNotEmpty()) "Nothing downloaded inside Kairos. Your saved-to-phone songs are below."
+                        else if (downloads.isEmpty() && going.isEmpty()) "Nothing downloaded yet. Hold an online song and tap Download, or use Download all on an album or playlist."
                         else if (downloads.isEmpty()) "Nothing finished yet. Finished songs play without a connection and stay until you remove them."
                         else "${downloads.size} songs, ${bytes / 1_048_576} MB. They play without a connection and stay until you remove them.",
                         style = T.body, color = c.muted,
@@ -881,6 +889,22 @@ fun DownloadsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenNowPlaying: () 
                 SongRow(s, s.id == now.songId, vm, favourite = s.id in favs, onLongClick = { actionsFor = s }) {
                     vm.play(downloads, i, "Downloads"); onOpenNowPlaying()
                 }
+                }
+            }
+            // Saved to phone: real files any app can play; here so everything you kept is in one place.
+            if (onPhone.isNotEmpty()) {
+                item(key = "phone-h") {
+                    SectionTitle(
+                        "Saved to phone", Modifier.padding(top = 8.dp), count = onPhone.size,
+                        action = "Play", onAction = { vm.play(onPhone, 0, "Saved to phone"); onOpenNowPlaying() },
+                    )
+                }
+                itemsIndexed(onPhone, key = { _, s -> "p${s.id}" }) { i, s ->
+                    Box(Modifier.animateItem()) {
+                        SongRow(s, s.id == now.songId, vm, favourite = s.id in favs, onLongClick = { actionsFor = s }) {
+                            vm.play(onPhone, i, "Saved to phone"); onOpenNowPlaying()
+                        }
+                    }
                 }
             }
         }
