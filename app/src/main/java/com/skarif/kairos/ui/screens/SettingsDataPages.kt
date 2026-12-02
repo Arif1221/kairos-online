@@ -331,8 +331,7 @@ fun AboutPage(vm: MainViewModel, onReplayOnboarding: () -> Unit, services: @Comp
         )
     }
 
-    // ---- Updates (only the GitHub build updates itself)
-    if (online) UpdateCard(vm)
+    // Updates: the "Check for updates" row on the main Settings page (one place, not two).
 
     // ---- Read more
     Card(Modifier) {
@@ -357,53 +356,6 @@ fun AboutPage(vm: MainViewModel, onReplayOnboarding: () -> Unit, services: @Comp
     services()
     com.skarif.kairos.ui.components.DeveloperCard()
     com.skarif.kairos.ui.components.CreditsCard(online)
-}
-
-/** The app's own update state, in one card: where it stands, and the one thing to do about it. */
-@Composable
-private fun UpdateCard(vm: MainViewModel) {
-    val c = P.colors
-    val update by vm.onlineUi.update.collectAsStateWithLifecycle()
-    Card(Modifier) {
-        val u = update
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            StatusBadge(
-                when (u) {
-                    is UpdateState.Available -> Ic.DownArrow
-                    UpdateState.UpToDate -> Ic.Check
-                    UpdateState.Failed -> Ic.Info
-                    else -> Ic.Refresh
-                },
-                c.accent,
-            )
-            Column(Modifier.weight(1f)) {
-                Text(
-                    when (u) {
-                        is UpdateState.Available -> "Version ${u.version} is out"
-                        UpdateState.Checking -> "Checking for updates…"
-                        UpdateState.UpToDate -> "You're up to date"
-                        UpdateState.Failed -> "Couldn't check for updates"
-                        UpdateState.Idle -> "Updates"
-                    },
-                    style = T.title, color = c.text,
-                )
-                Text(
-                    when (u) {
-                        is UpdateState.Available -> "Installs in place. Your music and settings stay."
-                        UpdateState.Failed -> "Check your connection and try again."
-                        else -> "Kairos Music checks GitHub once each time it opens."
-                    },
-                    style = T.small, color = c.muted,
-                )
-            }
-        }
-        if (u is UpdateState.Checking) SmoothProgressBar(null, height = 6.dp)
-        when (u) {
-            is UpdateState.Available -> Pill("See what's new and update", { vm.onlineUi.showUpdate() }, Modifier.fillMaxWidth(), accent = true, icon = Ic.DownArrow)
-            UpdateState.Checking -> {}
-            else -> Pill("Check now", { vm.onlineUi.checkForUpdate() }, Modifier.fillMaxWidth(), icon = Ic.Refresh)
-        }
-    }
 }
 
 private fun everyLabel(days: Int) = when (days) { 1 -> "Daily"; 30 -> "Monthly"; else -> "Weekly" }

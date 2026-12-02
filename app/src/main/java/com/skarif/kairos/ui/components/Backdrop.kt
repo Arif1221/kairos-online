@@ -5,6 +5,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.Path
 import android.graphics.Bitmap
 import androidx.compose.animation.core.Animatable
@@ -330,7 +331,9 @@ fun rememberBackdrop(
                     // Exactly the share card's blur (64 px, radius 1, spread 1.2x), shaded the same way below.
                     // The light theme washes the cover toward white instead of lifting each pixel's
                     // brightness: lifting turned the near-black parts of a dark cover into teal and orange patches.
-                    val soft = blurredTiny(art!!, side = BLUR_STILL_SIDE, radius = BLUR_STILL_RADIUS)
+                    // Same 64 px soft cover, then raised to 256 px and smoothed once more, so stretching it
+                    // over a whole screen doesn't show the small picture's pixels as blocks.
+                    val soft = smoothedUp(blurredTiny(art!!, side = BLUR_STILL_SIDE, radius = BLUR_STILL_RADIUS), BLUR_SMOOTH_SIDE)
                     val shown = if (dark) soft else washed(saturated(soft, 1.6f), LIGHT_WASH)
                     Built(shown, coverTints(soft), lumaOf(shown), BackgroundMode.BLUR)
                 }
@@ -859,6 +862,38 @@ internal fun blurredTiny(src: Bitmap, side: Int = 64, radius: Int = 1): ImageBit
     val out = Bitmap.createBitmap(px, side, side, Bitmap.Config.ARGB_8888)
     if (small !== src) small.recycle()
     return out.asImageBitmap()
+}
+
+/** The still Blur is drawn from this size: big enough that a full screen shows no blocks. */
+private const val BLUR_SMOOTH_SIDE = 256
+
+/**
+ * [img] (square) scaled up to [side] and smoothed with a light blur there, which only rounds off the
+ * steps between the small picture's pixels: the shapes stay as they were. A ±1 dither stops the dark
+ * gradients from banding once the screen stretches it again.
+ */
+internal fun smoothedUp(img: ImageBitmap, side: Int): ImageBitmap {
+    val big = Bitmap.createScaledBitmap(img.asAndroidBitmap(), side, side, true)
+    val px = IntArray(side * side)
+    big.getPixels(px, 0, side, 0, 0, side, side)
+    val tmp = IntArray(px.size)
+    val r = maxOf(1, side / img.width) // about one small pixel
+    repeat(2) {
+        boxPass(px, tmp, side, r, horizontal = true)
+        boxPass(tmp, px, side, r, horizontal = false)
+    }
+    val rnd = java.util.Random(7)
+    for (i in px.indices) {
+        val d = rnd.nextInt(3) - 1
+        if (d == 0) continue
+        val p = px[i]
+        val rr = (((p shr 16) and 255) + d).coerceIn(0, 255)
+        val g = (((p shr 8) and 255) + d).coerceIn(0, 255)
+        val b = ((p and 255) + d).coerceIn(0, 255)
+        px[i] = (p and 0xFF000000.toInt()) or (rr shl 16) or (g shl 8) or b
+    }
+    if (big !== img.asAndroidBitmap()) big.recycle()
+    return Bitmap.createBitmap(px, side, side, Bitmap.Config.ARGB_8888).asImageBitmap()
 }
 
 private fun boxPass(src: IntArray, dst: IntArray, n: Int, r: Int, horizontal: Boolean) {

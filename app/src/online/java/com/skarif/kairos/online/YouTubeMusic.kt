@@ -929,9 +929,7 @@ internal object YouTubeMusic : OnlineMusic {
             val id = song.fileName
             // The quality it's already playing or streamed at, so those bytes are reused instead of fetched again.
             // Never below the download setting: a song streamed at Data saver is fetched again at the chosen tier.
-            val q = pinned[id]?.takeIf { it >= quality }
-                ?: StreamQuality.values().reversed().firstOrNull { it >= quality && StreamCache.isComplete(app, cacheKey(id, it)) }
-                ?: quality
+            val q = DownloadPlan.quality(quality, pinned[id]) { StreamCache.isComplete(app, cacheKey(id, it)) }
             pinned.putIfAbsent(id, q)
             val key = cacheKey(id, q)
             val streamed = CacheDataSource.Factory()
@@ -983,8 +981,7 @@ internal object YouTubeMusic : OnlineMusic {
     }
 
     /** The file's size from a stream URL's clen parameter, or null. */
-    private fun lengthOf(url: String): Long? =
-        Regex("""[?&]clen=(\d+)""").find(url)?.groupValues?.get(1)?.toLongOrNull()?.takeIf { it > 0 }
+    private fun lengthOf(url: String): Long? = DownloadPlan.lengthOf(url)
 
     /**
      * Saves [uri] into [cache] under [key]. YouTube slows one long request down to about playing
@@ -1012,7 +1009,7 @@ internal object YouTubeMusic : OnlineMusic {
                 androidx.media3.datasource.cache.ContentMetadataMutations.setContentLength(it, total)
             },
         )
-        val starts = (0 until total step DL_CHUNK).toList()
+        val starts = DownloadPlan.pieces(total, DL_CHUNK).map { it.first }
         val done = java.util.concurrent.atomic.AtomicLongArray(starts.size)
         val gate = kotlinx.coroutines.sync.Semaphore(DL_PARALLEL)
         val report = { progress((((0 until done.length()).sumOf { done.get(it) }).toFloat() / total).coerceIn(0f, 1f)) }

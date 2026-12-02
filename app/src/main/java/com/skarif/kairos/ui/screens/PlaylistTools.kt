@@ -1,6 +1,7 @@
 package com.skarif.kairos.ui.screens
 
 import com.skarif.kairos.ui.PlaylistUi
+import com.skarif.kairos.data.PlaylistOps
 import com.skarif.kairos.ui.components.KairosSheet
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.animation.animateColorAsState
@@ -165,9 +166,7 @@ fun PlaylistPickerSheet(vm: MainViewModel) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val wanted = remember(songIds) { songIds.distinct() }
     // 2 = has every song, 1 = some, 0 = none.
-    val start = remember(songIds) {
-        playlists.associate { p -> val have = p.songs.mapTo(HashSet()) { it.id }; p.id to when (wanted.count { it in have }) { wanted.size -> 2; 0 -> 0; else -> 1 } }
-    }
+    val start = remember(songIds) { playlists.associate { p -> p.id to PlaylistOps.holding(p.songs.map { it.id }, wanted) } }
     val ticked = remember(songIds) { mutableStateMapOf<Long, Boolean>() }
     fun isOn(id: Long) = ticked[id] ?: (start[id] == 2)
     var query by rememberSaveable { mutableStateOf("") }
@@ -215,31 +214,14 @@ fun PlaylistPickerSheet(vm: MainViewModel) {
         }
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
             items(shown, key = { it.id }) { p ->
-                val on = isOn(p.id)
-                val partial = ticked[p.id] == null && start[p.id] == 1
-                Row(
-                    Modifier.fillMaxWidth().toggleable(on, role = Role.Checkbox) { ticked[p.id] = it }
-                        .padding(horizontal = 18.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    PlaylistArt(vm, "playlist:${p.id}", p.songs, Modifier.size(52.dp), corner = 12.dp)
-                    Column(Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (p.id.toString() in pinned) Icon(Ic.Pin, "Pinned", tint = c.accent, modifier = Modifier.size(14.dp))
-                            Text(p.name, style = T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        Text(
-                            countLabel(p.songs.size, "song") + if (partial) " · has some of these" else "",
-                            style = T.small, color = c.muted,
-                        )
-                    }
-                    TickCircle(on, partial)
-                }
+                PickRow(
+                    p.name, p.songs.size, on = isOn(p.id), partial = ticked[p.id] == null && start[p.id] == 1,
+                    pinned = p.id.toString() in pinned, onToggle = { ticked[p.id] = it },
+                ) { PlaylistArt(vm, "playlist:${p.id}", p.songs, Modifier.size(52.dp), corner = 12.dp) }
             }
             if (shown.isEmpty()) item { Text(if (playlists.isEmpty()) "No playlists yet: make one above." else "No playlist called \"$query\"", Modifier.padding(18.dp), style = T.body, color = c.muted) }
         }
-        val addTo = shown.map { it.id }.plus(ticked.keys).distinct().filter { ticked[it] == true && start[it] != 2 }.toSet()
-        val removeFrom = ticked.filter { (id, v) -> !v && (start[id] ?: 0) > 0 }.keys
+        val (addTo, removeFrom) = PlaylistOps.changes(start, ticked)
         Row(Modifier.fillMaxWidth().padding(18.dp).navigationBarsPadding(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Pill("Cancel", { vm.closePlaylistPick(); close() }, Modifier.weight(1f))
             Pill(
@@ -251,6 +233,30 @@ fun PlaylistPickerSheet(vm: MainViewModel) {
                 Modifier.weight(1f), accent = true,
             )
         }
+    }
+}
+
+/** One playlist in the picker: art, name, count, and a tick (a dash when it holds some of the songs). */
+@Composable
+internal fun PickRow(
+    name: String, count: Int, on: Boolean, partial: Boolean, pinned: Boolean,
+    onToggle: (Boolean) -> Unit, art: @Composable () -> Unit,
+) {
+    val c = P.colors
+    Row(
+        Modifier.fillMaxWidth().toggleable(on, role = Role.Checkbox, onValueChange = onToggle)
+            .padding(horizontal = 18.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        art()
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (pinned) Icon(Ic.Pin, "Pinned", tint = c.accent, modifier = Modifier.size(14.dp))
+                Text(name, style = T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Text(countLabel(count, "song") + if (partial) " · has some of these" else "", style = T.small, color = c.muted)
+        }
+        TickCircle(on, partial)
     }
 }
 

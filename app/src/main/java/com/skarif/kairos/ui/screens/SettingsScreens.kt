@@ -506,18 +506,19 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
 
             Card(Modifier) {
                 SectionHeading("Background")
-                ToggleRow("Album background", s.blurBackground, { v -> vm.updateSettings { it.copy(blurBackground = v) } }, "Behind every page")
-                if (s.blurBackground) {
+                // One choice, behind every page: Solid is the old "Album background off".
+                val shownMode = if (s.blurBackground) s.look.background else BackgroundMode.SOLID
+                run {
                     val hasPicture = remember(s.look.bgImageVersion) {
                         File(ctx.filesDir, BACKGROUND_IMAGE_FILE).exists()
                     }
-                    ChoiceRow("Style", BackgroundMode.entries, s.look.background, { it.label }) { m ->
+                    ChoiceRow("Style", BackgroundMode.entries, shownMode, { it.label }) { m ->
                         // Image with no picture yet goes straight to the picker.
                         if (m == BackgroundMode.IMAGE && !hasPicture) pickBackground.launch("image/*")
-                        else vm.updateSettings { it.copy(look = it.look.copy(background = m)) }
+                        else vm.updateSettings { it.copy(blurBackground = m != BackgroundMode.SOLID, look = it.look.copy(background = m)) }
                     }
                     Text(
-                        when (s.look.background) {
+                        when (shownMode) {
                             BackgroundMode.BLUR -> "The cover, softly blurred and still, like the lyric share card. Costs nothing while it shows."
                             BackgroundMode.GRADIENT -> "The cover's colours as a still frosted wash, with a fine grain like frosted glass. Costs nothing while it shows."
                             BackgroundMode.ARTWORK -> "The cover itself, sharp enough to recognise, and still."
@@ -527,13 +528,13 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                         },
                         style = T.small, color = c.muted,
                     )
-                    if (s.look.background == BackgroundMode.IMAGE) {
+                    if (shownMode == BackgroundMode.IMAGE) {
                         ActionRow {
                             Pill("Change picture", { pickBackground.launch("image/*") }, icon = Ic.Plus)
                             Pill("Remove picture", vm::removeBackgroundImage, icon = Ic.Close)
                         }
                     }
-                    Gate(s.look.background != BackgroundMode.SOLID, "Solid has no cover colour to glow.") {
+                    Gate(shownMode != BackgroundMode.SOLID, "Solid has no cover colour to glow.") {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("Background glow", style = T.title, color = c.text)
                         Text("${(s.backgroundGlow * 100).toInt()}%", style = T.num, color = c.accent)
@@ -604,14 +605,6 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
             val ownBar = s.look.layout == PlayerLayout.ORBIT || s.look.layout == PlayerLayout.PHOTO
             val barWhy = if (s.look.layout == PlayerLayout.ORBIT) "The Orbit layout uses its ring as the seekbar, so these don't show in the player."
                 else "The Photo layout has its own thin seekbar, so these don't show in the player."
-            Card(Modifier) {
-                SectionHeading("Player look")
-                Text("A look sets the seekbar, knob and buttons together. Your theme, colours and font stay as they are; Power saving also turns off what moves on its own.", style = T.small, color = c.muted)
-                // Default doubles as "reset": it puts the player back as Kairos ships it.
-                LookPreset.entries.forEach { pr ->
-                    RadioCard(pr.label, pr.blurb, pr.matches(s), { vm.updateSettings { pr.applyTo(it) } })
-                }
-            }
 
             Card(Modifier) {
                 SectionHeading("Seekbar")
@@ -736,6 +729,14 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     else "Only with the Blur background (Appearance)",
                     enabled = s.blurBackground && s.look.background == BackgroundMode.BLUR,
                 )
+                // The one look preset that isn't a template: stop everything that moves on its own.
+                val saving = LookPreset.POWER_SAVING.matches(s)
+                Pill(
+                    if (saving) "Power saving is on" else "Power saving: stop everything that moves",
+                    { if (!saving) vm.updateSettings { LookPreset.POWER_SAVING.applyTo(it) } },
+                    selected = saving, icon = if (saving) Ic.Check else Ic.Speed, modifier = Modifier.fillMaxWidth(),
+                )
+                Text("A still seekbar and background, no visualizer and no glass blur. To undo, pick your template again (Settings > Templates).", style = T.small, color = c.muted)
             }
 
             Card(Modifier) {

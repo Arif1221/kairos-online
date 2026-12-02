@@ -13,8 +13,8 @@ android {
         minSdk = 28 // DynamicsProcessing (10-band EQ) needs Android 9
         targetSdk = 37
         // Online: main's version + a 4th online number; versionCode = main's * 10 + that number.
-        versionCode = 338
-        versionName = "0.9.4.18"
+        versionCode = 339
+        versionName = "0.9.4.19"
     }
 
     // Release signing comes from the environment (GitHub secrets in CI), never from the repo.
@@ -60,6 +60,9 @@ android {
     buildFeatures {
         compose = true
     }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
 }
 
 kotlin {
@@ -103,6 +106,13 @@ dependencies {
     testImplementation(libs.junit)
     // Android's org.json is a stub in unit tests; the real one lets the Spotify parser be tested.
     testImplementation("org.json:json:20240303")
+    // Flow tests (playlists, backup, downloads) and Compose UI tests on the JVM, no emulator needed.
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation("androidx.test:core-ktx:1.7.0")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
+    testImplementation(platform(libs.compose.bom))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 
     coreLibraryDesugaring(libs.desugar.jdk.libs.nio)
 

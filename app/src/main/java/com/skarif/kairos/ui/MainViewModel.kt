@@ -1835,7 +1835,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             keepOnlineIds(wanted)
             for (p in touched) {
                 val ids = before.getValue(p.id)
-                val next = if (p.id in addTo) ids + wanted.filter { it !in ids } else ids.filter { it !in wanted }
+                val next = com.skarif.kairos.data.PlaylistOps.apply(ids, wanted, add = p.id in addTo)
                 if (next != ids) ct.db.playlists().replaceSongs(p.id, next)
             }
         }
@@ -1878,12 +1878,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             ct.db.playlists().create(title, songIds)
             notify("Created \"$title\" with ${countLabel(songIds.size, "song")}")
         }
-    }
-
-    fun addToPlaylistNamed(playlistId: Long, songIds: List<Long>) {
-        val name = playlists.value.firstOrNull { it.id == playlistId }?.name ?: return
-        addToPlaylist(playlistId, songIds)
-        notify("Added to $name")
     }
 
     fun addToPlaylist(playlistId: Long, songIds: List<Long>) {

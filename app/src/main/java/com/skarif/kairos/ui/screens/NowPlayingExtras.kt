@@ -129,7 +129,6 @@ fun PlayerMenu(
     val ctx = LocalContext.current
     var speed by remember { mutableStateOf(false) }
     var info by remember { mutableStateOf(false) }
-    var quality by remember { mutableStateOf(false) }
     val onlineNav = LocalOnlineNav.current
     var picker by remember { mutableStateOf(false) }
     // Always reachable for online songs, from the full player or the mini player's long-press menu:
@@ -168,7 +167,6 @@ fun PlayerMenu(
     when {
         picker -> VideoPickerDialog(vm, song) { picker = false; onDismiss() }
         speed -> SpeedDialog(vm) { speed = false; onDismiss() }
-        quality -> StreamQualityDialog(vm) { quality = false; onDismiss() }
         info -> SongInfoDialog(vm, song) { info = false; onDismiss() }
         else -> SongActionsDialog(
             vm, song, onOpenAlbum, onOpenArtist = onOpenArtist,
@@ -210,45 +208,6 @@ fun SpeedDialog(vm: MainViewModel, onDismiss: () -> Unit) {
     )
 }
 
-/** Audio and video quality for online songs, without leaving the player. Same settings as Settings > Streaming. */
-@Composable
-fun StreamQualityDialog(vm: MainViewModel, onDismiss: () -> Unit) {
-    val c = P.colors
-    val s by vm.settings.collectAsStateWithLifecycle()
-    KairosDialog(
-        onDismissRequest = onDismiss,
-        containerColor = c.sheet,
-        title = { Text("Quality", style = T.h2, color = c.text) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Audio", style = T.title, color = c.text)
-                // null is Auto.
-                PillGroup(
-                    listOf<StreamQuality?>(null) + StreamQuality.entries, if (s.autoStreamQuality) null else s.streamQuality,
-                    { it?.label ?: "Auto" },
-                    { q -> vm.updateSettings { if (q == null) it.copy(autoStreamQuality = true) else it.copy(autoStreamQuality = false, streamQuality = q) } },
-                    Modifier.fillMaxWidth(), fill = true, small = true, gap = 6.dp,
-                )
-                Text("Video", style = T.title, color = c.text)
-                val vq = VideoQuality.entries
-                vq.chunked(3).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        row.forEach { q ->
-                            Pill(q.label, { vm.updateSettings { it.copy(videoQuality = q) } }, selected = s.videoQuality == q, modifier = Modifier.weight(1f))
-                        }
-                        // Keep the last row's pills the same width as the others.
-                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-                    }
-                }
-                Text(
-                    "Applies from the next song or video. Data saver on mobile data still caps video at 360p. Higher video quality uses much more data.",
-                    style = T.small, color = c.muted,
-                )
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done", color = c.text) } },
-    )
-}
 
 fun speedLabel(v: Float): String = (if (v == v.toInt().toFloat()) "${v.toInt()}" else "$v".trimEnd('0')) + "×"
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.4.19 — 2026-12-02
+
+- Blur background is smooth: no more blocks or bands on a full screen
+- Lighter settings: the Album background switch is now Background style's Solid; the Player look presets give way to Templates (Power saving stays, under Player > Effects); one place to check for updates; Music folders lives in Library and Settings
+- Tests for adding to playlists, backup and restore, and downloads; a testing checklist and known issues in the README
+
 ## 0.9.4.18 — 2026-12-02
 
 - Add to playlist, like Spotify: ticks on playlists that already have the song, search, New playlist, add to and remove from several at once with one Undo, never a duplicate

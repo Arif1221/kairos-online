@@ -81,12 +81,22 @@ Kairos Music plays the music already on your phone (MP3, FLAC, M4A/AAC, OGG, Opu
 
 ## Download
 
-Get `app-online-release.apk` from the latest `v*-online` release on [Releases](https://github.com/Arif1221/kairos-online/releases). Kairos Music is not on the Play Store and never will be (it streams through an unofficial YouTube API). It installs next to offline Kairos (`com.skarif.kairos.online`).
+Get `Kairos-Music-<version>.apk` from the latest `v*-online` release on [Releases](https://github.com/Arif1221/kairos-online/releases). Kairos Music is not on the Play Store and never will be (it streams through an unofficial YouTube API). It installs next to offline Kairos (`com.skarif.kairos.online`).
 
 > Builds up to 0.7.5.2-online were signed with a retired key. If one is installed, uninstall it once before installing 0.7.6.1-online or later.
 
 ### Requirements
 Android 9 (API 28) or newer. Bit-perfect USB output needs Android 14.
+
+## Known issues
+
+- **Streaming can break without warning.** Kairos Music reads YouTube through NewPipe Extractor, an unofficial API. When YouTube changes, search or playback can stop until the extractor is updated and a new Kairos Music build ships.
+- **Some folders can't be added.** A folder with a `.nomedia` file is never indexed by Android, so Add a folder can't bring it in.
+- **Automatic backup runs only when you open the app.** It doesn't run in the background.
+- **Download speed depends on YouTube.** Files are fetched in parallel pieces; when YouTube doesn't report a file's size, that file falls back to a single, slower request.
+- **Bit-perfect USB output** needs Android 14 or newer and a DAC that supports it.
+
+Found something else? [Open an issue](https://github.com/Arif1221/kairos-online/issues).
 
 ## Privacy
 
