@@ -1329,19 +1329,20 @@ private fun DownloadsCard(vm: MainViewModel) {
 
         ChoiceRow(
             "Download option for future songs", DownloadMode.entries, s.downloadMode,
-            { when (it) { DownloadMode.AUDIO_ONLY -> "Audio only"; DownloadMode.AUDIO_VIDEO -> "Audio + video"; DownloadMode.SAVE_TO_PHONE -> "Save to phone" } },
+            { when (it) { DownloadMode.AUDIO_ONLY -> "Audio only"; DownloadMode.AUDIO_VIDEO -> "Audio + video"; DownloadMode.SAVE_TO_PHONE -> "Save to phone"; DownloadMode.SAVE_VIDEO_TO_PHONE -> "Save video to phone" } },
         ) { m -> vm.updateSettings { it.copy(downloadMode = m) } }
         ToggleRow(
             "Remember for next songs", s.rememberDownloadChoice,
             { enabled -> vm.updateSettings { current -> current.copy(rememberDownloadChoice = enabled) } },
-            subtitle = if (s.rememberDownloadChoice) "New Download taps use ${when (s.downloadMode) { DownloadMode.AUDIO_ONLY -> "audio only"; DownloadMode.AUDIO_VIDEO -> "audio + video"; DownloadMode.SAVE_TO_PHONE -> "Save to phone" }} automatically. Change it here any time."
+            subtitle = if (s.rememberDownloadChoice) "New Download taps use ${when (s.downloadMode) { DownloadMode.AUDIO_ONLY -> "audio only"; DownloadMode.AUDIO_VIDEO -> "audio + video"; DownloadMode.SAVE_TO_PHONE -> "Save to phone"; DownloadMode.SAVE_VIDEO_TO_PHONE -> "Save video to phone" }} automatically. Change it here any time."
                 else "Off: Kairos asks what to save every time you tap Download.",
         )
         Text(
             when (s.downloadMode) {
                 DownloadMode.AUDIO_ONLY -> "Audio is kept inside Kairos for offline playback."
                 DownloadMode.AUDIO_VIDEO -> "Audio and the matched music video are kept inside Kairos for offline playback. Video downloads use additional storage."
-                DownloadMode.SAVE_TO_PHONE -> "Saves an M4A file with title, artist and cover in Music/${com.skarif.kairos.data.PhoneSaver.FOLDER}. Other apps can play it."
+                DownloadMode.SAVE_TO_PHONE -> "Saves an M4A file with title, artist, cover and lyrics in Music/${com.skarif.kairos.data.PhoneSaver.FOLDER}. Other apps can play it."
+                DownloadMode.SAVE_VIDEO_TO_PHONE -> "Saves the music video as an MP4 file in Movies/${com.skarif.kairos.data.PhoneSaver.FOLDER}. Gallery and video apps can play it."
             },
             style = T.small, color = c.muted,
         )

@@ -40,11 +40,10 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
-    // "play": the offline build (same as Arif1221/kairos main). "online": adds YouTube Music search
-    // and streaming; shipped on GitHub Releases only.
+    // Online only: the offline app lives in its own repo (Arif1221/kairos). The flavor stays so task
+    // names (assembleOnlineRelease), the ".online" id and the online source set don't change.
     flavorDimensions += "distribution"
     productFlavors {
-        create("play") { dimension = "distribution" }
         create("online") {
             dimension = "distribution"
             applicationIdSuffix = ".online"

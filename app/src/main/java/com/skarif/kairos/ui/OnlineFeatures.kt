@@ -277,6 +277,19 @@ class OnlineFeatures(
         phonePrefs.edit().putStringSet("ids", _savedToPhone.value).apply()
     }
 
+    /** Video ids whose music video was saved to Movies/Kairos. */
+    private val _videoToPhone = MutableStateFlow(phonePrefs.getStringSet("video_ids", emptySet()).orEmpty())
+    val videoToPhoneIds: StateFlow<Set<Long>> = _videoToPhone.map { ids -> ids.mapTo(HashSet(), ::onlineId) }
+        .stateIn(scope, SharingStarted.Eagerly, emptySet())
+
+    private fun markVideoToPhone(videoId: String) {
+        _videoToPhone.update { it + videoId }
+        phonePrefs.edit().putStringSet("video_ids", _videoToPhone.value).apply()
+    }
+
+    /** Saves [songs]' music videos as MP4 files in Movies/Kairos. */
+    fun saveVideoToPhone(songs: List<SongEntity>) = enqueue(songs, DownloadMode.SAVE_VIDEO_TO_PHONE)
+
     /** Fires when Android 9 needs the storage permission before saving files; MainActivity asks for it. */
     private val _askStorage = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val askStorage: SharedFlow<Unit> = _askStorage
@@ -308,11 +321,12 @@ class OnlineFeatures(
 
     private fun enqueue(songs: List<SongEntity>, mode: DownloadMode) {
         if (source == null) return
-        val toPhone = mode == DownloadMode.SAVE_TO_PHONE
+        val toPhone = mode == DownloadMode.SAVE_TO_PHONE || mode == DownloadMode.SAVE_VIDEO_TO_PHONE
         val todo = songs.filter { song ->
             if (!song.isOnline || song.id in _downloading.value) return@filter false
             when (mode) {
                 DownloadMode.SAVE_TO_PHONE -> song.fileName !in _savedToPhone.value
+                DownloadMode.SAVE_VIDEO_TO_PHONE -> song.fileName !in _videoToPhone.value
                 DownloadMode.AUDIO_ONLY -> song.fileName !in _downloaded.value
                 DownloadMode.AUDIO_VIDEO -> song.fileName !in _downloaded.value || song.fileName !in _downloadedVideo.value
             }
@@ -320,6 +334,7 @@ class OnlineFeatures(
         if (todo.isEmpty()) {
             if (songs.isNotEmpty()) notify(when (mode) {
                 DownloadMode.SAVE_TO_PHONE -> "Already saved to Music/${PhoneSaver.FOLDER}"
+                DownloadMode.SAVE_VIDEO_TO_PHONE -> "Video already saved to Movies/${PhoneSaver.FOLDER}"
                 DownloadMode.AUDIO_ONLY -> "Already downloaded"
                 DownloadMode.AUDIO_VIDEO -> "Audio and video already downloaded"
             })
@@ -360,6 +375,7 @@ class OnlineFeatures(
         val s = source ?: return
         scope.launch(Dispatchers.IO) {
             s.removeDownload(app, song.fileName)
+            if (downloads.value.none { it.id != song.id && it.artUrl == song.artUrl }) ct.artwork.unkeep(song)
             refreshDownloads()
             cacheChanged.value++
         }
@@ -372,6 +388,7 @@ class OnlineFeatures(
         taskSongs.clear()
         scope.launch(Dispatchers.IO) {
             s.downloadedIds(app).forEach { s.removeDownload(app, it) }
+            ct.artwork.unkeepAll()
             refreshDownloads()
             cacheChanged.value++
         }
@@ -399,14 +416,26 @@ class OnlineFeatures(
                             val tmp = File(app.cacheDir, "save/${song.fileName}.m4a").apply { parentFile?.mkdirs() }
                             try {
                                 s.fetchM4a(song, tmp) { p -> report(p * 0.95f) }
-                                PhoneSaver.save(app, song, tmp, ct.artwork.load(song, 720))
+                                val lyrics = runCatchingCancellable { ct.lyrics.textFor(song, ct.settings.settings.value) }.getOrNull()
+                                PhoneSaver.save(app, song, tmp, ct.artwork.load(song, 720), lyrics)
                                 markSavedToPhone(song.fileName)
+                            } finally { tmp.delete() }
+                        }
+                        DownloadMode.SAVE_VIDEO_TO_PHONE -> {
+                            val tmp = File(app.cacheDir, "save/${song.fileName}.mp4").apply { parentFile?.mkdirs() }
+                            try {
+                                s.fetchMp4Video(song, tmp) { p -> report(p * 0.95f) }
+                                PhoneSaver.saveVideo(app, song, tmp)
+                                markVideoToPhone(song.fileName)
                             } finally { tmp.delete() }
                         }
                         DownloadMode.AUDIO_ONLY, DownloadMode.AUDIO_VIDEO -> {
                             if (!s.isDownloaded(app, song)) s.download(app, song, com.skarif.kairos.data.StreamTier.forDownload(ct.settings.settings.value)) { p ->
                                 report(if (task.mode == DownloadMode.AUDIO_VIDEO) p * 0.45f else p)
                             }
+                            // The cover and lyrics go with the song, so it looks and reads the same offline.
+                            runCatchingCancellable { ct.artwork.keep(song) }
+                            runCatchingCancellable { ct.lyrics.textFor(song, ct.settings.settings.value) }
                             if (task.mode == DownloadMode.AUDIO_VIDEO && song.fileName !in _downloadedVideo.value) {
                                 try {
                                     s.downloadVideo(app, song, com.skarif.kairos.data.StreamTier.forDownload(ct.settings.settings.value)) { p -> report(0.45f + p * 0.55f) }
@@ -436,6 +465,7 @@ class OnlineFeatures(
                     else "Couldn't download ${song.title}: ${describeError(failed).removeSuffix(".")}",
                 )
                 task.mode == DownloadMode.SAVE_TO_PHONE && _downloading.value.isEmpty() -> notify("Saved to Music/${PhoneSaver.FOLDER}")
+                task.mode == DownloadMode.SAVE_VIDEO_TO_PHONE && _downloading.value.isEmpty() -> notify("Video saved to Movies/${PhoneSaver.FOLDER}")
                 partialFailure != null && _downloading.value.isEmpty() -> notify(
                     if (partialFailure.message?.startsWith("No matching video") == true) "Audio downloaded; no matching video for ${song.title}"
                     else "Audio downloaded; video download failed for ${song.title}"
@@ -583,13 +613,14 @@ class OnlineFeatures(
                             try {
                                 val direct = fetched.direct?.getOrNull(i)
                                 val artist = SpotifyImport.firstArtist(t.artist).lowercase()
-                                val mine = if (direct != null) null else local[SpotifyImport.key(t.title)]
-                                    ?.firstOrNull { artist.isEmpty() || artist in it.artist.lowercase() }
-                                found[i] = direct ?: mine ?: runCatchingCancellable {
+                                // Online first, so an imported playlist plays the same everywhere; a file on
+                                // this phone stands in only when the song can't be found online.
+                                found[i] = direct ?: runCatchingCancellable {
                                     // "(feat. …)" and "[From …]" make the search worse, not better.
                                     val plain = t.title.replace(Regex("""\s*[(\[][^)\]]*[)\]]"""), "").trim().ifEmpty { t.title }
                                     withTimeoutOrNull(20_000) { s.findSong(plain, SpotifyImport.firstArtist(t.artist)) }
-                                }.getOrNull()
+                                }.getOrNull() ?: local[SpotifyImport.key(t.title)]
+                                    ?.firstOrNull { artist.isEmpty() || artist in it.artist.lowercase() }
                             } finally {
                                 gate.release()
                                 done++

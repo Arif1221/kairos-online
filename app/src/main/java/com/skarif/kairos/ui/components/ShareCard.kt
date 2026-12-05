@@ -93,16 +93,25 @@ object ShareCard {
             typeface = heavy; color = 0xFFFFFFFF.toInt(); letterSpacing = -0.01f
             setShadowLayer(26f, 0f, 0f, 0x59FFFFFF)
         }
+        // Each lyric line is its own block: a wrapped line sits tight, the next lyric line clearly
+        // apart, so the card reads line by line instead of as one paragraph.
+        val lines = text.split('\n').map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf(text) }
         var size = 92f
-        var layout: StaticLayout
+        var layouts: List<StaticLayout>
+        var gap: Float
+        var textH: Float
         do {
             paint.textSize = size
-            layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, boxW)
-                .setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(0f, 1.12f).setMaxLines(10)
-                .setEllipsize(TextUtils.TruncateAt.END).build()
+            gap = size * 0.42f
+            layouts = lines.map { line ->
+                StaticLayout.Builder.obtain(line, 0, line.length, paint, boxW)
+                    .setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(0f, 1.04f).setMaxLines(4)
+                    .setEllipsize(TextUtils.TruncateAt.END).build()
+            }
+            textH = layouts.sumOf { it.height }.toFloat() + gap * (layouts.size - 1)
             size -= 4f
-        } while (layout.height > maxTextH && size > 38f)
-        val panelH = inner * 2 + quoteH + layout.height
+        } while (textH > maxTextH && size > 38f)
+        val panelH = inner * 2 + quoteH + textH
         val panelTop = top + (bottom - top - panelH) / 2f
         val panel = RectF(pad, panelTop, W - pad, panelTop + panelH)
         // No panel: the blurred cover stays untouched behind the lines.
@@ -111,7 +120,7 @@ object ShareCard {
         cv.drawText("\u201C", panel.left + inner - 8f, panel.top + inner + 150f, quote)
         cv.save()
         cv.translate(panel.left + inner, panel.top + inner + quoteH)
-        layout.draw(cv)
+        layouts.forEach { l -> l.draw(cv); cv.translate(0f, l.height + gap) }
         cv.restore()
     }
 

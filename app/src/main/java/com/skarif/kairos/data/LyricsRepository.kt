@@ -203,6 +203,15 @@ class LyricsRepository(
         SaveLrc.NEED_FOLDER
     }
 
+    /**
+     * The song's lyrics as LRC text, for a download or a saved file: your edit, else what the online
+     * services have (looked up now and kept, so a downloaded song shows its lyrics offline).
+     */
+    suspend fun textFor(song: SongEntity, s: Settings): String? = withContext(Dispatchers.IO) {
+        edited.get(song.id)?.lrcText?.takeIf { it.isNotBlank() }
+            ?: online.lookup(song, s.lyricsOptions(), networkAllowed(s))?.let { f -> f.synced?.let(EnhancedLrc::stripWords) ?: f.plain }
+    }
+
     /** Back to the song's own lyrics (or none). */
     suspend fun removeDownloaded(song: SongEntity) = withContext(Dispatchers.IO) {
         online.remove(song.id)

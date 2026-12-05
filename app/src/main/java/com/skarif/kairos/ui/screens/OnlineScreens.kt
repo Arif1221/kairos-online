@@ -755,8 +755,10 @@ internal fun downloadState(vm: MainViewModel, songs: List<SongEntity>): Download
     val settings by vm.settings.collectAsStateWithLifecycle()
     val mode = if (settings.rememberDownloadChoice) settings.downloadMode else DownloadMode.AUDIO_ONLY
     val phone by vm.onlineUi.savedToPhoneIds.collectAsStateWithLifecycle()
+    val videoPhone by vm.onlineUi.videoToPhoneIds.collectAsStateWithLifecycle()
     val have = when (mode) {
         DownloadMode.SAVE_TO_PHONE -> songs.count { it.id in phone }
+        DownloadMode.SAVE_VIDEO_TO_PHONE -> songs.count { it.id in videoPhone }
         DownloadMode.AUDIO_ONLY -> songs.count { it.id in done }
         DownloadMode.AUDIO_VIDEO -> songs.count { it.id in done && it.id in videoDone }
     }
@@ -816,6 +818,9 @@ fun DownloadsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenNowPlaying: () 
     val now by vm.now.collectAsStateWithLifecycle()
     val favs by vm.favorites.collectAsStateWithLifecycle()
     var actionsFor by remember { mutableStateOf<SongEntity?>(null) }
+    var confirmRemove by remember { mutableStateOf(false) }
+    val withVideo by vm.onlineUi.downloadedVideoIds.collectAsStateWithLifecycle()
+    val videosOnPhone by vm.onlineUi.videoToPhoneIds.collectAsStateWithLifecycle()
     // Songs saved to the phone (M4A files in Music/Kairos), as the library sees them.
     val library by vm.songs.collectAsStateWithLifecycle()
     val onPhone = remember(library) {
@@ -881,8 +886,19 @@ fun DownloadsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenNowPlaying: () 
                     Box(Modifier.animateItem()) { DownloadingRow(vm, s, busy[s.id] ?: 0f) }
                 }
             }
-            if (going.isNotEmpty() && downloads.isNotEmpty()) item(key = "done-h") {
-                SectionTitle("Downloaded", Modifier.padding(top = 8.dp), count = downloads.size)
+            // Three kinds, each under its own heading: inside Kairos, M4A files, MP4 videos.
+            if (downloads.isNotEmpty()) item(key = "done-h") {
+                Column {
+                    SectionTitle(
+                        "In Kairos", Modifier.padding(top = 8.dp), count = downloads.size,
+                        action = "Remove all", onAction = { confirmRemove = true },
+                    )
+                    val videos = downloads.count { it.id in withVideo }
+                    Text(
+                        "Offline inside the app, with cover and lyrics" + if (videos > 0) " · $videos with music video" else "",
+                        Modifier.padding(horizontal = 18.dp), style = T.small, color = c.muted,
+                    )
+                }
             }
             itemsIndexed(downloads, key = { _, s -> "d${s.id}" }) { i, s ->
                 Box(Modifier.animateItem().staggerIn(i, offsetY = 10.dp)) {
@@ -894,10 +910,16 @@ fun DownloadsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenNowPlaying: () 
             // Saved to phone: real files any app can play; here so everything you kept is in one place.
             if (onPhone.isNotEmpty()) {
                 item(key = "phone-h") {
-                    SectionTitle(
-                        "Saved to phone", Modifier.padding(top = 8.dp), count = onPhone.size,
-                        action = "Play", onAction = { vm.play(onPhone, 0, "Saved to phone"); onOpenNowPlaying() },
-                    )
+                    Column {
+                        SectionTitle(
+                            "Saved to phone", Modifier.padding(top = 8.dp), count = onPhone.size,
+                            action = "Play", onAction = { vm.play(onPhone, 0, "Saved to phone"); onOpenNowPlaying() },
+                        )
+                        Text(
+                            "M4A files in Music/${com.skarif.kairos.data.PhoneSaver.FOLDER} that any app can play",
+                            Modifier.padding(horizontal = 18.dp), style = T.small, color = c.muted,
+                        )
+                    }
                 }
                 itemsIndexed(onPhone, key = { _, s -> "p${s.id}" }) { i, s ->
                     Box(Modifier.animateItem()) {
@@ -907,9 +929,24 @@ fun DownloadsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenNowPlaying: () 
                     }
                 }
             }
+            if (videosOnPhone.isNotEmpty()) item(key = "videos-h") {
+                Column {
+                    SectionTitle("Videos saved to phone", Modifier.padding(top = 8.dp), count = videosOnPhone.size)
+                    Text(
+                        "MP4 files in Movies/${com.skarif.kairos.data.PhoneSaver.FOLDER}: open them in your gallery or any video app",
+                        Modifier.padding(horizontal = 18.dp), style = T.small, color = c.muted,
+                    )
+                }
+            }
         }
     }
     actionsFor?.let { s -> SongActionsDialog(vm, s, onOpenAlbum = {}) { actionsFor = null } }
+    if (confirmRemove) ConfirmDialog(
+        "Remove all downloads?",
+        "${downloads.size} songs will need a connection again. Favourites and playlists keep them. Files saved to the phone stay.",
+        confirm = "Remove", dismiss = "Keep",
+        onConfirm = { vm.onlineUi.removeAllDownloads(); confirmRemove = false }, onDismiss = { confirmRemove = false },
+    )
 }
 
 /** A song that is waiting or downloading: cover, title, a progress bar with its percentage, and a cancel button. */
@@ -953,11 +990,13 @@ fun DownloadButton(
     val doneSet = o.downloadedIds.collectAsStateWithLifecycle()
     val phoneSet = o.savedToPhoneIds.collectAsStateWithLifecycle()
     val videoSet = o.downloadedVideoIds.collectAsStateWithLifecycle()
+    val videoPhoneSet = o.videoToPhoneIds.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val progress by remember(song.id) { derivedStateOf { busyMap.value[song.id] } }
     val done by remember(song.id, settings.downloadMode, settings.rememberDownloadChoice) { derivedStateOf {
         when (if (settings.rememberDownloadChoice) settings.downloadMode else DownloadMode.AUDIO_ONLY) {
             DownloadMode.SAVE_TO_PHONE -> song.id in phoneSet.value
+            DownloadMode.SAVE_VIDEO_TO_PHONE -> song.id in videoPhoneSet.value
             DownloadMode.AUDIO_ONLY -> song.id in doneSet.value || song.id in phoneSet.value
             DownloadMode.AUDIO_VIDEO -> song.id in doneSet.value && song.id in videoSet.value
         }
@@ -1001,12 +1040,14 @@ internal fun DownloadSheet(vm: MainViewModel, songs: List<SongEntity>, onDismiss
     val done by o.downloadedIds.collectAsStateWithLifecycle()
     val video by o.downloadedVideoIds.collectAsStateWithLifecycle()
     val phone by o.savedToPhoneIds.collectAsStateWithLifecycle()
+    val videoPhone by o.videoToPhoneIds.collectAsStateWithLifecycle()
     val busy by o.downloading.collectAsStateWithLifecycle()
     var remember by remember { mutableStateOf(settings.rememberDownloadChoice) }
     val all = songs.isNotEmpty()
     val audioDone = all && songs.all { it.id in done }
     val videoDone = all && songs.all { it.id in done && it.id in video }
     val phoneDone = all && songs.all { it.id in phone }
+    val videoPhoneDone = all && songs.all { it.id in videoPhone }
     val going = songs.filter { it.id in busy }
     val anySaved = songs.any { it.id in done }
     fun pick(mode: DownloadMode) {
@@ -1037,6 +1078,10 @@ internal fun DownloadSheet(vm: MainViewModel, songs: List<SongEntity>, onDismiss
                     "Save to phone", Ic.Folder, selected = phoneDone,
                     subtitle = if (phoneDone) "In Music/Kairos as M4A" else "An M4A file in Music/Kairos that any app can play",
                 ) { if (!phoneDone) pick(DownloadMode.SAVE_TO_PHONE) },
+                SheetAction(
+                    "Save video to phone", Ic.Video, selected = videoPhoneDone,
+                    subtitle = if (videoPhoneDone) "In Movies/Kairos as MP4" else "The music video as an MP4 in Movies/Kairos",
+                ) { if (!videoPhoneDone) pick(DownloadMode.SAVE_VIDEO_TO_PHONE) },
             ),
             listOf(
                 SheetAction(

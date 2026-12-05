@@ -923,6 +923,27 @@ internal object YouTubeMusic : OnlineMusic {
         NewPipeDownloader.downloadTo(stream.content, into, progress)
     }
 
+    override suspend fun fetchMp4Video(song: SongEntity, into: java.io.File, progress: (Float) -> Unit) = withContext(Dispatchers.IO) {
+        init
+        val videoId = videoFor(song) ?: throw IOException("No matching video for ${song.title}")
+        val info = retry { StreamInfo.getInfo(ServiceList.YouTube, watchUrl(videoId)) }
+        fun height(s: org.schabi.newpipe.extractor.stream.VideoStream) = s.resolution.substringBefore('p').toIntOrNull() ?: 0
+        // H.264 only: MediaMuxer and every player take it; YouTube's AV1/VP9 files often don't play elsewhere.
+        val picture = info.videoOnlyStreams
+            .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl && it.format == org.schabi.newpipe.extractor.MediaFormat.MPEG_4 && it.codec.orEmpty().startsWith("avc") }
+            .filter { height(it) <= 1080 }.maxByOrNull(::height) ?: throw IOException("No H.264 video for ${song.title}")
+        val sound = info.audioStreams
+            .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl && it.format == org.schabi.newpipe.extractor.MediaFormat.M4A }
+            .maxByOrNull(::kbps) ?: throw IOException("No M4A audio for ${song.title}")
+        val v = java.io.File(into.path + ".v"); val a = java.io.File(into.path + ".a")
+        try {
+            NewPipeDownloader.downloadTo(picture.content, v) { progress(it * 0.75f) }
+            NewPipeDownloader.downloadTo(sound.content, a) { progress(0.75f + it * 0.2f) }
+            Mp4Mux.join(v, a, into)
+        } finally { v.delete(); a.delete() }
+        progress(1f)
+    }
+
     override suspend fun download(context: Context, song: SongEntity, quality: StreamQuality, progress: (Float) -> Unit) {
         withContext(Dispatchers.IO) {
             val app = context.applicationContext

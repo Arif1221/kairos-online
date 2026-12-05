@@ -35,6 +35,9 @@ class ArtworkRepository(private val context: Context) {
     private val artDir = File(context.cacheDir, "art")
     private val diskWrites = AtomicInteger()
 
+    /** Covers of downloaded songs: outside the cache, so they are never trimmed or cleared by Android. */
+    private val keptDir = File(context.filesDir, "art_kept")
+
     /** The cached bitmap, if already decoded; never touches the disk. */
     fun peek(song: SongEntity, sizePx: Int = 720): Bitmap? =
         bitmaps.get("${if (song.albumId > 0) "a${song.albumId}" else "s${song.id}"}@$sizePx")
@@ -104,6 +107,7 @@ class ArtworkRepository(private val context: Context) {
 
     /** The cover's bytes: from the disk cache when present, otherwise downloaded once and kept. */
     private fun fetchBytes(url: String): ByteArray? {
+        File(keptDir, sha1(url)).takeIf { it.isFile }?.let { kept -> runCatching { kept.readBytes() }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { return it } }
         val file = File(artDir, sha1(url))
         if (file.isFile) {
             runCatching { file.readBytes() }.getOrNull()?.takeIf { it.isNotEmpty() }?.let {
@@ -129,6 +133,28 @@ class ArtworkRepository(private val context: Context) {
         }
         return bytes
     }
+
+    /** Fetches [song]'s cover at list and full size and keeps it for good, so the download shows it offline. */
+    suspend fun keep(song: SongEntity) = withContext(Dispatchers.IO) {
+        val url = song.artUrl ?: return@withContext
+        keptDir.mkdirs()
+        for (size in listOf(SMALL_ART_PX, 720)) {
+            for (c in candidates(url, size)) {
+                val bytes = runCatching { fetchBytes(c) }.getOrNull() ?: continue
+                File(keptDir, sha1(c)).writeBytes(bytes)
+                break
+            }
+        }
+    }
+
+    /** Drops the kept cover of a download that was removed. */
+    fun unkeep(song: SongEntity) {
+        val url = song.artUrl ?: return
+        listOf(SMALL_ART_PX, 720).flatMap { candidates(url, it) }.forEach { File(keptDir, sha1(it)).delete() }
+    }
+
+    /** Drops every kept cover. */
+    fun unkeepAll() { keptDir.listFiles()?.forEach { it.delete() } }
 
     /** Keeps the cover cache under [DISK_CACHE_BYTES]: drops the least recently used files down to 75 %. */
     private fun trimDiskCache() {

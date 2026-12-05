@@ -29,6 +29,9 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -672,27 +675,47 @@ private fun LibrarySections(
         return
     }
     val templated = P.style.template != com.skarif.kairos.data.AppTemplate.KAIROS
+    @Composable
+    fun Tile(i: Int, t: LibraryTileData, modifier: Modifier) {
+        Row(
+            modifier.staggerIn(i, offsetY = 14.dp, startScale = 0.94f)
+                .cardClick("Open ${t.label}", onClick = t.go)
+                .cardSurface(Radius.medium).padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (templated) IconBadge(t.icon)
+            else Box(Modifier.size(44.dp).clip(Shapes.small).background(c.accent.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                Icon(t.icon, null, tint = c.accent, modifier = Modifier.size(22.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(t.label, style = T.rowTitle, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(t.count, style = T.small.copy(fontFeatureSettings = "tnum"), color = c.muted, maxLines = 1)
+            }
+        }
+    }
+    if (tiles.size > 4) {
+        // Two rows always; past four tiles the rest wait to the right, and a peek of the next says so.
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 18.dp)) {
+            val width = (maxWidth - 36.dp - 10.dp) / 2 - 12.dp
+            val pages = tiles.withIndex().toList().chunked(4)
+            Column(
+                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                listOf(pages.flatMap { it.take(2) }, pages.flatMap { it.drop(2) }).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        row.forEach { (i, t) -> Tile(i, t, Modifier.width(width)) }
+                    }
+                }
+            }
+        }
+        return
+    }
     Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         tiles.chunked(2).forEachIndexed { rowIndex, row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEachIndexed { colIndex, t ->
-                    Row(
-                        Modifier.weight(1f).staggerIn(rowIndex * 2 + colIndex, offsetY = 14.dp, startScale = 0.94f)
-                            .cardClick("Open ${t.label}", onClick = t.go)
-                            .cardSurface(Radius.medium).padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        if (templated) IconBadge(t.icon)
-                        else Box(Modifier.size(44.dp).clip(Shapes.small).background(c.accent.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-                            Icon(t.icon, null, tint = c.accent, modifier = Modifier.size(22.dp))
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text(t.label, style = T.rowTitle, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(t.count, style = T.small.copy(fontFeatureSettings = "tnum"), color = c.muted, maxLines = 1)
-                        }
-                    }
-                }
+                row.forEachIndexed { colIndex, t -> Tile(rowIndex * 2 + colIndex, t, Modifier.weight(1f)) }
                 // An odd last tile keeps half the width instead of stretching across.
                 if (row.size == 1) Spacer(Modifier.weight(1f))
             }

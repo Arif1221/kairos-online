@@ -206,6 +206,13 @@ interface OnlineMusic {
     suspend fun fetchM4a(song: SongEntity, into: File, progress: (Float) -> Unit)
 
     /**
+     * Fetches the song's music video, picture and sound joined, as an MP4 (H.264 + AAC) into [into],
+     * for saving to the phone. [progress] runs on a background thread (0..1). Throws when there is none.
+     */
+    suspend fun fetchMp4Video(song: SongEntity, into: File, progress: (Float) -> Unit): Unit =
+        throw UnsupportedOperationException("Saving videos isn't supported here")
+
+    /**
      * Plays both local files and this source's Uris. [quality] is asked each time a stream is
      * opened, so a settings or network change applies from the next song.
      */

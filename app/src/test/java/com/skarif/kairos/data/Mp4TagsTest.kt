@@ -48,6 +48,16 @@ class Mp4TagsTest {
         assertArrayEquals(audio, twice.copyOfRange(at, at + audio.size))
     }
 
+    @Test fun writesLyricsAndKeepsAudioInPlace() {
+        val (src, audio) = file()
+        val lrc = "[00:01.00]Main rangrez tera"
+        val out = Mp4Tags.write(src, Mp4Tags.Tags("Kesariya", "Arijit Singh", "", lyrics = lrc))
+        val text = String(out, Charsets.ISO_8859_1) // box types are Latin-1; the ASCII lyric reads the same
+        org.junit.Assert.assertTrue("©lyr" in text && lrc in text)
+        val at = stco(out)
+        assertArrayEquals(audio, out.copyOfRange(at, at + audio.size))
+    }
+
     @Test(expected = IllegalArgumentException::class) fun rejectsNonMp4() {
         Mp4Tags.write(ByteArray(32), Mp4Tags.Tags("a", "b", ""))
     }

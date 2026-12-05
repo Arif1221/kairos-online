@@ -4,7 +4,7 @@ import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 
 /**
- * Writes title, artist, album and cover tags into an M4A (MP4) file, the way iTunes does:
+ * Writes title, artist, album, cover and lyrics tags into an M4A (MP4) file, the way iTunes does:
  * moov > udta > meta > ilst. Files saved from YouTube come with no tags, so without this every
  * music app would show them as "Unknown artist".
  *
@@ -12,7 +12,7 @@ import java.nio.ByteBuffer
  * small enough to edit in memory.
  */
 object Mp4Tags {
-    class Tags(val title: String, val artist: String, val album: String, val coverJpeg: ByteArray? = null)
+    class Tags(val title: String, val artist: String, val album: String, val coverJpeg: ByteArray? = null, val lyrics: String? = null)
 
     private class Box(val type: String, val start: Int, val headerSize: Int, val size: Int) {
         val end get() = start + size
@@ -55,6 +55,8 @@ object Mp4Tags {
             add(item("aART", 1, t.artist.toByteArray()))
             if (t.album.isNotBlank()) add(item("©alb", 1, t.album.toByteArray()))
             t.coverJpeg?.let { add(item("covr", 13, it)) }
+            // LRC text when synced: most players read the timestamps from ©lyr, the rest show it as text.
+            t.lyrics?.takeIf { it.isNotBlank() }?.let { add(item("©lyr", 1, it.toByteArray())) }
         }
         val hdlr = box("hdlr", int32(0), int32(0), "mdir".toByteArray(), "appl".toByteArray(), ByteArray(8), ByteArray(1))
         val meta = box("meta", int32(0), hdlr, box("ilst", *items.toTypedArray()))
