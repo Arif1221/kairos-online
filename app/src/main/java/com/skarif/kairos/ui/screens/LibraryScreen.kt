@@ -29,6 +29,13 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -165,10 +172,8 @@ fun LibraryScreen(
     // Collected once here, not once per row.
     val favs by vm.favorites.collectAsStateWithLifecycle()
     val sortKeys by vm.sortKeys.collectAsStateWithLifecycle()
-    var tab by rememberSaveable { mutableStateOf(LibTab.SONGS) }
-    val sourceView = rememberSourceView(vm)
-    val likedArtists by vm.onlineUi.likedArtists.collectAsStateWithLifecycle()
-    val likedAlbums by vm.onlineUi.likedCollections.collectAsStateWithLifecycle()
+    // No tab row any more: the Library lists songs; albums and artists have their own pages.
+    val tab = LibTab.SONGS
     var actionsFor by remember { mutableStateOf<SongEntity?>(null) }
     var creating by remember { mutableStateOf(false) }
     val grid = rememberLazyGridState()
@@ -176,8 +181,6 @@ fun LibraryScreen(
     val fmt = remember { NumberFormat.getIntegerInstance() }
 
     var filter by rememberSaveable { mutableStateOf("") }
-    // The colour picker stays out of sight until asked for.
-    var showColours by rememberSaveable { mutableStateOf(false) }
     val allAlbums by vm.albums.collectAsStateWithLifecycle()
     val allArtists by vm.artists.collectAsStateWithLifecycle()
     val allGenres by vm.genres.collectAsStateWithLifecycle()
@@ -201,7 +204,7 @@ fun LibraryScreen(
         LibTab.GENRES -> if (count == 1) "genre" else "genres"
     }
     val hasLocal = allSongs.isNotEmpty()
-    LaunchedEffect(hasLocal) { if (!hasLocal) tab = LibTab.SONGS }
+
     // The compact bar only appears once the header and the tile sections (tabs included) have scrolled
     // away, so it never sits on top of them and the tabs are never on screen twice.
     val collapsed by remember { derivedStateOf { grid.firstVisibleItemIndex >= HEADER_ITEMS } }
@@ -284,9 +287,20 @@ fun LibraryScreen(
                     "Your library",
                     // Menu on the left, like every other tab (Settings is in the menu).
                     left = { chipCol -> CircleButton(Ic.Menu, "Menu", onMenu, container = chipCol, content = fg) },
-                    right = { chipCol -> CircleButton(Ic.Plus, "New playlist", { creating = true }, container = chipCol, content = fg) },
+                    right = { chipCol ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CircleButton(Ic.Folder, "Music folders", onFolders, container = chipCol, content = fg)
+                            CircleButton(Ic.Plus, "New playlist", { creating = true }, container = chipCol, content = fg)
+                        }
+                    },
                     pull = { 0f },
+                    center = {},
                 ) { chipCol ->
+                    val playlistCount = vm.playlists.collectAsStateWithLifecycle().value.size
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Your Library", Modifier.semantics { heading() }, style = T.h1, color = c.text)
+                        Text("${countLabel(allSongs.size, "song")} · ${countLabel(playlistCount, "playlist")}", style = T.body, color = soft)
+                    }
                     // The search bar stays visible now, with the sort control beside it.
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SearchField(filter, { filter = it }, "Search your library", Modifier.weight(1f), container = chipCol, height = 48.dp)
@@ -300,65 +314,17 @@ fun LibraryScreen(
                 Column {
                 // The reference layout: grouped tile sections, then Recently Played. Inside this
                 // item so the A-Z scroller's item count (HEADER_ITEMS) stays the same.
-                LibrarySections(vm, onOpenCollection, onPlaylists, onDownloads, onFolders)
-                if (hasLocal) Box(Modifier.padding(horizontal = 18.dp, vertical = 18.dp)) {
-                var tabsWidthPx by remember { mutableStateOf(0) }
-                val tabsDensity = LocalDensity.current
-                Box(
-                    Modifier.fillMaxWidth().clip(Shapes.item)
-                        .background(chip)
-                        .border(c.hairlineWidth, c.hairlineSoft, Shapes.item)
-                        .padding(4.dp)
-                        .onSizeChanged { tabsWidthPx = it.width },
-                ) {
-                    // One pill that slides to the chosen tab, instead of each tab flipping its own background.
-                    val gap = 4.dp
-                    val slot = if (tabsWidthPx > 0) with(tabsDensity) { tabsWidthPx.toDp() - gap * (LibTab.entries.size - 1) } / LibTab.entries.size else 0.dp
-                    val thumbX by animateDpAsState((slot + gap) * tab.ordinal, Motion.snappy(), label = "tabThumb")
-                    if (slot > 0.dp) Box(
-                        Modifier.offset { IntOffset(thumbX.roundToPx(), 0) }
-                            .width(slot).height(42.dp).clip(Shapes.pill).background(c.ink),
-                    )
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                        LibTab.entries.forEach { t ->
-                            val on = t == tab
-                            val labelColor by animateColorAsState(if (on) c.inkFg else fg, tween(200), label = "tabLabel")
-                            Box(
-                                Modifier.weight(1f).height(42.dp).clip(Shapes.pill)
-                                    .selectable(on, role = Role.Tab) {
-                                        tab = t
-                                        scope.launch { grid.scrollToItem(0) }
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(t.label, style = T.label.copy(fontSize = 13.sp), maxLines = 1, color = labelColor)
-                            }
-                        }
-                    }
-                }
-
-                }
+                LibrarySections(vm, onOpenCollection, onPlaylists, onDownloads)
                 if (hasLocal) ActionRow(Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 8.dp)) {
                     Pill("Shuffle", { vm.shuffleAll(shownSongs); onOpenNowPlaying() }, accent = true, icon = Ic.Shuffle)
-                    if (tab == LibTab.SONGS) {
-                        Pill(settings.songSort.label, onSort, icon = Ic.Sort)
-                        Pill("By colour", { showColours = !showColours }, selected = showColours, icon = Ic.Palette)
-                    }
-                    // Liked online artists and albums: the Online side of the Artists / Albums pages.
-                    if (sourceView.available && tab == LibTab.ARTISTS) Pill("Liked online · ${likedArtists.size}", { onOpenCollection("online:artists") }, icon = Ic.Heart)
-                    if (sourceView.available && tab == LibTab.ALBUMS) Pill("Liked online · ${likedAlbums.size}", { onOpenCollection("online:albums") }, icon = Ic.Heart)
-                }
-                // Mood by colour: shuffle songs whose cover is mostly this colour. A slim strip, no card around it.
-                AnimatedVisibility(showColours && tab == LibTab.SONGS, enter = expandVertically(Motion.spatial()) + fadeIn(tween(200)), exit = shrinkVertically(Motion.spatial()) + fadeOut(tween(120))) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 6.dp)) {
-                        CoverColour.entries.forEachIndexed { ci, col ->
-                            Box(
-                                Modifier.weight(1f).height(44.dp).staggerIn(ci, offsetY = 0.dp, startScale = 0.4f)
-                                    .cardClick("Shuffle ${col.label.lowercase()} covers") { vm.playByColour(col) },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Box(Modifier.size(30.dp).clip(CircleShape).background(Color(col.swatch)).border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape))
-                            }
+                    // Mood by colour: each dot shuffles the songs whose cover is mostly that colour.
+                    CoverColour.entries.forEach { col ->
+                        Box(
+                            Modifier.size(36.dp).clip(CircleShape)
+                                .cardClick("Shuffle ${col.label.lowercase()} covers") { vm.playByColour(col) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(Modifier.size(28.dp).clip(CircleShape).background(Color(col.swatch)).border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape))
                         }
                     }
                 }
@@ -505,27 +471,6 @@ fun LibraryScreen(
                     if (tab == LibTab.SONGS) CircleButton(Ic.Sort, "Sort songs", onSort, size = 40.dp, container = chip, content = fg)
                     CircleButton(Ic.Up, "Back to top", { scope.launch { grid.animateScrollToItem(0) } }, size = 40.dp, container = c.ink, content = c.inkFg)
                 }
-                // The tabs too: switch between Songs, Albums, Artists and Genres from wherever you are in the list.
-                if (hasLocal) Row(
-                    Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    LibTab.entries.forEach { t ->
-                        val on = t == tab
-                        Box(
-                            Modifier.weight(1f).height(34.dp).clip(CircleShape)
-                                .background(if (on) c.ink else chip)
-                                .selectable(on, role = Role.Tab) {
-                                    tab = t
-                                    // Land on the first row of the new list, not back up at the header.
-                                    scope.launch { grid.scrollToItem(HEADER_ITEMS, -barClearPx) }
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(t.label, style = T.label.copy(fontSize = 12.sp), maxLines = 1, color = if (on) c.inkFg else fg)
-                        }
-                    }
-                }
                 Box(Modifier.fillMaxWidth().height(0.8.dp).background(c.line.copy(alpha = 0.25f)))
             }
         }
@@ -620,13 +565,12 @@ private fun FastScroller(letters: List<Char>, onPick: (Int) -> Unit, modifier: M
 }
 
 /** One shortcut tile at the top of Library: an icon, the name, and a count under it. */
-private data class LibraryTileData(val icon: ImageVector, val label: String, val count: String, val go: () -> Unit)
+private data class LibraryTileData(val icon: ImageVector, val label: String, val count: String, val art: SongEntity? = null, val go: () -> Unit)
 
 /**
  * The shortcuts at the top of Library: two across, wide enough that names never cut off. Only what
- * the tabs below don't already cover (Artists, Albums and Genres are tabs; liked online artists
- * and albums are the Online side of those pages), Music folders (choose and add folders), and an
- * empty Downloads or Recently played is left out instead of showing "0".
+ * the tabs below don't already cover: the online side (Downloads, liked albums and artists) as
+ * tiles. Music folders is the folder button in the header. Empty online tiles are left out.
  */
 @Composable
 private fun LibrarySections(
@@ -634,26 +578,28 @@ private fun LibrarySections(
     onOpenCollection: (String) -> Unit,
     onPlaylists: () -> Unit,
     onDownloads: () -> Unit,
-    onFolders: () -> Unit,
 ) {
     val favs by vm.favorites.collectAsStateWithLifecycle()
-    val folders by vm.folders.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { if (folders.isEmpty()) vm.loadFolders() }
     val playlists by vm.playlists.collectAsStateWithLifecycle()
     val downloads by vm.onlineUi.downloadedIds.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val mixes by vm.mixes.collectAsStateWithLifecycle()
-    val recent = mixes.firstOrNull { it.key == "lastplayed" }?.songs?.size ?: 0
+    val recentSongs = mixes.firstOrNull { it.key == "lastplayed" }?.songs.orEmpty()
+    val recent = recentSongs.size
+    val downloadSongs by vm.onlineUi.downloads.collectAsStateWithLifecycle()
+    val likedArtists by vm.onlineUi.likedArtists.collectAsStateWithLifecycle()
+    val likedAlbums by vm.onlineUi.likedCollections.collectAsStateWithLifecycle()
+    val online = vm.onlineName != null && !settings.offlineMode
+    // A cover from each list fades in at the tile's right edge, like the reference.
+    val favArt = remember(favs) { vm.collection("favourites")?.songs?.firstOrNull() }
     fun shown(card: LibraryCard) = LibraryCards.isShown(settings.hiddenLibraryCards, card)
     val tiles = listOfNotNull(
-        if (shown(LibraryCard.FAVOURITES)) LibraryTileData(Ic.HeartFilled, "Liked Songs", countLabel(favs.size, "song")) { onOpenCollection("favourites") } else null,
-        if (shown(LibraryCard.PLAYLISTS)) LibraryTileData(Ic.Queue, "Playlists", countLabel(playlists.size, "playlist"), onPlaylists) else null,
-        if (vm.onlineName != null && downloads.isNotEmpty() && shown(LibraryCard.DOWNLOADS)) LibraryTileData(Ic.DownArrow, "Downloads", countLabel(downloads.size, "song"), onDownloads) else null,
-        if (recent > 0 && shown(LibraryCard.RECENT)) LibraryTileData(Ic.Clock, "Recently played", countLabel(recent, "song")) { onOpenCollection("lastplayed") } else null,
-        if (shown(LibraryCard.FOLDERS)) LibraryTileData(
-            Ic.Folder, "Music folders",
-            countLabel(folders.count { it.key !in settings.excludedFolders }, "folder"), onFolders,
-        ) else null,
+        if (shown(LibraryCard.FAVOURITES)) LibraryTileData(Ic.HeartFilled, "Favourites", countLabel(favs.size, "song"), favArt) { onOpenCollection("favourites") } else null,
+        if (shown(LibraryCard.PLAYLISTS)) LibraryTileData(Ic.Queue, "Playlists", countLabel(playlists.size, "playlist"), playlists.firstNotNullOfOrNull { it.songs.firstOrNull() }, onPlaylists) else null,
+        if (vm.onlineName != null && downloads.isNotEmpty() && shown(LibraryCard.DOWNLOADS)) LibraryTileData(Ic.DownArrow, "Downloads", countLabel(downloads.size, "song"), downloadSongs.firstOrNull(), onDownloads) else null,
+        if (online && likedAlbums.isNotEmpty()) LibraryTileData(Ic.Disc, "Liked albums", countLabel(likedAlbums.size, "album or playlist", "albums and playlists")) { onOpenCollection("online:albums") } else null,
+        if (online && likedArtists.isNotEmpty()) LibraryTileData(Ic.Person, "Liked artists", countLabel(likedArtists.size, "artist")) { onOpenCollection("online:artists") } else null,
+        if (recent > 0 && shown(LibraryCard.RECENT)) LibraryTileData(Ic.Clock, "Recently Played", countLabel(recent, "song"), recentSongs.firstOrNull()) { onOpenCollection("lastplayed") } else null,
     )
     if (tiles.isEmpty()) return
     val c = P.colors
@@ -677,18 +623,28 @@ private fun LibrarySections(
     val templated = P.style.template != com.skarif.kairos.data.AppTemplate.KAIROS
     @Composable
     fun Tile(i: Int, t: LibraryTileData, modifier: Modifier) {
-        Row(
+        Box(
             modifier.staggerIn(i, offsetY = 14.dp, startScale = 0.94f)
                 .cardClick("Open ${t.label}", onClick = t.go)
-                .cardSurface(Radius.medium).padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                .cardSurface(Radius.medium).height(88.dp),
         ) {
-            if (templated) IconBadge(t.icon)
-            else Box(Modifier.size(44.dp).clip(Shapes.small).background(c.accent.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-                Icon(t.icon, null, tint = c.accent, modifier = Modifier.size(22.dp))
+            // The list's cover on the right, fading into the card under the words.
+            if (t.art != null) {
+                // Faded by its own alpha, so it melts into the card's glass whatever colour that is.
+                SongArt(
+                    vm, t.art, 120.dp,
+                    Modifier.align(Alignment.CenterEnd)
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen; alpha = 0.85f }
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.75f to Color.Black), blendMode = BlendMode.DstIn)
+                        },
+                    corner = 0.dp,
+                )
             }
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.align(Alignment.CenterStart).padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (templated) IconBadge(t.icon) else Icon(t.icon, null, tint = c.accent, modifier = Modifier.size(24.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(t.label, style = T.rowTitle, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(t.count, style = T.small.copy(fontFeatureSettings = "tnum"), color = c.muted, maxLines = 1)
             }

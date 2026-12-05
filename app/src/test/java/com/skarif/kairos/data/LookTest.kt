@@ -49,7 +49,7 @@ class LookTest {
             .let { org.json.JSONObject(it).apply { remove("font"); remove("background"); remove("bgImageVersion") }.toString() }
         val l = Look.fromJson(phase1)
         assertEquals(AppFont.URBANIST, l.font)
-        assertEquals(BackgroundMode.GRADIENT, l.background)
+        assertEquals(BackgroundMode.BLUR, l.background)
         assertEquals(0, l.bgImageVersion)
         assertEquals(KnobStyle.PILL, l.knob)
     }
@@ -57,7 +57,7 @@ class LookTest {
     @Test fun unknownFontAndBackgroundNamesFallBack() {
         val l = Look.fromJson("""{"font":"COMIC","background":"HOLOGRAM","bgImageVersion":-5}""")
         assertEquals(AppFont.URBANIST, l.font)
-        assertEquals(BackgroundMode.GRADIENT, l.background)
+        assertEquals(BackgroundMode.BLUR, l.background)
         assertEquals(0, l.bgImageVersion)
     }
 

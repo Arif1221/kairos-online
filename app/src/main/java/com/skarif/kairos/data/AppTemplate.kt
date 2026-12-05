@@ -27,7 +27,7 @@ enum class AppTemplate(val label: String, val blurb: String, val dark: Boolean?)
         return when (this) {
             KAIROS -> s.copy(
                 look = l.copy(
-                    background = BackgroundMode.GRADIENT, layout = PlayerLayout.CLASSIC, coverShape = CoverShape.ROUNDED,
+                    background = BackgroundMode.BLUR, layout = PlayerLayout.CLASSIC, coverShape = CoverShape.ROUNDED,
                     controls = ControlStyle.CIRCLE, font = AppFont.URBANIST, colorStyle = ColorStyle.NATURAL,
                 ),
                 themeMode = ThemeMode.SYSTEM, pureBlack = false,

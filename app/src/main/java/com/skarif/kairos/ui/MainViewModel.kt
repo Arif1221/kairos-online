@@ -193,6 +193,8 @@ data class StatsUi(
 /** How long after a song starts the next songs' lyrics are fetched, and how many. */
 private const val LYRICS_PREFETCH_DELAY_MS = 4_000L
 private const val LYRICS_PREFETCH_AHEAD = 2
+/** How long a song plays before the next one's opening is fetched. */
+private const val NEXT_PREFETCH_DELAY_MS = 8_000L
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -1438,6 +1440,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             }
                         }
                         !target && active -> ct.player.swapStream(online.mediaUri(song))
+                        // Its video was found but isn't on: resolve the stream now (no video bytes), so
+                        // tapping Video skips the slow lookup.
+                        !wanted && !active && st is VideoState.Available && st.songId == song.id -> runCatchingCancellable {
+                            online.prefetchVideoMetadata(song, videoPrefetchQuality())
+                        }
                     }
                 }
         }
@@ -1458,6 +1465,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         throw e
                     } catch (e: Exception) {
                         Log.d("KairosVideo", "next-track metadata prefetch skipped: ${e.message}")
+                    }
+                    // Then the opening bytes, once this song has played a little (a quick skip fetches nothing):
+                    // its video when you watch videos, otherwise its sound. Either way the next song starts at once.
+                    delay(NEXT_PREFETCH_DELAY_MS)
+                    try {
+                        if (videoPreferred.value) online.prefetchVideo(getApplication(), song, videoPrefetchQuality())
+                        else online.prefetchAudio(getApplication(), song, videoPrefetchQuality())
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.d("KairosVideo", "next-track prefetch skipped: ${e.message}")
                     }
                 }
         }

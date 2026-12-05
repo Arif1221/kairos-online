@@ -98,7 +98,7 @@ import com.skarif.kairos.ui.countLabel
 import com.skarif.kairos.ui.components.Ic
 import com.skarif.kairos.ui.components.Pill
 import com.skarif.kairos.ui.components.PillGroup
-import com.skarif.kairos.ui.components.PlayShuffleRow
+
 import com.skarif.kairos.ui.components.ActionRow
 import com.skarif.kairos.ui.components.CoverAction
 import com.skarif.kairos.ui.components.ScreenBackground

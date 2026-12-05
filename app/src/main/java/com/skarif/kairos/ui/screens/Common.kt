@@ -839,6 +839,7 @@ fun CollectionActionsSheet(
                     vm.playNext(songs)
                 },
                 SheetAction("Add to queue", Ic.AddQueue) { vm.addToQueue(songs) },
+                SheetAction("Start radio", Ic.Radio) { songs.firstOrNull()?.let { vm.startRadio(it); openPlayer() } },
             )
             val go = buildList {
                 if (showOpen) add(SheetAction("Open", Ic.Chevron) { onOpenCollection(key) })

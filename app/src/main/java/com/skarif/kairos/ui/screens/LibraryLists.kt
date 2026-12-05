@@ -38,6 +38,16 @@ import androidx.compose.foundation.lazy.items
 import com.skarif.kairos.ui.components.PageHeader
 import com.skarif.kairos.ui.components.SourceToggle
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import com.skarif.kairos.data.db.SongEntity
+import com.skarif.kairos.online.OnlineItem
+import com.skarif.kairos.ui.Loadable
+import com.skarif.kairos.ui.components.ActionSheet
+import com.skarif.kairos.ui.components.SheetAction
 
 /**
  * Every artist: the ones on this phone (Offline), and the ones you liked online (Online), behind
@@ -55,6 +65,8 @@ fun ArtistsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenCollection: (Stri
     val view = rememberSourceView(vm)
     LaunchedEffect(Unit) { if (startOnline && view.available && !view.online) view.set(true) }
     val online = view.online
+    var menuFor by remember { mutableStateOf<OnlineItem?>(null) }
+    menuFor?.let { LikedItemSheet(vm, it, onOpenNowPlaying) { menuFor = null } }
     ScreenBackground {
         LazyColumn(
             Modifier.fillMaxSize(),
@@ -63,7 +75,7 @@ fun ArtistsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenCollection: (Stri
             item(key = "head") {
                 PageHeader(
                     mixedHeadline((if (online) "Liked " else "All ") to false, "artists" to true), onBack,
-                    subtitle = if (online) countLabel(liked.size, "artist") + if (liked.isNotEmpty()) ". Hold one to remove it." else "" else countLabel(artists.size, "artist"),
+                    subtitle = if (online) countLabel(liked.size, "artist") + if (liked.isNotEmpty()) ". Hold one for more." else "" else countLabel(artists.size, "artist"),
                     name = "Artists",
                     center = if (view.available) ({ SourceToggle(online, view.set) }) else null,
                 )
@@ -73,7 +85,7 @@ fun ArtistsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenCollection: (Stri
                     EmptyState(Ic.Person, "No liked artists", "Open an artist and tap Like to keep them here.")
                 }
                 items(liked, key = { "ol" + it.key }) { item ->
-                    OnlinePageRow(vm, item, onLongClick = { vm.onlineUi.toggleLike(item) }) {
+                    OnlinePageRow(vm, item, onLongClick = { menuFor = item }) {
                         nav.artist(if (item.id.startsWith("_:")) "_" else item.id, item.name)
                     }
                 }
@@ -119,6 +131,8 @@ fun AlbumsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenCollection: (Strin
     LaunchedEffect(Unit) { if (startOnline && view.available && !view.online) view.set(true) }
     val online = view.online
     val cols = settings.look.libraryColumns
+    var menuFor by remember { mutableStateOf<OnlineItem?>(null) }
+    menuFor?.let { LikedItemSheet(vm, it, onOpenNowPlaying = {}) { menuFor = null } }
     ScreenBackground {
         LazyVerticalGrid(
             GridCells.Fixed(cols),
@@ -130,7 +144,7 @@ fun AlbumsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenCollection: (Strin
             item(key = "head", span = { GridItemSpan(maxLineSpan) }) {
                 PageHeader(
                     mixedHeadline((if (online) "Liked " else "All ") to false, "albums" to true), onBack,
-                    subtitle = if (online) countLabel(liked.size, "album or playlist", "albums and playlists") + if (liked.isNotEmpty()) ". Hold one to remove it." else ""
+                    subtitle = if (online) countLabel(liked.size, "album or playlist", "albums and playlists") + if (liked.isNotEmpty()) ". Hold one for more." else ""
                     else countLabel(albums.size, "album"),
                     name = "Albums",
                     center = if (view.available) ({ SourceToggle(online, view.set) }) else null,
@@ -145,7 +159,7 @@ fun AlbumsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenCollection: (Strin
                         RemoteCoverTile(
                             vm, item.art, key = REMOTE_PREFIX + item.id,
                             kicker = listOfNotNull(if (item.isAlbum) "Album" else "Playlist", item.owner).joinToString(" · "),
-                            title = item.title, onLongClick = { vm.onlineUi.toggleLike(item) },
+                            title = item.title, onLongClick = { menuFor = item },
                         ) { nav.collection(item.id) }
                     }
                 }
@@ -161,4 +175,59 @@ fun AlbumsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenCollection: (Strin
             }
         }
     }
+}
+
+/**
+ * Hold on a liked album, playlist or artist: the same kind of menu every list has. Play and the
+ * rest load its songs first; Remove takes it out of your liked ones.
+ */
+@Composable
+internal fun LikedItemSheet(vm: MainViewModel, item: OnlineItem, onOpenNowPlaying: () -> Unit, onDismiss: () -> Unit) {
+    val nav = LocalOnlineNav.current
+    val scope = rememberCoroutineScope()
+    var download by remember { mutableStateOf<List<SongEntity>?>(null) }
+    download?.let { DownloadSheet(vm, it) { download = null; onDismiss() }; return }
+    val (title, sub, art, isArtist) = when (item) {
+        is OnlineItem.Collection -> listOf(item.title, listOfNotNull(if (item.isAlbum) "Album" else "Playlist", item.owner).joinToString(" · "), item.art, false)
+        is OnlineItem.Artist -> listOf(item.name, "Artist", item.art, true)
+        else -> return
+    }
+    // Loads the songs, then does [act] with them (nothing if it can't load).
+    fun withSongs(act: (List<SongEntity>) -> Unit) {
+        scope.launch {
+            val r = when (item) {
+                is OnlineItem.Collection -> (vm.onlineUi.collection(item.id) as? Loadable.Ready)?.value?.songs
+                is OnlineItem.Artist -> (vm.onlineUi.artist(item.id, item.name) as? Loadable.Ready)?.value?.songs
+                else -> null
+            }
+            if (!r.isNullOrEmpty()) act(r)
+        }
+    }
+    val kind = if (isArtist as Boolean) "artists" else if ((item as? OnlineItem.Collection)?.isAlbum == true) "albums" else "playlists"
+    ActionSheet(
+        title = title as String, subtitle = sub as String,
+        art = { RemoteArt(vm, art as String?, 52.dp, corner = if (isArtist) 26.dp else 12.dp) },
+        groups = listOf(
+            listOf(
+                SheetAction("Open", Ic.Chevron) {
+                    when (item) {
+                        is OnlineItem.Collection -> nav.collection(item.id)
+                        is OnlineItem.Artist -> nav.artist(if (item.id.startsWith("_:")) "_" else item.id, item.name)
+                        else -> Unit
+                    }
+                },
+                SheetAction("Play", Ic.Play) { withSongs { vm.play(it, 0, title); onOpenNowPlaying() } },
+                SheetAction("Shuffle", Ic.Shuffle) { withSongs { vm.shuffle(it, from = title); onOpenNowPlaying() } },
+            ),
+            listOf(
+                SheetAction("Play next", Ic.Queue) { withSongs { vm.playNext(it) } },
+                SheetAction("Add to queue", Ic.AddQueue) { withSongs { vm.addToQueue(it) } },
+                SheetAction("Download…", Ic.DownArrow, keepOpen = true) { withSongs { download = it } },
+            ),
+            listOf(
+                SheetAction("Remove from your $kind", Ic.HeartFilled, destructive = true) { when (item) { is OnlineItem.Collection -> vm.onlineUi.toggleLike(item); is OnlineItem.Artist -> vm.onlineUi.toggleLike(item); else -> Unit } },
+            ),
+        ),
+        onDismiss = onDismiss,
+    )
 }

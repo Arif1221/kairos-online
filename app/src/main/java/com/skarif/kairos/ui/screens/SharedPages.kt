@@ -1,5 +1,10 @@
 package com.skarif.kairos.ui.screens
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.graphicsLayer
 import com.skarif.kairos.ui.components.ShelfRow
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
@@ -49,8 +54,11 @@ fun RemoteFill(vm: MainViewModel, url: String?, modifier: Modifier = Modifier) {
         if (value == null && url != null) value = vm.remoteArt(url, px)
     }
     val img = bmp
-    if (img != null) Image(img.asImageBitmap(), null, modifier, contentScale = ContentScale.Crop)
-    else Box(modifier.background(P.colors.tint))
+    val fade = remember(url) { Animatable(if (img != null) 1f else 0f) }
+    LaunchedEffect(img) { if (img != null) fade.animateTo(1f, tween(260)) }
+    Box(modifier.background(P.colors.tint)) {
+        if (img != null) Image(img.asImageBitmap(), null, Modifier.matchParentSize().graphicsLayer { alpha = fade.value }, contentScale = ContentScale.Crop)
+    }
 }
 
 /**
@@ -71,15 +79,14 @@ fun LazyListScope.onlineArtistGroup(
     onOpenNowPlaying: () -> Unit,
     /** False when the Offline / Online switch is the label (the Online view). */
     showHeader: Boolean = true,
+    /** While selecting: whether a song is ticked (null when not selecting), and a tap's toggle. */
+    selected: ((SongEntity) -> Boolean)? = null,
+    onToggle: (SongEntity) -> Unit = {},
 ) {
     val name = vm.onlineName ?: return
     when (val s = state) {
         null -> Unit
-        is Loadable.Loading -> item(key = "online-loading") {
-            Box(Modifier.fillMaxWidth().padding(18.dp), contentAlignment = Alignment.Center) {
-                Text("Loading from $name…", style = T.small, color = P.colors.muted)
-            }
-        }
+        is Loadable.Loading -> items(6, key = { "online-loading$it" }) { SkeletonRow() }
         is Loadable.Failed -> item(key = "online-failed") {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
@@ -104,8 +111,12 @@ fun LazyListScope.onlineArtistGroup(
                 val shown = if (showAll) a.songs else a.songs.take(8)
                 itemsIndexed(shown, key = { _, song -> "oa${song.id}" }, contentType = { _, _ -> "song" }) { i, song ->
                     Box(Modifier.animateItem().staggerIn(i, offsetY = 10.dp)) {
-                        SongRow(song, song.id == nowSongId, vm, favourite = song.id in favs, onLongClick = { onSongMenu(song) }) {
-                            vm.play(a.songs, i, a.name); onOpenNowPlaying()
+                        SongRow(
+                            song, song.id == nowSongId, vm, favourite = song.id in favs,
+                            onLongClick = { if (selected != null) onToggle(song) else onSongMenu(song) },
+                            selected = selected?.invoke(song),
+                        ) {
+                            if (selected != null) onToggle(song) else { vm.play(a.songs, i, a.name); onOpenNowPlaying() }
                         }
                     }
                 }
@@ -161,15 +172,13 @@ fun LazyListScope.onlineAlbumGroup(
     numbered: Boolean = true,
     /** False when the page already has the Download actions under its cover. */
     showDownloads: Boolean = true,
+    selected: ((SongEntity) -> Boolean)? = null,
+    onToggle: (SongEntity) -> Unit = {},
 ) {
     val name = vm.onlineName ?: return
     when (val s = state) {
         null -> Unit
-        is Loadable.Loading -> item(key = "online-album-loading") {
-            Box(Modifier.fillMaxWidth().padding(18.dp), contentAlignment = Alignment.Center) {
-                Text("Loading from $name…", style = T.small, color = P.colors.muted)
-            }
-        }
+        is Loadable.Loading -> items(6, key = { "online-album-loading$it" }) { SkeletonRow() }
         is Loadable.Failed -> item(key = "online-album-failed") {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
@@ -192,8 +201,12 @@ fun LazyListScope.onlineAlbumGroup(
             if (showDownloads) item(key = "online-album-dl") { DownloadActions(vm, col.songs, Modifier.padding(horizontal = 18.dp)) }
             itemsIndexed(col.songs, key = { _, song -> "oal${song.id}" }, contentType = { _, _ -> "song" }) { i, song ->
                 Box(Modifier.animateItem().staggerIn(i, offsetY = 10.dp)) {
-                    SongRow(song, song.id == nowSongId, vm, number = if (numbered) i + 1 else null, favourite = song.id in favs, onLongClick = { onSongMenu(song) }) {
-                        vm.play(col.songs, i, col.title); onOpenNowPlaying()
+                    SongRow(
+                        song, song.id == nowSongId, vm, number = if (numbered) i + 1 else null, favourite = song.id in favs,
+                        onLongClick = { if (selected != null) onToggle(song) else onSongMenu(song) },
+                        selected = selected?.invoke(song),
+                    ) {
+                        if (selected != null) onToggle(song) else { vm.play(col.songs, i, col.title); onOpenNowPlaying() }
                     }
                 }
             }

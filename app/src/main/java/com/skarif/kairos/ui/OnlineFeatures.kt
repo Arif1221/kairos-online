@@ -491,6 +491,17 @@ class OnlineFeatures(
     private val _likedCollections = MutableStateFlow(loadLikes("collections").filterIsInstance<OnlineItem.Collection>())
     val likedCollections: StateFlow<List<OnlineItem.Collection>> = _likedCollections.asStateFlow()
 
+    /** What you opened from Search (songs, artists, albums, playlists), newest first, for "Recently searched". */
+    private val _recentSearched = MutableStateFlow(loadLikes("recent_searched"))
+    val recentSearched: StateFlow<List<OnlineItem>> = _recentSearched.asStateFlow()
+
+    fun rememberSearched(item: OnlineItem) {
+        _recentSearched.value = (listOf(item) + _recentSearched.value.filterNot { it.key == item.key }).take(20)
+        saveLikes("recent_searched", _recentSearched.value)
+    }
+
+    fun clearSearched() { _recentSearched.value = emptyList(); saveLikes("recent_searched", emptyList()) }
+
     private fun saveLikes(key: String, items: List<OnlineItem>) =
         likesPrefs.edit().putString(key, JSONArray().apply { items.forEach { put(it.toJson()) } }.toString()).apply()
 

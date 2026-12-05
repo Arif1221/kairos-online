@@ -1,6 +1,13 @@
 package com.skarif.kairos.ui.components
 
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.background
@@ -131,3 +138,33 @@ fun HeroKicker(text: String) {
     Text(text, style = T.kicker, color = HeroColors.subtitle)
 }
 
+
+/** Placeholders breathe softly while their content loads (the same pulse everywhere). */
+@Composable
+fun Modifier.skeletonPulse(): Modifier {
+    val t = rememberInfiniteTransition(label = "skeleton")
+    val a by t.animateFloat(0.45f, 1f, infiniteRepeatable(tween(850, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "skeletonAlpha")
+    return this.graphicsLayer { alpha = a }
+}
+
+/**
+ * A collection page while it loads: the hero's own size and shape, the line under it and the
+ * button row, so the real page lands in the same places instead of jumping.
+ */
+@Composable
+fun CollectionHeroSkeleton(onBack: () -> Unit) {
+    val c = P.colors
+    Box(Modifier.fillMaxWidth().height(HERO_HEIGHT + HERO_SLACK)) {
+        Box(Modifier.fillMaxWidth().height(HERO_HEIGHT).clip(HeroShape).background(c.tint).skeletonPulse())
+        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 18.dp, vertical = 12.dp)) {
+            CircleButton(Ic.Back, "Back", onBack, container = HeroColors.backContainer, content = HeroColors.backContent)
+        }
+    }
+    Column(Modifier.padding(horizontal = 18.dp).skeletonPulse(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Box(Modifier.padding(top = 4.dp).size(190.dp, 16.dp).clip(RoundedCornerShape(8.dp)).background(c.tint))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.weight(1f).height(56.dp).clip(RoundedCornerShape(28.dp)).background(c.tint))
+            repeat(3) { Box(Modifier.size(52.dp).clip(RoundedCornerShape(26.dp)).background(c.tint)) }
+        }
+    }
+}

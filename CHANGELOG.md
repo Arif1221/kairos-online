@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.9.4.20 — 2026-12-05
+
+- Downloads keep their cover and lyrics, written into the file; songs saved to the phone carry them too
+- Video downloads work, and Save video to phone puts the video in Movies/Kairos
+- Downloads page: In Kairos, On phone and Videos, with Play, Shuffle and Remove all
+- Playlists you import use the online song, not a file on the phone with the same name
+- Library: a big title with its counts, tiles for Favourites, Playlists, Downloads and Liked albums and artists (they slide sideways when there are more), Music folders as a button at the top, colour dots to shuffle by cover colour
+- Search: Albums, Artists, Genres and Playlists, Recently searched, and Browse by mood
+- Album, playlist and artist pages look the same: a cover (a mosaic for playlists), one line with what it is, how many songs and how long, a wide Play with round Shuffle, Download, Like and ⋯, genre tabs, Find in playlist
+- Playlists page like the Library: + and ⋯ at the top, Yours, Saved and Smart tabs, one tile style
+- Hold a liked album, playlist or artist for Play, Shuffle, Download and Remove (it used to remove it straight away)
+- Artists you only have online have a working ⋯ menu; select several online songs at once
+- Pages load with placeholders in their real shape, and covers fade in
+- Blur is the default background; songs and videos up next start loading a little earlier
+- Lyrics share card: more space between lines
+
 ## 0.9.4.19 — 2026-12-02
 
 - Blur background is smooth: no more blocks or bands on a full screen

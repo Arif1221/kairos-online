@@ -657,6 +657,15 @@ internal object YouTubeMusic : OnlineMusic {
         streamUrl(videoId, quality)
     }
 
+    override suspend fun prefetchAudio(context: Context, song: SongEntity, quality: StreamQuality) = withContext(Dispatchers.IO) {
+        val app = context.applicationContext
+        appContext = app
+        val id = song.fileName
+        // Pinned like playback pins it, so playback reads these bytes under the same key.
+        val q = qualityFor(app, id) { quality }
+        prefetchRange(audioPrefetchDataSourceFactory(app, id, q), audioUri(id), cacheKey(id, q), 512L * 1024L)
+    }
+
     private suspend fun prefetchRange(source: CacheDataSource, uri: Uri, key: String, length: Long) {
         val spec = DataSpec.Builder().setUri(uri).setKey(key).setLength(length).build()
         val writer = CacheWriter(source, spec, null, null)

@@ -1,8 +1,12 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.components.skeletonPulse
 import com.skarif.kairos.data.db.isOnline
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.shadow
+import com.skarif.kairos.ui.components.Segmented
+import com.skarif.kairos.ui.components.PlayActionsRow
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.skarif.kairos.ui.components.ActionSheet
 import com.skarif.kairos.ui.components.SheetAction
 import com.skarif.kairos.ui.components.ShelfRow
@@ -158,19 +162,19 @@ fun RemoteArt(vm: MainViewModel, url: String?, size: Dp, modifier: Modifier = Mo
 }
 
 @Composable
-private fun ItemArt(vm: MainViewModel, item: OnlineItem, size: Dp, corner: Dp = 16.dp) = when (item) {
+internal fun ItemArt(vm: MainViewModel, item: OnlineItem, size: Dp, corner: Dp = 16.dp) = when (item) {
     is OnlineItem.Track -> SongArt(vm, item.song, size, corner = corner, large = size > 100.dp)
     is OnlineItem.Artist -> RemoteArt(vm, item.art, size, circle = true)
     is OnlineItem.Collection -> RemoteArt(vm, item.art, size, corner = corner)
 }
 
-private fun OnlineItem.title() = when (this) {
+internal fun OnlineItem.title() = when (this) {
     is OnlineItem.Track -> song.title
     is OnlineItem.Artist -> name
     is OnlineItem.Collection -> title
 }
 
-private fun OnlineItem.subtitle() = when (this) {
+internal fun OnlineItem.subtitle() = when (this) {
     is OnlineItem.Track -> song.artist
     is OnlineItem.Artist -> detail ?: "Artist"
     is OnlineItem.Collection -> listOfNotNull(if (isAlbum) "Album" else "Playlist", owner, count.takeIf { it > 0 }?.let { countLabel(it, "song") })
@@ -724,7 +728,7 @@ fun LazyGridScope.onlineSearchItems(
 @Composable
 internal fun SkeletonRow() {
     val c = P.colors
-    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp).skeletonPulse(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Box(Modifier.size(52.dp).clip(Shapes.art).background(c.tint))
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Box(Modifier.size(180.dp, 14.dp).clip(RoundedCornerShape(6.dp)).background(c.tint))
@@ -834,6 +838,14 @@ fun DownloadsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenNowPlaying: () 
     val batch = maxOf(peak, busy.size)
     val finished = batch - busy.size
     val overall = if (batch == 0) 0f else ((finished + busy.values.sum()) / batch).coerceIn(0f, 1f)
+    // One kind at a time, picked at the top: inside Kairos, M4A files on the phone, or with video.
+    var kind by rememberSaveable { mutableStateOf(0) }
+    val kinds = listOf("In Kairos", "On phone", "Videos")
+    val shown = when (kind) {
+        0 -> downloads
+        1 -> onPhone
+        else -> remember(downloads, withVideo) { downloads.filter { it.id in withVideo } }
+    }
     ScreenBackground {
         LazyColumn(
             Modifier.fillMaxSize(),
@@ -853,12 +865,10 @@ fun DownloadsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenNowPlaying: () 
                         inset = 0.dp,
                     )
                     Text(
-                        if (downloads.isEmpty() && going.isEmpty() && onPhone.isNotEmpty()) "Nothing downloaded inside Kairos. Your saved-to-phone songs are below."
-                        else if (downloads.isEmpty() && going.isEmpty()) "Nothing downloaded yet. Hold an online song and tap Download, or use Download all on an album or playlist."
-                        else if (downloads.isEmpty()) "Nothing finished yet. Finished songs play without a connection and stay until you remove them."
-                        else "${downloads.size} songs, ${bytes / 1_048_576} MB. They play without a connection and stay until you remove them.",
+                        "${downloads.size} in Kairos (${bytes / 1_048_576} MB) · ${onPhone.size} on phone · ${downloads.count { it.id in withVideo } + videosOnPhone.size} videos",
                         style = T.body, color = c.muted,
                     )
+                    Segmented(kinds, kind, { kind = it }, Modifier.fillMaxWidth())
                     if (going.isNotEmpty()) Column(
                         Modifier.fillMaxWidth().cardSurface(Radius.item, c.card).padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -869,10 +879,10 @@ fun DownloadsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenNowPlaying: () 
                         )
                         ShareBar(overall, c.accent)
                     }
-                    if (downloads.isNotEmpty()) ActionRow {
-                        Pill("Play", { vm.play(downloads, 0, "Downloads"); onOpenNowPlaying() }, accent = true, icon = Ic.Play)
-                        Pill("Shuffle", { vm.shuffle(downloads, from = "Downloads"); onOpenNowPlaying() }, icon = Ic.Shuffle)
-                    }
+                    if (shown.isNotEmpty()) PlayActionsRow(
+                        { vm.play(shown, 0, kinds[kind]); onOpenNowPlaying() },
+                        { vm.shuffle(shown, from = kinds[kind]); onOpenNowPlaying() },
+                    )
                 }
             }
             if (going.isNotEmpty()) {
@@ -886,56 +896,38 @@ fun DownloadsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenNowPlaying: () 
                     Box(Modifier.animateItem()) { DownloadingRow(vm, s, busy[s.id] ?: 0f) }
                 }
             }
-            // Three kinds, each under its own heading: inside Kairos, M4A files, MP4 videos.
-            if (downloads.isNotEmpty()) item(key = "done-h") {
-                Column {
+            item(key = "kind-h") {
+                Column(Modifier.padding(top = 8.dp)) {
                     SectionTitle(
-                        "In Kairos", Modifier.padding(top = 8.dp), count = downloads.size,
-                        action = "Remove all", onAction = { confirmRemove = true },
+                        kinds[kind], count = shown.size,
+                        action = if (kind == 0 && downloads.isNotEmpty()) "Remove all" else null, onAction = { confirmRemove = true },
                     )
-                    val videos = downloads.count { it.id in withVideo }
                     Text(
-                        "Offline inside the app, with cover and lyrics" + if (videos > 0) " · $videos with music video" else "",
+                        when (kind) {
+                            0 -> "Offline inside the app, with cover and lyrics. They stay until you remove them."
+                            1 -> "M4A files in Music/${com.skarif.kairos.data.PhoneSaver.FOLDER}, with cover and lyrics, that any app can play"
+                            else -> "Songs kept in Kairos with their music video, for Video mode offline" +
+                                if (videosOnPhone.isNotEmpty()) ". ${videosOnPhone.size} more saved as MP4 in Movies/${com.skarif.kairos.data.PhoneSaver.FOLDER}: open those in your gallery." else "."
+                        },
                         Modifier.padding(horizontal = 18.dp), style = T.small, color = c.muted,
                     )
                 }
             }
-            itemsIndexed(downloads, key = { _, s -> "d${s.id}" }) { i, s ->
+            if (shown.isEmpty()) item(key = "kind-empty") {
+                EmptyState(
+                    if (kind == 2) Ic.Video else Ic.DownArrow, "Nothing here yet",
+                    when (kind) {
+                        0 -> "Hold an online song and tap Download, or use Download on an album or playlist."
+                        1 -> "Choose Save to phone from a song's Download button."
+                        else -> "Choose Audio + video from a song's Download button."
+                    },
+                )
+            }
+            itemsIndexed(shown, key = { _, s -> "k$kind-${s.id}" }) { i, s ->
                 Box(Modifier.animateItem().staggerIn(i, offsetY = 10.dp)) {
-                SongRow(s, s.id == now.songId, vm, favourite = s.id in favs, onLongClick = { actionsFor = s }) {
-                    vm.play(downloads, i, "Downloads"); onOpenNowPlaying()
-                }
-                }
-            }
-            // Saved to phone: real files any app can play; here so everything you kept is in one place.
-            if (onPhone.isNotEmpty()) {
-                item(key = "phone-h") {
-                    Column {
-                        SectionTitle(
-                            "Saved to phone", Modifier.padding(top = 8.dp), count = onPhone.size,
-                            action = "Play", onAction = { vm.play(onPhone, 0, "Saved to phone"); onOpenNowPlaying() },
-                        )
-                        Text(
-                            "M4A files in Music/${com.skarif.kairos.data.PhoneSaver.FOLDER} that any app can play",
-                            Modifier.padding(horizontal = 18.dp), style = T.small, color = c.muted,
-                        )
+                    SongRow(s, s.id == now.songId, vm, favourite = s.id in favs, onLongClick = { actionsFor = s }) {
+                        vm.play(shown, i, kinds[kind]); onOpenNowPlaying()
                     }
-                }
-                itemsIndexed(onPhone, key = { _, s -> "p${s.id}" }) { i, s ->
-                    Box(Modifier.animateItem()) {
-                        SongRow(s, s.id == now.songId, vm, favourite = s.id in favs, onLongClick = { actionsFor = s }) {
-                            vm.play(onPhone, i, "Saved to phone"); onOpenNowPlaying()
-                        }
-                    }
-                }
-            }
-            if (videosOnPhone.isNotEmpty()) item(key = "videos-h") {
-                Column {
-                    SectionTitle("Videos saved to phone", Modifier.padding(top = 8.dp), count = videosOnPhone.size)
-                    Text(
-                        "MP4 files in Movies/${com.skarif.kairos.data.PhoneSaver.FOLDER}: open them in your gallery or any video app",
-                        Modifier.padding(horizontal = 18.dp), style = T.small, color = c.muted,
-                    )
                 }
             }
         }
@@ -1274,10 +1266,13 @@ fun ShelfScreen(vm: MainViewModel, key: String, onBack: () -> Unit, onOpenNowPla
         ) {
             item(key = "head") {
                 PageHeader(AnnotatedString(shelf?.title ?: "Not available"), onBack, name = "Home", kicker = shelf?.subtitle) {
-                    if (songs.size > 1) ActionRow {
-                        Pill("Play", { vm.play(songs, 0, shelf?.title); onOpenNowPlaying() }, accent = true, icon = Ic.Play)
-                        Pill("Shuffle", { vm.shuffle(songs, from = shelf?.title); onOpenNowPlaying() }, icon = Ic.Shuffle)
-                        Pill("Download all", { vm.onlineUi.download(songs) }, icon = Ic.DownArrow)
+                    if (songs.size > 1) PlayActionsRow(
+                        { vm.play(songs, 0, shelf?.title); onOpenNowPlaying() },
+                        { vm.shuffle(songs, from = shelf?.title); onOpenNowPlaying() },
+                    ) {
+                        var sheet by remember { mutableStateOf(false) }
+                        CircleButton(Ic.DownArrow, "Download all", { sheet = true }, container = if (c.dark) c.chip else c.card, content = c.text)
+                        if (sheet) DownloadSheet(vm, songs) { sheet = false }
                     }
                     if (shelf == null) Text("Go back to Home and let it load first.", style = T.body, color = c.muted)
                 }

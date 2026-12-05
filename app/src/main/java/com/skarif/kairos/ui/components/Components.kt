@@ -354,41 +354,40 @@ fun ActionRow(modifier: Modifier = Modifier, content: @Composable RowScope.() ->
     )
 }
 
-/** The hero pair on every cover page: Play (accent) and Shuffle, same size, same place. */
+/**
+ * Every song-list page's actions, the same everywhere (album, playlist, artist, favourites,
+ * downloads, Home shelves): a wide Play, a round Shuffle, then the page's own round buttons
+ * ([trailing]: download, like, ⋯).
+ */
 @Composable
-fun PlayShuffleRow(onPlay: () -> Unit, onShuffle: () -> Unit, modifier: Modifier = Modifier, shuffleLabel: String = "Shuffle") {
+fun PlayActionsRow(
+    onPlay: () -> Unit, onShuffle: () -> Unit, modifier: Modifier = Modifier, shuffleLabel: String = "Shuffle",
+    trailing: @Composable RowScope.() -> Unit = {},
+) {
     val c = P.colors
-    when (P.style.template) {
-        // Meadow: a white "Play now" pill and a glass round shuffle.
-        com.skarif.kairos.data.AppTemplate.MEADOW -> {
-            Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Pill("Play now", onPlay, icon = Ic.Play, big = true, selected = true, modifier = Modifier.weight(1f))
-                CircleButton(Ic.Shuffle, shuffleLabel, onShuffle, size = 60.dp)
-            }
-            return
-        }
-        // Midnight: thin outlined pills on black.
-        com.skarif.kairos.data.AppTemplate.MIDNIGHT -> {
-            Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                listOf(Triple("Play", Ic.Play, onPlay), Triple(shuffleLabel, Ic.Shuffle, onShuffle)).forEach { (label, icon, go) ->
-                    Row(
-                        Modifier.weight(1f).height(52.dp).clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape)
-                            .clickable(role = Role.Button, onClick = go),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(icon, null, tint = c.text, modifier = Modifier.size(18.dp))
-                        Text(label, style = T.label, color = c.text)
-                    }
-                }
-            }
-            return
-        }
-        else -> Unit
-    }
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Pill("Play", onPlay, accent = true, big = true, icon = Ic.Play, modifier = Modifier.weight(1f))
-        Pill(shuffleLabel, onShuffle, big = true, icon = Ic.Shuffle, modifier = Modifier.weight(1f))
+        when (P.style.template) {
+            // Meadow: a white "Play now" pill. Midnight: a thin outlined pill on black.
+            com.skarif.kairos.data.AppTemplate.MEADOW -> Pill("Play now", onPlay, icon = Ic.Play, big = true, selected = true, modifier = Modifier.weight(1f))
+            com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Row(
+                Modifier.weight(1f).height(52.dp).clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape)
+                    .clickable(role = Role.Button, onClick = onPlay),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Ic.Play, null, tint = c.text, modifier = Modifier.size(18.dp))
+                Text("Play", style = T.label, color = c.text)
+            }
+            else -> Pill("Play", onPlay, accent = true, big = true, icon = Ic.Play, modifier = Modifier.weight(1f))
+        }
+        CircleButton(Ic.Shuffle, shuffleLabel, onShuffle, container = if (c.dark) c.chip else c.card, content = c.text)
+        trailing()
     }
+}
+
+/** A hairline between a page's controls and its list. */
+@Composable
+fun ListDivider(modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().padding(horizontal = 18.dp).height(P.colors.hairlineWidth).background(P.colors.line))
 }
 
 /**

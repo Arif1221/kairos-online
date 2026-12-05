@@ -150,6 +150,9 @@ interface OnlineMusic {
     /** Resolve the next song's video match and stream metadata without downloading media bytes. */
     suspend fun prefetchVideoMetadata(song: SongEntity, quality: StreamQuality) {}
 
+    /** Caches the opening of [song]'s audio so it starts at once when it comes up next. */
+    suspend fun prefetchAudio(context: Context, song: SongEntity, quality: StreamQuality) {}
+
     /** The sound of [videoId] alone (cached like the song's), merged with the picture for video mode. */
     fun audioUri(videoId: String): Uri
 

@@ -105,7 +105,7 @@ data class Look(
     /** The background glow pulses softly with the bass while music plays (only in the Blur background). Off by default: it redraws the page more often. */
     val reactiveGlow: Boolean = false,
     val font: AppFont = AppFont.URBANIST,
-    val background: BackgroundMode = BackgroundMode.GRADIENT,
+    val background: BackgroundMode = BackgroundMode.BLUR,
     /** Goes up each time a new background picture is saved, so the backdrop knows to load it again. */
     val bgImageVersion: Int = 0,
     val visualizer: VisualizerStyle = VisualizerStyle.OFF,
@@ -287,7 +287,7 @@ enum class LookPreset(
     DEFAULT(
         "Default", "The player as Kairos ships it",
         SeekStyle.WAVE, SeekMotion.NORMAL, KnobStyle.GLOW, ControlStyle.CIRCLE, layout = PlayerLayout.CLASSIC,
-        background = BackgroundMode.GRADIENT,
+        background = BackgroundMode.BLUR,
     ),
     MINIMAL(
         "Minimal", "A slim, calm seekbar, a small dot and plain buttons",

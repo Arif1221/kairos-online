@@ -394,7 +394,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
                 wordLyrics = true,
                 upgradeToWordLyrics = true,
                 onlineLyricsType = OnlineLyricsType.SYNCED,
-                look = s.look.copy(lyricsAlign = LyricsAlign.CENTER, background = BackgroundMode.GRADIENT),
+                look = s.look.copy(lyricsAlign = LyricsAlign.CENTER, background = BackgroundMode.BLUR),
             ))
             p[K.defaultsRound] = 1
         }
