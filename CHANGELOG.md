@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.4.21 — 2026-12-06
+
+- Kinetic lyrics: the line being sung set big, word by word on the beat like a lyric video, with a key word on an ink block, a new framing and exit every line, and the next line waiting in breaks. Works with word-synced and line-synced lyrics
+- The lyrics page's Aa pill picks how lyrics show: Lines, Focus or Kinetic
+- Find lyrics: change the title and artist, search all your lyrics sources at once, watch each one answer, and pick the result you want (with its first lines and whether it is word-synced, time-synced or plain)
+- New Mono template: black, white and grey, a square cover, a thin seek line, flat panels and thin icons
+- Meadow's glass is real liquid glass, bending what is behind it
+- Each template has its own seekbar style
+- Home-screen widgets redesigned, plus new Music controls and Lyrics widgets
+
 ## 0.9.4.20 — 2026-12-05
 
 - Downloads keep their cover and lyrics, written into the file; songs saved to the phone carry them too

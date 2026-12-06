@@ -330,6 +330,14 @@ private fun StatTile(label: String, value: String, modifier: Modifier) {
             }
             return
         }
+        // Mono: a flat white tile, the number big and bold, the label in grey under it.
+        com.skarif.kairos.data.AppTemplate.MONO -> {
+            Column(modifier.clip(Shapes.small).background(c.card).padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(value, style = T.big.copy(fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"), color = c.text, maxLines = 1)
+                Text(label, style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            return
+        }
         else -> Unit
     }
     Column(

@@ -1,0 +1,5 @@
+<!-- Soft hills along the bottom of the Music Controls widget; stretched to any width. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="400dp" android:height="100dp" android:viewportWidth="400" android:viewportHeight="100">
+    <path android:fillColor="@color/widget_wave" android:pathData="M0,72C60,52 120,88 200,70C280,52 340,82 400,64L400,100L0,100Z" />
+    <path android:fillColor="@color/widget_wave" android:pathData="M0,84C80,70 150,96 230,82C300,70 350,90 400,80L400,100L0,100Z" />
+</vector>

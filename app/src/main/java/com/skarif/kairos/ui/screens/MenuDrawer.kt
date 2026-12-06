@@ -169,13 +169,14 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
     val template = P.style.template
     val meadow = template == com.skarif.kairos.data.AppTemplate.MEADOW
     val midnight = template == com.skarif.kairos.data.AppTemplate.MIDNIGHT
+    val mono = template == com.skarif.kairos.data.AppTemplate.MONO
 
     @Composable
     fun DrawerRow(item: DrawerItem) {
         val here = item.route == current
         // Where you are: Kairos tints the row; Meadow lifts it as a glass pill; Midnight only lights the words.
         val rowBg by animateColorAsState(
-            when { !here -> Color.Transparent; meadow -> Color.White.copy(alpha = 0.5f); midnight -> Color.Transparent; else -> c.accent.copy(alpha = 0.14f) },
+            when { !here -> Color.Transparent; meadow -> Color.White.copy(alpha = 0.5f); midnight -> Color.Transparent; mono -> c.chip; else -> c.accent.copy(alpha = 0.14f) },
             tween(200), label = "drawerRow",
         )
         val press = remember { MutableInteractionSource() }
@@ -196,7 +197,7 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
         ) {
             // Midnight: a small dot in the album colour marks where you are.
             if (midnight) Box(Modifier.size(5.dp).clip(CircleShape).background(if (here) c.accent else Color.Transparent))
-            Icon(item.icon, null, tint = if (here) c.accent else if (midnight) c.text.copy(alpha = 0.7f) else c.text, modifier = Modifier.size(21.dp))
+            Icon(item.icon, null, tint = if (here) c.accent else if (midnight) c.text.copy(alpha = 0.7f) else if (mono) c.muted else c.text, modifier = Modifier.size(21.dp))
             Text(
                 item.label, Modifier.weight(1f),
                 style = T.label.copy(fontWeight = if (template != com.skarif.kairos.data.AppTemplate.KAIROS) (if (here) FontWeight.SemiBold else FontWeight.Normal) else if (here) FontWeight.ExtraBold else FontWeight.SemiBold),
@@ -230,7 +231,8 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
         )
         // Meadow: a floating pane of liquid glass with a margin round it. Midnight: a black panel with a
         // thin edge. Kairos: the page-coloured panel with rounded outer corners.
-        val panelShape = if (meadow) RoundedCornerShape(36.dp) else RoundedCornerShape(topEnd = 32.dp, bottomEnd = 32.dp)
+        // Mono: a white sheet with small corners.
+        val panelShape = if (meadow) RoundedCornerShape(36.dp) else if (mono) RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp) else RoundedCornerShape(topEnd = 32.dp, bottomEnd = 32.dp)
         Column(
             Modifier
                 .then(if (meadow) Modifier.statusBarsPadding().navigationBarsPadding().padding(10.dp) else Modifier)
@@ -265,6 +267,7 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
                     when {
                         meadow -> Modifier.frosted(panelShape, Color(0xFFF3F5EF), blur = 12.dp, lift = -0.3f, lens = 1.08f).glassLight(panelShape, c.dark)
                         midnight -> Modifier.background(Color(0xFF07060A)).drawBehind { drawLine(Color.White.copy(alpha = 0.12f), Offset(size.width - 0.5f, 0f), Offset(size.width - 0.5f, size.height), 1f) }
+                        mono -> Modifier.background(c.card)
                         else -> Modifier.background(c.bg)
                     },
                 )
@@ -328,7 +331,7 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
                             .arrive(1)
                             .fillMaxWidth()
                             .clip(Shapes.item)
-                            .background(c.card)
+                            .background(if (mono) c.bg else c.card)
                             .cardClick("Open now playing") { close { onNavigate("now") } }
                             .padding(8.dp),
                         verticalAlignment = Alignment.CenterVertically,

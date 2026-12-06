@@ -2075,6 +2075,52 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private val _lyricsHits = MutableStateFlow<List<LyricsHit>>(emptyList())
+    /** The lyrics page's search: one entry per lyrics source, filled in as each answers. */
+    val lyricsHits: StateFlow<List<LyricsHit>> = _lyricsHits
+    private var lyricsSearchJob: Job? = null
+
+    /** Asks every chosen lyrics source at once with the title and artist you typed; you pick a result. */
+    fun searchLyrics(title: String, artist: String) {
+        val song = currentSong.value ?: return
+        if (title.isBlank()) return
+        val ids = settings.value.lyricsProviders.ifEmpty { listOf(com.skarif.kairos.data.LyricsProviderId.LRCLIB) }.filter { it.available }
+        val own = com.skarif.kairos.data.LyricsQuery.of(song)
+        // The song's own video id only fits its own title: a changed search goes by the words.
+        val q = if (title.trim() == own.title && artist.trim() == own.artist) own
+        else com.skarif.kairos.data.LyricsQuery(title.trim(), artist.trim(), song.album, song.durationMs)
+        lyricsSearchJob?.cancel()
+        _lyricsHits.value = ids.map { LyricsHit(it) }
+        lyricsSearchJob = viewModelScope.launch {
+            for (id in ids) launch {
+                val hit = try {
+                    LyricsHit(id, searching = false, found = ct.lyrics.search(id, q)?.takeIf { it.any })
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    LyricsHit(id, searching = false, failed = true)
+                }
+                _lyricsHits.value = _lyricsHits.value.map { if (it.provider == id) hit else it }
+            }
+        }
+    }
+
+    fun clearLyricsSearch() {
+        lyricsSearchJob?.cancel()
+        _lyricsHits.value = emptyList()
+    }
+
+    /** Uses a search result as this song's lyrics, pinned like a download. */
+    fun useLyrics(hit: LyricsHit) {
+        val song = currentSong.value ?: return
+        val found = hit.found ?: return
+        viewModelScope.launch {
+            ct.lyrics.use(song, found, settings.value)
+            lyricsReload.value++
+            notify("Lyrics from ${hit.provider.label}")
+        }
+    }
+
     /**
      * Saves the downloaded lyrics as an .lrc next to the song. If no allowed folder covers it,
      * [onNeedFolder] runs so the screen can open the system folder picker once.
@@ -2247,3 +2293,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 }
 
 /** Days between two instants; used by screens that show "x days ago". */
+
+/** One lyrics source's answer in the lyrics page's search: still [searching], [found], nothing there, or [failed] to reach. */
+data class LyricsHit(
+    val provider: com.skarif.kairos.data.LyricsProviderId,
+    val searching: Boolean = true,
+    val found: com.skarif.kairos.lyrics.LyricsFound? = null,
+    val failed: Boolean = false,
+)

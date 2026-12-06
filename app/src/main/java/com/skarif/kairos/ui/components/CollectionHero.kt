@@ -11,6 +11,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -79,6 +81,12 @@ fun CollectionHero(
     topCenter: @Composable () -> Unit = {},
     art: @Composable BoxScope.() -> Unit,
 ) {
+    when (P.style.template) {
+        com.skarif.kairos.data.AppTemplate.MONO -> { MonoHero(title, subtitle, onBack, modifier, onMore, moreLabel, kicker, topCenter, art); return }
+        com.skarif.kairos.data.AppTemplate.MEADOW -> { MeadowHero(title, subtitle, onBack, modifier, onMore, moreLabel, kicker, topCenter, art); return }
+        com.skarif.kairos.data.AppTemplate.MIDNIGHT -> { MidnightHero(title, subtitle, onBack, modifier, onMore, moreLabel, kicker, topCenter, art); return }
+        else -> Unit
+    }
     Box(Modifier.fillMaxWidth().height(HERO_HEIGHT + HERO_SLACK)) {
         Box(
             modifier.fillMaxWidth().height(HERO_HEIGHT)
@@ -135,7 +143,111 @@ fun CollectionHero(
 /** The small all-caps line above a hero title ("ALBUM", "PLAYLIST"). */
 @Composable
 fun HeroKicker(text: String) {
-    Text(text, style = T.kicker, color = HeroColors.subtitle)
+    // Mono sets the title under the cover, on the page, so the kicker is page grey there.
+    // The templates set the title on the page (or on a light wash), so the kicker is page grey there.
+    Text(text, style = T.kicker, color = if (P.style.template != com.skarif.kairos.data.AppTemplate.KAIROS) P.colors.muted else HeroColors.subtitle)
+}
+
+/**
+ * Meadow's collection header, photo-led like its player: the cover fills a tall top and melts into
+ * the misty page, glass buttons on it, the title in light dark type on the faded part.
+ */
+@Composable
+private fun MeadowHero(
+    title: String, subtitle: String, onBack: () -> Unit, modifier: Modifier, onMore: (() -> Unit)?, moreLabel: String,
+    kicker: @Composable ColumnScope.() -> Unit, topCenter: @Composable () -> Unit, art: @Composable BoxScope.() -> Unit,
+) {
+    val c = P.colors
+    Box(modifier.fillMaxWidth().height(440.dp)) {
+        Box(Modifier.fillMaxWidth().height(360.dp).background(c.chip), content = art)
+        Box(Modifier.fillMaxWidth().height(260.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(Color.Transparent, c.bg.copy(alpha = 0.85f), c.bg))))
+        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            CircleButton(Ic.Back, "Back", onBack)
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { topCenter() }
+            if (onMore != null) CircleButton(Ic.More, moreLabel, onMore) else Spacer(Modifier.size(52.dp))
+        }
+        Column(Modifier.align(Alignment.BottomStart).padding(start = 22.dp, end = 22.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            kicker()
+            Text(
+                title, Modifier.semantics { heading() },
+                style = T.h1.copy(fontSize = 34.sp, lineHeight = 38.sp, fontWeight = FontWeight.Normal), color = c.text,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle.isNotEmpty()) Text(subtitle, style = T.small, color = c.muted)
+        }
+    }
+}
+
+/**
+ * Midnight's collection header, after its player: black, the album colour glowing from the top,
+ * the cover as a round disc in a faint glass ring, the title thin and centred under it.
+ */
+@Composable
+private fun MidnightHero(
+    title: String, subtitle: String, onBack: () -> Unit, modifier: Modifier, onMore: (() -> Unit)?, moreLabel: String,
+    kicker: @Composable ColumnScope.() -> Unit, topCenter: @Composable () -> Unit, art: @Composable BoxScope.() -> Unit,
+) {
+    val c = P.colors
+    Column(
+        modifier.fillMaxWidth().background(Brush.verticalGradient(0f to c.accent.copy(alpha = 0.35f), 0.6f to Color.Transparent)),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            CircleButton(Ic.Back, "Back", onBack, container = Color.Transparent, content = c.text)
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { topCenter() }
+            if (onMore != null) CircleButton(Ic.More, moreLabel, onMore, container = Color.Transparent, content = c.text) else Spacer(Modifier.size(52.dp))
+        }
+        Box(
+            Modifier.padding(top = 8.dp).size(250.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.05f))
+                .border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape).padding(14.dp).clip(CircleShape).background(c.card),
+            content = art,
+        )
+        Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            kicker()
+            Text(
+                title, Modifier.semantics { heading() },
+                style = T.h1.copy(fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.Light, textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+                color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle.isNotEmpty()) Text(subtitle, style = T.small, color = c.muted)
+        }
+    }
+}
+
+/**
+ * Mono's collection header, after its reference player: the cover edge to edge with square corners
+ * and nothing over it but bare buttons, then the title in bold ink on the page below.
+ */
+@Composable
+private fun MonoHero(
+    title: String, subtitle: String, onBack: () -> Unit, modifier: Modifier, onMore: (() -> Unit)?, moreLabel: String,
+    kicker: @Composable ColumnScope.() -> Unit, topCenter: @Composable () -> Unit, art: @Composable BoxScope.() -> Unit,
+) {
+    val c = P.colors
+    val disc = c.bg.copy(alpha = 0.55f)
+    Column(Modifier.fillMaxWidth()) {
+        Box(modifier.fillMaxWidth().height(320.dp).background(c.chip)) {
+            art()
+            Row(
+                Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircleButton(Ic.Back, "Back", onBack, size = 44.dp, container = disc, content = c.text, iconSize = 20.dp)
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { topCenter() }
+                if (onMore != null) CircleButton(Ic.More, moreLabel, onMore, size = 44.dp, container = disc, content = c.text, iconSize = 20.dp)
+                else Spacer(Modifier.size(44.dp))
+            }
+        }
+        Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            kicker()
+            Text(
+                title, Modifier.semantics { heading() },
+                style = T.h2.copy(fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold), color = c.text,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle.isNotEmpty()) Text(subtitle, style = T.body, color = c.muted)
+        }
+    }
 }
 
 

@@ -142,6 +142,8 @@ data class Look(
     val lyricsAnimations: Boolean = true,
     /** The list follows the song. Off: it stays where you left it (the line being sung is still lit). */
     val lyricsAutoScroll: Boolean = true,
+    /** Kinetic type: only the line being sung, set big, its words popping in on the beat like a lyric video. */
+    val lyricsKinetic: Boolean = false,
     /** Vibration feedback (taps, long presses, drags). Off: none from Kairos; the phone's own setting still applies when on. */
     val haptics: Boolean = true,
     /** Columns in the library's album and genre grids. Songs and artists stay one per row. */
@@ -187,6 +189,7 @@ data class Look(
         .put("lyricsBlur", lyricsBlur)
         .put("lyricsAnimations", lyricsAnimations)
         .put("lyricsAutoScroll", lyricsAutoScroll)
+        .put("lyricsKinetic", lyricsKinetic)
         .put("haptics", haptics)
         .put("libraryColumns", libraryColumns)
         .put("template", template.name)
@@ -255,6 +258,7 @@ data class Look(
                 lyricsBlur = o.optBoolean("lyricsBlur", d.lyricsBlur),
                 lyricsAnimations = o.optBoolean("lyricsAnimations", d.lyricsAnimations),
                 lyricsAutoScroll = o.optBoolean("lyricsAutoScroll", d.lyricsAutoScroll),
+                lyricsKinetic = o.optBoolean("lyricsKinetic", d.lyricsKinetic),
                 haptics = o.optBoolean("haptics", d.haptics),
                 libraryColumns = o.optInt("libraryColumns", d.libraryColumns).coerceIn(MIN_LIBRARY_COLUMNS, MAX_LIBRARY_COLUMNS),
                 template = AppTemplate.entries.firstOrNull { it.name == o.optString("template") } ?: d.template,

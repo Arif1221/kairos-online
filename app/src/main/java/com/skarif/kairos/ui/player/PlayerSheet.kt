@@ -356,6 +356,8 @@ fun PlayerSheet(
     val card = playerSettings.look.layout == PlayerLayout.CARD
     val orbit = playerSettings.look.layout == PlayerLayout.ORBIT
     val photo = playerSettings.look.layout == PlayerLayout.PHOTO
+    // Mono: the hero cover has square corners.
+    val squareHero = P.style.template == com.skarif.kairos.data.AppTemplate.MONO
     val screenCfg = LocalConfiguration.current
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
@@ -533,7 +535,7 @@ fun PlayerSheet(
             PlayerPage.MAIN -> if (photo) Offset(0f, 0f)
                 else if (orbit) Offset(orbitCoverPx / 2f, orbitCoverPx / 2f)
                 else if (card) Offset(px(CoverLayout.CARD_RADIUS_DP), px(CoverLayout.CARD_RADIUS_DP))
-                else Offset(0f, px(46f)) // (top, bottom)
+                else Offset(0f, if (squareHero) 0f else px(46f)) // (top, bottom)
             PlayerPage.LYRICS -> Offset(px(12f), px(12f))
             PlayerPage.QUEUE -> Offset(px(18f), px(18f))
         }
@@ -541,7 +543,7 @@ fun PlayerSheet(
         val pageRadius = remember { Animatable(pageCorners(ctrl.page), Offset.VectorConverter) }
         // Keyed on everything the targets are measured from, Interface size (density) and the cover size included:
         // without them a size or layout change left the cover where the old layout had it.
-        LaunchedEffect(ctrl.page, w, h, card, orbit, photo, ctrl.density, heroHeightPx, cardSidePx, statusTop) {
+        LaunchedEffect(ctrl.page, w, h, card, orbit, photo, squareHero, ctrl.density, heroHeightPx, cardSidePx, statusTop) {
             launch { pageRect.animateTo(pageTarget(ctrl.page), Motion.sheet()) }
             launch { pageRadius.animateTo(pageCorners(ctrl.page), Motion.sheet()) }
         }
@@ -569,7 +571,8 @@ fun PlayerSheet(
         val miniFrost = rememberGraphicsLayer()
         // Meadow: liquid glass, clearer, with what's behind magnified like a lens.
         val liquidMini = P.style.template == com.skarif.kairos.data.AppTemplate.MEADOW
-        val miniBg = if (appLayer != null) frostTint(c.mini, true, lift = if (liquidMini) -0.4f else 0f) else c.mini
+        // Mono: a flat paper card, no frost.
+        val miniBg = if (squareHero) c.mini else if (appLayer != null) frostTint(c.mini, true, lift = if (liquidMini) -0.4f else 0f) else c.mini
 
         // 1. The surface: a floating card when collapsed, the whole screen when open. It is drawn
         // full size and clipped to the sheet's shape, so the blurred backdrop inside is drawn once
@@ -589,9 +592,9 @@ fun PlayerSheet(
                 Modifier.fillMaxSize().drawBehind {
                     val p = ctrl.progress.value
                     // Only the resting mini player is blurred: a growing sheet re-blurring each frame is what made opening lag.
-                    if (p > 0.01f) return@drawBehind
+                    if (p > 0.01f || squareHero) return@drawBehind
                     val r = sheetRect(p)
-                    drawFrost(appLayer, miniFrost, r.left, r.top, r.left, r.top, r.width, r.height, (if (liquidMini) 10.dp else 22.dp).toPx(), if (liquidMini) 1.14f else 1f)
+                    drawFrost(appLayer, miniFrost, r.left, r.top, r.left, r.top, r.width, r.height, (if (liquidMini) 10.dp else 22.dp).toPx(), if (liquidMini) 1.14f else 1f, 30.dp.toPx())
                 },
             )
             Box(
@@ -605,7 +608,8 @@ fun PlayerSheet(
                         drawRect(lerp(firm, c.bg, p))
                         // Depth while it rests: a soft light on top fading to a faint shade at the bottom,
                         // and a hairline edge, so it reads as a raised pane rather than a flat strip.
-                        val lift = 1f - (p / 0.3f).coerceIn(0f, 1f)
+                        // Mono is flat: no sheen on the mini player.
+                        val lift = if (squareHero) 0f else 1f - (p / 0.3f).coerceIn(0f, 1f)
                         if (lift > 0f) {
                             val r = sheetRect(p)
                             drawRect(

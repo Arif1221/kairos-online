@@ -87,6 +87,15 @@ class OnlineLyrics(context: Context, userAgent: String) {
         return if (found == null) Fetch.NotFound else Fetch.Got(found)
     }
 
+    /** One service asked directly with your own search words (the lyrics page's search). Throws when it can't be reached. */
+    fun searchOne(id: LyricsProviderId, q: LyricsQuery): LyricsFound? = sources[id]?.find(q)
+
+    /** Keeps a result picked on the lyrics page as this song's lyrics, pinned like a download. */
+    fun keep(songId: Long, found: LyricsFound, sig: String) {
+        writeEntry(File(dir, "$songId.json"), found, sig)
+        pin(songId, if (found.synced != null) OnlineLyricsType.SYNCED else OnlineLyricsType.PLAIN)
+    }
+
     /** What is saved for a song, without asking the network. */
     fun saved(songId: Long): LyricsFound? = readEntry(File(dir, "$songId.json"))?.found
 

@@ -750,12 +750,16 @@ private fun Dock(
     val dockBase = when (template) {
         com.skarif.kairos.data.AppTemplate.MEADOW -> Color(0xFFF2F4EE)
         com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color(0xFF16131C)
+        com.skarif.kairos.data.AppTemplate.MONO -> c.card
         com.skarif.kairos.data.AppTemplate.KAIROS -> if (c.dark) Color(0xFF3C3C3A) else Color(0xFFC4C7BE)
     }
+    val mono = template == com.skarif.kairos.data.AppTemplate.MONO
     val dockShape = RoundedCornerShape(40.dp)
     Row(
         modifier
-            .frosted(dockShape, dockBase, blur = if (template == com.skarif.kairos.data.AppTemplate.MEADOW) 10.dp else 22.dp, lift = if (template == com.skarif.kairos.data.AppTemplate.MEADOW) -0.45f else -0.10f, active = frostOn, lens = if (template == com.skarif.kairos.data.AppTemplate.MEADOW) 1.14f else 1f)
+            // Mono: a flat paper pill on a very soft shadow, no glass.
+            .then(if (mono) Modifier.shadow(8.dp, dockShape, ambientColor = Color.Black.copy(alpha = 0.10f), spotColor = Color.Black.copy(alpha = 0.12f)).clip(dockShape).background(dockBase) else Modifier
+            .frosted(dockShape, dockBase, blur = if (template == com.skarif.kairos.data.AppTemplate.MEADOW) 10.dp else 22.dp, lift = if (template == com.skarif.kairos.data.AppTemplate.MEADOW) -0.45f else -0.10f, active = frostOn, lens = if (template == com.skarif.kairos.data.AppTemplate.MEADOW) 1.14f else 1f))
             .then(if (template == com.skarif.kairos.data.AppTemplate.MEADOW) Modifier.glassLight(dockShape, c.dark) else Modifier)
             .padding(8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -768,11 +772,13 @@ private fun Dock(
                 icon, label, { onTab(r) },
                 container = when {
                     template == com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.Transparent
+                    mono -> if (on) c.ink else Color.Transparent
                     on -> if (c.dark) c.ink else Color.White
                     else -> idle
                 },
                 content = when (template) {
                     com.skarif.kairos.data.AppTemplate.MIDNIGHT -> if (on) Color.White else Color.White.copy(alpha = 0.55f)
+                    com.skarif.kairos.data.AppTemplate.MONO -> if (on) c.inkFg else c.muted
                     else -> if (on || !c.dark) Color(0xFF151515) else c.text
                 },
             )

@@ -150,6 +150,21 @@ internal fun templatePalette(t: AppTemplate, dark: Boolean, accent: Color, onAcc
         panel = Color(0xD9060509), chip = Color.White.copy(alpha = 0.08f), mini = Color(0xE6141118),
         dots = Color(0x0FFFFFFF), accent = accent, onAccent = onAccent, dark = true,
     )
+    // Mono: paper greys, black ink, flat (no glass, no dots). Dark is the same scheme inverted.
+    t == AppTemplate.MONO && !dark -> PlayerColors(
+        bg = Color(0xFFEEEEEE), card = Color.White, text = Color(0xFF111111), muted = Color(0xFF8A8A8A),
+        ink = Color(0xFF111111), inkFg = Color.White, veil = Color(0xB3EEEEEE),
+        line = Color(0x1F000000), sheet = Color.White,
+        panel = Color(0xFFEEEEEE), chip = Color(0xFFE2E2E2), mini = Color.White,
+        dots = Color.Transparent, accent = accent, onAccent = onAccent, dark = false,
+    )
+    t == AppTemplate.MONO -> PlayerColors(
+        bg = Color(0xFF111111), card = Color(0xFF1E1E1E), text = Color(0xFFF2F2F2), muted = Color(0xFF8C8C8C),
+        ink = Color(0xFFF2F2F2), inkFg = Color(0xFF111111), veil = Color(0xB3111111),
+        line = Color(0x24FFFFFF), sheet = Color(0xFF1E1E1E),
+        panel = Color(0xFF111111), chip = Color(0xFF2A2A2A), mini = Color(0xFF1E1E1E),
+        dots = Color.Transparent, accent = accent, onAccent = onAccent, dark = true,
+    )
     else -> null
 }
 
@@ -221,8 +236,8 @@ object T {
      * regular, Midnight thin and quiet, Lavender soft and medium. [tone] picks the weights and sizes.
      */
     private class Styles(f: FontFamily, tone: AppTemplate) {
-        private fun w(kairos: Int, meadow: Int, midnight: Int, lavender: Int) = FontWeight(
-            when (tone) { AppTemplate.KAIROS -> kairos; AppTemplate.MEADOW -> meadow; AppTemplate.MIDNIGHT -> midnight },
+        private fun w(kairos: Int, meadow: Int, midnight: Int, mono: Int) = FontWeight(
+            when (tone) { AppTemplate.KAIROS -> kairos; AppTemplate.MEADOW -> meadow; AppTemplate.MIDNIGHT -> midnight; AppTemplate.MONO -> mono },
         )
         val base = TextStyle(fontFamily = f)
         val h1 = base.copy(
@@ -316,6 +331,8 @@ object Shapes {
     val tiny = androidx.compose.foundation.shape.RoundedCornerShape(Radius.tiny)
 }
 
+private fun c0(dark: Boolean, light: Color, night: Color) = if (dark) night else light
+
 /** "Make it **yours**": the design's light/bold headline. Pass pairs of (text, bold). */
 fun mixedHeadline(vararg parts: Pair<String, Boolean>): AnnotatedString = buildAnnotatedString {
     parts.forEach { (s, bold) ->
@@ -351,8 +368,10 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
     // of it, and every screen (the open player included) reads them: the whole app recomposed
     // 40-odd times on each song change, which is the stutter when a song changes. The background
     // already crossfades between songs, so the switch doesn't look abrupt.
-    val accent = Color(tuned)
-    val onAccent = Color(ArtworkRepository.onColorFor(tuned))
+    // Mono has no colour at all: the accent is the ink itself.
+    val mono = look.template == AppTemplate.MONO
+    val accent = if (mono) (if (dark) Color(0xFFF2F2F2) else Color(0xFF111111)) else Color(tuned)
+    val onAccent = if (mono) (if (dark) Color(0xFF111111) else Color.White) else Color(ArtworkRepository.onColorFor(tuned))
 
     val template = look.template
     val templated = templatePalette(template, dark, accent, onAccent)
@@ -360,11 +379,12 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
     val strong = when (activeTemplate) {
         AppTemplate.MEADOW -> FontWeight.SemiBold
         AppTemplate.MIDNIGHT -> FontWeight.Medium
+        AppTemplate.MONO -> FontWeight.Bold
         AppTemplate.KAIROS -> FontWeight.ExtraBold
     }
     if (T.strong != strong) T.strong = strong
     if (T.tone != activeTemplate) T.tone = activeTemplate
-    val corner = when (activeTemplate) { AppTemplate.MEADOW -> 1.2f; AppTemplate.MIDNIGHT -> 0.8f; else -> 1f }
+    val corner = when (activeTemplate) { AppTemplate.MEADOW -> 1.2f; AppTemplate.MIDNIGHT -> 0.8f; AppTemplate.MONO -> 0.4f; else -> 1f }
     if (Radius.scale != corner) Radius.scale = corner
     val style = when (activeTemplate) {
         AppTemplate.MEADOW -> TemplateStyle(
@@ -379,6 +399,14 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
             surfaces = TemplateSurfaces(
                 scrim = Color(0xA6000000), sheet = Color(0xF70D0B11), rim = Color.White.copy(alpha = 0.16f),
                 group = Color.White.copy(alpha = 0.06f), toast = Color(0xF2181520), toastFg = Color(0xFFF4F2F8), pillToast = true,
+            ),
+        )
+        AppTemplate.MONO -> TemplateStyle(
+            activeTemplate,
+            surfaces = TemplateSurfaces(
+                scrim = Color(0x59000000), sheet = c0(dark, Color.White, Color(0xFF1E1E1E)), rim = Color.Transparent,
+                group = c0(dark, Color(0xFFF4F4F4), Color(0xFF2A2A2A)), toast = c0(dark, Color(0xFF111111), Color(0xFFF2F2F2)),
+                toastFg = c0(dark, Color.White, Color(0xFF111111)), pillToast = false,
             ),
         )
         AppTemplate.KAIROS -> TemplateStyle()

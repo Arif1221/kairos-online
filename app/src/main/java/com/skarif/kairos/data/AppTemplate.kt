@@ -20,6 +20,11 @@ enum class AppTemplate(val label: String, val blurb: String, val dark: Boolean?)
         "Midnight",
         "Black and glass: a round cover in the middle, soft colour glowing from the top, thin type, a floating glass dock",
         true,
+    ),
+    MONO(
+        "Mono",
+        "Black, white and grey only: a square cover edge to edge, a thin line to seek, flat panels and thin icons",
+        null,
     );
     /** The settings this template sets. The user's other choices (lyrics, dock buttons, quality…) stay. */
     fun applyTo(s: Settings): Settings {
@@ -30,7 +35,7 @@ enum class AppTemplate(val label: String, val blurb: String, val dark: Boolean?)
                     background = BackgroundMode.BLUR, layout = PlayerLayout.CLASSIC, coverShape = CoverShape.ROUNDED,
                     controls = ControlStyle.CIRCLE, font = AppFont.URBANIST, colorStyle = ColorStyle.NATURAL,
                 ),
-                themeMode = ThemeMode.SYSTEM, pureBlack = false,
+                themeMode = ThemeMode.SYSTEM, pureBlack = false, seekStyle = SeekStyle.WAVE,
             )
             MEADOW -> s.copy(
                 look = l.copy(
@@ -38,7 +43,7 @@ enum class AppTemplate(val label: String, val blurb: String, val dark: Boolean?)
                     controls = ControlStyle.CIRCLE, font = AppFont.INTER, colorStyle = ColorStyle.NATURAL, frostedGlass = true,
                     knob = KnobStyle.PILL, lyricsAlign = LyricsAlign.LEFT,
                 ),
-                themeMode = ThemeMode.LIGHT, pureBlack = false, colorFromArt = true,
+                themeMode = ThemeMode.LIGHT, pureBlack = false, colorFromArt = true, seekStyle = SeekStyle.MOUNTAIN,
             )
             MIDNIGHT -> s.copy(
                 look = l.copy(
@@ -46,7 +51,15 @@ enum class AppTemplate(val label: String, val blurb: String, val dark: Boolean?)
                     controls = ControlStyle.GLYPH, font = AppFont.INTER, colorStyle = ColorStyle.VIVID, frostedGlass = true,
                     knob = KnobStyle.RING, lyricsAlign = LyricsAlign.CENTER,
                 ),
-                themeMode = ThemeMode.DARK, pureBlack = true, colorFromArt = true,
+                themeMode = ThemeMode.DARK, pureBlack = true, colorFromArt = true, seekStyle = SeekStyle.STARRY,
+            )
+            MONO -> s.copy(
+                look = l.copy(
+                    background = BackgroundMode.SOLID, layout = PlayerLayout.CLASSIC, coverShape = CoverShape.ROUNDED,
+                    controls = ControlStyle.MINIMAL, font = AppFont.INTER, colorStyle = ColorStyle.MONO, frostedGlass = false,
+                    knob = KnobStyle.DOT, lyricsAlign = LyricsAlign.LEFT, visualizer = VisualizerStyle.OFF,
+                ),
+                themeMode = ThemeMode.SYSTEM, pureBlack = false, colorFromArt = false, seekStyle = SeekStyle.BARS,
             )
         }
     }

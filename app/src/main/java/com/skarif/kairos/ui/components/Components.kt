@@ -229,6 +229,8 @@ fun CircleButton(
             .then(
                 // Meadow: liquid glass. Others: the fill and a hairline.
                 if (needsBorder && st.template == com.skarif.kairos.data.AppTemplate.MEADOW) Modifier.liquidGlass(shape)
+                // Mono: the app's own round buttons are bare thin icons, like the reference's.
+                else if (needsBorder && st.template == com.skarif.kairos.data.AppTemplate.MONO) Modifier.clip(shape)
                 else Modifier.clip(shape).background(bg).then(if (needsBorder) Modifier.border(c.hairlineWidth, if (st.glass) c.line else c.hairlineSoft, shape) else Modifier),
             )
             .clickable(interactionSource = interaction, indication = ripple(), role = Role.Button) { view.tick(); onClick() },
@@ -304,19 +306,21 @@ fun Pill(
         wasSelected = selected
     }
     val liquid = template == com.skarif.kairos.data.AppTemplate.MEADOW && !accent && !selected
+    // Mono: small corners instead of a full pill.
+    val pillShape = if (template == com.skarif.kairos.data.AppTemplate.MONO) RoundedCornerShape(8.dp) else RoundedCornerShape(50)
     Row(
         modifier
             .height(when { big -> 60.dp; small -> 34.dp; else -> 44.dp })
             .graphicsLayer { scaleX = pop.value; scaleY = pop.value }
             .pressScale(interaction, 0.96f)
-            .then(if (liquid) Modifier.liquidGlass(RoundedCornerShape(50)) else Modifier)
-            .clip(RoundedCornerShape(50))
+            .then(if (liquid) Modifier.liquidGlass(pillShape) else Modifier)
+            .clip(pillShape)
             .background(if (liquid) Color.Transparent else bgA)
             .then(
                 if (!accent && !selected && !liquid) Modifier.border(
                     if (template == com.skarif.kairos.data.AppTemplate.KAIROS) c.hairlineWidth else 1.dp,
                     when (template) { com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.White.copy(alpha = 0.3f); com.skarif.kairos.data.AppTemplate.MEADOW -> c.line; else -> c.hairlineSoft },
-                    RoundedCornerShape(50),
+                    pillShape,
                 ) else Modifier,
             )
             .clickable(interactionSource = interaction, indication = ripple(), role = Role.Button) { view.tick(); onClick() }
@@ -1318,7 +1322,7 @@ fun TabHeader(
     val c = P.colors
     val template = P.style.template
     // Midnight's top bars are plain icons on black; the others keep their (glass or tile) buttons.
-    val chip = if (template == com.skarif.kairos.data.AppTemplate.MIDNIGHT) Color.Transparent else c.chip
+    val chip = if (template == com.skarif.kairos.data.AppTemplate.MIDNIGHT || template == com.skarif.kairos.data.AppTemplate.MONO) Color.Transparent else c.chip
     Column(
         // Kairos: the frosted header slab. Templates: no slab, the page runs to the top like their references.
         if (template == com.skarif.kairos.data.AppTemplate.KAIROS) modifier.headerPanel(pull)

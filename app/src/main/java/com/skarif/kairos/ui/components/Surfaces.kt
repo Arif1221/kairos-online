@@ -61,6 +61,8 @@ fun Modifier.cardSurface(radius: Dp = Radius.card, color: Color = P.colors.cardS
     if (st.template == com.skarif.kairos.data.AppTemplate.MEADOW && (color == P.colors.cardSoft || color == P.colors.card)) {
         return lifted.liquidGlass(shape, Color.White.copy(alpha = 0.2f))
     }
+    // Mono: flat paper, no outline.
+    if (st.template == com.skarif.kairos.data.AppTemplate.MONO) return lifted.clip(shape).background(color)
     return lifted.clip(shape).background(color).border(P.colors.hairlineWidth, edge, shape)
 }
 
@@ -99,6 +101,17 @@ fun SectionTitle(
                         .cardClick(action, onClick = onAction).padding(horizontal = 14.dp, vertical = 7.dp),
                     style = T.small, color = c.text,
                 )
+            }
+            return
+        }
+        // Mono: a bold small title and a plain grey "See all".
+        com.skarif.kairos.data.AppTemplate.MONO -> {
+            Row(modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (count != null) "$title  $count" else title, Modifier.weight(1f).semantics { heading() },
+                    style = T.title.copy(fontSize = 18.sp), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                if (action != null) Text(action, Modifier.padding(vertical = 10.dp).cardClick(action, onClick = onAction).padding(horizontal = 6.dp, vertical = 4.dp), style = T.small, color = c.muted)
             }
             return
         }

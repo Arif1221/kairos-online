@@ -604,8 +604,12 @@ private fun LibrarySections(
     if (tiles.isEmpty()) return
     val c = P.colors
     // Midnight: a plain list on black (thin icon, name, count on the right, hairlines between).
-    if (P.style.template == com.skarif.kairos.data.AppTemplate.MIDNIGHT) {
-        Column(Modifier.padding(top = 10.dp)) {
+    val monoList = P.style.template == com.skarif.kairos.data.AppTemplate.MONO
+    if (P.style.template == com.skarif.kairos.data.AppTemplate.MIDNIGHT || monoList) {
+        Column(
+            if (monoList) Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp).clip(Shapes.small).background(c.card).padding(vertical = 4.dp)
+            else Modifier.padding(top = 10.dp),
+        ) {
             tiles.forEachIndexed { i, t ->
                 if (i > 0) HorizontalDivider(Modifier.padding(start = 72.dp), thickness = 0.5.dp, color = c.line)
                 Row(
@@ -621,8 +625,25 @@ private fun LibrarySections(
         return
     }
     val templated = P.style.template != com.skarif.kairos.data.AppTemplate.KAIROS
+    val meadowTiles = P.style.template == com.skarif.kairos.data.AppTemplate.MEADOW
     @Composable
     fun Tile(i: Int, t: LibraryTileData, modifier: Modifier) {
+        // Meadow: a photo tile, the list's cover filling it, the name in white on a soft shade and a glass badge.
+        if (meadowTiles) {
+            Box(
+                modifier.staggerIn(i, offsetY = 14.dp, startScale = 0.94f).height(120.dp)
+                    .cardClick("Open ${t.label}", onClick = t.go).clip(Shapes.medium).background(c.chip),
+            ) {
+                if (t.art != null) SongArt(vm, t.art, 240.dp, Modifier.align(Alignment.Center), corner = 0.dp)
+                Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.35f to Color.Transparent, 1f to Color(0x8C000000))))
+                Box(Modifier.align(Alignment.TopStart).padding(10.dp)) { IconBadge(t.icon) }
+                Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    Text(t.label, style = T.rowTitle, color = if (t.art != null) Color.White else c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(t.count, style = T.small.copy(fontFeatureSettings = "tnum"), color = if (t.art != null) Color.White.copy(alpha = 0.85f) else c.muted, maxLines = 1)
+                }
+            }
+            return
+        }
         Box(
             modifier.staggerIn(i, offsetY = 14.dp, startScale = 0.94f)
                 .cardClick("Open ${t.label}", onClick = t.go)

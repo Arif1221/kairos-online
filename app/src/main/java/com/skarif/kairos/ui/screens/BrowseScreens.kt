@@ -521,6 +521,20 @@ private fun CoverTileFrame(key: String, kicker: String, title: String, onLongCli
             }
             return
         }
+        // Mono: a square cover with no overlay, the name in bold and the kicker in grey under it.
+        com.skarif.kairos.data.AppTemplate.MONO -> {
+            Column(
+                Modifier.fillMaxWidth().cardClick("Open $title", onLongClick = onLongClick, onClick = onClick).padding(bottom = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(Modifier.fillMaxWidth().aspectRatio(1f).sharedCard("col-$key", Shapes.tiny).clip(Shapes.tiny).background(c.chip), content = art)
+                Column(Modifier.padding(horizontal = 2.dp)) {
+                    Text(title, style = T.rowTitle.copy(fontWeight = FontWeight.Bold), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(kicker, style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            return
+        }
         else -> Unit
     }
     val shape = Shapes.card
@@ -677,7 +691,7 @@ fun PlaylistsScreen(vm: MainViewModel, onBack: () -> Unit, onNew: () -> Unit, on
                     oc.title, listOfNotNull(if (oc.isAlbum) "Album" else "Playlist", oc.owner).joinToString(" · "),
                     Modifier.animateItem().staggerIn(ti / 2, offsetY = 16.dp, startScale = 0.94f),
                     onLongClick = { savedMenu = oc }, onClick = { onlineNav.collection(oc.id) },
-                ) { Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(22.dp)).background(c.tint)) { RemoteFill(vm, oc.art, Modifier.fillMaxSize()) } }
+                ) { Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(22.dp * Radius.scale)).background(c.tint)) { RemoteFill(vm, oc.art, Modifier.fillMaxSize()) } }
             }
         }
     }
@@ -690,10 +704,11 @@ private fun PlaylistTile(
     onLongClick: () -> Unit, onClick: () -> Unit, art: @Composable () -> Unit,
 ) {
     val c = P.colors
+    // Midnight and Mono: no card, the art and the name straight on the page (centred in Midnight), like their album tiles.
+    val bare = P.style.template == com.skarif.kairos.data.AppTemplate.MIDNIGHT || P.style.template == com.skarif.kairos.data.AppTemplate.MONO
     Column(
         modifier.cardClick("Open $name", onLongClick = onLongClick, onClick = onClick)
-            .cardSurface(Radius.card, c.card)
-            .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 14.dp),
+            .then(if (bare) Modifier.padding(bottom = 6.dp) else Modifier.cardSurface(Radius.card, c.card).padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 14.dp)),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         art()
@@ -710,6 +725,8 @@ private fun PlaylistTile(
 /** A playlist's own cover if you picked one, otherwise a grid of its album covers. */
 @Composable
 fun PlaylistArt(vm: MainViewModel, key: String, songs: List<SongEntity>, modifier: Modifier, corner: Dp = 22.dp) {
+    @Suppress("NAME_SHADOWING")
+    val corner = if (P.style.template == com.skarif.kairos.data.AppTemplate.MONO) minOf(corner, 3.dp) else corner
     val covers by vm.playlistCovers.collectAsStateWithLifecycle()
     val file = key.removePrefix("playlist:").toLongOrNull()?.takeIf { key.startsWith("playlist:") }?.let { covers[it] }
     val img by produceState<ImageBitmap?>(null, file) {
@@ -727,6 +744,8 @@ fun PlaylistArt(vm: MainViewModel, key: String, songs: List<SongEntity>, modifie
 
 @Composable
 fun Mosaic(vm: MainViewModel, songs: List<SongEntity>, modifier: Modifier, corner: Dp = 22.dp) {
+    @Suppress("NAME_SHADOWING")
+    val corner = if (P.style.template == com.skarif.kairos.data.AppTemplate.MONO) minOf(corner, 3.dp) else corner
     val c = P.colors
     val four = songs.distinctBy { if (it.albumId == 0L) it.artUrl ?: it.id else it.albumId }.take(4)
     // One or two albums: a single cover or a pair, not a grid with empty squares.
@@ -1427,9 +1446,11 @@ private val SEARCH_MOODS = listOf(
 /** One mood: its colours, the name bottom left, a round play button bottom right. Tapping plays it. */
 @Composable
 private fun MoodCard(m: SearchMood, onPlay: () -> Unit) {
+    // Mono: the mood's colours as greys.
+    val colors = if (P.style.template == com.skarif.kairos.data.AppTemplate.MONO) m.colors.map { (it.red + it.green + it.blue).div(3f).let { g -> Color(g, g, g) } } else m.colors
     Box(
-        Modifier.fillMaxWidth().height(92.dp).clip(RoundedCornerShape(18.dp))
-            .background(Brush.linearGradient(m.colors))
+        Modifier.fillMaxWidth().height(92.dp).clip(RoundedCornerShape(18.dp * Radius.scale))
+            .background(Brush.linearGradient(colors))
             .cardClick("Play ${m.label}", onClick = onPlay),
     ) {
         Text(

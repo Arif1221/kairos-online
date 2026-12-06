@@ -84,6 +84,10 @@ import com.skarif.kairos.ui.components.pressScale
 import com.skarif.kairos.ui.components.Ic
 import com.skarif.kairos.ui.components.formatTime
 import com.skarif.kairos.ui.theme.P
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.setProgress
 import com.skarif.kairos.ui.theme.T
 import com.skarif.kairos.ui.theme.toShape
 import androidx.compose.animation.AnimatedVisibility
@@ -138,6 +142,9 @@ import kotlinx.coroutines.delay
 @Composable
 fun SongArt(vm: MainViewModel, song: SongEntity?, size: Dp, modifier: Modifier = Modifier, corner: Dp = 16.dp, large: Boolean = false) {
     val c = P.colors
+    // Mono: covers are near-square everywhere (round ones, like artists, stay round).
+    @Suppress("NAME_SHADOWING")
+    val corner = if (P.style.template == com.skarif.kairos.data.AppTemplate.MONO && corner < size / 2) minOf(corner, 3.dp) else corner
     // A cached picture shows on the first frame, so lists and sheets don't flash the placeholder.
     val first = song?.let { if (large) vm.cachedCover(it) else vm.cachedThumbnail(it) }
     val bmp by produceState<Bitmap?>(first, song?.id, large) {
@@ -211,8 +218,10 @@ private fun SongRowContent(song: SongEntity, playing: Boolean, vm: MainViewModel
     // The playing song: Kairos fills it with the album colour; Meadow lifts it as milky glass;
     // Midnight only lights its title in the album colour, on black.
     val template = P.style.template
-    val playFg = when (template) { com.skarif.kairos.data.AppTemplate.MIDNIGHT -> c.accent; com.skarif.kairos.data.AppTemplate.MEADOW -> c.text; else -> c.onAccent }
-    val playBg = when (template) { com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.Transparent; com.skarif.kairos.data.AppTemplate.MEADOW -> Color.White.copy(alpha = 0.7f); else -> c.accent }
+    // Mono: the reference's "Up next" rows: a small square cover, a bold title, a grey artist, the length; the playing one is a light grey band.
+    val mono = template == com.skarif.kairos.data.AppTemplate.MONO
+    val playFg = when (template) { com.skarif.kairos.data.AppTemplate.MIDNIGHT -> c.accent; com.skarif.kairos.data.AppTemplate.MEADOW, com.skarif.kairos.data.AppTemplate.MONO -> c.text; else -> c.onAccent }
+    val playBg = when (template) { com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.Transparent; com.skarif.kairos.data.AppTemplate.MEADOW -> Color.White.copy(alpha = 0.7f); com.skarif.kairos.data.AppTemplate.MONO -> c.chip; else -> c.accent }
     val fg by animateColorAsState(if (playing) playFg else c.text, tween(260), label = "rowFg")
     val sub by animateColorAsState(if (playing) playFg.copy(alpha = 0.8f) else c.muted, tween(260), label = "rowSub")
     val rowBg by animateColorAsState(if (playing) playBg else playBg.copy(alpha = 0f), tween(260), label = "rowBg")
@@ -245,10 +254,10 @@ private fun SongRowContent(song: SongEntity, playing: Boolean, vm: MainViewModel
         if (number != null) {
             Text("$number", Modifier.width(26.dp).padding(start = 6.dp), style = T.small.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"), color = fg, maxLines = 1)
         } else {
-            SongArt(vm, song, 52.dp)
+            if (mono) SongArt(vm, song, 44.dp, corner = 2.dp) else SongArt(vm, song, 52.dp)
         }
         Column(Modifier.weight(1f)) {
-            Text(song.title, style = T.title, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(song.title, style = if (mono) T.rowTitle.copy(fontWeight = FontWeight.Bold) else T.title, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val tag = when {
                 vm.onlineName == null -> null
                 song.volume != ONLINE_VOLUME -> "Offline"
@@ -482,6 +491,39 @@ fun LiveWaveformSeek(vm: MainViewModel, durationMs: Long, seed: Long, modifier: 
             sync = settings.look.seekSync,
         )
     }
+}
+
+/** Mono: a thin line with a small dot, laid on the cover's bottom edge. Tap or drag to seek. */
+@Composable
+fun MonoSeek(vm: MainViewModel, durationMs: Long, modifier: Modifier = Modifier) {
+    val pos = rememberLivePosition(vm)
+    val c = P.colors
+    val dur = durationMs.coerceAtLeast(1L)
+    var drag by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Float?>(null) }
+    Box(
+        modifier.fillMaxWidth().height(24.dp)
+            .semantics {
+                contentDescription = "Seek bar"
+                setProgress { f -> vm.seekTo((f.coerceIn(0f, 1f) * dur).toLong()); true }
+            }
+            .pointerInput(dur) {
+                detectTapGestures { o -> vm.seekTo(((o.x / size.width).coerceIn(0f, 1f) * dur).toLong()) }
+            }
+            .pointerInput(dur) {
+                detectHorizontalDragGestures(
+                    onDragStart = { o -> drag = (o.x / size.width).coerceIn(0f, 1f) },
+                    onDragEnd = { drag?.let { vm.seekTo((it * dur).toLong()) }; drag = null },
+                    onDragCancel = { drag = null },
+                ) { ch, dx -> ch.consume(); drag = ((drag ?: 0f) + dx / size.width).coerceIn(0f, 1f) }
+            }
+            .drawBehind {
+                val f = drag ?: (pos.value.toFloat() / dur).coerceIn(0f, 1f)
+                val y = size.height / 2f
+                drawLine(c.text.copy(alpha = 0.16f), Offset(0f, y), Offset(size.width, y), 2.dp.toPx())
+                drawLine(c.text, Offset(0f, y), Offset(size.width * f, y), 3.dp.toPx())
+                drawCircle(c.text, 5.dp.toPx(), Offset(size.width * f, y))
+            },
+    )
 }
 
 @Composable

@@ -1,6 +1,11 @@
 package com.skarif.kairos.playback
 
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
+import android.os.PowerManager
+import androidx.core.content.ContextCompat
+import com.skarif.kairos.lyrics.Lyrics
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
@@ -40,7 +45,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlin.math.pow
 import android.database.ContentObserver
@@ -203,6 +211,10 @@ class PlaybackService : MediaSessionService() {
 
         contentResolver.registerContentObserver(android.provider.Settings.System.CONTENT_URI, true, volumeObserver)
         audio.registerAudioDeviceCallback(deviceCallback, Handler(Looper.getMainLooper()))
+        ContextCompat.registerReceiver(
+            this, screenReceiver, IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) },
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -214,15 +226,13 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         // The buttons can't reach a stopped service: point them at the app until it plays again.
-        runCatching {
-            val p = getSharedPreferences("widget", MODE_PRIVATE)
-            KairosWidget.push(this, p.getString("title", null), p.getString("artist", null), null, playing = false, live = false)
-        }
+        runCatching { KairosWidget.refresh(this) }
         recordListening()
         effects.release()
         BitPerfect.clear(this)
         runCatching { contentResolver.unregisterContentObserver(volumeObserver) }
         runCatching { audio.unregisterAudioDeviceCallback(deviceCallback) }
+        runCatching { unregisterReceiver(screenReceiver) }
         OutputGain.transition.value = 1f
         OutputGain.replay.value = 1f
         scope.cancel()
@@ -279,8 +289,13 @@ class PlaybackService : MediaSessionService() {
 
     private var widgetJob: Job? = null
 
-    /** Keeps the home-screen widget in step: song, cover and play/pause. Nothing to do without a widget. */
+    /**
+     * Keeps the home-screen widgets in step: song, cover, play/pause, time, shuffle, repeat and heart.
+     * Runs on song change, play/pause, seek and mode changes only (the elapsed time ticks in the launcher).
+     * Nothing to do without a widget.
+     */
     private fun updateWidget() {
+        updateLyricsWidget()
         if (!KairosWidget.active(this)) return
         val p = session?.player ?: return
         val item = p.currentMediaItem
@@ -290,13 +305,62 @@ class PlaybackService : MediaSessionService() {
         widgetJob = scope.launch {
             val song = id?.let { container.db.songs().observe(it).first() }
             val cover = song?.let { container.artwork.load(it, 360) }
-            KairosWidget.push(
-                this@PlaybackService,
-                song?.title ?: item?.mediaMetadata?.title?.toString(),
-                song?.artist ?: item?.mediaMetadata?.artist?.toString(),
-                cover, playing,
-            )
+            // Stays subscribed until the next update, so a heart tapped here or in the app shows at once.
+            val favorite = if (id != null && id > 0) container.db.favorites().observeIds().map { id in it } else flowOf(null)
+            favorite.distinctUntilChanged().collect { fav ->
+                KairosWidget.push(
+                    this@PlaybackService,
+                    song?.title ?: item?.mediaMetadata?.title?.toString(),
+                    song?.artist ?: item?.mediaMetadata?.artist?.toString(),
+                    cover, playing,
+                    positionMs = p.currentPosition,
+                    durationMs = p.duration.takeIf { it != C.TIME_UNSET } ?: song?.durationMs ?: 0,
+                    shuffle = p.shuffleModeEnabled, repeat = p.repeatMode, favorite = fav,
+                )
+            }
         }
+    }
+
+    private var lyricsJob: Job? = null
+    private var lyricsFor: Long? = null
+    private var lyricsLoaded: Lyrics? = null
+
+    /**
+     * The Lyrics widget's line. Sleeps until the next line is due and moves it on, only while a song plays,
+     * the screen is on and the widget exists: paused or screen off, nothing runs (the screen receiver
+     * restarts it). Each move is a text-only partial update.
+     */
+    private fun updateLyricsWidget() {
+        lyricsJob?.cancel()
+        if (!KairosWidget.lyricsActive(this)) return
+        val p = session?.player ?: return
+        val id = p.currentMediaItem?.mediaId?.toLongOrNull()
+        if (id != lyricsFor) KairosWidget.pushLyrics(this, null, null)
+        if (id == null || !(getSystemService(POWER_SERVICE) as PowerManager).isInteractive) return
+        lyricsJob = scope.launch {
+            if (id != lyricsFor) {
+                val song = container.db.songs().observe(id).first()
+                lyricsLoaded = song?.let { runCatching { container.lyrics.load(it, container.settings.settings.value) }.getOrNull() }
+                lyricsFor = id
+            }
+            val l = lyricsLoaded
+            if (l == null || l.isEmpty) return@launch KairosWidget.pushLyrics(this@PlaybackService, "No lyrics for this song", null)
+            if (!l.synced) return@launch KairosWidget.pushLyrics(this@PlaybackService, l.lines.firstOrNull { it.text.isNotBlank() }?.text, "Lyrics aren't timed for this song")
+            val offset = container.lyrics.observeOffset(id).first()
+            while (true) {
+                val pos = p.currentPosition - offset
+                val i = l.indexAt(pos)
+                KairosWidget.pushLyrics(this@PlaybackService, l.lines.getOrNull(i)?.text?.ifBlank { null }, l.lines.getOrNull(i + 1)?.text)
+                if (!p.isPlaying) return@launch
+                val due = l.lines.getOrNull(i + 1)?.timeMs ?: return@launch
+                delay(((due - pos) / p.playbackParameters.speed).toLong().coerceAtLeast(50))
+            }
+        }
+    }
+
+    // Screen on: the Lyrics widget catches up; screen off: it stops.
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = updateLyricsWidget()
     }
 
     private val playerListener = object : Player.Listener {
@@ -372,6 +436,14 @@ class PlaybackService : MediaSessionService() {
             playingSince = if (session?.player?.isPlaying == true) System.currentTimeMillis() else 0
             applyReplayGain(container.settings.settings.value)
         }
+
+        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) updateWidget() // the widget's time line jumps with it
+        }
+
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = updateWidget()
+
+        override fun onRepeatModeChanged(repeatMode: Int) = updateWidget()
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             updateWidget()

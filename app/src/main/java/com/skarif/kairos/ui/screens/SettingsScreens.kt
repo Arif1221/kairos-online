@@ -384,14 +384,18 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
             Card(Modifier) {
                 SectionHeading("Theme")
                 Gate(
-                    tpl == AppTemplate.KAIROS,
+                    tpl.dark == null,
                     "${tpl.label} is made for ${if (tpl.dark == true) "dark" else "light"} mode. Switch to Kairos in Templates to choose.",
                 ) {
                     Segmented(listOf("Light", "Dark", "System"), s.themeMode.ordinal, { i ->
                         vm.updateSettings { it.copy(themeMode = ThemeMode.entries[i]) }
                     })
                 }
-                Gate(!s.look.systemColor, "System colours is on, so the colour comes from your wallpaper.") {
+                Gate(
+                    !s.look.systemColor && tpl != AppTemplate.MONO,
+                    if (tpl == AppTemplate.MONO) "Mono is black, white and grey only. Switch template in Templates to pick a colour."
+                    else "System colours is on, so the colour comes from your wallpaper.",
+                ) {
                 Text("Colour", style = T.title, color = c.text)
                 // One row that scrolls sideways, instead of three wrapped rows of swatches.
                 Row(
@@ -934,6 +938,10 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     "Auto-scroll", lk.lyricsAutoScroll, { v -> vm.updateSettings { it.copy(look = it.look.copy(lyricsAutoScroll = v)) } },
                     "The list follows the song. Off keeps it where you scrolled it",
                 )
+                ToggleRow(
+                    "Kinetic type", lk.lyricsKinetic, { v -> vm.updateSettings { it.copy(look = it.look.copy(lyricsKinetic = v)) } },
+                    "Synced lyrics as a lyric video: the line being sung set big, word by word on the beat. Also under the lyrics timing button",
+                )
             }
 
             }
@@ -1468,6 +1476,10 @@ internal fun IconBadge(icon: ImageVector) {
             Modifier.size(40.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.55f)).border(1.dp, c.line, CircleShape),
             contentAlignment = Alignment.Center,
         ) { Icon(icon, null, tint = c.text, modifier = Modifier.size(20.dp)) }
+        // Mono: a thin grey icon on a light grey square.
+        com.skarif.kairos.data.AppTemplate.MONO -> Box(Modifier.size(40.dp).clip(Shapes.small).background(c.chip), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = c.text, modifier = Modifier.size(20.dp))
+        }
         com.skarif.kairos.data.AppTemplate.KAIROS -> Box(Modifier.size(40.dp).clip(CircleShape).background(c.tint), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = c.accent, modifier = Modifier.size(22.dp))
         }

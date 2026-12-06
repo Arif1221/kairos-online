@@ -126,7 +126,9 @@ private fun IconControls(
         }
         else -> { // MINIMAL
             side = ButtonLook(50.dp, 22.dp, null, null, 0.dp, c.muted)
-            play = ButtonLook(78.dp, 38.dp, null, null, 0.dp, c.text)
+            // Mono: one solid ink disc with a soft grey ring; the rest stay thin grey glyphs.
+            play = if (P.style.template == com.skarif.kairos.data.AppTemplate.MONO) ButtonLook(68.dp, 26.dp, c.ink, c.muted.copy(alpha = 0.3f), 5.dp, c.inkFg)
+            else ButtonLook(78.dp, 38.dp, null, null, 0.dp, c.text)
         }
     }
     val sideK = side.scaled(k)

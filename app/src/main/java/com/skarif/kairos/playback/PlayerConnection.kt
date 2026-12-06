@@ -139,7 +139,9 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
             controller = c
             pendingVideoView?.let { c.setVideoTextureView(it) }
             c.addListener(object : Player.Listener {
-                override fun onEvents(player: Player, events: Player.Events) = publish()
+                override fun onEvents(player: Player, events: Player.Events) = publish(
+                    rebuildQueue = events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED),
+                )
                 override fun onVideoSizeChanged(videoSize: VideoSize) { _videoSize.value = videoSize }
                 override fun onRenderedFirstFrame() { _firstFrame.value = true; Log.i("KairosVideo", "UI: first frame") }
                 override fun onPlayerError(error: PlaybackException) {
@@ -534,18 +536,21 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
         return order
     }
 
-    private fun publish() {
+    /** Play order and queue rows from the last rebuild; only a timeline or shuffle change alters them. */
+    private var lastOrder: List<Int> = emptyList()
+    private var lastQueue: List<QueueEntry> = emptyList()
+
+    /**
+     * [rebuildQueue] false reuses the last queue: pause, seek or buffering events don't change it, and
+     * rebuilding thousands of rows on the main thread for each of them made big queues janky.
+     */
+    private fun publish(rebuildQueue: Boolean = true) {
         val c = controller ?: return
         _position.value = c.currentPosition
         // Walk the timeline in play order, so the queue matches what you hear when shuffle is on.
-        val order = playOrder(c)
-        val next = NowPlaying(
-            songId = c.current()?.mediaId?.toLongOrNull(),
-            isPlaying = c.isPlaying,
-            durationMs = c.duration.takeIf { it > 0 } ?: 0,
-            queueIndex = c.currentMediaItemIndex,
-            queueSize = c.mediaItemCount,
-            queue = order.map { i ->
+        if (rebuildQueue || lastOrder.size != c.mediaItemCount) {
+            lastOrder = playOrder(c)
+            lastQueue = lastOrder.map { i ->
                 val item = c.getMediaItemAt(i)
                 QueueEntry(
                     index = i,
@@ -553,7 +558,16 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
                     title = item.mediaMetadata.title?.toString().orEmpty(),
                     artist = item.mediaMetadata.artist?.toString().orEmpty(),
                 )
-            },
+            }
+        }
+        val order = lastOrder
+        val next = NowPlaying(
+            songId = c.current()?.mediaId?.toLongOrNull(),
+            isPlaying = c.isPlaying,
+            durationMs = c.duration.takeIf { it > 0 } ?: 0,
+            queueIndex = c.currentMediaItemIndex,
+            queueSize = c.mediaItemCount,
+            queue = lastQueue,
             queuePosition = order.indexOf(c.currentMediaItemIndex).coerceAtLeast(0),
             shuffle = c.shuffleModeEnabled,
             repeatMode = c.repeatMode,

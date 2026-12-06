@@ -352,6 +352,10 @@ private fun WelcomeStep(online: String?) {
             when (template) {
                 AppTemplate.MEADOW -> GlassHero(heroMod)
                 AppTemplate.MIDNIGHT -> OrbitHero(heroMod)
+                // Mono: a flat square paper tile with the mark, like its reference's cover.
+                AppTemplate.MONO -> Box(heroMod.clip(Shapes.tiny).background(c.chip), contentAlignment = Alignment.Center) {
+                    com.skarif.kairos.ui.components.KairosLogo(hero * 0.5f)
+                }
                 else -> SpinningRecord(heroMod)
             }
             Text(
@@ -580,6 +584,7 @@ private fun StyleOption(t: AppTemplate, on: Boolean, onClick: () -> Unit) {
                     AppTemplate.KAIROS -> "Warm and bold, coloured by each album. Light or dark."
                     AppTemplate.MEADOW -> "Bright and airy: the cover fills the page, liquid glass buttons."
                     AppTemplate.MIDNIGHT -> "Black and calm: a round cover in a ring, thin type, a glow."
+                    AppTemplate.MONO -> "Black, white and grey: a square cover, a thin line, flat and quiet."
                 },
                 style = T.small, color = c.muted,
             )

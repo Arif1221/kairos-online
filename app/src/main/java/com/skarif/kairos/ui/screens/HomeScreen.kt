@@ -281,7 +281,7 @@ fun HomeScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Box(Modifier.clip(Shapes.card).border(c.hairlineWidth, c.hairline, Shapes.card)) {
-                                SongArt(vm, s2, 150.dp, corner = 30.dp)
+                                SongArt(vm, s2, 150.dp, corner = Radius.card)
                             }
                             Column(Modifier.padding(horizontal = 4.dp)) {
                                 Text(s2.title, style = T.rowTitle, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)

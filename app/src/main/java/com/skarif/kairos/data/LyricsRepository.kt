@@ -169,6 +169,15 @@ class LyricsRepository(
         }
     }
 
+    /** One service asked with the words you typed. Throws when it can't be reached. */
+    suspend fun search(id: LyricsProviderId, q: LyricsQuery): LyricsFound? = withContext(Dispatchers.IO) { online.searchOne(id, q) }
+
+    /** Uses a search result you picked as this song's lyrics. */
+    suspend fun use(song: SongEntity, found: LyricsFound, s: Settings) = withContext(Dispatchers.IO) {
+        online.keep(song.id, found, s.lyricsOptions().sig)
+        cache.evictAll()
+    }
+
     enum class SaveLrc { SAVED, NEED_FOLDER, NOTHING }
 
     /**

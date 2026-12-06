@@ -10,6 +10,7 @@ class AppTemplateTest {
         assertEquals(AppTemplate.MIDNIGHT, s.look.template)
         assertEquals(ThemeMode.DARK, s.themeMode)
         assertEquals(CoverShape.CIRCLE, s.look.coverShape)
+        assertEquals(SeekStyle.STARRY, s.seekStyle)
         assertTrue(s.pureBlack)
         val l = AppTemplate.MEADOW.applyTo(s)
         assertEquals(ThemeMode.LIGHT, l.themeMode)
@@ -20,5 +21,6 @@ class AppTemplateTest {
         val look = Look(template = AppTemplate.MEADOW)
         assertEquals(AppTemplate.MEADOW, Look.fromJson(look.toJson()).template)
         assertEquals(AppTemplate.KAIROS, Look.fromJson("{}").template)
+        assertEquals(AppTemplate.MONO, Look.fromJson(Look(template = AppTemplate.MONO).toJson()).template)
     }
 }

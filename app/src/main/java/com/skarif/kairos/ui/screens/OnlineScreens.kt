@@ -243,7 +243,7 @@ private fun OnlineCard(vm: MainViewModel, item: OnlineItem, onLongClick: (() -> 
     ) {
         // Just the art: Download lives in the hold menu, like everywhere else (a button on every
         // card made the shelves busy).
-        ItemArt(vm, item, size, corner = if (round) size / 2 else 20.dp)
+        ItemArt(vm, item, size, corner = if (round) size / 2 else if (template == com.skarif.kairos.data.AppTemplate.MONO) 4.dp else 20.dp)
         Text(
             item.title(), Modifier.padding(horizontal = 4.dp), style = T.rowTitle, color = c.text,
             maxLines = if (round) 1 else 2, overflow = TextOverflow.Ellipsis, textAlign = if (round) TextAlign.Center else TextAlign.Start,
@@ -364,7 +364,7 @@ private fun PicksShelf(vm: MainViewModel, shelf: Shelf, nowId: Long?, onSong: (S
                         val here = s.id == nowId
                         Row(
                             Modifier.fillMaxWidth().pressScale(interaction, 0.97f)
-                                .clip(RoundedCornerShape(14.dp))
+                                .clip(RoundedCornerShape(14.dp * com.skarif.kairos.ui.theme.Radius.scale))
                                 .background(animateColorAsState(if (here) c.accent else c.accent.copy(alpha = 0f), animTween(260), label = "pickBg").value)
                                 .combinedClickableCompat(interaction, "Play ${s.title}", { onSong(s) }) { onPlay(songs, col * 4 + row) }
                                 .padding(horizontal = 6.dp, vertical = 6.dp),

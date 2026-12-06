@@ -228,8 +228,11 @@ fun NowPlayingPane(
     val insetDp: Dp = ((screenCfg.screenWidthDp.dp - sideDp) / 2f).coerceAtLeast(0.dp)
     val coverBottom: Dp = if (card) statusDp + CoverLayout.CARD_BAR_DP.dp + sideDp else heroHeight
     // Buttons sit on the cover in Classic (dark glass, white), and on the page in Card.
-    val barContainer = if (card) c.card else Color(0x59000000)
-    val barContent = if (card) c.text else Color.White
+    // Mono: a square-cornered cover with nothing over it but the bar and the seek line on its edge.
+    val mono = P.style.template == com.skarif.kairos.data.AppTemplate.MONO
+    // Mono: bare ink icons, on a faint paper disc so they still read on a dark cover.
+    val barContainer = if (mono) c.bg.copy(alpha = 0.55f) else if (card) c.card else Color(0x59000000)
+    val barContent = if (card || mono) c.text else Color.White
     val ctx = LocalContext.current
     var menu by remember { mutableStateOf(false) }
     var speedDialog by remember { mutableStateOf(false) }
@@ -352,7 +355,7 @@ fun NowPlayingPane(
             )
         } else {
         Box(Modifier.fillMaxWidth().height(coverBottom + 16.dp)) {
-            Box(Modifier.fillMaxWidth().height(coverBottom).then(if (card) Modifier else Modifier.clip(RoundedCornerShape(bottomStart = 46.dp, bottomEnd = 46.dp)))) {
+            Box(Modifier.fillMaxWidth().height(coverBottom).then(if (card || mono) Modifier else Modifier.clip(RoundedCornerShape(bottomStart = 46.dp, bottomEnd = 46.dp)))) {
                 Box(
                     // Card: only the card itself takes the cover's gestures.
                     (if (card) Modifier.align(Alignment.TopCenter).padding(top = statusDp + CoverLayout.CARD_BAR_DP.dp).size(sideDp) else Modifier.fillMaxSize())
@@ -413,11 +416,11 @@ fun NowPlayingPane(
                         },
                 )
                 // Scrims keep the buttons and the title readable on any cover, light or dark.
-                if (!card) Box(
+                if (!card && !mono) Box(
                     Modifier.fillMaxWidth().height(150.dp).align(Alignment.TopCenter)
                         .background(Brush.verticalGradient(listOf(Color(0x99000000), Color.Transparent))),
                 )
-                if (!wantsVideo && !card) Box(
+                if (!wantsVideo && !card && !mono) Box(
                     Modifier.fillMaxWidth().height(240.dp).align(Alignment.BottomCenter)
                         .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x66000000), Color(0xC7000000)))),
                 )
@@ -512,7 +515,7 @@ fun NowPlayingPane(
                         iconSize = 19.dp,
                     )
                 }
-                if (!wantsVideo && !card) Column(
+                if (!wantsVideo && !card && !mono) Column(
                     Modifier.align(Alignment.BottomStart).padding(start = 22.dp, bottom = 34.dp, end = 110.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -538,6 +541,11 @@ fun NowPlayingPane(
                     )
                 }
             }
+            // Mono: the seek line sits right on the cover's bottom edge.
+            if (mono) MonoSeek(
+                vm, now.durationMs.takeIf { it > 0 } ?: s.durationMs,
+                Modifier.padding(top = coverBottom - 12.dp),
+            )
         }
 
             Column(
@@ -585,7 +593,10 @@ fun NowPlayingPane(
                     if (liked) "Remove from favourites" else "Add to favourites",
                     { vm.toggleFavorite(s.id) },
                     // A step smaller than the transport buttons: secondary actions, not the main ones.
-                    size = 46.dp * k, container = if (liked) c.accent else c.card, content = if (liked) c.onAccent else c.text, iconSize = 22.dp * k,
+                    size = 46.dp * k,
+                    container = if (mono) Color.Transparent else if (liked) c.accent else c.card,
+                    content = if (mono) (if (liked) c.text else c.muted) else if (liked) c.onAccent else c.text,
+                    iconSize = (if (mono) 20.dp else 22.dp) * k,
                 )
                 }
                 // WaveformSeek already renders elapsed and remaining time below the bars.
@@ -596,7 +607,7 @@ fun NowPlayingPane(
                         height = 56.dp * k,
                     )
                 }
-                LiveWaveformSeek(vm, now.durationMs.takeIf { it > 0 } ?: s.durationMs, s.id, barsHeight = 66.dp * k, seekCap = (settings.look.seekHeightDp * k).dp)
+                if (!mono) LiveWaveformSeek(vm, now.durationMs.takeIf { it > 0 } ?: s.durationMs, s.id, barsHeight = 66.dp * k, seekCap = (settings.look.seekHeightDp * k).dp)
                 // Spare room is shared evenly: above the controls, and between the volume and the tools bar.
                 // The controls and the volume stay together as one block.
                 Spacer(Modifier.weight(0.5f))
@@ -610,7 +621,7 @@ fun NowPlayingPane(
                 // The tools, together in one bar where the thumb rests.
                 Row(
                     Modifier.fillMaxWidth()
-                        .glassBar(Shapes.item)
+                        .then(if (mono) Modifier.clip(Shapes.item).background(c.card) else Modifier.glassBar(Shapes.item))
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
                     DockItem(Ic.Lyrics, "Lyrics", false, k, onLyrics)
@@ -687,11 +698,12 @@ private fun ModeButton(
     scale: Float = 1f,
 ) {
     val c = P.colors
+    val mono = P.style.template == com.skarif.kairos.data.AppTemplate.MONO
     val haptic = LocalHapticFeedback.current
     Box(
         Modifier.size(48.dp * scale)
             .clip(CircleShape)
-            .background(if (active) c.ink else Color.Transparent)
+            .background(if (active && !mono) c.ink else Color.Transparent)
             .combinedClickable(
                 role = Role.Button,
                 onLongClickLabel = longClickLabel,
@@ -705,11 +717,12 @@ private fun ModeButton(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, description, tint = if (active) c.inkFg else c.text, modifier = Modifier.size(26.dp * scale))
+        // Mono: thin grey glyphs; on is ink, off is grey, no filled circle.
+        Icon(icon, description, tint = if (mono) (if (active) c.text else c.muted) else if (active) c.inkFg else c.text, modifier = Modifier.size((if (mono) 20.dp else 26.dp) * scale))
         if (badge) Box(
             Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 8.dp).size(10.dp)
                 .clip(CircleShape).background(c.accent)
-                .border(1.5.dp, if (active) c.ink else c.bg, CircleShape),
+                .border(1.5.dp, if (active && !mono) c.ink else c.bg, CircleShape),
         )
     }
 }

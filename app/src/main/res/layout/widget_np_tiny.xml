@@ -18,7 +18,7 @@
     <View
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#73000000" />
+        android:background="@color/widget_scrim" />
 
     <ImageView
         android:id="@+id/widget_cover"
@@ -37,5 +37,5 @@
         android:contentDescription="Play or pause"
         android:padding="12dp"
         android:src="@drawable/widget_play"
-        android:tint="#FF151515" />
+        android:tint="@color/widget_on_play" />
 </FrameLayout>

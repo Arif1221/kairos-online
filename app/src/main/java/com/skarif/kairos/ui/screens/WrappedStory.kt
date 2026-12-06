@@ -149,7 +149,9 @@ fun WrappedStory(vm: MainViewModel, st: StatsUi, rangeName: String, onDismiss: (
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         BackHandler(onBack = onDismiss)
         val page = pages[pager.currentPage]
-        val tint = page.cover?.let { coverColours[it.id] } ?: palette.firstOrNull() ?: c.accent
+        val tpl = P.style.template
+        // Mono has no colour: the story is charcoal.
+        val tint = if (P.style.template == com.skarif.kairos.data.AppTemplate.MONO) Color(0xFF2A2A2A) else page.cover?.let { coverColours[it.id] } ?: palette.firstOrNull() ?: c.accent
         val bg by animateColorAsState(tint, tween(700), label = "storyBg")
         Box(
             Modifier.fillMaxSize().drawBehind {
@@ -199,7 +201,7 @@ fun WrappedStory(vm: MainViewModel, st: StatsUi, rangeName: String, onDismiss: (
                         val cover = p.cover?.let { vm.cover(it) }
                         val headline = if (p.rows.isNotEmpty()) p.rows.mapIndexed { n, r -> "${n + 1}. ${r.name}" }.joinToString("\n") else p.headline
                         val bmp = withContext(Dispatchers.Default) {
-                            ShareCard.render(ctx, cover, tint.toArgb(), p.kicker, headline, p.detail, "My Kairos $rangeName")
+                            ShareCard.render(ctx, cover, tint.toArgb(), p.kicker, headline, p.detail, "My Kairos $rangeName", template = tpl)
                         }
                         ShareCard.share(ctx, bmp, "kairos-$rangeName")
                     }

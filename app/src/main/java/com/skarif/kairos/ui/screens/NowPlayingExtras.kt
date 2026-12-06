@@ -1,5 +1,8 @@
 package com.skarif.kairos.ui.screens
 
+import androidx.compose.ui.draw.drawBehind
+import com.skarif.kairos.ui.components.cardSurface
+import com.skarif.kairos.ui.theme.Radius
 import com.skarif.kairos.ui.components.ShelfRow
 import com.skarif.kairos.ui.components.cardClick
 import com.skarif.kairos.ui.theme.Shapes
@@ -276,24 +279,31 @@ private fun InfoCard(
     val c = P.colors
     val shape = Shapes.card
     val interaction = remember { MutableInteractionSource() }
+    val template = P.style.template
     Column(
         Modifier.fillMaxWidth()
             .then(if (onClick != null) Modifier.pressScale(interaction, 0.98f) else Modifier)
-            .clip(shape)
-            .background(if (tinted) lerp(c.card, c.accent, if (c.dark) 0.12f else 0.09f) else c.card)
-            .border(c.hairlineWidth, c.hairlineSoft, shape)
+            // Each template's own card: Midnight a flat section under a thin line, the others their card surface
+            // (Meadow glass, Mono flat paper); Kairos keeps its tinted card with a hairline.
+            .then(
+                when (template) {
+                    com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Modifier.clip(shape).drawBehind { drawLine(c.line, androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Offset(size.width, 0f), 0.5.dp.toPx()) }
+                    com.skarif.kairos.data.AppTemplate.KAIROS -> Modifier.clip(shape).background(if (tinted) lerp(c.card, c.accent, if (c.dark) 0.12f else 0.09f) else c.card).border(c.hairlineWidth, c.hairlineSoft, shape)
+                    else -> Modifier.cardSurface(Radius.card, c.card)
+                },
+            )
             .then(if (onClick != null) Modifier.clickable(interactionSource = interaction, indication = ripple(), role = Role.Button, onClick = onClick) else Modifier)
             .padding(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.size(32.dp).clip(CircleShape).background(c.tint), contentAlignment = Alignment.Center) {
+            if (template == com.skarif.kairos.data.AppTemplate.KAIROS) Box(Modifier.size(32.dp).clip(CircleShape).background(c.tint), contentAlignment = Alignment.Center) {
                 Icon(icon, null, tint = c.accent, modifier = Modifier.size(17.dp))
-            }
+            } else IconBadge(icon)
             Text(title, Modifier.weight(1f), style = T.title.copy(fontSize = 18.sp), color = c.text)
             if (action != null) {
                 Row(
-                    Modifier.clip(RoundedCornerShape(50)).background(if (tinted) c.card.copy(alpha = 0.7f) else c.chip).padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                    Modifier.clip(RoundedCornerShape(if (template == com.skarif.kairos.data.AppTemplate.MONO) 8.dp else 50.dp)).background(if (tinted && template == com.skarif.kairos.data.AppTemplate.KAIROS) c.card.copy(alpha = 0.7f) else c.chip).padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(action, style = T.smallStrong, color = c.text)

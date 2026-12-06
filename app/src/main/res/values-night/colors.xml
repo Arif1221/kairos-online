@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_card">#FF1D1E33</color>
+    <color name="widget_scrim">#B81A1B30</color>
+    <color name="widget_text">#FFFFFFFF</color>
+    <color name="widget_text_2">#CCE3E3FF</color>
+    <color name="widget_icon">#FFFFFFFF</color>
+    <color name="widget_button">#26FFFFFF</color>
+    <color name="widget_on_play">#FF2E3166</color>
+    <color name="widget_wave">#33B7B9FF</color>
+    <color name="widget_heart">#FFFF7FA3</color>
+</resources>

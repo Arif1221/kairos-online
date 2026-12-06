@@ -1,6 +1,9 @@
 package com.skarif.kairos.ui.screens
 
 import androidx.compose.runtime.produceState
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.combinedClickable
 import com.skarif.kairos.ui.theme.Shapes
 import androidx.compose.ui.graphics.toArgb
@@ -128,11 +131,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 // Follow the theme, like every other page: dark text on the light background, white on the dark one.
-private val Glass: Color @Composable get() = if (P.colors.dark) Color(0x2EFFFFFF) else Color(0x14000000)
+private val Glass: Color @Composable get() = if (P.style.template == com.skarif.kairos.data.AppTemplate.MONO) Color.Transparent else if (P.colors.dark) Color(0x2EFFFFFF) else Color(0x14000000)
 /** The round buttons on the lyrics page: liquid glass in Meadow, bare icons in Midnight, the soft glass otherwise. */
 private val ButtonGlass: Color @Composable get() = when (P.style.template) {
     com.skarif.kairos.data.AppTemplate.MEADOW -> P.colors.chip
-    com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.Transparent
+    com.skarif.kairos.data.AppTemplate.MIDNIGHT, com.skarif.kairos.data.AppTemplate.MONO -> Color.Transparent
     else -> Glass
 }
 private val Dim: Color @Composable get() = P.colors.text.copy(alpha = 0.7f)
@@ -165,6 +168,8 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
     var getPanel by rememberSaveable { mutableStateOf(false) }
     // Lyrics-first: huge type, the controls tucked away. For reading along, or a phone on a stand.
     var big by rememberSaveable { mutableStateOf(false) }
+    // The mode pill open as a choice of Lines / Focus / Kinetic.
+    var picking by rememberSaveable { mutableStateOf(false) }
     // The editor covers the pane until it is saved or left.
     var editing by rememberSaveable { mutableStateOf(false) }
     val downloading by vm.lyricsDownloading.collectAsStateWithLifecycle()
@@ -200,7 +205,7 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
                     Text(song?.artist ?: "", style = T.small.copy(fontSize = 12.sp), color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (!big) CircleButton(
-                    if (getPanel) Ic.Close else Ic.DownArrow, if (getPanel) "Hide download" else "Download lyrics",
+                    if (getPanel) Ic.Close else Ic.DownArrow, if (getPanel) "Hide lyrics search" else "Find lyrics",
                     { getPanel = !getPanel; if (getPanel) options = false },
                     size = 44.dp, container = if (getPanel) c.ink else ButtonGlass, content = if (getPanel) c.inkFg else Fg,
                 )
@@ -213,31 +218,11 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
                 }
             }
 
-            // Download from your lyrics sources, in the form you pick. Works even with auto-fetch off: you asked.
+            // Find lyrics: every chosen source searched at once with words you can change, each answer shown as it comes.
             AnimatedVisibility(getPanel, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-                Column(
-                    Modifier.padding(horizontal = 18.dp).fillMaxWidth().clip(Shapes.item).background(Glass)
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(
-                        if (downloading) "Searching $sourceNames…"
-                        else "Download from $sourceNames (change them in Settings > Lyrics). Kept privately in the app, no permission needed. \"Save .lrc\" also puts a file next to the song.",
-                        style = T.small, color = Dim,
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SmallPill("Time-synced", "Download time-synced lyrics") {
-                            vm.downloadLyrics(OnlineLyricsType.SYNCED); getPanel = false
-                        }
-                        SmallPill("Plain text", "Download plain lyrics") {
-                            vm.downloadLyrics(OnlineLyricsType.PLAIN); getPanel = false
-                        }
-                        if (fromOnline) SmallPill("Save .lrc", "Save lyrics as a file next to the song") {
-                            vm.saveLyricsFile { vm.notify("Pick the folder this song is in"); pickLyricsFolder.launch(null) }
-                        }
-                        if (fromOnline) SmallPill("Remove", "Remove downloaded lyrics") { vm.removeDownloadedLyrics(); getPanel = false }
-                    }
-                }
+                LyricsFinder(vm, song, fromOnline, sourceNames, downloading,
+                    onSaveLrc = { vm.saveLyricsFile { vm.notify("Pick the folder this song is in"); pickLyricsFolder.launch(null) } },
+                    onDone = { getPanel = false })
             }
 
             AnimatedVisibility(options, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
@@ -290,11 +275,12 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
                                 "file with the same name next to the song and allow that folder in Settings.",
                         )
                         Row(Modifier.padding(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SmallPill("Search", "Search your lyrics sources") { getPanel = true; options = false }
                             SmallPill("Get time-synced", "Download time-synced lyrics") { vm.downloadLyrics(OnlineLyricsType.SYNCED) }
-                            SmallPill("Get plain", "Download plain lyrics") { vm.downloadLyrics(OnlineLyricsType.PLAIN) }
                         }
                     }
-                    is LyricsState.Ready -> LyricsList(vm, st.lyrics, offset, c.accent, big, translation, romanized, settings.romanizationAsMain) { t -> vm.seekTo(t) }
+                    is LyricsState.Ready -> if (settings.look.lyricsKinetic && st.lyrics.synced) KineticLyrics(vm, st.lyrics, offset, rememberLivePosition(vm))
+                    else LyricsList(vm, st.lyrics, offset, c.accent, big, translation, romanized, settings.romanizationAsMain) { t -> vm.seekTo(t) }
                 }
             }
 
@@ -303,11 +289,27 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
             Column(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val s = song
                 AnimatedVisibility(!big, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-                    if (s != null) LiveWaveformSeek(vm, now.durationMs.takeIf { it > 0 } ?: s.durationMs, s.id, barsHeight = 28.dp, bars = 32)
+                    if (s != null) {
+                        // Mono: the same thin line as its player, not the animated scene.
+                        if (P.style.template == com.skarif.kairos.data.AppTemplate.MONO) MonoSeek(vm, now.durationMs.takeIf { it > 0 } ?: s.durationMs)
+                        else LiveWaveformSeek(vm, now.durationMs.takeIf { it > 0 } ?: s.durationMs, s.id, barsHeight = 28.dp, bars = 32)
+                    }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val synced = (state as? LyricsState.Ready)?.lyrics?.synced == true
+                val mode = when {
+                    settings.look.lyricsKinetic && synced -> LyricsMode.KINETIC
+                    big -> LyricsMode.FOCUS
+                    else -> LyricsMode.LINES
+                }
+                if (picking) ModePicker(mode, synced, { m ->
+                    picking = false
+                    big = m == LyricsMode.FOCUS
+                    if (big) { getPanel = false; options = false }
+                    if ((m == LyricsMode.KINETIC) != settings.look.lyricsKinetic) vm.updateSettings { it.copy(look = it.look.copy(lyricsKinetic = m == LyricsMode.KINETIC)) }
+                }, { picking = false })
+                else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     CircleButton(Ic.Queue, "Queue", onQueue, size = 46.dp, container = Glass, content = Fg)
-                    if (state is LyricsState.Ready) FocusToggle(big) { big = !big; if (big) { getPanel = false; options = false } }
+                    if (state is LyricsState.Ready) ModePill(mode) { picking = true }
                     Box(Modifier.weight(1f))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (!big) CircleButton(Ic.Prev, "Previous song", vm::previous, size = 46.dp, container = Glass, content = Fg)
@@ -367,6 +369,7 @@ private fun LyricsList(
     val position = rememberLivePosition(vm)
     // Size, spacing and alignment of the lines: Settings > Lyrics > Lyrics page.
     val lyricsLook = vm.settings.collectAsStateWithLifecycle().value.look
+    val tpl = P.style.template
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
@@ -376,7 +379,7 @@ private fun LyricsList(
         scope.launch {
             val cover = vm.cover(song)
             val bmp = withContext(Dispatchers.Default) {
-                ShareCard.render(ctx, cover, accent.toArgb(), "Lyrics", text, song.title, song.artist, lyrics = true)
+                ShareCard.render(ctx, cover, accent.toArgb(), "Lyrics", text, song.title, song.artist, lyrics = true, template = tpl)
             }
             ShareCard.share(ctx, bmp, "${song.title} lyrics")
         }
@@ -583,6 +586,7 @@ private fun LyricsList(
                             com.skarif.kairos.data.AppTemplate.MEADOW -> if (bg) FontWeight.Medium else FontWeight.SemiBold
                             com.skarif.kairos.data.AppTemplate.MIDNIGHT -> if (bg) FontWeight.Light else FontWeight.Normal
                             com.skarif.kairos.data.AppTemplate.KAIROS -> if (bg) FontWeight.Bold else FontWeight.ExtraBold
+                            com.skarif.kairos.data.AppTemplate.MONO -> if (bg) FontWeight.Medium else FontWeight.Bold
                         },
                         letterSpacing = if (P.style.template == com.skarif.kairos.data.AppTemplate.MIDNIGHT) (-0.2).sp else (-0.6).sp,
                         textAlign = align,
@@ -789,24 +793,49 @@ private fun ContentDrawScope.drawWords(l: TextLayoutResult, line: LyricLine, pos
     return true
 }
 
-/**
- * The lyrics-first switch: a pill reading "Aa Focus", so what it does is clear at a glance.
- * Filled with the album's colour while on.
- */
+/** How the lyrics are shown: the scrolling lines, lyrics-first (big, controls tucked away), or kinetic type. */
+private enum class LyricsMode(val label: String, val description: String) {
+    LINES("Lines", "Scrolling lines"), FOCUS("Focus", "Big lines, fewer controls"), KINETIC("Kinetic", "Word by word, like a lyric video"),
+}
+
+/** The mode pill: "Aa" and the mode it is in, filled with the album's colour unless it is the plain lines. Tap to choose. */
 @Composable
-private fun FocusToggle(on: Boolean, onClick: () -> Unit) {
+private fun ModePill(mode: LyricsMode, onClick: () -> Unit) {
     val c = P.colors
-    val bg by animateColorAsState(if (on) c.accent else Glass, tween(200), label = "focusBg")
+    val on = mode != LyricsMode.LINES
+    val bg by animateColorAsState(if (on) c.accent else Glass, tween(200), label = "modeBg")
     val fg = if (on) c.onAccent else Fg
     val press = remember { MutableInteractionSource() }
     Row(
         Modifier.height(46.dp).pressScale(press).clip(Shapes.pill).background(bg)
-            .clickable(interactionSource = press, indication = ripple(), role = Role.Switch, onClickLabel = if (on) "Show controls" else "Big lyrics", onClick = onClick)
+            .clickable(interactionSource = press, indication = ripple(), role = Role.Button, onClickLabel = "Choose how lyrics are shown", onClick = onClick)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text("Aa", style = T.title.copy(fontWeight = FontWeight.ExtraBold, fontSize = 17.sp), color = fg)
-        Text(if (on) "Focus on" else "Focus", style = T.smallBold, color = fg)
+        Text(mode.label, style = T.smallBold, color = fg)
+    }
+}
+
+/** The mode pill opened: the three modes side by side, the current one filled. Kinetic needs synced lyrics. */
+@Composable
+private fun ModePicker(mode: LyricsMode, synced: Boolean, onPick: (LyricsMode) -> Unit, onClose: () -> Unit) {
+    val c = P.colors
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.weight(1f).height(46.dp).clip(Shapes.pill).background(Glass).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            LyricsMode.entries.forEach { m ->
+                val enabled = m != LyricsMode.KINETIC || synced
+                val sel = m == mode
+                Box(
+                    Modifier.weight(1f).fillMaxSize().clip(Shapes.pill).background(if (sel) c.accent else Color.Transparent)
+                        .clickable(enabled = enabled, role = Role.RadioButton, onClickLabel = m.description) { onPick(m) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(m.label, style = T.smallBold, color = (if (sel) c.onAccent else Fg).copy(alpha = if (enabled) 1f else 0.4f))
+                }
+            }
+        }
+        CircleButton(Ic.Close, "Close", onClose, size = 46.dp, container = Glass, content = Fg)
     }
 }
 
@@ -851,5 +880,81 @@ private fun SmallPill(text: String, description: String, onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Text(text, style = T.smallBold, color = Fg)
+    }
+}
+
+/**
+ * Find lyrics: the song's title and artist, ready to change when the tags are off, searched on
+ * every chosen source at once. Each source gets a row that shows it searching, then what it has
+ * (word-synced, time-synced or plain, with the first lines) or that it has nothing. Tap a result
+ * to use it. The quick downloads (best match, no choosing) stay below.
+ */
+@Composable
+private fun LyricsFinder(
+    vm: MainViewModel, song: com.skarif.kairos.data.db.SongEntity?, fromOnline: Boolean, sourceNames: String, downloading: Boolean,
+    onSaveLrc: () -> Unit, onDone: () -> Unit,
+) {
+    val hits by vm.lyricsHits.collectAsStateWithLifecycle()
+    var title by rememberSaveable(song?.id) { mutableStateOf(song?.title.orEmpty()) }
+    var artist by rememberSaveable(song?.id) { mutableStateOf(song?.artist.orEmpty()) }
+    fun search() = vm.searchLyrics(title, artist)
+    // Opening it searches straight away with the song's own tags; a new song starts over.
+    LaunchedEffect(song?.id) { search() }
+    Column(
+        Modifier.padding(horizontal = 18.dp).fillMaxWidth().heightIn(max = 460.dp).clip(Shapes.item).background(Glass)
+            .verticalScroll(rememberScrollState()).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        SearchField(title, { title = it }, "Song title", container = P.colors.card, height = 48.dp, onSubmit = ::search)
+        SearchField(artist, { artist = it }, "Artist", container = P.colors.card, height = 48.dp, onSubmit = ::search)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("From $sourceNames", Modifier.weight(1f), style = T.small, color = Dim, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Pill("Search", ::search, accent = true, icon = Ic.Search)
+        }
+        hits.forEach { hit -> LyricsHitRow(hit) { vm.useLyrics(hit); onDone() } }
+        Text(
+            if (downloading) "Getting the best match…" else "Or take the best match. Kept privately in the app; \"Save .lrc\" also puts a file next to the song.",
+            style = T.small, color = Dim,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SmallPill("Best time-synced", "Download the best time-synced lyrics") { vm.downloadLyrics(OnlineLyricsType.SYNCED); onDone() }
+            SmallPill("Best plain", "Download the best plain lyrics") { vm.downloadLyrics(OnlineLyricsType.PLAIN); onDone() }
+            if (fromOnline) SmallPill("Save .lrc", "Save lyrics as a file next to the song", onSaveLrc)
+            if (fromOnline) SmallPill("Remove", "Remove downloaded lyrics") { vm.removeDownloadedLyrics(); onDone() }
+        }
+    }
+}
+
+/** One source's answer: searching, what it found (kind, size, first lines), nothing, or unreachable. */
+@Composable
+private fun LyricsHitRow(hit: com.skarif.kairos.ui.LyricsHit, onUse: () -> Unit) {
+    val found = hit.found
+    // Parsed once per answer, for the kind, the line count and the first few lines.
+    val parsed = remember(found) {
+        found?.let { f -> (f.synced ?: f.plain)?.let { com.skarif.kairos.lyrics.LrcParser.parse(it, Lyrics.SOURCE_ONLINE) } }
+    }
+    val lines = parsed?.lines?.filter { it.text.isNotBlank() }.orEmpty()
+    val status = when {
+        hit.searching -> "Searching…"
+        hit.failed -> "Couldn't reach it"
+        found == null || lines.isEmpty() -> "Nothing found"
+        else -> (if (found.words || parsed?.hasWordTiming() == true) "Word-synced" else if (parsed?.synced == true) "Time-synced" else "Plain text") +
+            " · ${lines.size} lines"
+    }
+    val usable = !hit.searching && lines.isNotEmpty()
+    Column(
+        Modifier.fillMaxWidth().clip(Shapes.medium).background(P.colors.card.copy(alpha = if (usable) 1f else 0.5f))
+            .then(if (usable) Modifier.clickable(role = Role.Button, onClickLabel = "Use these lyrics", onClick = onUse) else Modifier)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(hit.provider.label, Modifier.weight(1f), style = T.title.copy(fontSize = 14.sp), color = Fg, maxLines = 1)
+            if (hit.searching) androidx.compose.material3.CircularProgressIndicator(Modifier.size(14.dp), color = Fg, strokeWidth = 1.8.dp)
+            Text(status, style = T.small, color = Dim, maxLines = 1)
+        }
+        if (usable) Text(
+            lines.take(3).joinToString("\n") { it.text }, style = T.small, color = Dim, maxLines = 3, overflow = TextOverflow.Ellipsis,
+        )
     }
 }

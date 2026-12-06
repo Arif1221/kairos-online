@@ -103,5 +103,23 @@ internal fun DrawScope.drawPreview(t: AppTemplate, accent: Color, w: Float = siz
             drawRoundRect(Color(0x33FFFFFF), Offset(w * 0.08f, h * 0.84f), Size(w * 0.84f, h * 0.1f), CornerRadius(60f), style = Stroke(1.5f))
             drawCircle(Brush.linearGradient(listOf(Color(0xFFF0B2D8), Color(0xFF7B6CE0))), w * 0.06f, Offset(w * 0.5f, h * 0.89f))
         }
+        AppTemplate.MONO -> {
+            // Square grey cover edge to edge, the seek line on its edge, a grey panel, a white "Up next" sheet.
+            drawRect(Color(0xFFEEEEEE))
+            drawRect(Color(0xFFBDBDBD), Offset.Zero, Size(w, h * 0.42f))
+            drawRect(Color(0xFF111111), Offset(0f, h * 0.42f - 2f), Size(w * 0.3f, 3f))
+            drawCircle(Color(0xFF111111), 6f, Offset(w * 0.3f, h * 0.42f))
+            line(w * 0.08f, h * 0.48f, w * 0.5f, Color(0xFF111111), 9f)
+            line(w * 0.08f, h * 0.53f, w * 0.3f, Color(0xFF8A8A8A), 6f)
+            drawCircle(Color(0xFFD6D6D6), w * 0.1f, Offset(w * 0.5f, h * 0.65f))
+            drawCircle(Color(0xFF111111), w * 0.075f, Offset(w * 0.5f, h * 0.65f))
+            for (x in listOf(0.12f, 0.3f, 0.7f, 0.88f)) drawCircle(Color(0xFF9E9E9E), 4f, Offset(w * x, h * 0.65f))
+            drawRect(Color.White, Offset(0f, h * 0.76f), Size(w, h * 0.24f))
+            for (k in 0..1) {
+                drawRect(Color(0xFFBDBDBD), Offset(w * 0.08f, h * (0.8f + k * 0.09f)), Size(w * 0.13f, w * 0.13f))
+                line(w * 0.27f, h * (0.81f + k * 0.09f), w * 0.4f, Color(0xFF111111), 6f)
+                line(w * 0.27f, h * (0.845f + k * 0.09f), w * 0.25f, Color(0xFF8A8A8A), 5f)
+            }
+        }
     }
 }

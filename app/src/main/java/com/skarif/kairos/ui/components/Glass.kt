@@ -19,7 +19,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
@@ -49,14 +51,14 @@ import java.util.WeakHashMap
 /** The app behind the floating bars, or null when there is nothing to blur (Android 9-11, no tabs). */
 val LocalAppLayer = staticCompositionLocalOf<GraphicsLayer?> { null }
 
-/** Last blur radius set per layer ([BlurEffect.radiusX] is private, so it can't be read back). */
-private val lastBlur = WeakHashMap<GraphicsLayer, Float>()
+/** Last effect settings per layer (a RenderEffect's settings are private, so they can't be read back). */
+internal val lastEffect = WeakHashMap<GraphicsLayer, Any>()
 
 /** Sets a Clamp blur of [px] on this layer, skipping the write when it is unchanged (a new effect makes the layer re-validate). */
 internal fun GraphicsLayer.setBlur(px: Float) {
-    if (lastBlur[this] == px && renderEffect != null) return
+    if (lastEffect[this] == px && renderEffect != null) return
     renderEffect = BlurEffect(px, px, TileMode.Clamp)
-    lastBlur[this] = px
+    lastEffect[this] = px
 }
 
 /**
@@ -67,14 +69,21 @@ internal fun DrawScope.drawFrost(
     app: GraphicsLayer, frost: GraphicsLayer,
     srcLeft: Float, srcTop: Float, dstLeft: Float, dstTop: Float,
     w: Float, h: Float, blurPx: Float,
-    /** Above 1: the content under the glass is magnified a little, like a lens (Meadow's liquid glass). */
+    /**
+     * Above 1: Meadow's liquid glass. Android 13+ bends the content near the pane's edges with a real
+     * lens shader ([setLiquidLens], shaped by [radius]); Android 12 magnifies it evenly instead.
+     */
     lens: Float = 1f,
+    /** Corner radius of the pane in px, for the lens shader. */
+    radius: Float = 0f,
 ) {
     if (w < 1f || h < 1f) return
-    // Same radius as last frame: keep the effect (setting a new one makes the layer re-validate).
-    frost.setBlur(blurPx)
+    val shaderLens = lens > 1f && Build.VERSION.SDK_INT >= 33
+    // Same settings as last frame: keep the effect (setting a new one makes the layer re-validate).
+    if (shaderLens) frost.setLiquidLens(blurPx, w.toInt().toFloat(), h.toInt().toFloat(), radius, density, (lens - 1f) * 3f)
+    else frost.setBlur(blurPx)
     frost.record(IntSize(w.toInt(), h.toInt())) {
-        if (lens == 1f) translate(-srcLeft, -srcTop) { drawLayer(app) }
+        if (lens == 1f || shaderLens) translate(-srcLeft, -srcTop) { drawLayer(app) }
         else scale(lens, lens, pivot = Offset(w / 2f, h / 2f)) { translate(-srcLeft, -srcTop) { drawLayer(app) } }
     }
     translate(dstLeft, dstTop) { drawLayer(frost) }
@@ -128,7 +137,7 @@ fun Modifier.frosted(
         .clip(shape)
         .drawBehind {
             if (active()) {
-                drawFrost(app, frost, origin.x, origin.y, 0f, 0f, size.width, size.height, blur.toPx(), lens)
+                drawFrost(app, frost, origin.x, origin.y, 0f, 0f, size.width, size.height, blur.toPx(), lens, cornerPx(shape))
                 drawRect(tint)
             } else drawRect(tint.copy(alpha = 0.95f))
         }
@@ -169,12 +178,19 @@ class BackdropLayer(val layer: GraphicsLayer) {
 
 val LocalBackdropLayer = staticCompositionLocalOf<BackdropLayer?> { null }
 
+/** Corner radius of [shape] at this size, in px (0 for shapes that aren't a rounded rectangle). */
+internal fun DrawScope.cornerPx(shape: Shape): Float = when (val o = shape.createOutline(size, layoutDirection, this)) {
+    is Outline.Rounded -> o.roundRect.topLeftCornerRadius.x
+    else -> 0f
+}
+
 /**
- * Liquid glass (Meadow): a clear, thick pane rather than a milky one. The background under it is
- * blurred and slightly magnified, as a lens does, so colours bend toward the edges; light catches the
- * top-left edge and pools along the bottom; the rim is bright where light hits and fades round the far
- * side. Real bending and blur need Android 12 and a page background to bend (inside the player or a
- * pop-up the pane keeps its highlights and tint only).
+ * Liquid glass (Meadow): a clear, thick pane rather than a milky one, over the page background.
+ *  - Android 13+: the background is blurred and then bent by a lens shader ([setLiquidLens]): it bends
+ *    inward near the edges, splits slightly into colour at the rim, and a highlight follows the shape.
+ *  - Android 12: blurred and magnified evenly, with a painted sheen (no real bending).
+ *  - Below 12, or with no page background (inside the player, pop-ups): tint and highlights only; on
+ *    13+ the highlight still follows the shape.
  */
 @Composable
 fun Modifier.liquidGlass(
@@ -189,23 +205,23 @@ fun Modifier.liquidGlass(
     val frost = rememberGraphicsLayer()
     var origin by remember { mutableStateOf(Offset.Zero) }
     val dark = P.colors.dark
+    val shader = Build.VERSION.SDK_INT >= 33
+    val spec = remember { if (shader && !real) specularShader() else null }
     return this
         .then(if (real) Modifier.onGloballyPositioned { origin = it.positionInRoot() } else Modifier)
         .clip(shape)
         .drawBehind {
             if (real && bg != null) {
                 val src = origin - bg.origin
-                frost.setBlur(blur.toPx())
-                frost.record(IntSize(size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1))) {
-                    scale(lens, lens, pivot = Offset(size.width / 2f, size.height / 2f)) {
-                        translate(-src.x, -src.y) { drawLayer(bg.layer) }
-                    }
-                }
-                drawLayer(frost)
+                drawFrost(bg.layer, frost, src.x, src.y, 0f, 0f, size.width, size.height, blur.toPx(), lens, cornerPx(shape))
             }
             drawRect(if (real) tint else tint.copy(alpha = (tint.alpha + 0.3f).coerceAtMost(0.9f)))
-            // Light on the glass: a sheen from the top left, and a glow gathered along the bottom.
-            drawRect(Brush.linearGradient(
+            if (spec != null && Build.VERSION.SDK_INT >= 33) {
+                spec.setSpecularPane(size.width, size.height, cornerPx(shape), density, dark)
+                drawRect(ShaderBrush(spec))
+            }
+            // Light on the glass: the lens shader already lights the rim on 13+; older versions get a painted sheen from the top left.
+            if (!shader) drawRect(Brush.linearGradient(
                 0f to Color.White.copy(alpha = if (dark) 0.14f else 0.30f), 0.42f to Color.Transparent,
                 start = Offset(0f, 0f), end = Offset(size.width * 0.7f, size.height),
             ))
