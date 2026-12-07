@@ -1,0 +1,5 @@
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <!-- A pill: round on a square button, a capsule when the wide widget stretches it. -->
+    <corners android:radius="999dp" />
+    <solid android:color="@color/vinyl_button" />
+</shape>

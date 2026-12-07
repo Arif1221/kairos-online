@@ -80,7 +80,8 @@ fun VolumeSlider(modifier: Modifier = Modifier, scale: Float = 1f) {
     }
 
     // A little thicker than a usual slider, and thicker still under the finger.
-    val bar by animateDpAsState((if (dragging) 14.dp else 10.dp) * scale, tween(160), label = "volBar")
+    // Slim at rest, thicker under the finger.
+    val bar by animateDpAsState((if (dragging) 12.dp else 6.dp) * scale, tween(160), label = "volBar")
     val glowOn by animateDpAsState(if (dragging) 1.dp else 0.dp, tween(200), label = "volGlow")
 
     Row(
@@ -117,12 +118,14 @@ fun VolumeSlider(modifier: Modifier = Modifier, scale: Float = 1f) {
                 val r = CornerRadius(h / 2f)
                 val accent = c.accent
                 // The track.
-                drawRoundRect(c.line.copy(alpha = if (c.dark) 0.55f else 0.85f), Offset(0f, y), Size(size.width, h), r)
+                drawRoundRect(c.text.copy(alpha = if (c.dark) 0.14f else 0.10f), Offset(0f, y), Size(size.width, h), r)
                 val w = (size.width * level).coerceIn(h, size.width).let { if (level <= 0.001f) 0f else it }
                 if (w > 0f) {
                     // The glow: the same bar, wider and fainter, three times over, so it fades out softly.
                     val boost = 1f + 0.5f * glowOn.value
-                    for ((grow, a) in listOf(18f to 0.07f, 11f to 0.12f, 5f to 0.20f)) {
+                    // The glow only while it's held: at rest a lit bar is enough.
+                    if (glowOn.value > 0.01f) for ((grow, a0) in listOf(18f to 0.07f, 11f to 0.12f, 5f to 0.20f)) {
+                        val a = a0 * glowOn.value
                         val g = grow * density * boost
                         // Keep the glow inside the track: unclamped it washes over the speaker icons.
                         val gx = (-g / 2f).coerceAtLeast(0f)
@@ -138,10 +141,12 @@ fun VolumeSlider(modifier: Modifier = Modifier, scale: Float = 1f) {
                         Color.White.copy(alpha = 0.28f), Offset(h * 0.4f, y + h * 0.16f),
                         Size((w - h * 0.8f).coerceAtLeast(0f), h * 0.28f), CornerRadius(h * 0.14f),
                     )
-                    // The knob: a small light dot at the end of the fill.
-                    val kx = (w - h / 2f).coerceAtLeast(h / 2f)
-                    drawCircle(accent.copy(alpha = 0.25f), h * (0.95f + 0.25f * glowOn.value), Offset(kx, y + h / 2f))
-                    drawCircle(Color.White, h * 0.34f, Offset(kx, y + h / 2f))
+                    // The thumb: a white disc on a soft shadow, a little bigger while held.
+                    val kr = (7f + 2f * glowOn.value) * density * scale
+                    val kx = w.coerceIn(kr, size.width - kr)
+                    val ky = y + h / 2f
+                    drawCircle(Color.Black.copy(alpha = 0.10f), kr + 2f * density, Offset(kx, ky + 1f * density))
+                    drawCircle(Color.White, kr, Offset(kx, ky))
                 }
             }
         }

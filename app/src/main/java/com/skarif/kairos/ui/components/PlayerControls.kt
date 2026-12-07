@@ -111,7 +111,10 @@ private fun IconControls(
     val play: ButtonLook
     when (style) {
         ControlStyle.CIRCLE -> {
-            side = ButtonLook(60.dp, 24.dp, if (c.dark) c.chip else c.card, c.hairlineSoft, c.hairlineWidth, c.text)
+            // Kairos: the side buttons are a soft tint of the text colour, no outline, so they sit in the
+            // page instead of on it like stickers; the play disc stays the one solid shape.
+            side = if (P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS) ButtonLook(60.dp, 24.dp, c.text.copy(alpha = 0.07f), null, 0.dp, c.text)
+            else ButtonLook(60.dp, 24.dp, if (c.dark) c.chip else c.card, c.hairlineSoft, c.hairlineWidth, c.text)
             play = ButtonLook(104.dp, 42.dp, c.ink, null, 0.dp, c.inkFg)
         }
         ControlStyle.OUTLINE -> {

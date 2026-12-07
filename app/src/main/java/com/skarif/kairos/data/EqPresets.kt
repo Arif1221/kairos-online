@@ -73,7 +73,9 @@ fun decodeEqPresets(raw: String?): List<EqPreset> {
  */
 fun eqInputGain(gains: List<Float>, preamp: Float, enabled: Boolean): Float {
     if (!enabled) return 0f
-    val headroom = (gains.maxOrNull() ?: 0f).coerceAtLeast(0f)
+    // Half the biggest boost: the limiter after the bands catches what is left, so a bass preset
+    // no longer makes the whole song quieter than Flat.
+    val headroom = (gains.maxOrNull() ?: 0f).coerceAtLeast(0f) / 2f
     return (-headroom + preamp.coerceIn(EQ_PREAMP_MIN, EQ_PREAMP_MAX)).coerceIn(-24f, EQ_PREAMP_MAX)
 }
 
@@ -85,4 +87,19 @@ fun snapEqGain(fraction: Float): Float =
 fun formatDb(g: Float): String {
     val body = if (g % 1f == 0f) g.toInt().toString() else String.format(Locale.ROOT, "%.1f", g)
     return (if (g > 0f) "+" else "") + body + " dB"
+}
+
+/** The 10 bands' centres, in Hz. */
+val EQ_CENTERS = floatArrayOf(31f, 62f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 8000f, 16000f)
+
+/**
+ * The curve's gain at [hz], read between the two nearest bands on a log-frequency scale: how a phone
+ * equalizer with other bands (often five) is set from the 10-band curve.
+ */
+fun eqGainAt(gains: List<Float>, hz: Float): Float {
+    if (hz <= EQ_CENTERS.first()) return gains.first()
+    if (hz >= EQ_CENTERS.last()) return gains.last()
+    val i = EQ_CENTERS.indexOfLast { it <= hz }
+    val t = (kotlin.math.ln(hz / EQ_CENTERS[i]) / kotlin.math.ln(EQ_CENTERS[i + 1] / EQ_CENTERS[i])).toFloat()
+    return gains[i] + (gains[i + 1] - gains[i]) * t
 }

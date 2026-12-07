@@ -81,6 +81,23 @@ enum class AppTab(val route: String, val label: String) {
 /** Where the words of a lyric line sit. A duet's second voice still goes to the right. */
 enum class LyricsAlign(val label: String) { LEFT("Left"), CENTER("Centre") }
 
+/** How kinetic lyrics move. Each is drawn in KineticLyrics; the pickers list every entry. */
+enum class KineticStyle(val label: String, val description: String) {
+    POSTER("Poster", "Stacked type, the key word slammed onto a block"),
+    DROP("Drop", "Words fall in and bounce, the key word in the album colour"),
+    GLOW("Glow", "The whole line waits dim; each word lights up as it is sung"),
+    SPOTLIGHT("Spotlight", "One word at a time, huge, in the middle"),
+    TYPEWRITER("Typewriter", "Typed out letter by letter behind a caret"),
+}
+
+/** The finish of the Blur background. Each is baked into the background picture once (see BlurEffects). */
+enum class BlurEffect(val label: String, val description: String) {
+    SOFT("Soft", "The cover, softly blurred: calm and clean"),
+    FRACTAL("Fractal glass", "Seen through ribbed glass: tall flutes that bend the colours, each with a lit edge"),
+    FROSTED("Frosted", "Matte frosted glass: richer colour under a fine frost and a soft sheen of light"),
+    SMOKE("Smoke", "Deep and dramatic: the colours twist into smoke over near-black"),
+}
+
 /**
  * The player's look beyond what [Settings] already holds (seek style, motion, colours, background).
  * Stored as ONE json string, so a new option is a new field here with a default: no new datastore key,
@@ -144,6 +161,16 @@ data class Look(
     val lyricsAutoScroll: Boolean = true,
     /** Kinetic type: only the line being sung, set big, its words popping in on the beat like a lyric video. */
     val lyricsKinetic: Boolean = false,
+    /** Which kinetic look: see [KineticStyle]. */
+    val kineticStyle: KineticStyle = KineticStyle.POSTER,
+    /** Settings > Background > Veil: how much of the theme's wash covers the background. 1 = the built-in amount, 0 = none. */
+    val bgVeil: Float = 1f,
+    /** Settings > Background > Blur, for the Blur look: 0 = the cover's shapes stay clear, 1 = only colour is left. */
+    val bgBlur: Float = DEFAULT_BG_BLUR,
+    /** Settings > Blur > Effect, for the Blur look. */
+    val blurEffect: BlurEffect = BlurEffect.SOFT,
+    /** Settings > Background > Colour: the background's saturation. 1 = as built, 0 = grey, 2 = twice as vivid. */
+    val bgColor: Float = 1f,
     /** Vibration feedback (taps, long presses, drags). Off: none from Kairos; the phone's own setting still applies when on. */
     val haptics: Boolean = true,
     /** Columns in the library's album and genre grids. Songs and artists stay one per row. */
@@ -190,15 +217,24 @@ data class Look(
         .put("lyricsAnimations", lyricsAnimations)
         .put("lyricsAutoScroll", lyricsAutoScroll)
         .put("lyricsKinetic", lyricsKinetic)
+        .put("kineticStyle", kineticStyle.name)
+        .put("bgVeil", bgVeil.toDouble())
+        .put("bgBlur", bgBlur.toDouble())
+        .put("blurEffect", blurEffect.name)
+        .put("bgColor", bgColor.toDouble())
         .put("haptics", haptics)
         .put("libraryColumns", libraryColumns)
         .put("template", template.name)
         .toString()
 
     companion object {
-        const val DEFAULT_SEEK_HEIGHT = 84
+        const val MAX_BG_VEIL = 2f
+        const val MAX_BG_COLOR = 2f
+        /** A clear, premium Blur: an 86 px soft cover (0.5 is the old 64 px look; see Backdrop's blurSide). */
+        const val DEFAULT_BG_BLUR = 0.4f
+        const val DEFAULT_SEEK_HEIGHT = 64
         const val DEFAULT_EDGE_DP = 1.5f
-        const val MIN_SEEK_HEIGHT = 56
+        const val MIN_SEEK_HEIGHT = 48
         const val MAX_SEEK_HEIGHT = 110
         const val MIN_KNOB_SCALE = 0.7f
         const val MAX_KNOB_SCALE = 1.6f
@@ -259,6 +295,11 @@ data class Look(
                 lyricsAnimations = o.optBoolean("lyricsAnimations", d.lyricsAnimations),
                 lyricsAutoScroll = o.optBoolean("lyricsAutoScroll", d.lyricsAutoScroll),
                 lyricsKinetic = o.optBoolean("lyricsKinetic", d.lyricsKinetic),
+                kineticStyle = KineticStyle.entries.firstOrNull { it.name == o.optString("kineticStyle") } ?: d.kineticStyle,
+                bgVeil = o.optDouble("bgVeil", d.bgVeil.toDouble()).toFloat().coerceIn(0f, MAX_BG_VEIL),
+                bgBlur = o.optDouble("bgBlur", d.bgBlur.toDouble()).toFloat().coerceIn(0f, 1f),
+                blurEffect = BlurEffect.entries.firstOrNull { it.name == o.optString("blurEffect") } ?: d.blurEffect,
+                bgColor = o.optDouble("bgColor", d.bgColor.toDouble()).toFloat().coerceIn(0f, MAX_BG_COLOR),
                 haptics = o.optBoolean("haptics", d.haptics),
                 libraryColumns = o.optInt("libraryColumns", d.libraryColumns).coerceIn(MIN_LIBRARY_COLUMNS, MAX_LIBRARY_COLUMNS),
                 template = AppTemplate.entries.firstOrNull { it.name == o.optString("template") } ?: d.template,

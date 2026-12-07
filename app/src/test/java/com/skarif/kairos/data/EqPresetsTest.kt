@@ -52,14 +52,22 @@ class EqPresetsTest {
         assertEquals(List(10) { 1f }, second[0].gains)
     }
 
-    @Test fun inputGainTakesOffTheBiggestBoostAndAddsThePreamp() {
-        assertEquals(-6f, eqInputGain(curve, 0f, true), 0.001f)
-        assertEquals(-4f, eqInputGain(curve, 2f, true), 0.001f)
+    @Test fun inputGainTakesOffHalfTheBiggestBoostAndAddsThePreamp() {
+        // The limiter catches the rest, so only half the boost comes off.
+        assertEquals(-3f, eqInputGain(curve, 0f, true), 0.001f)
+        assertEquals(-1f, eqInputGain(curve, 2f, true), 0.001f)
         assertEquals(0f, eqInputGain(List(10) { -3f }, 0f, true), 0.001f)
         assertEquals(0f, eqInputGain(curve, 5f, false), 0.001f)
     }
 
-    @Test fun preampIsKeptInItsRange() {
+    @Test fun gainBetweenBandsIsReadOnALogScale() {
+        val g = listOf(0f, 0f, 0f, 0f, 0f, 6f, 0f, 0f, 0f, 0f)
+        assertEquals(6f, eqGainAt(g, 1000f), 0.001f)
+        assertEquals(3f, eqGainAt(g, 1414.2f), 0.01f) // halfway, in octaves, from 1k to 2k
+        assertEquals(0f, eqGainAt(g, 20f), 0.001f) // below the lowest band: its gain
+    }
+
+        @Test fun preampIsKeptInItsRange() {
         assertEquals(-12f, eqInputGain(List(10) { 0f }, -40f, true), 0.001f)
         assertEquals(EQ_PREAMP_MAX, eqInputGain(List(10) { 0f }, 40f, true), 0.001f)
     }

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.9.4.22 — 2026-12-07
+
+- Share lyrics as a kinetic video: pick lines and get a 9:16 story (up to 30 s) with the song's audio, online songs too
+- Five kinetic lyric styles, each its own look, with a picker: Poster, Drop (words fall and bounce), Glow (neon), Spotlight (one huge word under a pulse of light) and Typewriter (monospace, typed out, past lines stacked above)
+- New Vinyl widget: a turntable with the cover as its label and a tonearm, in square and wide sizes
+- Lyrics widget redesigned as a quote card over the blurred cover, and new lines slide in
+- Lyrics share card: a smooth photo, the lines as one quote in semibold, and the line's time in the corner
+- Background settings: Veil, Colour and Blur sliders, and a new Blur section with effects: Soft, Fractal glass, Frosted and Smoke
+- Soft blur is richer and softly lit; the Gradient background is a deeper mesh of colour
+- Equalizer redesigned: drag one smooth curve, double-tap a band to flatten it, presets in one row, sliders for preamp, bass and wider sound
+- Equalizer fixes: no longer silenced by a phone's own sound effects, boosts no longer make songs quieter, and it falls back to the phone's equalizer where the 10-band one is missing
+- Player: softer buttons, a slimmer volume bar with a proper thumb, and Open album as a pill
+- Settings that a template doesn't use are disabled with the reason; lighter veils across the app; cards have a soft lit edge; a slimmer side menu; a lower default seekbar
+
 ## 0.9.4.21 — 2026-12-06
 
 - Kinetic lyrics: the line being sung set big, word by word on the beat like a lyric video, with a key word on an ink block, a new framing and exit every line, and the next line waiting in breaks. Works with word-synced and line-synced lyrics

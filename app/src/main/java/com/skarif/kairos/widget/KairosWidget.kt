@@ -106,6 +106,9 @@ class KairosWidget : AppWidgetProvider() {
         private fun lyricsIds(context: Context) =
             AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, KairosLyricsWidget::class.java))
 
+        private fun vinylIds(context: Context) =
+            AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, KairosVinylWidget::class.java))
+
         /** True when a Lyrics widget is on the home screen: only then are lines worked out at all. */
         fun lyricsActive(context: Context) = lyricsIds(context).isNotEmpty()
 
@@ -122,17 +125,31 @@ class KairosWidget : AppWidgetProvider() {
             nextLine = next
             val ids = lyricsIds(context)
             if (ids.isEmpty()) return
-            val rv = RemoteViews(context.packageName, R.layout.widget_lyrics).apply { setLyrics() }
+            val rv = RemoteViews(context.packageName, R.layout.widget_lyrics).apply { setLyrics(flip = true) }
             AppWidgetManager.getInstance(context).partiallyUpdateAppWidget(ids, rv)
         }
 
-        private fun RemoteViews.setLyrics() {
-            setTextViewText(R.id.widget_lyric, line ?: "\u266A")
+        // Which face of the line flipper shows the current line, and the line it shows.
+        @Volatile private var face = 0
+        @Volatile private var shown: String? = null
+
+        /** [flip]: a new line goes on the hidden face and slides in; otherwise both faces just show it. */
+        private fun RemoteViews.setLyrics(flip: Boolean = false) {
+            val text = line ?: "\u266A"
+            if (flip && text != shown) {
+                face = 1 - face
+                setTextViewText(if (face == 0) R.id.widget_lyric else R.id.widget_lyric_b, text)
+            } else {
+                setTextViewText(R.id.widget_lyric, text)
+                setTextViewText(R.id.widget_lyric_b, text)
+            }
+            setDisplayedChild(R.id.widget_lyric_flip, face)
+            shown = text
             setTextViewText(R.id.widget_lyric_next, nextLine.orEmpty())
         }
 
         /** True when at least one widget is on the home screen (skip the work otherwise). */
-        fun active(context: Context) = ids(context).isNotEmpty() || controlIds(context).isNotEmpty() || lyricsActive(context)
+        fun active(context: Context) = ids(context).isNotEmpty() || controlIds(context).isNotEmpty() || lyricsActive(context) || vinylIds(context).isNotEmpty()
 
         /** Called by the playback service when the song or play state changes. */
         /**
@@ -161,7 +178,8 @@ class KairosWidget : AppWidgetProvider() {
             val ids = ids(context)
             val controlIds = controlIds(context)
             val lyricsIds = lyricsIds(context)
-            if (ids.isEmpty() && controlIds.isEmpty() && lyricsIds.isEmpty()) return
+            val vinylIds = vinylIds(context)
+            if (ids.isEmpty() && controlIds.isEmpty() && lyricsIds.isEmpty() && vinylIds.isEmpty()) return
             prefs(context).edit().putString("title", title).putString("artist", artist).putBoolean("playing", playing && live)
                 .putLong("position", positionMs).putLong("duration", durationMs).apply()
             // Keep the last cover, so the widget still shows it after the app closes or the phone restarts.
@@ -208,7 +226,29 @@ class KairosWidget : AppWidgetProvider() {
             fun build(layout: Layout) = build(layout.res)
             val manager = AppWidgetManager.getInstance(context)
             if (controlIds.isNotEmpty()) manager.updateAppWidget(controlIds, build(R.layout.widget_controls))
-            if (lyricsIds.isNotEmpty()) manager.updateAppWidget(lyricsIds, build(R.layout.widget_lyrics).apply { setLyrics() })
+            if (lyricsIds.isNotEmpty()) manager.updateAppWidget(lyricsIds, build(R.layout.widget_lyrics).apply {
+                setLyrics()
+                // The quote card shows the photo, only softly blurred (the shared blur is too smeared for it).
+                art?.let { setImageViewBitmap(R.id.widget_blur, it.scale(48, 48, filter = true).scale(320, 320, filter = true)) }
+                setTextViewText(R.id.widget_title, title ?: "Lyrics")
+            })
+            if (vinylIds.isNotEmpty()) {
+                val deck = turntable(art, playing && live)
+                fun vinyl(res: Int) = build(res).apply {
+                    setImageViewBitmap(R.id.widget_disc, deck)
+                    // The square layout has one line: "Artist - Song", like a record sleeve.
+                    if (res == R.layout.widget_vinyl_square) setTextViewText(R.id.widget_title, listOfNotNull(artist, title).joinToString(" - ").ifEmpty { "Kairos Music" })
+                }
+                if (android.os.Build.VERSION.SDK_INT >= 31) {
+                    manager.updateAppWidget(vinylIds, RemoteViews(mapOf(
+                        android.util.SizeF(110f, 110f) to vinyl(R.layout.widget_vinyl_square),
+                        android.util.SizeF(230f, 100f) to vinyl(R.layout.widget_vinyl),
+                    )))
+                } else for (id in vinylIds) {
+                    val w = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250)
+                    manager.updateAppWidget(id, vinyl(if (w >= 230) R.layout.widget_vinyl else R.layout.widget_vinyl_square))
+                }
+            }
             if (ids.isEmpty()) return
             if (android.os.Build.VERSION.SDK_INT >= 31) {
                 // Android picks the largest layout that fits, live, while the widget is resized.
@@ -240,6 +280,50 @@ class KairosWidget : AppWidgetProvider() {
             context, action.hashCode(), Intent(action).setClass(context, KairosWidget::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+
+        /**
+         * The Vinyl widget's turntable: a black record with fine grooves and a sheen, the cover as its round
+         * label, and a tonearm that rests beside it when paused and lies on the record while playing.
+         * RemoteViews can't spin anything, so the record stands still.
+         */
+        private fun turntable(art: Bitmap?, playing: Boolean): Bitmap {
+            val w = 420; val h = 360
+            val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val cv = Canvas(out)
+            val p = Paint(Paint.ANTI_ALIAS_FLAG)
+            val cx = 180f; val cy = 180f; val r = 172f
+            p.color = 0x33000000; cv.drawCircle(cx + 3f, cy + 5f, r, p) // soft drop shadow
+            p.color = 0xFF111113.toInt(); cv.drawCircle(cx, cy, r, p)
+            p.style = Paint.Style.STROKE; p.strokeWidth = 1.4f
+            var g = r - 10f
+            while (g > r * 0.40f) {
+                p.color = if (((g / 6f).toInt()) % 3 == 0) 0xFF2A2A2E.toInt() else 0xFF1B1B1E.toInt()
+                cv.drawCircle(cx, cy, g, p); g -= 4.5f
+            }
+            p.style = Paint.Style.FILL
+            // Light catching the grooves: two faint wedges across from each other.
+            p.shader = android.graphics.SweepGradient(cx, cy, intArrayOf(0, 0x22FFFFFF, 0, 0, 0x22FFFFFF, 0, 0), floatArrayOf(0f, 0.08f, 0.16f, 0.5f, 0.58f, 0.66f, 1f))
+            cv.drawCircle(cx, cy, r - 6f, p); p.shader = null
+            val lr = r * 0.36f
+            val label = RectF(cx - lr, cy - lr, cx + lr, cy + lr)
+            if (art != null) {
+                cv.save(); cv.clipPath(android.graphics.Path().apply { addOval(label, android.graphics.Path.Direction.CW) })
+                cv.drawBitmap(art, null, label, Paint(Paint.FILTER_BITMAP_FLAG)); cv.restore()
+            } else { p.color = 0xFFF4F4F2.toInt(); cv.drawCircle(cx, cy, lr, p) }
+            p.color = 0xFFD9DADD.toInt(); cv.drawCircle(cx, cy, 7f, p) // spindle
+            // Tonearm: pivot top right, swung onto the record while playing.
+            val px = 380f; val py = 52f
+            p.color = 0xFFB9BCC2.toInt(); cv.drawCircle(px, py, 26f, p)
+            p.color = 0xFF7E8187.toInt(); cv.drawCircle(px, py, 10f, p)
+            cv.save(); cv.rotate(if (playing) 22f else 0f, px, py)
+            p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND; p.strokeWidth = 9f; p.color = 0xFF9A9DA3.toInt()
+            cv.drawPath(android.graphics.Path().apply { moveTo(px, py); lineTo(px, py + 200f); lineTo(px - 26f, py + 244f) }, p)
+            p.style = Paint.Style.FILL; p.color = 0xFF2A2B2E.toInt()
+            cv.save(); cv.rotate(30f, px - 30f, py + 254f)
+            cv.drawRoundRect(RectF(px - 44f, py + 236f, px - 16f, py + 276f), 5f, 5f, p)
+            cv.restore(); cv.restore()
+            return out
+        }
 
         private fun blur(src: Bitmap): Bitmap = src.scale(12, 12, filter = true).scale(240, 240, filter = true)
 

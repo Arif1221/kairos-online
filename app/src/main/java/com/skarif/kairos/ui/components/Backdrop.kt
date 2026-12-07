@@ -120,6 +120,10 @@ class BackdropState {
     /** Settings > Background glow, 0..1. Read only while drawing. */
     var glow by mutableFloatStateOf(DEFAULT_BACKGROUND_GLOW)
         internal set
+    /** Settings > Background > Veil, a multiplier on every wash drawn over the cover. Read only while drawing. */
+    internal var veil by mutableFloatStateOf(1f)
+    /** Settings > Blur > Effect; only the Blur look reads it. Read only while drawing. */
+    internal var effect by mutableStateOf(com.skarif.kairos.data.BlurEffect.SOFT)
     /** Two vivid colours taken from the current and previous cover; drawn as soft drifting glows. */
     var tints by mutableStateOf<CoverTints?>(null)
         internal set
@@ -160,12 +164,12 @@ class BackdropState {
     }
 }
 
-// How much of the theme's veil is drawn over the living cover (was 0.88 / 0.42 / 0.52 / 0.86 / 0.72).
+// How much of the theme's veil is drawn over the living cover (was 0.58 / 0.20 / 0.30 / 0.28 before the Dec 2026 trim).
 // Lower = more cover colour shows through; raise VEIL_MID if text over a very bright cover gets hard to read.
-private const val VEIL_EDGE = 0.58f
-private const val VEIL_MID = 0.20f
-private const val VEIL_MID_PURE = 0.30f
-private const val VEIL_LIGHT = 0.28f
+private const val VEIL_EDGE = 0.46f
+private const val VEIL_MID = 0.15f
+private const val VEIL_MID_PURE = 0.23f
+private const val VEIL_LIGHT = 0.21f
 
 /**
  * Blur look only. The cover is shrunk to BLUR_SIDE px and box-blurred twice with this radius, so the
@@ -236,12 +240,17 @@ fun rememberBackdrop(
     imageFile: File? = null, imageVersion: Int = 0,
     /** Pulse the glow with the bass (needs live audio; see [AudioLevels]). */
     reactive: Boolean = false,
+    /** Settings > Background: veil multiplier, Blur-look blur 0..1, and saturation (1 = as built). */
+    veil: Float = 1f, blur: Float = com.skarif.kairos.data.Look.DEFAULT_BG_BLUR, color: Float = 1f,
+    effect: com.skarif.kairos.data.BlurEffect = com.skarif.kairos.data.BlurEffect.SOFT,
 ): BackdropState {
     val state = remember { BackdropState() }
     val pictureCache = remember { DecodedPicture() }
     if (mode != BackgroundMode.IMAGE) pictureCache.clear() // don't hold it for other looks
     state.enabled = enabled
     state.glow = glow.coerceIn(0f, 1f)
+    state.veil = veil.coerceAtLeast(0f)
+    state.effect = effect
     val dark = P.colors.dark
     // The living background: ticks at about 30 fps while music plays (15 when paused), and the frame
     // clock stops when the app isn't visible, so this costs nothing in the background.
@@ -280,7 +289,7 @@ fun rememberBackdrop(
             if (live) AudioLevels.release()
         }
     }
-    LaunchedEffect(art, enabled, dark, mode, imageFile, imageVersion) {
+    LaunchedEffect(art, enabled, dark, mode, imageFile, imageVersion, blur, color, effect) {
         // Tints are read from the plain blur; the colour boost is then baked into the bitmap once,
         // so drawing never runs a saturation filter over a full-screen texture again.
         val built = if (!enabled || (art == null && mode != BackgroundMode.IMAGE && mode != BackgroundMode.SOLID)) null else withContext(Dispatchers.Default) {
@@ -333,11 +342,31 @@ fun rememberBackdrop(
                     // brightness: lifting turned the near-black parts of a dark cover into teal and orange patches.
                     // Same 64 px soft cover, then raised to 256 px and smoothed once more, so stretching it
                     // over a whole screen doesn't show the small picture's pixels as blocks.
-                    val soft = smoothedUp(blurredTiny(art!!, side = BLUR_STILL_SIDE, radius = BLUR_STILL_RADIUS), BLUR_SMOOTH_SIDE)
-                    val shown = if (dark) soft else washed(saturated(soft, 1.6f), LIGHT_WASH)
+                    val side = blurSide(blur)
+                    val tinyBlur = blurredTiny(art!!, side = side, radius = BLUR_STILL_RADIUS)
+                    // Fractal glass needs more pixels: its flutes' edges must stay crisp once stretched.
+                    val soft = smoothedUp(tinyBlur, if (effect == com.skarif.kairos.data.BlurEffect.FRACTAL) 768 else maxOf(BLUR_SMOOTH_SIDE, side * 2))
+                    val finished = when (effect) {
+                        com.skarif.kairos.data.BlurEffect.SOFT -> {
+                            // A far wider blur of the same cover at the same size, for the bloom.
+                            val n = soft.width
+                            val wide = smoothedUp(blurredTiny(art, side = 12, radius = 1), n).asAndroidBitmap()
+                            val wpx = IntArray(n * n).also { wide.getPixels(it, 0, n, 0, 0, n, n) }
+                            withPixels(saturated(soft, 1.15f)) { px, _ -> BlurEffects.soft(px, wpx, glow = if (dark) 0.16f else 0.1f) }
+                        }
+                        com.skarif.kairos.data.BlurEffect.FRACTAL -> withPixels(soft) { px, n -> BlurEffects.fractal(px, n, strips = 34) }
+                        com.skarif.kairos.data.BlurEffect.FROSTED -> withPixels(saturated(soft, 1.25f)) { px, n -> BlurEffects.frosted(px, n) }
+                        com.skarif.kairos.data.BlurEffect.SMOKE -> withPixels(saturated(soft, 1.4f)) { px, n -> BlurEffects.smoke(px, n, dark) }
+                    }
+                    // Light theme: a lighter wash than before, so the cover stays clear rather than milky.
+                    val shown = if (dark) saturated(finished, 1.12f) else washed(saturated(finished, 1.35f), 0.36f)
                     Built(shown, coverTints(soft), lumaOf(shown), BackgroundMode.BLUR)
                 }
                 else -> blurred(art!!, mode)
+            }?.let { b ->
+                // Settings > Background > Colour: baked in once here, like the looks' own boost.
+                if (color == 1f) b
+                else Built(if (b.image.width > 1) saturated(b.image, color) else b.image, b.tints.saturated(color), b.luma, b.mode)
             }
         }
         val next = built?.image
@@ -489,7 +518,7 @@ fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
                     // A thin veil so the cover's colour can bloom through. It stays heavier only at
                     // the top and bottom edges, where the status bar, titles and dock need contrast.
                     // glow 0.5 keeps the constants as they are (default is a little lower, so a little heavier); 1 leaves only a trace, 0 doubles them.
-                    val k = (0.15f + 1.7f * (1f - state.glow)) * lookVeil
+                    val k = (0.15f + 1.7f * (1f - state.glow)) * lookVeil * state.veil
                     val mid = (if (pure) VEIL_MID_PURE else VEIL_MID) * k
                     val edge = VEIL_EDGE * k
                     drawRect(
@@ -500,12 +529,53 @@ fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
                         ),
                         alpha = a,
                     )
-                } else drawRect(c.veil, alpha = (a * VEIL_LIGHT * lookVeil * (0.15f + 1.7f * (1f - state.glow))).coerceIn(0f, 1f))
-                // Blur in the dark theme: light at the top, deeper toward the bottom (the share card's shading).
-                if (state.mode == BackgroundMode.BLUR && c.dark && hasCover) drawRect(
-                    // The share card's own shading: 20% black at the top to 80% at the bottom.
-                    Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.20f), 1f to Color.Black.copy(alpha = 0.80f)), alpha = a,
-                )
+                } else drawRect(c.veil, alpha = (a * VEIL_LIGHT * lookVeil * state.veil * (0.15f + 1.7f * (1f - state.glow))).coerceIn(0f, 1f))
+                // Blur in the dark theme: clear at the top, deeper toward the bottom, and a soft vignette
+                // that pulls the eye to the middle, like a lens. Then a whisper of film grain, which also
+                // hides the banding a stretched blur shows on big screens.
+                if (state.mode == BackgroundMode.BLUR && hasCover) {
+                    if (c.dark) {
+                        drawRect(
+                            Brush.verticalGradient(
+                                0f to Color.Black.copy(alpha = (0.06f * state.veil).coerceIn(0f, 1f)),
+                                0.55f to Color.Black.copy(alpha = (0.16f * state.veil).coerceIn(0f, 1f)),
+                                1f to Color.Black.copy(alpha = (0.52f * state.veil).coerceIn(0f, 1f)),
+                            ), alpha = a,
+                        )
+                        drawRect(
+                            Brush.radialGradient(
+                                0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = (0.42f * state.veil).coerceIn(0f, 1f)),
+                                center = center, radius = size.maxDimension * 0.75f,
+                            ), alpha = a,
+                        )
+                    }
+                    when (state.effect) {
+                        // Frosted: a heavier frost, and a soft band of light across it like a lit pane.
+                        com.skarif.kairos.data.BlurEffect.FROSTED -> {
+                            drawRect(grain, alpha = a * (if (c.dark) 0.6f else 0.45f))
+                            drawRect(
+                                Brush.linearGradient(
+                                    0.2f to Color.Transparent, 0.45f to Color.White.copy(alpha = if (c.dark) 0.07f else 0.16f), 0.7f to Color.Transparent,
+                                    start = Offset.Zero, end = Offset(size.width, size.height),
+                                ), alpha = a,
+                            )
+                        }
+                        // Soft: a faint studio light from above, so the page looks lit rather than flat.
+                        com.skarif.kairos.data.BlurEffect.SOFT -> {
+                            drawRect(
+                                Brush.radialGradient(
+                                    0f to Color.White.copy(alpha = if (c.dark) 0.07f else 0.14f), 1f to Color.Transparent,
+                                    center = Offset(size.width * 0.5f, -size.height * 0.08f), radius = size.maxDimension * 0.7f,
+                                ), alpha = a,
+                            )
+                            drawRect(grain, alpha = a * (if (c.dark) 0.32f else 0.22f))
+                        }
+                        else -> drawRect(grain, alpha = a * (if (c.dark) 0.32f else 0.22f))
+                    }
+                }
+                // Settings > Background > Veil above 100%: a plain wash of the theme colour on top, so the
+                // slider's upper half visibly calms every look (the built-in veils above are light by design).
+                if (state.veil > 1f) drawRect(c.bg, alpha = (a * 0.55f * (state.veil - 1f)).coerceIn(0f, 1f))
             }
             // The dot pattern is for the plain looks; over a picture or the ribbons it flattened every
             // look into the same dotted wash.
@@ -551,21 +621,39 @@ private fun DrawScope.drawSoftCover(img: ImageBitmap, alpha: Float) {
 private fun DrawScope.drawFrostedGradient(t: CoverTints, alpha: Float, time: Float, dark: Boolean, glow: Float) {
     if (alpha <= 0f) return
     val tau = 2f * PI.toFloat()
-    val k = (if (dark) 0.72f else 0.8f) * alpha * (0.6f + 0.4f * glow)
-    drawRect(Brush.verticalGradient(0f to t.a.copy(alpha = k * 0.85f), 0.55f to t.b.copy(alpha = k * 0.7f), 1f to t.c.copy(alpha = k * 0.85f)))
+    val k = (if (dark) 0.78f else 0.82f) * alpha * (0.6f + 0.4f * glow)
     val w = size.width
     val h = size.height
-    val r = maxOf(w, h) * 0.62f
+    // A mesh gradient: a deep base in the cover's own colours, then four large soft pools placed like
+    // a studio backdrop (key colour high on one side, the second colour across from it, a third low),
+    // so the colours meet in smooth curves instead of a straight top-to-bottom fade.
+    val deep = if (dark) 0.55f else 0f
+    fun shade(c: Color) = if (dark) lerp(c, Color.Black, deep) else lerp(c, Color.White, 0.25f)
+    drawRect(Brush.linearGradient(listOf(shade(t.a).copy(alpha = k), shade(t.c).copy(alpha = k)), Offset(0f, 0f), Offset(w, h)))
+    val r = maxOf(w, h) * 0.7f
     val pools = listOf(
-        Triple(t.a, Offset(w * (0.25f + 0.22f * sin(time * tau / 23f)), h * (0.25f + 0.15f * sin(time * tau / 17f + 1f))), 1f),
-        Triple(t.b, Offset(w * (0.78f + 0.18f * sin(time * tau / 19f + 2f)), h * (0.55f + 0.2f * sin(time * tau / 29f + 0.5f))), 0.9f),
-        Triple(lerp(t.a, t.b, 0.5f), Offset(w * (0.4f + 0.25f * sin(time * tau / 31f + 4f)), h * (0.88f + 0.08f * sin(time * tau / 13f + 3f))), 0.8f),
+        Triple(t.a, Offset(w * (0.12f + 0.06f * sin(time * tau / 23f)), h * (0.18f + 0.05f * sin(time * tau / 17f + 1f))), 1f),
+        Triple(t.b, Offset(w * (0.95f + 0.05f * sin(time * tau / 19f + 2f)), h * (0.48f + 0.06f * sin(time * tau / 29f + 0.5f))), 0.9f),
+        Triple(t.c, Offset(w * (0.2f + 0.08f * sin(time * tau / 31f + 4f)), h * (0.95f + 0.03f * sin(time * tau / 13f + 3f))), 0.85f),
+        Triple(lerp(t.a, t.b, 0.5f), Offset(w * 0.55f, h * 0.62f), 0.45f),
     )
     for ((color, centre, weight) in pools) {
-        drawCircle(Brush.radialGradient(listOf(color.copy(alpha = k * weight), Color.Transparent), centre, r), r, centre)
+        drawCircle(Brush.radialGradient(0f to color.copy(alpha = k * weight), 0.6f to color.copy(alpha = k * weight * 0.35f), 1f to Color.Transparent, center = centre, radius = r), r, centre)
     }
-    // A faint milky haze: frosted glass lifts the darks a touch.
-    drawRect(Color.White.copy(alpha = (if (dark) 0.035f else 0.10f) * alpha))
+    // A soft diagonal sheen, like light across frosted glass.
+    drawRect(
+        Brush.linearGradient(
+            0.25f to Color.Transparent, 0.42f to Color.White.copy(alpha = (if (dark) 0.05f else 0.12f) * alpha), 0.6f to Color.Transparent,
+            start = Offset(0f, 0f), end = Offset(w, h),
+        ),
+    )
+    // Edges settle into shadow (dark) or light (light), so the colour seems to glow from within.
+    drawRect(
+        Brush.radialGradient(
+            0.5f to Color.Transparent, 1f to (if (dark) Color.Black.copy(alpha = 0.38f * alpha) else Color.White.copy(alpha = 0.22f * alpha)),
+            center = Offset(w / 2f, h * 0.45f), radius = maxOf(w, h) * 0.8f,
+        ),
+    )
 }
 
 /**
@@ -624,7 +712,25 @@ private fun grainTile(dark: Boolean): ImageBitmap {
 
 /** Three glow colours: the cover's main hue, a second and a third. */
 @Stable
-class CoverTints(val a: Color, val b: Color, val c: Color = b)
+class CoverTints(val a: Color, val b: Color, val c: Color = b) {
+    /** The same colours with their saturation scaled by [k] (1 = unchanged). */
+    fun saturated(k: Float): CoverTints {
+        fun s(x: Color): Color {
+            val hsv = FloatArray(3)
+            android.graphics.Color.colorToHSV(x.toArgb(), hsv)
+            hsv[1] = (hsv[1] * k).coerceIn(0f, 1f)
+            return Color(android.graphics.Color.HSVToColor((x.alpha * 255).toInt(), hsv))
+        }
+        return CoverTints(s(a), s(b), s(c))
+    }
+}
+
+/**
+ * Settings > Background > Blur (0..1) as the Blur look's sample size: fewer pixels, softer. Geometric, so
+ * every step of the slider looks like the same amount of change: 0 = 320 px (the cover nearly sharp),
+ * 0.4 (the default) = 86 px, 0.5 = the old 64 px look, 1 = 12 px (only colour left).
+ */
+internal fun blurSide(blur: Float): Int = (320.0 * Math.pow(12.0 / 320.0, blur.coerceIn(0f, 1f).toDouble())).toInt().coerceIn(12, 320)
 
 private const val HUE_BINS = 12
 
@@ -772,7 +878,6 @@ private const val ARTWORK_LIGHT_FLOOR = 0.30f
 internal const val BLUR_STILL_SIDE = 64
 internal const val BLUR_STILL_RADIUS = 1
 /** Light theme Blur: how far the cover is washed toward white, so dark text reads on it. */
-private const val LIGHT_WASH = 0.5f
 
 /** [img] mixed toward white by [amount], keeping its colours' balance (no hue from dark noise). */
 internal fun washed(img: ImageBitmap, amount: Float): ImageBitmap {
@@ -862,6 +967,15 @@ internal fun blurredTiny(src: Bitmap, side: Int = 64, radius: Int = 1): ImageBit
     val out = Bitmap.createBitmap(px, side, side, Bitmap.Config.ARGB_8888)
     if (small !== src) small.recycle()
     return out.asImageBitmap()
+}
+
+/** Runs [f] over [img]'s pixels (square) and returns the result as a new picture. */
+private fun withPixels(img: ImageBitmap, f: (IntArray, Int) -> IntArray): ImageBitmap {
+    val b = img.asAndroidBitmap()
+    val n = b.width
+    val px = IntArray(n * n)
+    b.getPixels(px, 0, n, 0, 0, n, n)
+    return Bitmap.createBitmap(f(px, n), n, n, Bitmap.Config.ARGB_8888).asImageBitmap()
 }
 
 /** The still Blur is drawn from this size: big enough that a full screen shows no blocks. */

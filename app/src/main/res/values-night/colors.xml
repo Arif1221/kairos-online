@@ -9,4 +9,10 @@
     <color name="widget_on_play">#FF2E3166</color>
     <color name="widget_wave">#33B7B9FF</color>
     <color name="widget_heart">#FFFF7FA3</color>
+    <color name="vinyl_deck_top">#FF2B2C30</color>
+    <color name="vinyl_deck_bottom">#FF1C1D20</color>
+    <color name="vinyl_rim">#FF4A4C52</color>
+    <color name="vinyl_text">#FFF2F2F4</color>
+    <color name="vinyl_text_2">#FFA3A6AE</color>
+    <color name="vinyl_button">#1FFFFFFF</color>
 </resources>

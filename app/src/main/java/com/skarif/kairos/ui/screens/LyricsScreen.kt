@@ -129,6 +129,8 @@ import kotlin.math.exp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import com.skarif.kairos.data.db.isOnline
+import com.skarif.kairos.data.db.contentUri
 
 // Follow the theme, like every other page: dark text on the light background, white on the dark one.
 private val Glass: Color @Composable get() = if (P.style.template == com.skarif.kairos.data.AppTemplate.MONO) Color.Transparent else if (P.colors.dark) Color(0x2EFFFFFF) else Color(0x14000000)
@@ -253,20 +255,9 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
                 }
             }
 
-            Box(
-                Modifier.weight(1f).fillMaxWidth()
-                    // Lines fade out at the top and bottom edges instead of being cut off.
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                    .drawWithContent {
-                        drawContent()
-                        drawRect(
-                            Brush.verticalGradient(
-                                0f to Color.Transparent, 0.12f to Color.Black, 0.82f to Color.Black, 1f to Color.Transparent,
-                            ),
-                            blendMode = BlendMode.DstIn,
-                        )
-                    },
-            ) {
+            // The fade sits on the lines themselves (see edgeFade), not this box, so the share and
+            // video bars drawn over the lines stay fully solid.
+            Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (val st = state) {
                     LyricsState.Loading -> Message("Looking for lyrics…")
                     LyricsState.None -> if (downloading) Message("Searching $sourceNames…") else Column {
@@ -279,7 +270,7 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
                             SmallPill("Get time-synced", "Download time-synced lyrics") { vm.downloadLyrics(OnlineLyricsType.SYNCED) }
                         }
                     }
-                    is LyricsState.Ready -> if (settings.look.lyricsKinetic && st.lyrics.synced) KineticLyrics(vm, st.lyrics, offset, rememberLivePosition(vm))
+                    is LyricsState.Ready -> if (settings.look.lyricsKinetic && st.lyrics.synced) Box(Modifier.fillMaxSize().edgeFade()) { KineticLyrics(vm, st.lyrics, offset, rememberLivePosition(vm)) }
                     else LyricsList(vm, st.lyrics, offset, c.accent, big, translation, romanized, settings.romanizationAsMain) { t -> vm.seekTo(t) }
                 }
             }
@@ -301,8 +292,11 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
                     big -> LyricsMode.FOCUS
                     else -> LyricsMode.LINES
                 }
-                if (picking) ModePicker(mode, synced, { m ->
-                    picking = false
+                if (picking) ModePicker(mode, synced, settings.look.kineticStyle, { k ->
+                    vm.updateSettings { it.copy(look = it.look.copy(kineticStyle = k)) }
+                }, { m ->
+                    // Kinetic keeps the picker open, so a style can be chosen right away.
+                    picking = m == LyricsMode.KINETIC
                     big = m == LyricsMode.FOCUS
                     if (big) { getPanel = false; options = false }
                     if ((m == LyricsMode.KINETIC) != settings.look.lyricsKinetic) vm.updateSettings { it.copy(look = it.look.copy(lyricsKinetic = m == LyricsMode.KINETIC)) }
@@ -374,14 +368,56 @@ private fun LyricsList(
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     // Long-press a line: a share card with the line over the blurred cover, in the album's colour.
-    fun shareLines(text: String) {
+    fun shareLines(text: String, timeMs: Long? = null) {
         val song = vm.currentSong.value ?: return
         scope.launch {
             val cover = vm.cover(song)
             val bmp = withContext(Dispatchers.Default) {
-                ShareCard.render(ctx, cover, accent.toArgb(), "Lyrics", text, song.title, song.artist, lyrics = true, template = tpl)
+                ShareCard.render(ctx, cover, accent.toArgb(), "Lyrics", text, song.title, song.artist, lyrics = true, template = tpl, timeMs = timeMs)
             }
             ShareCard.share(ctx, bmp, "${song.title} lyrics")
+        }
+    }
+    // Long-press lines, then Video: the lines as a kinetic lyric video with the song's audio (see KineticVideo).
+    var videoProgress by remember { mutableStateOf<Float?>(null) }
+    var videoJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val family = T.family
+    fun shareVideo(range: IntRange) {
+        val song = vm.currentSong.value ?: return
+        videoJob = scope.launch {
+            videoProgress = 0f
+            // Online songs: the song's audio is fetched first (as on "save to phone"), a third of the bar.
+            val online = song.isOnline
+            val fetched = if (online) java.io.File(ctx.cacheDir, "video-audio.m4a") else null
+            try {
+                val cover = vm.cover(song)
+                val audio = if (!online) song.contentUri()
+                else if (vm.settings.value.offlineMode) null
+                else runCatching {
+                    withContext(Dispatchers.IO) { com.skarif.kairos.online.Flavor.online!!.fetchM4a(song, fetched!!) { p -> videoProgress = 0.3f * p } }
+                    android.net.Uri.fromFile(fetched)
+                }.getOrNull()
+                val base = if (online) 0.3f else 0f
+                val input = KineticVideo.Input(
+                    lyrics, range.first, range.last, offsetMs, cover, accent.toArgb(), song.title, song.artist,
+                    lyricsLook.kineticStyle, tpl, family, lyricsLook.lyricsScale, lyricsLook.lyricsAlign == com.skarif.kairos.data.LyricsAlign.CENTER,
+                    true, // the video always moves, even where the page is kept still
+                    audio,
+                )
+                val file = ShareCard.newShareFile(ctx, "${song.title} lyrics.mp4")
+                val withAudio = withContext(Dispatchers.Default) {
+                    KineticVideo.render(ctx, input, file) { p -> videoProgress = base + (1f - base) * p } // snapshot state: safe to set from here
+                }
+                if (!withAudio) android.widget.Toast.makeText(ctx, if (online && vm.settings.value.offlineMode) "Offline mode: the video is silent" else "Couldn't get this song's audio, so the video is silent", android.widget.Toast.LENGTH_SHORT).show()
+                ShareCard.shareFile(ctx, file, "video/mp4")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.widget.Toast.makeText(ctx, "Couldn't make the video on this phone", android.widget.Toast.LENGTH_SHORT).show()
+            } finally {
+                fetched?.delete()
+                videoProgress = null; videoJob = null
+            }
         }
     }
     // Positive offset means the lyrics should show later, so compare against an earlier position.
@@ -448,7 +484,7 @@ private fun LyricsList(
     Box(Modifier.fillMaxSize()) {
     LazyColumn(
         state = list,
-        modifier = Modifier.fillMaxSize().onSizeChanged { viewport = it.height },
+        modifier = Modifier.fillMaxSize().edgeFade().onSizeChanged { viewport = it.height },
         contentPadding = PaddingValues(start = 26.dp, end = 26.dp, top = 64.dp, bottom = 260.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -599,6 +635,17 @@ private fun LyricsList(
             }
         }
     }
+    // Making a lyric video: its progress, and a way out.
+    videoProgress?.let { p ->
+        Row(
+            Modifier.align(Alignment.BottomCenter).padding(horizontal = 18.dp, vertical = 12.dp).fillMaxWidth()
+                .clip(RoundedCornerShape(28.dp)).background(P.colors.sheet).padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Making video… ${(p * 100).toInt()}%", Modifier.weight(1f).padding(start = 12.dp), style = T.title, color = P.colors.text)
+            Pill("Cancel", { videoJob?.cancel() })
+        }
+    }
     // The share bar while lines are selected.
     AnimatedVisibility(
         selecting, Modifier.align(Alignment.BottomCenter),
@@ -614,14 +661,29 @@ private fun LyricsList(
                 style = T.title, color = P.colors.text,
             )
             Pill("Cancel", { picked.clear() })
+            if (lyrics.synced) Pill("Video", {
+                val range = picked.min()..picked.max()
+                picked.clear()
+                shareVideo(range)
+            }, icon = Ic.Play)
             Pill("Share", {
-                shareLines(picked.sorted().joinToString("\n") { lyrics.lines[it].text })
+                shareLines(picked.sorted().joinToString("\n") { lyrics.lines[it].text }, picked.minOrNull()?.takeIf { lyrics.synced }?.let { lyrics.lines[it].timeMs })
                 picked.clear()
             }, accent = true, icon = Ic.Share)
         }
     }
     }
 }
+
+/** Lines fade out at the top and bottom edges instead of being cut off. */
+private fun Modifier.edgeFade(): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        drawRect(
+            Brush.verticalGradient(0f to Color.Transparent, 0.12f to Color.Black, 0.82f to Color.Black, 1f to Color.Transparent),
+            blendMode = BlendMode.DstIn,
+        )
+    }
 
 /** Blur effects by whole-pixel radius, made once and shared by every line. */
 private val blurEffects = HashMap<Int, androidx.compose.ui.graphics.RenderEffect>()
@@ -817,10 +879,20 @@ private fun ModePill(mode: LyricsMode, onClick: () -> Unit) {
     }
 }
 
-/** The mode pill opened: the three modes side by side, the current one filled. Kinetic needs synced lyrics. */
+/**
+ * The mode pill opened: the three modes side by side, the current one filled. Kinetic needs synced lyrics;
+ * while it is on, its styles sit above as preview tiles.
+ */
 @Composable
-private fun ModePicker(mode: LyricsMode, synced: Boolean, onPick: (LyricsMode) -> Unit, onClose: () -> Unit) {
+private fun ModePicker(
+    mode: LyricsMode, synced: Boolean, style: com.skarif.kairos.data.KineticStyle,
+    onStyle: (com.skarif.kairos.data.KineticStyle) -> Unit, onPick: (LyricsMode) -> Unit, onClose: () -> Unit,
+) {
     val c = P.colors
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    AnimatedVisibility(mode == LyricsMode.KINETIC, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+        KineticStylePicker(style, onStyle)
+    }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.weight(1f).height(46.dp).clip(Shapes.pill).background(Glass).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             LyricsMode.entries.forEach { m ->
@@ -836,6 +908,7 @@ private fun ModePicker(mode: LyricsMode, synced: Boolean, onPick: (LyricsMode) -
             }
         }
         CircleButton(Ic.Close, "Close", onClose, size = 46.dp, container = Glass, content = Fg)
+    }
     }
 }
 

@@ -79,7 +79,8 @@ import com.skarif.kairos.ui.components.pressScale
 import com.skarif.kairos.ui.components.Card
 import com.skarif.kairos.ui.components.SectionHeading
 import com.skarif.kairos.ui.components.CircleButton
-import com.skarif.kairos.ui.components.HatchedBars
+import com.skarif.kairos.ui.components.EqCurve
+import androidx.compose.foundation.horizontalScroll
 import com.skarif.kairos.ui.components.Ic
 import com.skarif.kairos.ui.components.SheetAction
 import com.skarif.kairos.ui.components.ActionSheet
@@ -577,9 +578,8 @@ fun EqualizerSheet(vm: MainViewModel, onBack: () -> Unit) {
     val activeName = BUILTIN_EQ_PRESETS.entries.firstOrNull { it.value == gains }?.key ?: customMatch?.name
     val flat = List(EQ_BANDS) { 0f }
 
-    /** One edit made in a single step (a preset, a nudge, a reset): saved at once. */
+    /** One edit made in a single step (a preset, a flattened band, a reset): saved at once. */
     fun push(g: List<Float>) { live = g; vm.updateSettings { it.copy(eqEnabled = true, eqGains = g) } }
-    fun nudge(i: Int, d: Float) = push(gains.toMutableList().also { it[i] = (it[i] + d).coerceIn(-EQ_GAIN_LIMIT, EQ_GAIN_LIMIT) })
     fun setPreamp(v: Float) = vm.updateSettings { it.copy(eqEnabled = true, eqPreamp = v.coerceIn(EQ_PREAMP_MIN, EQ_PREAMP_MAX)) }
 
     LaunchedEffect(Unit) {
@@ -652,97 +652,84 @@ fun EqualizerSheet(vm: MainViewModel, onBack: () -> Unit) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()
                 .padding(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(mixedHeadline("Shape " to false, "your" to true, " sound" to false), Modifier.weight(1f), style = T.h1.copy(fontSize = 34.sp), color = c.text)
+            // Title, the on/off switch right beside it, close.
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text("Equalizer", style = T.h1.copy(fontSize = 32.sp), color = c.text)
+                    Text(
+                        when { bypass -> "Bypassed: bit-perfect output is on"; active -> activeName ?: "Custom curve"; else -> "Off" },
+                        style = T.small, color = if (active) c.accent else c.muted,
+                    )
+                }
+                androidx.compose.material3.Switch(
+                    checked = s.eqEnabled, onCheckedChange = { v -> vm.updateSettings { it.copy(eqEnabled = v) } }, enabled = !bypass,
+                    colors = androidx.compose.material3.SwitchDefaults.colors(
+                        checkedTrackColor = c.accent, checkedThumbColor = Color.White, checkedBorderColor = Color.Transparent,
+                        uncheckedTrackColor = c.chip, uncheckedThumbColor = c.muted, uncheckedBorderColor = c.line,
+                    ),
+                    modifier = Modifier.semantics { contentDescription = "Equalizer" },
+                )
                 CircleButton(Ic.Close, "Close", close)
             }
             if (bypass) {
-                Text("Bit-perfect output is on, so the equalizer is bypassed. Switch to Hi-res in Settings to use it.", style = T.body, color = c.text)
+                Text("Switch to Hi-res in Settings > Audio to use the equalizer.", style = T.small, color = c.muted)
             }
-            Card { ToggleRow("Equalizer", s.eqEnabled, { v -> vm.updateSettings { it.copy(eqEnabled = v) } }) }
-            // Dimmed while off or bypassed: still editable (touching it turns the equalizer on), but clearly not sounding.
-            Column(Modifier.alpha(if (active) 1f else 0.55f), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // Dimmed while off: still editable (touching it turns the equalizer on), but clearly not sounding.
+            Column(Modifier.alpha(if (active) 1f else 0.5f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Card {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("${BANDS[band]} Hz", style = T.title, color = c.text)
+                        Text("  ${formatDb(gains[band])}", style = T.num, color = c.accent, modifier = Modifier.weight(1f))
+                        Pill("Reset", { live = flat; vm.updateSettings { it.copy(eqEnabled = true, eqGains = flat, eqPreamp = 0f) } }, icon = Ic.Close)
+                    }
+                    EqCurve(
+                        gains = gains, labels = BANDS, selected = band,
+                        onSelect = { band = it },
+                        onPaint = { i, g ->
+                            val base = live ?: s.eqGains
+                            if (base[i] != g) live = base.toMutableList().also { it[i] = g }
+                        },
+                        onPaintEnd = { live?.let { push(it) } },
+                        onFlatten = { i -> push(gains.toMutableList().also { it[i] = 0f }) },
+                    )
+                    Text("Drag across the curve to shape it. Double-tap a band to flatten it.", style = T.small, color = c.muted)
+                }
+                // Presets: one row that scrolls sideways, saving at its end.
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+                ) {
                     (BUILTIN_EQ_PRESETS.keys + s.eqPresets.map { it.name }).forEach { name ->
                         val g = BUILTIN_EQ_PRESETS[name] ?: s.eqPresets.firstOrNull { it.name == name }?.gains ?: return@forEach
                         Pill(name, { push(g) }, selected = name == activeName)
                     }
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Pill("Reset", { live = flat; vm.updateSettings { it.copy(eqGains = flat, eqPreamp = 0f) } })
-                    Pill("Save as preset", { saving = true })
-                    if (customMatch != null) {
-                        Pill("Delete ${customMatch.name}", {
-                            vm.updateSettings { st -> st.copy(eqPresets = st.eqPresets.filterNot { it.name == customMatch.name }) }
-                        })
-                    }
-                }
-                if (activeName == null) {
-                    Text("Custom curve. Save it to keep it.", style = T.small, color = c.muted)
-                }
-                HeroCard { heroFg ->
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Column(Modifier.weight(1f)) {
-                            Text("${BANDS[band]} Hz band", style = T.title, color = heroFg)
-                            Text("Drag the bars, or step by 1 dB", style = T.small, color = heroFg.copy(alpha = 0.8f))
-                        }
-                        CircleButton(Ic.Minus, "Lower ${BANDS[band]} hertz", { nudge(band, -1f) }, size = 44.dp, container = if (P.colors.dark) P.colors.chip else Color.White, content = P.colors.text)
-                        CircleButton(Ic.Plus, "Raise ${BANDS[band]} hertz", { nudge(band, 1f) }, size = 44.dp, container = if (P.colors.dark) P.colors.chip else Color.White, content = P.colors.text)
-                    }
-                    HatchedBars(
-                        values = gains.map { (it + EQ_GAIN_LIMIT) / (2 * EQ_GAIN_LIMIT) },
-                        labels = BANDS,
-                        selected = band,
-                        tooltip = formatDb(gains[band]),
-                        onSelect = { band = it },
-                        chartHeight = 170.dp,
-                        onValueChange = { i, f ->
-                            val g = snapEqGain(f)
-                            val base = live ?: s.eqGains
-                            if (base[i] != g) live = base.toMutableList().also { it[i] = g }
-                        },
-                        onValueChangeFinished = { live?.let { push(it) } },
-                    )
+                    if (activeName == null) Pill("Save", { saving = true }, icon = Ic.Plus, accent = true)
+                    if (customMatch != null) Pill("Delete ${customMatch.name}", {
+                        vm.updateSettings { st -> st.copy(eqPresets = st.eqPresets.filterNot { it.name == customMatch.name }) }
+                    }, icon = Ic.Close)
                 }
                 Card {
                     val headroom = (gains.maxOrNull() ?: 0f).coerceAtLeast(0f)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Preamp  ${formatDb(s.eqPreamp)}", style = T.title, color = c.text)
-                            Text(
-                                if (headroom > 0f) "Boosts are balanced by -${formatDb(headroom).removePrefix("+")} on their own, so this is extra."
-                                else "Raise it for a quiet recording, lower it if the sound distorts.",
-                                style = T.small, color = c.muted,
-                            )
-                        }
-                        CircleButton(Ic.Minus, "Lower preamp", { setPreamp(s.eqPreamp - 1f) }, size = 44.dp, container = c.tint)
-                        CircleButton(Ic.Plus, "Raise preamp", { setPreamp(s.eqPreamp + 1f) }, size = 44.dp, container = c.tint)
-                    }
+                    LookSlider("Preamp", formatDb(s.eqPreamp), s.eqPreamp, EQ_PREAMP_MIN..EQ_PREAMP_MAX) { v -> setPreamp(Math.round(v * 2f) / 2f) }
+                    Text(
+                        if (headroom > 0f) "Your boosts are already balanced so they don't distort; this adds or takes level on top."
+                        else "Raise it for a quiet recording, lower it if the sound distorts.",
+                        style = T.small, color = c.muted,
+                    )
                 }
             }
             Card {
-                EffectRow("Bass boost", s.bassBoost, { v -> vm.updateSettings { it.copy(bassBoost = v) } })
-                EffectRow("Wider sound, for headphones", s.virtualizer, { v -> vm.updateSettings { it.copy(virtualizer = v) } })
+                LookSlider("Bass boost", if (s.bassBoost == 0) "Off" else "${s.bassBoost * 10}%", s.bassBoost.toFloat(), 0f..10f, steps = 9) { v ->
+                    vm.updateSettings { it.copy(bassBoost = Math.round(v)) }
+                }
+                LookSlider("Wider sound", if (s.virtualizer == 0) "Off" else "${s.virtualizer * 10}%", s.virtualizer.toFloat(), 0f..10f, steps = 9) { v ->
+                    vm.updateSettings { it.copy(virtualizer = Math.round(v)) }
+                }
+                Text("Wider sound works best on headphones. Both work even with the equalizer off.", style = T.small, color = c.muted)
             }
         }
-    }
-}
-
-@Composable
-private fun EffectRow(title: String, value: Int, onChange: (Int) -> Unit) {
-    val c = P.colors
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text(title, style = T.title, color = c.text)
-                Text("$value of 10", style = T.small, color = c.muted)
-            }
-            CircleButton(Ic.Minus, "Less", { onChange((value - 1).coerceAtLeast(0)) }, size = 44.dp, container = c.tint)
-            CircleButton(Ic.Plus, "More", { onChange((value + 1).coerceAtMost(10)) }, size = 44.dp, container = c.tint)
-        }
-        PillMeter(value, 10, c.accent)
     }
 }
 

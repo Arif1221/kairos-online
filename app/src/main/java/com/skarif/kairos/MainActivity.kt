@@ -390,6 +390,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
             backArt, settings.blurBackground, backPlaying, settings.backgroundGlow,
             settings.look.background, bgFile, settings.look.bgImageVersion,
             reactive = settings.look.reactiveGlow,
+            veil = settings.look.bgVeil, blur = settings.look.bgBlur, color = settings.look.bgColor, effect = settings.look.blurEffect,
         )
         // The app, recorded once so floating bars (dock, mini player) can blur what is under them.
         // Only while something floats over it, and only where real blur exists (Android 12+).

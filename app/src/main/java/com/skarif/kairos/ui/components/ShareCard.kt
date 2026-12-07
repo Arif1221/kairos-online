@@ -43,10 +43,12 @@ object ShareCard {
         headline: String,
         title: String,
         subtitle: String,
-        /** Lyrics: the lines sit in a frosted panel under a big quote mark, with a soft glow. */
+        /** Lyrics: a frosted quote card on the blurred cover (see drawLyricsCard). */
         lyrics: Boolean = false,
         /** The app's template: the card is drawn in its look (Kairos dark blur, Meadow milky light, Midnight black glow, Mono flat paper). */
         template: com.skarif.kairos.data.AppTemplate = com.skarif.kairos.data.AppTemplate.KAIROS,
+        /** Lyrics: where the first shared line starts, shown in the card's corner (null = the app's name). */
+        timeMs: Long? = null,
     ): Bitmap {
         val t = template
         fg = when (t) { com.skarif.kairos.data.AppTemplate.MEADOW -> 0xFF161915.toInt(); com.skarif.kairos.data.AppTemplate.MONO -> 0xFF111111.toInt(); else -> 0xFFFFFFFF.toInt() }
@@ -65,7 +67,8 @@ object ShareCard {
                 shader = RadialGradient(W / 2f, 0f, H * 0.7f, (accent and 0x00FFFFFF) or 0x8C000000.toInt(), 0, Shader.TileMode.CLAMP)
             })
         } else if (cover != null && t != com.skarif.kairos.data.AppTemplate.MONO) {
-            val blurred = blurredTiny(cover, side = BLUR_STILL_SIDE, radius = BLUR_STILL_RADIUS).asAndroidBitmap()
+            // Raised to 512 px and smoothed there, so a 1080 px card shows no blocks or bands.
+            val blurred = smoothedUp(blurredTiny(cover, side = BLUR_STILL_SIDE, radius = BLUR_STILL_RADIUS), 512).asAndroidBitmap()
             val side = maxOf(W, H) * 1.2f
             val dst = RectF((W - side) / 2, (H - side) / 2, (W + side) / 2, (H + side) / 2)
             cv.drawBitmap(blurred, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
@@ -78,6 +81,10 @@ object ShareCard {
         })
 
         val pad = 84f
+        if (lyrics) {
+            drawLyricsCard(cv, font, cover, accent, headline, title, subtitle, timeMs, light = t == com.skarif.kairos.data.AppTemplate.MEADOW || t == com.skarif.kairos.data.AppTemplate.MONO)
+            return out
+        }
         // Accent bar and kicker.
         cv.drawRoundRect(RectF(pad, 150f, pad + 96f, 162f), 6f, 6f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent })
         val small = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -85,7 +92,7 @@ object ShareCard {
         }
         cv.drawText(kicker.uppercase(), pad, 230f, small)
 
-        if (lyrics) drawLyrics(cv, font, accent, headline, pad) else drawHeadline(cv, font, headline, pad)
+        drawHeadline(cv, font, headline, pad)
 
         // Footer: cover thumbnail, title and subtitle, and the app's name.
         drawFooter(cv, font, cover, accent, title, subtitle, pad)
@@ -93,51 +100,103 @@ object ShareCard {
     }
 
     /**
-     * Lyrics: straight on the blurred cover (no panel over it), a big quote mark in the album colour
-     * and the lines in heavy type with a soft white glow, each line on its own row, centred in the
-     * middle block.
+     * Lyrics: a quote card floating on the blurred cover, the card itself filled with the lightly
+     * softened photo under a dark shade. A small soft quote mark, the lines in medium type (each lyric
+     * line its own block), and the song along the card's foot: cover, title, artist, and the time the
+     * line is sung (the app's name when there is none).
      */
-    private fun drawLyrics(cv: Canvas, font: Typeface, accent: Int, text: String, pad: Float) {
-        val top = 290f
-        val bottom = H - pad - 132f - 64f
-        val inner = 64f
-        val boxW = (W - 2 * pad - 2 * inner).toInt()
-        val quoteH = 118f
-        val maxTextH = (bottom - top - 2 * inner - quoteH).toInt()
-        val heavy = runCatching { Typeface.create(font, 800, false) }.getOrDefault(Typeface.create(font, Typeface.BOLD))
-        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = heavy; color = fg; letterSpacing = -0.01f
-            if (fg == 0xFFFFFFFF.toInt()) setShadowLayer(26f, 0f, 0f, 0x59FFFFFF)
-        }
-        // Each lyric line is its own block: a wrapped line sits tight, the next lyric line clearly
-        // apart, so the card reads line by line instead of as one paragraph.
+    private fun drawLyricsCard(
+        cv: Canvas, font: Typeface, cover: Bitmap?, accent: Int, text: String, title: String, subtitle: String, timeMs: Long?, light: Boolean,
+    ) {
+        val margin = 72f
+        val inner = 68f
+        val cardW = W - 2 * margin
+        val boxW = (cardW - 2 * inner).toInt()
+        val quoteH = 76f
+        val footH = 112f
+        val footGap = 72f
+        val maxTextH = H - 2 * margin - 2 * inner - quoteH - footGap - footH - 120f
+        val semi = runCatching { Typeface.create(font, 600, false) }.getOrDefault(Typeface.create(font, Typeface.BOLD))
+        val medium = runCatching { Typeface.create(font, 500, false) }.getOrDefault(font)
+        // Semibold, like the reference quote card: medium looked thin over a photo.
+        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = semi; color = fg; letterSpacing = -0.015f }
         val lines = text.split('\n').map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf(text) }
-        var size = 92f
+        var size = 84f
         var layouts: List<StaticLayout>
         var gap: Float
         var textH: Float
         do {
             paint.textSize = size
-            gap = size * 0.42f
+            // The lines read as one quote, not a list: only a small step between lyric lines.
+            gap = size * 0.14f
             layouts = lines.map { line ->
                 StaticLayout.Builder.obtain(line, 0, line.length, paint, boxW)
-                    .setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(0f, 1.04f).setMaxLines(4)
+                    .setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(0f, 1.08f).setMaxLines(4)
                     .setEllipsize(TextUtils.TruncateAt.END).build()
             }
             textH = layouts.sumOf { it.height }.toFloat() + gap * (layouts.size - 1)
-            size -= 4f
-        } while (textH > maxTextH && size > 38f)
-        val panelH = inner * 2 + quoteH + textH
-        val panelTop = top + (bottom - top - panelH) / 2f
-        val panel = RectF(pad, panelTop, W - pad, panelTop + panelH)
-        // No panel: the blurred cover stays untouched behind the lines.
-        // The quote mark, in the album colour.
-        val quote = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = heavy; color = accent; textSize = 220f }
-        cv.drawText("\u201C", panel.left + inner - 8f, panel.top + inner + 150f, quote)
+            size -= 3f
+        } while (textH > maxTextH && size > 36f)
+        val cardH = inner * 2 + quoteH + textH + footGap + footH
+        val top = (H - cardH) / 2f
+        val card = RectF(margin, top, W - margin, top + cardH)
+        val radius = if (corner < 10f) corner else 56f
+        val clip = Path().apply { addRoundRect(card, radius, radius, Path.Direction.CW) }
+        if (cover != null && !light) {
+            // The card is the photo: the cover only lightly softened (the page behind is the heavy blur),
+            // under a dark shade that deepens toward the song line.
+            cv.save(); cv.clipPath(clip)
+            val s = minOf(cover.width, cover.height)
+            val src = Bitmap.createBitmap(cover, (cover.width - s) / 2, (cover.height - s) / 2, s, s)
+            // Lightly softened but smooth: a small blur raised to 720 px and smoothed there (scaling a
+            // 96 px copy straight up showed its pixels as blocks).
+            val soft = smoothedUp(blurredTiny(src, side = 140, radius = 1), 720).asAndroidBitmap()
+            val side = maxOf(card.width(), card.height())
+            val dst = RectF(card.centerX() - side / 2, card.centerY() - side / 2, card.centerX() + side / 2, card.centerY() + side / 2)
+            cv.drawBitmap(soft, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
+            cv.drawRect(card, Paint().apply { shader = LinearGradient(0f, card.top, 0f, card.bottom, 0x66000000, 0xA6000000.toInt(), Shader.TileMode.CLAMP) })
+            cv.restore()
+        } else {
+            // No cover, or a light look: a frosted panel instead.
+            cv.drawRoundRect(card, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (light) 0xB3FFFFFF.toInt() else 0x40000000 })
+        }
+        cv.drawRoundRect(card, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = 2f; color = if (light) 0x1F000000 else 0x29FFFFFF
+        })
+
+        val quote = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = semi; color = soft(0x73); textSize = 120f }
+        cv.drawText("“", card.left + inner - 4f, card.top + inner + 84f, quote)
         cv.save()
-        cv.translate(panel.left + inner, panel.top + inner + quoteH)
+        cv.translate(card.left + inner, card.top + inner + quoteH)
         layouts.forEach { l -> l.draw(cv); cv.translate(0f, l.height + gap) }
         cv.restore()
+
+        // The foot: the song, like the line under a quote.
+        val fy = card.bottom - inner - footH
+        val thumb = footH
+        if (cover != null) {
+            val r = RectF(card.left + inner, fy, card.left + inner + thumb, fy + thumb)
+            cv.save()
+            cv.clipPath(Path().apply { addRoundRect(r, minOf(corner, 22f), minOf(corner, 22f), Path.Direction.CW) })
+            val s = minOf(cover.width, cover.height)
+            cv.drawBitmap(cover, Rect((cover.width - s) / 2, (cover.height - s) / 2, (cover.width + s) / 2, (cover.height + s) / 2), r, Paint(Paint.FILTER_BITMAP_FLAG))
+            cv.restore()
+        }
+        val tx = if (cover != null) card.left + inner + thumb + 30f else card.left + inner
+        val name = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = medium; textSize = 40f; color = fg }
+        val sub = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = font; color = soft(0x99); textSize = 34f }
+        // The corner: when the line is sung, as a player shows it; the app's name when there's no time.
+        val stamp = timeMs?.let { android.text.format.DateUtils.formatElapsedTime(it / 1000) }
+        val brand = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = if (stamp != null) font else semi; color = if (stamp != null) soft(0xCC) else accent; textSize = 36f
+            fontFeatureSettings = "tnum"
+        }
+        val label = stamp ?: "Kairos"
+        val brandW = brand.measureText(label)
+        val maxTextW = card.right - inner - brandW - 32f - tx
+        cv.drawText(ellipsize(title, name, maxTextW), tx, fy + 50f, name)
+        cv.drawText(ellipsize(subtitle, sub, maxTextW), tx, fy + 96f, sub)
+        cv.drawText(label, card.right - inner - brandW, fy + 70f, brand)
     }
 
     private fun drawHeadline(cv: Canvas, font: Typeface, headline: String, pad: Float) {
@@ -195,10 +254,24 @@ object ShareCard {
         dir.listFiles()?.forEach { it.delete() }
         val file = File(dir, fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(60) + ".png")
         file.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        shareFile(context, file, "image/png")
+    }
+
+    /** A fresh file in the share folder (emptied first: only the latest card or video is kept). */
+    fun newShareFile(context: Context, fileName: String): File {
+        val dir = File(context.cacheDir, "share").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        return File(dir, fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(60))
+    }
+
+    /** Opens the system share sheet for [file], which must be in the share folder. */
+    fun shareFile(context: Context, file: File, mime: String) {
         val uri = FileProvider.getUriForFile(context, context.packageName + ".share", file)
         val send = Intent(Intent.ACTION_SEND).apply {
-            type = "image/png"
+            type = mime
             putExtra(Intent.EXTRA_STREAM, uri)
+            // Lets the share sheet show a preview of the card or video.
+            clipData = android.content.ClipData.newRawUri("", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(Intent.createChooser(send, "Share"))

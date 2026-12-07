@@ -3,5 +3,6 @@
     <string name="app_name">Kairos Music</string>
     <string name="widget_description">What\'s playing, on a soft glass card; resize it from a tiny button to a big cover</string>
     <string name="widget_controls_description">Shuffle, previous, play, next and repeat</string>
+    <string name="widget_vinyl_description">A turntable spinning the song\'s cover as the record label</string>
     <string name="widget_lyrics_description">The line being sung, moving with the song</string>
 </resources>

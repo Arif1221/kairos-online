@@ -150,7 +150,6 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
     val music = listOfNotNull(
         DrawerItem("Playlists", "playlists", Ic.Playlist, playlists.size.takeIf { it > 0 }?.toString()),
         vm.onlineName?.let { DrawerItem("Downloads", "downloads", Ic.DownArrow) },
-        vm.onlineName?.let { DrawerItem("Import a playlist", "online/spotify", Ic.PlaylistAdd) },
     )
     val listening = listOf(
         DrawerItem("Queue", "queue", Ic.Queue, queueShown.takeIf { it > 0 }?.toString()),
@@ -183,7 +182,7 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
         Row(
             Modifier
                 .fillMaxWidth()
-                .height(50.dp)
+                .height(44.dp)
                 .pressScale(press, 0.97f)
                 .clip(if (meadow) CircleShape else Shapes.small)
                 .background(rowBg)
@@ -214,9 +213,9 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
     }
 
     @Composable
-    fun Group(title: String, items: List<DrawerItem>, index: Int) {
-        Column(Modifier.arrive(index), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, Modifier.padding(start = 12.dp, bottom = 4.dp).semantics { heading() }, style = if (midnight) T.kicker.copy(letterSpacing = 2.sp) else T.kicker, color = c.muted)
+    fun Group(items: List<DrawerItem>, index: Int) {
+        // No headings: the rows speak for themselves; a hairline between groups is enough.
+        Column(Modifier.arrive(index), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             items.forEach { DrawerRow(it) }
         }
     }
@@ -285,10 +284,7 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
                 }
                 // Online/Offline: the same switch as on the artist and album pages.
                 if (vm.onlineAvailable) Row(Modifier.arrive(0), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(if (settings.offlineMode) "Offline mode" else "Online", style = T.label, color = c.text)
-                        Text(if (settings.offlineMode) "Only what's on this phone" else "Streaming and your library", style = T.small, color = c.muted)
-                    }
+                    Text(if (settings.offlineMode) "Offline mode" else "Online", Modifier.weight(1f), style = T.label, color = c.text)
                     SourceToggle(!settings.offlineMode, { on -> vm.setOfflineMode(!on) })
                 }
                 cur?.let { song ->
@@ -353,11 +349,11 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 8.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Group("BROWSE", browse, 2)
-                Group("YOUR MUSIC", music, 3)
-                Group("LISTENING", listening, 4)
+                Group(browse + music, 2)
+                Box(Modifier.padding(horizontal = 12.dp).fillMaxWidth().height(c.hairlineWidth).background(c.hairlineSoft))
+                Group(listening, 3)
             }
             // ---- Always in reach: Settings and the theme
             Box(Modifier.fillMaxWidth().height(c.hairlineWidth).background(c.hairlineSoft))

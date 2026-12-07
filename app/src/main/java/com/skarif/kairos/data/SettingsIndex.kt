@@ -39,6 +39,7 @@ object SettingsIndex {
         e("Interface size", APPEARANCE, "scale text size display density zoom compact"),
         e("Font", APPEARANCE, "typeface urbanist custom text", row = "Typeface"),
         e("Background", APPEARANCE, "album background blur aurora gradient wallpaper glow picture solid off", row = "Background"),
+        e("Blur effect", APPEARANCE, "blur fractal ribbed fluted glass frosted matte smoke glassmorphism", row = "Effect"),
         e("Start page", GENERAL, "navigation default open tab home library startup"),
         e("Dock buttons", GENERAL, "navigation tabs hide show library statistics search bottom bar"),
         e("Seekbar style", PLAYER, "seek progress slider wave", row = "Seekbar"),

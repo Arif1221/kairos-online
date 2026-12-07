@@ -63,7 +63,14 @@ fun Modifier.cardSurface(radius: Dp = Radius.card, color: Color = P.colors.cardS
     }
     // Mono: flat paper, no outline.
     if (st.template == com.skarif.kairos.data.AppTemplate.MONO) return lifted.clip(shape).background(color)
-    return lifted.clip(shape).background(color).border(P.colors.hairlineWidth, edge, shape)
+    if (st.glass) return lifted.clip(shape).background(color).border(P.colors.hairlineWidth, edge, shape)
+    // Kairos: lit from above, a faint sheen in the fill and a brighter top edge fading into the hairline.
+    val dark = P.colors.dark
+    val sheen = Color.White.copy(alpha = if (dark) 0.035f else 0.25f)
+    val rim = Color.White.copy(alpha = if (dark) 0.11f else 0.7f)
+    return lifted.clip(shape).background(color)
+        .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(sheen, Color.Transparent)))
+        .border(P.colors.hairlineWidth, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(rim, edge)), shape)
 }
 
 /**

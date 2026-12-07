@@ -77,6 +77,7 @@ import com.skarif.kairos.data.BackgroundMode
 import com.skarif.kairos.data.ControlStyle
 import com.skarif.kairos.data.KnobStyle
 import com.skarif.kairos.data.Look
+import com.skarif.kairos.data.DEFAULT_BACKGROUND_GLOW
 import com.skarif.kairos.data.LookPreset
 import com.skarif.kairos.data.SeekMotion
 import com.skarif.kairos.data.PlayerLayout
@@ -446,17 +447,26 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     Text("The app tunes this colour a little so it stays readable in the light and dark theme.", style = T.small, color = c.muted)
                 }
                 }
+                // Mono has no colour at all, so its style and source would change nothing.
+                Gate(tpl != AppTemplate.MONO, null) {
                 ChoiceRow("Colour style", ColorStyle.entries, s.look.colorStyle, { it.label }) { st -> vm.updateSettings { it.copy(look = it.look.copy(colorStyle = st)) } }
                 Text(s.look.colorStyle.blurb + ", whichever colour is used.", style = T.small, color = c.muted)
                 ToggleRow(
                     "System colours", s.look.systemColor, { v -> vm.updateSettings { it.copy(look = it.look.copy(systemColor = v)) } },
                     if (Build.VERSION.SDK_INT >= 31) "Takes the accent from your wallpaper (Material You), over the choice above" else "Needs Android 12 or newer",
-                    enabled = Build.VERSION.SDK_INT >= 31,
+                    enabled = Build.VERSION.SDK_INT >= 31 && tpl != AppTemplate.MONO,
                 )
-                val darkPossible = s.themeMode != ThemeMode.LIGHT && tpl.dark != false
+                }
+                // Meadow, Midnight and Mono paint their own page colours; only Kairos has a pure black variant.
+                val darkPossible = s.themeMode != ThemeMode.LIGHT && tpl == AppTemplate.KAIROS
                 ToggleRow(
                     "Pure black in dark mode", s.pureBlack, { v -> vm.updateSettings { it.copy(pureBlack = v) } },
-                    if (darkPossible) "Saves battery on AMOLED screens" else "Only in dark mode", enabled = darkPossible,
+                    when {
+                        tpl != AppTemplate.KAIROS -> "${tpl.label} uses its own page colours"
+                        darkPossible -> "Saves battery on AMOLED screens"
+                        else -> "Only in dark mode"
+                    },
+                    enabled = darkPossible,
                 )
             }
 
@@ -554,7 +564,37 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                         ),
                     )
                     Text("More glow lets the cover's colour show through; less keeps text on a darker, calmer background.", style = T.small, color = c.muted)
+                    val lk = s.look
+                    LookSlider("Veil", "${(lk.bgVeil * 100).toInt()}%", lk.bgVeil, 0f..Look.MAX_BG_VEIL) { v ->
+                        vm.updateSettings { it.copy(look = it.look.copy(bgVeil = v)) }
                     }
+                    Text("The theme's wash over the background. Lower shows more of the cover; higher keeps text calm over bright covers.", style = T.small, color = c.muted)
+                    LookSlider("Colour", "${(lk.bgColor * 100).toInt()}%", lk.bgColor, 0f..Look.MAX_BG_COLOR) { v ->
+                        vm.updateSettings { it.copy(look = it.look.copy(bgColor = v)) }
+                    }
+                    Text("How vivid the background's colours are: 0% is grey, 200% twice as strong.", style = T.small, color = c.muted)
+                    Pill("Reset background", {
+                        vm.updateSettings {
+                            it.copy(backgroundGlow = DEFAULT_BACKGROUND_GLOW, look = it.look.copy(bgVeil = 1f, bgBlur = Look.DEFAULT_BG_BLUR, bgColor = 1f, blurEffect = com.skarif.kairos.data.BlurEffect.SOFT))
+                        }
+                    }, icon = Ic.Close)
+                    }
+                }
+            }
+
+            Card(Modifier) {
+                SectionHeading("Blur")
+                val blurOn = s.blurBackground && s.look.background == BackgroundMode.BLUR
+                Gate(blurOn, "These shape the Blur background. Pick Blur as the background style above to use them.") {
+                    val lk = s.look
+                    ChoiceRow("Effect", com.skarif.kairos.data.BlurEffect.entries, lk.blurEffect, { it.label }) { e ->
+                        vm.updateSettings { it.copy(look = it.look.copy(blurEffect = e)) }
+                    }
+                    Text(lk.blurEffect.description + ".", style = T.small, color = c.muted)
+                    LookSlider("Amount", "${(lk.bgBlur * 100).toInt()}%", lk.bgBlur, 0f..1f) { v ->
+                        vm.updateSettings { it.copy(look = it.look.copy(bgBlur = v)) }
+                    }
+                    Text("Lower keeps the cover's shapes; higher leaves only its colours.", style = T.small, color = c.muted)
                 }
             }
 
@@ -724,8 +764,12 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 )
                 ToggleRow(
                     "Frosted glass", s.look.frostedGlass, { v -> vm.updateSettings { it.copy(look = it.look.copy(frostedGlass = v)) } },
-                    if (Build.VERSION.SDK_INT >= 31) "Blurred glass behind the dock and mini player" else "Needs Android 12 or newer",
-                    enabled = Build.VERSION.SDK_INT >= 31,
+                    when {
+                        Build.VERSION.SDK_INT < 31 -> "Needs Android 12 or newer"
+                        s.look.template == AppTemplate.MONO -> "Mono uses flat panels"
+                        else -> "Blurred glass behind the dock and mini player"
+                    },
+                    enabled = Build.VERSION.SDK_INT >= 31 && s.look.template != AppTemplate.MONO,
                 )
                 ToggleRow(
                     "Reactive glow", s.look.reactiveGlow, { v -> vm.updateSettings { it.copy(look = it.look.copy(reactiveGlow = v)) } },
@@ -940,8 +984,13 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 )
                 ToggleRow(
                     "Kinetic type", lk.lyricsKinetic, { v -> vm.updateSettings { it.copy(look = it.look.copy(lyricsKinetic = v)) } },
-                    "Synced lyrics as a lyric video: the line being sung set big, word by word on the beat. Also under the lyrics timing button",
+                    "Synced lyrics as a lyric video: the line being sung set big, word by word on the beat. Also under the lyrics mode button",
                 )
+                if (lk.lyricsKinetic) {
+                    Text("Kinetic style", style = T.title, color = c.text)
+                    KineticStylePicker(lk.kineticStyle, { k -> vm.updateSettings { it.copy(look = it.look.copy(kineticStyle = k)) } })
+                    Text(lk.kineticStyle.description, style = T.small, color = c.text.copy(alpha = 0.7f))
+                }
             }
 
             }
@@ -1415,7 +1464,7 @@ private fun DownloadsCard(vm: MainViewModel) {
  */
 @Suppress("DEPRECATION")
 @Composable
-private fun KairosSlider(
+internal fun KairosSlider(
     value: Float,
     onValueChange: (Float) -> Unit,
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
@@ -1427,7 +1476,7 @@ private fun KairosSlider(
 
 /** A label with its value on the right and a slider under it, in the accent colour (Lyrics page, and the like). */
 @Composable
-private fun LookSlider(label: String, valueText: String, value: Float, range: ClosedFloatingPointRange<Float>, steps: Int = 0, onChange: (Float) -> Unit) {
+internal fun LookSlider(label: String, valueText: String, value: Float, range: ClosedFloatingPointRange<Float>, steps: Int = 0, onChange: (Float) -> Unit) {
     val c = P.colors
     Row(Modifier.settingAnchor(label).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = T.title, color = c.text)

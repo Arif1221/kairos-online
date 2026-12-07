@@ -14,6 +14,8 @@ class LookTest {
             miniLike = false, miniNext = false, miniProgress = false,
             lyricsScale = 1.2f, lyricsSpacing = 1.25f, lyricsAlign = LyricsAlign.CENTER, blockScreenshots = true,
             lyricsBlur = false, lyricsAnimations = false, lyricsAutoScroll = false, haptics = false, libraryColumns = 3,
+            lyricsKinetic = true, kineticStyle = com.skarif.kairos.data.KineticStyle.TYPEWRITER,
+            bgVeil = 0.4f, bgBlur = 0.9f, bgColor = 1.5f,
         )
         assertEquals(look, Look.fromJson(look.toJson()))
     }
@@ -26,6 +28,13 @@ class LookTest {
             org.json.JSONObject(it).apply { listOf("lyricsBlur", "lyricsAnimations", "lyricsAutoScroll", "haptics", "libraryColumns").forEach(::remove) }.toString()
         }
         assertEquals(Look(knob = KnobStyle.PILL), Look.fromJson(before))
+    }
+
+    @Test fun backgroundSlidersAreKeptInRange() {
+        val l = Look.fromJson("""{"bgVeil":9,"bgBlur":-1,"bgColor":-2}""")
+        assertEquals(Look.MAX_BG_VEIL, l.bgVeil)
+        assertEquals(0f, l.bgBlur)
+        assertEquals(0f, l.bgColor)
     }
 
     @Test fun libraryColumnsAreKeptInRange() {

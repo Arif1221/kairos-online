@@ -535,9 +535,14 @@ fun NowPlayingPane(
                         s.album, color = Color.White, style = T.big.copy(fontSize = 26.sp, lineHeight = 30.sp), maxLines = 2, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.clickable(role = Role.Button, onClickLabel = "Open album") { onAlbum(s.albumId) },
                     )
+                    // A small frosted pill on the cover, not an underlined web link.
                     if (realAlbum) Text(
-                        "Open album", color = Color.White, style = T.small.copy(textDecoration = TextDecoration.Underline),
-                        modifier = Modifier.clickable(role = Role.Button) { onAlbum(s.albumId) },
+                        "Open album", color = Color.White, style = T.smallStrong,
+                        modifier = Modifier.padding(top = 4.dp).clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.16f))
+                            .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                            .clickable(role = Role.Button) { onAlbum(s.albumId) }
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
                     )
                 }
             }
@@ -594,7 +599,8 @@ fun NowPlayingPane(
                     { vm.toggleFavorite(s.id) },
                     // A step smaller than the transport buttons: secondary actions, not the main ones.
                     size = 46.dp * k,
-                    container = if (mono) Color.Transparent else if (liked) c.accent else c.card,
+                    container = if (mono) Color.Transparent else if (liked) c.accent
+                        else if (P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS) c.text.copy(alpha = 0.07f) else c.card,
                     content = if (mono) (if (liked) c.text else c.muted) else if (liked) c.onAccent else c.text,
                     iconSize = (if (mono) 20.dp else 22.dp) * k,
                 )
