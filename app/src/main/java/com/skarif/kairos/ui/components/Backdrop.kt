@@ -242,7 +242,7 @@ fun rememberBackdrop(
     reactive: Boolean = false,
     /** Settings > Background: veil multiplier, Blur-look blur 0..1, and saturation (1 = as built). */
     veil: Float = 1f, blur: Float = com.skarif.kairos.data.Look.DEFAULT_BG_BLUR, color: Float = 1f,
-    effect: com.skarif.kairos.data.BlurEffect = com.skarif.kairos.data.BlurEffect.SOFT,
+    effect: com.skarif.kairos.data.BlurEffect = com.skarif.kairos.data.BlurEffect.FROSTED,
 ): BackdropState {
     val state = remember { BackdropState() }
     val pictureCache = remember { DecodedPicture() }
@@ -329,17 +329,14 @@ fun rememberBackdrop(
                     // (192 px was blown up into a smear), and a gentler lift in the light theme, so it isn't
                     // washed into the same pale tint as the other looks.
                     val soft = if (dark) dimmed(blurredTiny(art!!, side = 420, radius = 1), DARK_CEILING, DARK_FLOOR)
-                    // Light theme: washed toward white, not each pixel brightened (that turned the dark,
-                    // noisy parts of a cover into teal and orange patches, as it did in Blur).
-                    else washed(saturated(blurredTiny(art!!, side = 420, radius = 1), 1.25f), 0.42f)
+                    // Light theme: as Blur, light tones of the cover's own colours.
+                    else lightened(blurredTiny(art!!, side = 420, radius = 1))
                     Built(saturated(soft, 1.1f), coverTints(blurredTiny(art)), lumaOf(soft), BackgroundMode.ARTWORK)
                 }
                 // Blur: the cover, softly blurred and still, like the lyric share card: shrunk to 64 px with a
                 // light blur, then spread over the screen, so its shapes stay readable as soft forms.
                 BackgroundMode.BLUR -> {
-                    // Exactly the share card's blur (64 px, radius 1, spread 1.2x), shaded the same way below.
-                    // The light theme washes the cover toward white instead of lifting each pixel's
-                    // brightness: lifting turned the near-black parts of a dark cover into teal and orange patches.
+                    // The share card's kind of blur: a small, lightly softened cover.
                     // Same 64 px soft cover, then raised to 256 px and smoothed once more, so stretching it
                     // over a whole screen doesn't show the small picture's pixels as blocks.
                     val side = blurSide(blur)
@@ -355,12 +352,20 @@ fun rememberBackdrop(
                             withPixels(saturated(soft, 1.15f)) { px, _ -> BlurEffects.soft(px, wpx, glow = if (dark) 0.16f else 0.1f) }
                         }
                         com.skarif.kairos.data.BlurEffect.FRACTAL -> withPixels(soft) { px, n -> BlurEffects.fractal(px, n, strips = 34) }
-                        com.skarif.kairos.data.BlurEffect.FROSTED -> withPixels(saturated(soft, 1.25f)) { px, n -> BlurEffects.frosted(px, n) }
+                        // Their glass goes on last, below: its glints must stay crisp and unwashed.
+                        com.skarif.kairos.data.BlurEffect.FROSTED, com.skarif.kairos.data.BlurEffect.TEXTURED, com.skarif.kairos.data.BlurEffect.RAIN -> saturated(soft, 1.2f)
                         com.skarif.kairos.data.BlurEffect.SMOKE -> withPixels(saturated(soft, 1.4f)) { px, n -> BlurEffects.smoke(px, n, dark) }
                     }
-                    // Light theme: a lighter wash than before, so the cover stays clear rather than milky.
-                    val shown = if (dark) saturated(finished, 1.12f) else washed(saturated(finished, 1.35f), 0.36f)
-                    Built(shown, coverTints(soft), lumaOf(shown), BackgroundMode.BLUR)
+                    // Light theme: raised to light tones of its own colours, with no white mixed in.
+                    val shown = if (dark) saturated(finished, 1.12f) else lightened(finished)
+                    val glass = when (effect) {
+                        com.skarif.kairos.data.BlurEffect.FROSTED -> BlurEffects.frostedGlass
+                        com.skarif.kairos.data.BlurEffect.TEXTURED -> BlurEffects.texturedGlass
+                        com.skarif.kairos.data.BlurEffect.RAIN -> BlurEffects.rainGlass
+                        else -> null
+                    }
+                    val seen = if (glass == null) shown else withPixels(shown, GLASS_SIDE) { px, n -> BlurEffects.behind(glass, px, n, GLASS_SIDE) }
+                    Built(seen, coverTints(soft), lumaOf(shown), BackgroundMode.BLUR)
                 }
                 else -> blurred(art!!, mode)
             }?.let { b ->
@@ -511,7 +516,7 @@ fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
                     BackgroundMode.GRADIENT -> 0.7f
                     BackgroundMode.AURORA -> 0.5f
                     // Blur is shaded like the share card (see below), so only a trace of the veil.
-                    BackgroundMode.BLUR -> if (c.dark) 0.15f else 0.55f
+                    BackgroundMode.BLUR -> 0.15f
                     else -> 1f
                 }
                 if (c.dark) {
@@ -550,25 +555,16 @@ fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
                         )
                     }
                     when (state.effect) {
-                        // Frosted: a heavier frost, and a soft band of light across it like a lit pane.
-                        com.skarif.kairos.data.BlurEffect.FROSTED -> {
-                            drawRect(grain, alpha = a * (if (c.dark) 0.6f else 0.45f))
-                            drawRect(
-                                Brush.linearGradient(
-                                    0.2f to Color.Transparent, 0.45f to Color.White.copy(alpha = if (c.dark) 0.07f else 0.16f), 0.7f to Color.Transparent,
-                                    start = Offset.Zero, end = Offset(size.width, size.height),
-                                ), alpha = a,
-                            )
-                        }
                         // Soft: a faint studio light from above, so the page looks lit rather than flat.
                         com.skarif.kairos.data.BlurEffect.SOFT -> {
                             drawRect(
                                 Brush.radialGradient(
-                                    0f to Color.White.copy(alpha = if (c.dark) 0.07f else 0.14f), 1f to Color.Transparent,
+                                    0f to Color.White.copy(alpha = if (c.dark) 0.07f else 0.05f), 1f to Color.Transparent,
                                     center = Offset(size.width * 0.5f, -size.height * 0.08f), radius = size.maxDimension * 0.7f,
                                 ), alpha = a,
                             )
-                            drawRect(grain, alpha = a * (if (c.dark) 0.32f else 0.22f))
+                            // Enough grain to see: the surface is what makes a blur read as glass.
+                            drawRect(grain, alpha = a * 0.5f)
                         }
                         else -> drawRect(grain, alpha = a * (if (c.dark) 0.32f else 0.22f))
                     }
@@ -601,10 +597,10 @@ private fun DrawScope.drawStill(img: ImageBitmap, alpha: Float) {
     }
 }
 
-/** Blur: the softened cover, square-cropped and spread 1.2x past the longer side of the screen (still). */
+/** Blur: the softened cover filling the screen, centred and no larger than it must be, so as many of its shapes as possible show (still). */
 private fun DrawScope.drawSoftCover(img: ImageBitmap, alpha: Float) {
     if (alpha <= 0f) return
-    val side = maxOf(size.width, size.height) * 1.2f
+    val side = maxOf(size.width, size.height)
     clipRect {
         drawImage(
             img, dstOffset = IntOffset(((size.width - side) / 2f).toInt(), ((size.height - side) / 2f).toInt()),
@@ -728,9 +724,9 @@ class CoverTints(val a: Color, val b: Color, val c: Color = b) {
 /**
  * Settings > Background > Blur (0..1) as the Blur look's sample size: fewer pixels, softer. Geometric, so
  * every step of the slider looks like the same amount of change: 0 = 320 px (the cover nearly sharp),
- * 0.4 (the default) = 86 px, 0.5 = the old 64 px look, 1 = 12 px (only colour left).
+ * 0.4 (the default) = 120 px, 1 = 28 px (soft forms; fewer pixels left only a colour gradient).
  */
-internal fun blurSide(blur: Float): Int = (320.0 * Math.pow(12.0 / 320.0, blur.coerceIn(0f, 1f).toDouble())).toInt().coerceIn(12, 320)
+internal fun blurSide(blur: Float): Int = (320.0 * Math.pow(28.0 / 320.0, blur.coerceIn(0f, 1f).toDouble())).toInt().coerceIn(28, 320)
 
 private const val HUE_BINS = 12
 
@@ -877,19 +873,15 @@ private const val ARTWORK_LIGHT_FLOOR = 0.30f
 /** The still Blur: a small, well-softened cover (see BackgroundMode.BLUR). Shared with the lyric share card. */
 internal const val BLUR_STILL_SIDE = 64
 internal const val BLUR_STILL_RADIUS = 1
-/** Light theme Blur: how far the cover is washed toward white, so dark text reads on it. */
 
-/** [img] mixed toward white by [amount], keeping its colours' balance (no hue from dark noise). */
-internal fun washed(img: ImageBitmap, amount: Float): ImageBitmap {
+/** Light theme Blur and Artwork: [img] in light tones of its own colours, so dark text reads on it. */
+internal fun lightened(img: ImageBitmap): ImageBitmap {
     val w = img.width
     val h = img.height
     val px = IntArray(w * h)
     img.readPixels(px)
-    for (i in px.indices) {
-        val p = px[i]
-        fun ch(v: Int) = (v + (255 - v) * amount).toInt().coerceIn(0, 255)
-        px[i] = (p and 0xFF000000.toInt()) or (ch((p shr 16) and 255) shl 16) or (ch((p shr 8) and 255) shl 8) or ch(p and 255)
-    }
+    val cast = BlurEffects.cast(px)
+    for (i in px.indices) px[i] = BlurEffects.light(px[i], cast)
     return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
 }
 
@@ -969,17 +961,20 @@ internal fun blurredTiny(src: Bitmap, side: Int = 64, radius: Int = 1): ImageBit
     return out.asImageBitmap()
 }
 
-/** Runs [f] over [img]'s pixels (square) and returns the result as a new picture. */
-private fun withPixels(img: ImageBitmap, f: (IntArray, Int) -> IntArray): ImageBitmap {
+/** Runs [f] over [img]'s pixels (square) and returns the result as a new picture, [side] px wide. */
+private fun withPixels(img: ImageBitmap, side: Int = img.width, f: (IntArray, Int) -> IntArray): ImageBitmap {
     val b = img.asAndroidBitmap()
     val n = b.width
     val px = IntArray(n * n)
     b.getPixels(px, 0, n, 0, 0, n, n)
-    return Bitmap.createBitmap(f(px, n), n, n, Bitmap.Config.ARGB_8888).asImageBitmap()
+    return Bitmap.createBitmap(f(px, n), side, side, Bitmap.Config.ARGB_8888).asImageBitmap()
 }
 
 /** The still Blur is drawn from this size: big enough that a full screen shows no blocks. */
 private const val BLUR_SMOOTH_SIDE = 256
+
+/** The same behind a glass surface, whose small bumps and drops need more pixels (about 6 MB a picture). */
+private const val GLASS_SIDE = 1200
 
 /**
  * [img] (square) scaled up to [side] and smoothed with a light blur there, which only rounds off the

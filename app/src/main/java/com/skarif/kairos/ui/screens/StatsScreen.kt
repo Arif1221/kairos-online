@@ -190,8 +190,10 @@ fun StatsScreen(
                 st.top.forEachIndexed { i, t ->
                     // Tap a top song to play the list from there.
                     Column(
-                        Modifier.clip(Shapes.small)
-                            .cardClick("Play ${t.song.title}") { vm.play(st.top.map { it.song }, i, "Top songs"); onOpenNowPlaying() },
+                        Modifier.clip(Shapes.tiny)
+                            .cardClick("Play ${t.song.title}") { vm.play(st.top.map { it.song }, i, "Top songs"); onOpenNowPlaying() }
+                            // Room inside the clip, so the round corner doesn't cut the bar's end.
+                            .padding(vertical = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -214,7 +216,7 @@ fun StatsScreen(
                 }
             }
 
-            if (st.plays > 0) Text("OVERVIEW", Modifier.padding(start = 6.dp, top = 4.dp), style = T.kicker, color = c.muted)
+            if (st.plays > 0) Text("OVERVIEW", Modifier.padding(top = 4.dp), style = T.kicker, color = c.muted)
             if (st.plays > 0) Row(Modifier.staggerIn(2, offsetY = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 StatTile("PLAYS", num(st.plays), Modifier.weight(1f))
                 StatTile("SONGS", num(st.uniqueSongs), Modifier.weight(1f))
@@ -239,7 +241,7 @@ fun StatsScreen(
                     st.topArtists.forEachIndexed { i, (name, ms) ->
                         // Tap an artist to open their page.
                         Column(
-                            Modifier.clip(Shapes.small).cardClick("Open $name") { onOpenCollection("artist:$name") },
+                            Modifier.clip(Shapes.tiny).cardClick("Open $name") { onOpenCollection("artist:$name") }.padding(4.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

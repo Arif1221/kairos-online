@@ -400,7 +400,7 @@ internal fun RightNowCard(
     val clock = rememberSceneClock(!covered, motion.speed * 0.6f, pauseOnScroll = true)
     val label = if (m.key == "daylist") "RIGHT NOW · ${part.label.uppercase()}" else "FOR YOU"
     Box(
-        modifier.fillMaxWidth().height(176.dp)
+        modifier.fillMaxWidth().height(188.dp)
             .cardClick("Open ${m.title}", onLongClick = { menu(m.key) }, onClick = onOpen)
             .clip(Shapes.card),
     ) {
@@ -440,7 +440,7 @@ internal fun RightNowCard(
         }
         CircleButton(
             Ic.Play, "Play ${m.title}", onPlay, modifier = Modifier.align(Alignment.BottomStart).padding(start = 18.dp, bottom = 18.dp),
-            container = Color.White, content = Color.Black,
+            container = Color(0xFFFDFDFD), content = Color.Black, // not pure white: Mono draws card-coloured buttons without their circle
         )
     }
 }

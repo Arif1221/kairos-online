@@ -8,6 +8,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.background
@@ -52,7 +54,17 @@ object HeroColors {
     val subtitle = Color.White.copy(alpha = 0.85f)
 }
 
+/**
+ * Set by the open cover page: true once its dark cover has scrolled away from the status bar, so the
+ * clock and icons there can turn dark again in the light theme (they were white on a pale page).
+ */
+object CoverTop {
+    var gone by mutableStateOf(false)
+}
+
 private val HERO_HEIGHT = 380.dp
+/** Scrolled this far, the title on the cover is under the status bar: the small title bar takes over. */
+val HERO_PAST = 320.dp
 /** The slot is taller than the hero by this much: the parallax slide never goes further. */
 private val HERO_SLACK = 20.dp
 private val HeroShape = RoundedCornerShape(bottomStart = 46.dp, bottomEnd = 46.dp)

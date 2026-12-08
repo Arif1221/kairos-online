@@ -58,6 +58,7 @@ data class PlayerColors(
     val bg: Color,
     val card: Color,
     val text: Color,
+    /** Second lines: [text] seen through, not a fixed grey, so it stays readable over any cover colour. */
     val muted: Color,
     val ink: Color,
     val inkFg: Color,
@@ -136,7 +137,7 @@ internal fun templatePalette(t: AppTemplate, dark: Boolean, accent: Color, onAcc
     t.dark != null && t.dark != dark -> null
     t == AppTemplate.MEADOW -> PlayerColors(
         // Sun-washed photo pages: misty sage page, milky glass surfaces, white pill actions with dark text.
-        bg = Color(0xFFE6E9E1), card = Color.White.copy(alpha = 0.58f), text = Color(0xFF161915), muted = Color(0xFF555B52),
+        bg = Color(0xFFE6E9E1), card = Color.White.copy(alpha = 0.58f), text = Color(0xFF161915), muted = Color(0xB8161915),
         ink = Color.White, inkFg = Color(0xFF161915), veil = Color(0x66EEF1E8),
         line = Color(0xB3FFFFFF), sheet = Color(0xFFEEF0EA),
         panel = Color.White.copy(alpha = 0.46f), chip = Color.White.copy(alpha = 0.42f), mini = Color.White.copy(alpha = 0.72f),
@@ -144,7 +145,7 @@ internal fun templatePalette(t: AppTemplate, dark: Boolean, accent: Color, onAcc
     )
     t == AppTemplate.MIDNIGHT -> PlayerColors(
         // Black, with glass a step above it; light comes from the album colour glowing at the top.
-        bg = Color.Black, card = Color(0xFF0E0C12), text = Color(0xFFF4F2F8), muted = Color(0xFF9A96A8),
+        bg = Color.Black, card = Color(0xFF0E0C12), text = Color(0xFFF4F2F8), muted = Color(0xA3F4F2F8),
         ink = Color(0xFFF4F2F8), inkFg = Color.Black, veil = Color(0xB3000000),
         line = Color(0x33FFFFFF), sheet = Color(0xFF0C0A10),
         panel = Color(0xD9060509), chip = Color.White.copy(alpha = 0.08f), mini = Color(0xE6141118),
@@ -152,7 +153,7 @@ internal fun templatePalette(t: AppTemplate, dark: Boolean, accent: Color, onAcc
     )
     // Mono: paper greys, black ink, flat (no glass, no dots). Dark is the same scheme inverted.
     t == AppTemplate.MONO && !dark -> PlayerColors(
-        bg = Color(0xFFEEEEEE), card = Color.White, text = Color(0xFF111111), muted = Color(0xFF8A8A8A),
+        bg = Color(0xFFEEEEEE), card = Color.White, text = Color(0xFF111111), muted = Color(0xFF6B6B6B),
         ink = Color(0xFF111111), inkFg = Color.White, veil = Color(0xB3EEEEEE),
         line = Color(0x1F000000), sheet = Color.White,
         panel = Color(0xFFEEEEEE), chip = Color(0xFFE2E2E2), mini = Color.White,
@@ -415,7 +416,7 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
         // AMOLED: true black everywhere, surfaces only a step above it, so the whole screen goes
         // dark (before, only the page background changed and every card and button stayed grey).
         PlayerColors(
-            bg = Color.Black, card = Color(0xFF0E0E0F), text = Color(0xFFF4F4F0), muted = Color(0xFF9C9C97),
+            bg = Color.Black, card = Color(0xFF0E0E0F), text = Color(0xFFF4F4F0), muted = Color(0xABF4F4F0),
             ink = Color(0xFFF4F4F0), inkFg = Color.Black, veil = Color(0xE6000000),
             line = Color(0x24FFFFFF), sheet = Color.Black,
             panel = Color(0xF2000000), chip = Color(0xFF19191A), mini = Color(0xF70E0E0F), dots = Color(0x0FFFFFFF),
@@ -425,7 +426,7 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
         // Neutral greys with the same slight warmth as the light theme's off-white, instead of flat #2A2A2A, which looked
         // muddy over a coloured background. Elevation goes bg < card < chip.
         PlayerColors(
-            bg = Color(0xFF121211), card = Color(0xFF1D1D1B), text = Color(0xFFF4F4F0), muted = Color(0xFFA9A9A3),
+            bg = Color(0xFF121211), card = Color(0xFF1D1D1B), text = Color(0xFFF4F4F0), muted = Color(0xB0F4F4F0),
             // ink = the selected pill and the big round buttons: a soft stone, not near-white glare.
             ink = Color(0xFFDEDED8), inkFg = Color(0xFF151515), veil = Color(0xD10E0E10),
             line = Color(0x29FFFFFF), sheet = Color(0xFF1D1D1B),
@@ -434,7 +435,7 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
         )
     } else {
         PlayerColors(
-            bg = Color(0xFFF7F7F4), card = Color.White, text = Color(0xFF151515), muted = Color(0xFF5C5C58),
+            bg = Color(0xFFF7F7F4), card = Color.White, text = Color(0xFF151515), muted = Color(0xB8151515),
             ink = Color(0xFF151515), inkFg = Color.White, veil = Color(0x9EFAFAF7),
             line = Color(0x24151515), sheet = Color(0xFFF7F7F4),
             panel = Color.White.copy(alpha = 0.92f), chip = Color(0xFFF7F7F4), mini = Color(0xF5FFFFFF), dots = Color(0x337F7F7F),

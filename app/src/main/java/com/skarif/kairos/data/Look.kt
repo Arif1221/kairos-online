@@ -94,7 +94,9 @@ enum class KineticStyle(val label: String, val description: String) {
 enum class BlurEffect(val label: String, val description: String) {
     SOFT("Soft", "The cover, softly blurred: calm and clean"),
     FRACTAL("Fractal glass", "Seen through ribbed glass: tall flutes that bend the colours, each with a lit edge"),
-    FROSTED("Frosted", "Matte frosted glass: richer colour under a fine frost and a soft sheen of light"),
+    FROSTED("Frosted", "The cover behind frosted glass: fine crystal creases that bend it and catch the light"),
+    TEXTURED("Textured glass", "Thick rippled glass, as in a bathroom window: the cover breaks into bright pieces"),
+    RAIN("Rain", "A wet window: the cover behind hundreds of small drops"),
     SMOKE("Smoke", "Deep and dramatic: the colours twist into smoke over near-black"),
 }
 
@@ -168,7 +170,7 @@ data class Look(
     /** Settings > Background > Blur, for the Blur look: 0 = the cover's shapes stay clear, 1 = only colour is left. */
     val bgBlur: Float = DEFAULT_BG_BLUR,
     /** Settings > Blur > Effect, for the Blur look. */
-    val blurEffect: BlurEffect = BlurEffect.SOFT,
+    val blurEffect: BlurEffect = BlurEffect.FROSTED,
     /** Settings > Background > Colour: the background's saturation. 1 = as built, 0 = grey, 2 = twice as vivid. */
     val bgColor: Float = 1f,
     /** Vibration feedback (taps, long presses, drags). Off: none from Kairos; the phone's own setting still applies when on. */
@@ -230,7 +232,7 @@ data class Look(
     companion object {
         const val MAX_BG_VEIL = 2f
         const val MAX_BG_COLOR = 2f
-        /** A clear, premium Blur: an 86 px soft cover (0.5 is the old 64 px look; see Backdrop's blurSide). */
+        /** A clear, premium Blur: a 120 px soft cover (see Backdrop's blurSide). */
         const val DEFAULT_BG_BLUR = 0.4f
         const val DEFAULT_SEEK_HEIGHT = 64
         const val DEFAULT_EDGE_DP = 1.5f

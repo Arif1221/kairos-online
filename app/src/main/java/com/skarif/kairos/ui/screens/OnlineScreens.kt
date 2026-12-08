@@ -104,11 +104,13 @@ import com.skarif.kairos.ui.components.ActionRow
 import com.skarif.kairos.ui.components.CoverAction
 import com.skarif.kairos.ui.components.PillMeter
 import com.skarif.kairos.ui.components.ScreenBackground
+import com.skarif.kairos.ui.components.coverEdge
 import com.skarif.kairos.ui.components.TabHeader
 import com.skarif.kairos.ui.components.pressScale
 import com.skarif.kairos.ui.motion.staggerIn
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.tween as animTween
 import com.skarif.kairos.ui.theme.P
@@ -151,12 +153,17 @@ fun RemoteArt(vm: MainViewModel, url: String?, size: Dp, modifier: Modifier = Mo
         if (value == null && url != null) value = vm.remoteArt(url, px)
     }
     val shape = if (circle) CircleShape else RoundedCornerShape(corner)
-    val img = bmp
-    if (img != null) {
-        Image(remember(img) { img.asImageBitmap() }, null, modifier.size(size).clip(shape), contentScale = ContentScale.Crop)
-    } else {
-        Box(modifier.size(size).clip(shape).background(P.colors.tint), contentAlignment = Alignment.Center) {
-            Icon(if (circle) Ic.Person else Ic.Music, null, tint = P.colors.muted, modifier = Modifier.size(size / 2.6f))
+    // Fades in over the placeholder, like [SongArt]; a cached picture is there on the first frame.
+    Crossfade(
+        bmp, modifier.size(size).clip(shape).then(if (circle || corner > 0.dp) Modifier.coverEdge(shape) else Modifier),
+        animationSpec = tween(220), label = "remoteArt",
+    ) { img ->
+        if (img != null) {
+            Image(remember(img) { img.asImageBitmap() }, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        } else {
+            Box(Modifier.fillMaxSize().background(P.colors.tint), contentAlignment = Alignment.Center) {
+                Icon(if (circle) Ic.Person else Ic.Music, null, tint = P.colors.muted, modifier = Modifier.size(size / 2.6f))
+            }
         }
     }
 }
@@ -250,7 +257,7 @@ private fun OnlineCard(vm: MainViewModel, item: OnlineItem, onLongClick: (() -> 
             item.title(), Modifier.padding(horizontal = 4.dp), style = T.rowTitle, color = c.text,
             maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = if (round) TextAlign.Center else TextAlign.Start,
         )
-        if (!round && subtitle.isNotEmpty()) Text(subtitle, Modifier.padding(horizontal = 4.dp).offset(y = (-4).dp), style = T.small, color = c.onBackdrop, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (!round && subtitle.isNotEmpty()) Text(subtitle, Modifier.padding(horizontal = 4.dp).offset(y = (-4).dp), style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -267,7 +274,7 @@ internal fun OnlinePageRow(vm: MainViewModel, item: OnlineItem, onLongClick: (()
                 interactionSource = interaction, indication = ripple(), role = Role.Button,
                 onLongClickLabel = if (onLongClick != null) "Remove" else null, onLongClick = onLongClick, onClick = onClick,
             )
-            .padding(8.dp),
+            .padding(horizontal = 6.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -282,10 +289,7 @@ internal fun OnlinePageRow(vm: MainViewModel, item: OnlineItem, onLongClick: (()
 
 @Composable
 internal fun Status(text: String, action: Pair<String, () -> Unit>? = null) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(text, style = T.body, color = P.colors.muted)
-        action?.let { (label, go) -> Pill(label, go, icon = Ic.Refresh) }
-    }
+    EmptyState(Ic.Refresh, "That didn't load", text, action = action?.first, onAction = action?.second ?: {})
 }
 
 /** Grey placeholder cards while a shelf loads; no spinner, no per-frame animation. */
@@ -300,9 +304,6 @@ private fun SkeletonShelf() {
     }
 }
 
-/** Second lines that sit on the page itself: over a cover-coloured background the usual grey is too faint to read. */
-private val com.skarif.kairos.ui.theme.PlayerColors.onBackdrop: Color get() = text.copy(alpha = 0.72f)
-
 /**
  * A shelf's title. When the shelf has a page of its own the title opens it, with a small arrow beside
  * it: a "See all" button on every row was most of what you saw on Home.
@@ -315,7 +316,7 @@ internal fun ShelfHeader(title: String, onSeeAll: (() -> Unit)? = null, extra: (
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(title, Modifier.weight(1f, fill = false).semantics { heading() }, style = T.h2, color = P.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (onSeeAll != null) Icon(Ic.Chevron, null, Modifier.size(20.dp), tint = P.colors.onBackdrop)
+            if (onSeeAll != null) Icon(Ic.Chevron, null, Modifier.size(20.dp), tint = P.colors.muted)
         }
         extra?.invoke()
     }
@@ -377,7 +378,7 @@ private fun PicksShelf(vm: MainViewModel, shelf: Shelf, nowId: Long?, onSong: (S
                             Column(Modifier.weight(1f)) {
                                 val fg = if (here) c.onAccent else c.text
                                 Text(s.title, style = T.rowTitle, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(s.artist, style = T.small, color = if (here) fg.copy(alpha = 0.8f) else c.onBackdrop, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(s.artist, style = T.small, color = if (here) fg.copy(alpha = 0.8f) else c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }

@@ -1012,8 +1012,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val total = inRange.sumOf { it.listenedMs }
         val prevTotal = prev.sumOf { it.listenedMs }
         val change = when {
-            range == StatsRange.ALL -> "${inRange.size} plays in total"
-            prevTotal == 0L -> "${inRange.size} plays"
+            range == StatsRange.ALL -> "${countLabel(inRange.size, "play")} in total"
+            prevTotal == 0L -> countLabel(inRange.size, "play")
             else -> {
                 val pct = ((total - prevTotal) * 100 / prevTotal).toInt()
                 if (pct >= 0) "$pct% more than the period before" else "${-pct}% less than the period before"

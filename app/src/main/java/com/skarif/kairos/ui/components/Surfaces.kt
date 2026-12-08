@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -72,6 +73,11 @@ fun Modifier.cardSurface(radius: Dp = Radius.card, color: Color = P.colors.cardS
         .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(sheen, Color.Transparent)))
         .border(P.colors.hairlineWidth, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(rim, edge)), shape)
 }
+
+/** A hair-thin edge on cover art, so a white (or black) cover keeps its shape on a page of the same colour. */
+@Composable
+fun Modifier.coverEdge(shape: Shape): Modifier =
+    border(0.5.dp, if (P.colors.dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.10f), shape)
 
 /**
  * A section heading with an optional match count and an optional pill action on the right ("See all").

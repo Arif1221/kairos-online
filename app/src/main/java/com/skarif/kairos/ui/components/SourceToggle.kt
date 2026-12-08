@@ -29,7 +29,7 @@ import com.skarif.kairos.ui.theme.T
 @Composable
 fun SourceToggle(online: Boolean, onSelect: (Boolean) -> Unit, modifier: Modifier = Modifier, onArt: Boolean = false) {
     val c = P.colors
-    val track = if (onArt) Color(0x59000000) else if (c.dark) c.chip else c.line.copy(alpha = 0.5f)
+    val track = if (onArt) Color(0x59000000) else if (c.dark) c.chip else c.line
     val edge = if (onArt) Color.White.copy(alpha = 0.14f) else c.hairline
     Row(
         modifier.clip(CircleShape).background(track).border(1.dp, edge, CircleShape).padding(3.dp).selectableGroup(),

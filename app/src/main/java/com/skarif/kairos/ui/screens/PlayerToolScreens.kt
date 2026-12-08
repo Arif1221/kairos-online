@@ -367,7 +367,8 @@ fun QueuePane(vm: MainViewModel, onBack: () -> Unit, onSaveAsPlaylist: () -> Uni
                     else "Drag ≡ to reorder. Swipe right to play next, left to remove.",
                     Modifier.padding(horizontal = 18.dp, vertical = 8.dp), style = T.small, color = c.muted,
                 )
-                val numWidth = if (shownQueue.size >= 1000) 44.dp else 34.dp
+                // As narrow as the longest number, so the titles get the room.
+                val numWidth = when { shownQueue.size >= 1000 -> 36.dp; shownQueue.size >= 100 -> 28.dp; else -> 20.dp }
                 Box(Modifier.weight(1f)) {
                     LazyColumn(
                         Modifier.fillMaxSize(), state = list,
@@ -430,13 +431,13 @@ fun QueuePane(vm: MainViewModel, onBack: () -> Unit, onSaveAsPlaylist: () -> Uni
                                                 role = Role.Button, onClickLabel = "Play", onLongClickLabel = "More options",
                                                 onLongClick = { if (song != null) menuFor = e.index to song },
                                             ) { vm.playQueueItem(e.index) }
-                                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         Box(Modifier.width(numWidth), contentAlignment = Alignment.CenterStart) {
                                             if (playing) NowPlayingBars(c.accent, now.isPlaying)
                                             else Text(
-                                                "${pos + 1}", style = T.smallBold,
+                                                "${pos + 1}", style = T.num,
                                                 color = c.muted, maxLines = 1,
                                             )
                                         }

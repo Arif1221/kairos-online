@@ -52,7 +52,7 @@ fun TemplatePicker(selected: AppTemplate, onPick: (AppTemplate) -> Unit) {
                     Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(22.dp))
                         .border(if (on) 2.5.dp else c.hairlineWidth, ring, RoundedCornerShape(22.dp)),
                 ) { drawPreview(t, c.accent) }
-                Column(Modifier.padding(horizontal = 4.dp)) {
+                Column(Modifier.padding(start = 4.dp, end = 4.dp, bottom = 10.dp)) {
                     Text(t.label, style = T.title, color = if (on) c.accent else c.text)
                     Text(t.blurb, style = T.small, color = c.muted, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 }

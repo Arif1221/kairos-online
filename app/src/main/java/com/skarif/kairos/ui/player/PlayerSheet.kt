@@ -944,7 +944,7 @@ private fun MiniContent(vm: MainViewModel, ctrl: PlayerController, songId: Long,
             Spacer(Modifier.width(60.dp)) // the cover is drawn here by the cover layer
             Column(Modifier.weight(1f)) {
                 Text(title, style = T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(subtitle, style = T.small.copy(fontSize = 13.sp), color = if (subtitle == artist) c.muted else c.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, style = T.small.copy(fontSize = 13.sp), color = if (subtitle == artist) c.muted else lerp(c.accent, c.text, 0.45f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (miniSettings.look.miniLike) CircleButton(
                 if (liked) Ic.HeartFilled else Ic.Heart,

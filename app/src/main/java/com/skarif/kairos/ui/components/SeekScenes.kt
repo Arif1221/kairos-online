@@ -356,7 +356,7 @@ internal fun DrawScope.drawPine(path: Path, x: Float, baseY: Float, ph: Float, c
 private fun DrawScope.drawSparkle(p: ScenePalette, f: SceneField, t: Float, n: Int, hero: Boolean, compact: Boolean) {
     val w = size.width
     val h = size.height
-    val sc = Offset(if (hero) w * 0.56f else w * 0.84f, h * 0.27f)
+    val sc = if (hero) Offset(w * 0.68f, h * 0.17f) else Offset(w * 0.84f, h * 0.27f) // clear of the card's title
     val sr = h * 0.14f
     val breathe = 1f + 0.08f * sin(t * 0.8f)
     drawCircle(Brush.radialGradient(listOf(p.glow.copy(alpha = 0.45f), Color.Transparent), center = sc, radius = sr * 3.6f * breathe), radius = sr * 3.6f * breathe, center = sc)

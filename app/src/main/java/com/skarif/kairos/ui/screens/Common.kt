@@ -75,6 +75,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skarif.kairos.data.db.SongEntity
 import com.skarif.kairos.ui.MainViewModel
 import com.skarif.kairos.ui.components.ScreenBackground
+import com.skarif.kairos.ui.components.coverEdge
 import com.skarif.kairos.ui.components.cardSurface
 import com.skarif.kairos.ui.components.KairosDialog
 import com.skarif.kairos.ui.components.Pill
@@ -154,7 +155,7 @@ fun SongArt(vm: MainViewModel, song: SongEntity?, size: Dp, modifier: Modifier =
     // A cached picture is there on the first frame, so it never animates.
     val shape = LocalCoverShape.current.toShape(corner)
     Crossfade(
-        bmp, modifier.size(size).clip(shape),
+        bmp, modifier.size(size).clip(shape).then(if (corner > 0.dp) Modifier.coverEdge(shape) else Modifier),
         animationSpec = tween(220), label = "songArt",
     ) { img ->
         if (img != null) {
@@ -239,7 +240,8 @@ private fun SongRowContent(song: SongEntity, playing: Boolean, vm: MainViewModel
                 role = if (selected != null) Role.Checkbox else Role.Button, onClickLabel = if (selected != null) "Select" else "Play", onClick = onClick,
                 onLongClickLabel = "More options", onLongClick = onLongClick,
             )
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            // 12 + 6: covers line up with the 18 dp page margin.
+            .padding(horizontal = 6.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {

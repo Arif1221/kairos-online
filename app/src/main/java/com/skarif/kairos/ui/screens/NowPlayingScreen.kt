@@ -763,8 +763,8 @@ private fun RowScope.DockItem(
 private fun RowScope.DockDownload(vm: MainViewModel, song: SongEntity, scale: Float) {
     val c = P.colors
     Column(
-        // Same height and icon size as the other tool items: a 34 dp button with a 25 dp icon.
-        Modifier.weight(1f).padding(vertical = 7.dp * scale),
+        // The 34 dp button has room around its 25 dp icon: with 4 dp on top, icon and label sit level with the other tools.
+        Modifier.weight(1f).padding(top = 4.dp * scale, bottom = 9.dp * scale),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         DownloadButton(vm, song, 34.dp * scale, container = Color.Transparent, content = c.text, iconSize = 25.dp * scale)

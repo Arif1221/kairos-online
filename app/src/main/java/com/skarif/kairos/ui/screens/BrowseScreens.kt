@@ -108,6 +108,8 @@ import com.skarif.kairos.ui.components.ActionRow
 import com.skarif.kairos.ui.components.CoverAction
 import com.skarif.kairos.ui.components.ScreenBackground
 import com.skarif.kairos.ui.components.CompactTitleBar
+import com.skarif.kairos.ui.components.CoverTop
+import com.skarif.kairos.ui.components.HERO_PAST
 import kotlinx.coroutines.launch
 import com.skarif.kairos.ui.components.sharedCard
 import com.skarif.kairos.ui.components.cardClick
@@ -139,6 +141,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -1104,6 +1107,11 @@ fun CollectionScreen(
     }
 
     val listState = rememberLazyListState()
+    val heroPast = with(LocalDensity.current) { HERO_PAST.roundToPx() }
+    val pastHero by remember(heroPast) { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > heroPast } }
+    val loadFailed = isRemote && remoteData == null && remote is Loadable.Failed
+    LaunchedEffect(pastHero, loadFailed) { CoverTop.gone = pastHero || loadFailed }
+    val topScope = rememberCoroutineScope()
     // The same backdrop as every other page (album-art background, glow, glass), not a flat colour.
     ScreenBackground { Box(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -1129,7 +1137,7 @@ fun CollectionScreen(
                     title = if (remoteData != null) remoteTitle(remoteData) else col?.title ?: "Not found",
                     subtitle = when {
                         remoteData != null -> remoteData.owner.orEmpty()
-                        artistOnlyOnline && onlineArtistData != null -> "${countLabel(onlineArtistData.songs.size, "song")} on ${vm.onlineName}"
+                        artistOnlyOnline && onlineArtistData != null -> "On ${vm.onlineName}" // the count is on the line below
                         else -> col?.subtitle?.takeUnless { it == countLabel(col.songs.size, "song") }.orEmpty()
                     },
                     onBack = onBack, listState = listState,
@@ -1314,7 +1322,8 @@ fun CollectionScreen(
             if (onlineSide && (!showToggle || showOnline)) {
                 if (isArtist) onlineArtistGroup(
                     vm, onlineArtist, onlineId ?: "_", showAllOnline, { showAllOnline = true }, { attempt++ },
-                    nowSongId = now.songId, favs = favs, showHeader = !showToggle,
+                    // Only online: the cover already says so, and one list needs no label.
+                    nowSongId = now.songId, favs = favs, showHeader = !showToggle && !artistOnlyOnline,
                     onSongMenu = { actionIndex = -1; actionsFor = it }, onOpenNowPlaying = onOpenNowPlaying,
                     selected = if (selectingOnline) ({ it.id in pickedOnline }) else null, onToggle = toggleOnline,
                 ) else if (isAlbum || isRemote) onlineAlbumGroup(
@@ -1330,6 +1339,7 @@ fun CollectionScreen(
                 )
             }
         }
+        CompactTitleBar(if (remoteData != null) remoteTitle(remoteData) else col?.title.orEmpty(), pastHero) { topScope.launch { listState.animateScrollToItem(0) } }
         AnimatedVisibility(
             selecting, Modifier.align(Alignment.BottomCenter),
             enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut(),

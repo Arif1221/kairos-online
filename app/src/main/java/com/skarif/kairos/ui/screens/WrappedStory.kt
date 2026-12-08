@@ -94,10 +94,10 @@ fun WrappedStory(vm: MainViewModel, st: StatsUi, rangeName: String, onDismiss: (
     val pages = remember(st, rangeName) {
         buildList {
             add(StoryPage("Your $rangeName", hoursText(st.totalMs), "${countLabel(st.plays, "play")} · ${countLabel(st.uniqueSongs, "different song")}", top?.song, countMs = st.totalMs))
-            if (top != null) add(StoryPage("Your top song", top.song.title, "${top.song.artist} · ${top.plays} plays", top.song))
+            if (top != null) add(StoryPage("Your top song", top.song.title, "${top.song.artist} · ${countLabel(top.plays, "play")}", top.song))
             if (st.top.size >= 3) add(StoryPage(
                 "Your top songs", "On repeat", "The five you played most", top?.song,
-                rows = st.top.take(5).map { Ranked(it.song, it.song.title, "${it.plays} plays") },
+                rows = st.top.take(5).map { Ranked(it.song, it.song.title, countLabel(it.plays, "play")) },
             ))
             st.topArtists.firstOrNull()?.let { (name, ms) ->
                 val cover = st.top.firstOrNull { s -> splitArtists(s.song.artist).any { it.equals(name, true) } }?.song

@@ -572,7 +572,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     Text("How vivid the background's colours are: 0% is grey, 200% twice as strong.", style = T.small, color = c.muted)
                     Pill("Reset background", {
                         vm.updateSettings {
-                            it.copy(backgroundGlow = DEFAULT_BACKGROUND_GLOW, look = it.look.copy(bgVeil = 1f, bgBlur = Look.DEFAULT_BG_BLUR, bgColor = 1f, blurEffect = com.skarif.kairos.data.BlurEffect.SOFT))
+                            it.copy(backgroundGlow = DEFAULT_BACKGROUND_GLOW, look = it.look.copy(bgVeil = 1f, bgBlur = Look.DEFAULT_BG_BLUR, bgColor = 1f, blurEffect = Look().blurEffect))
                         }
                     }, icon = Ic.Close)
                     }

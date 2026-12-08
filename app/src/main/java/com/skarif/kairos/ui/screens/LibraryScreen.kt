@@ -98,6 +98,7 @@ import com.skarif.kairos.ui.components.Ic
 import com.skarif.kairos.ui.components.Pill
 import com.skarif.kairos.ui.components.ActionRow
 import com.skarif.kairos.ui.components.ScreenBackground
+import com.skarif.kairos.ui.theme.mixedHeadline
 import com.skarif.kairos.ui.components.cardClick
 import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.T
@@ -298,7 +299,7 @@ fun LibraryScreen(
                 ) { chipCol ->
                     val playlistCount = vm.playlists.collectAsStateWithLifecycle().value.size
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("Your Library", Modifier.semantics { heading() }, style = T.h1, color = c.text)
+                        Text(mixedHeadline("Your " to false, "library" to true), Modifier.semantics { heading() }, style = T.h1, color = c.text)
                         Text("${countLabel(allSongs.size, "song")} · ${countLabel(playlistCount, "playlist")}", style = T.body, color = soft)
                     }
                     // The search bar stays visible now, with the sort control beside it.
@@ -312,7 +313,7 @@ fun LibraryScreen(
                 // A grid item lays its children out in a Box: without this Column the tiles and the
                 // Shuffle row were drawn on top of each other.
                 Column {
-                // The reference layout: grouped tile sections, then Recently Played. Inside this
+                // The reference layout: grouped tile sections, then Recently played. Inside this
                 // item so the A-Z scroller's item count (HEADER_ITEMS) stays the same.
                 LibrarySections(vm, onOpenCollection, onPlaylists, onDownloads)
                 if (hasLocal) ActionRow(Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 8.dp)) {
@@ -613,7 +614,7 @@ private fun LibrarySections(
         if (vm.onlineName != null && downloads.isNotEmpty() && shown(LibraryCard.DOWNLOADS)) LibraryTileData(Ic.DownArrow, "Downloads", countLabel(downloads.size, "song"), downloadSongs.firstOrNull(), onDownloads) else null,
         if (online && likedAlbums.isNotEmpty()) LibraryTileData(Ic.Disc, "Liked albums", countLabel(likedAlbums.size, "album or playlist", "albums and playlists")) { onOpenCollection("online:albums") } else null,
         if (online && likedArtists.isNotEmpty()) LibraryTileData(Ic.Person, "Liked artists", countLabel(likedArtists.size, "artist")) { onOpenCollection("online:artists") } else null,
-        if (recent > 0 && shown(LibraryCard.RECENT)) LibraryTileData(Ic.Clock, "Recently Played", countLabel(recent, "song"), recentSongs.firstOrNull()) { onOpenCollection("lastplayed") } else null,
+        if (recent > 0 && shown(LibraryCard.RECENT)) LibraryTileData(Ic.Clock, "Recently played", countLabel(recent, "song"), recentSongs.firstOrNull()) { onOpenCollection("lastplayed") } else null,
     )
     if (tiles.isEmpty()) return
     val c = P.colors
@@ -649,7 +650,7 @@ private fun LibrarySections(
                     .cardClick("Open ${t.label}", onClick = t.go).clip(Shapes.medium).background(c.chip),
             ) {
                 if (t.art != null) SongArt(vm, t.art, 240.dp, Modifier.align(Alignment.Center), corner = 0.dp)
-                Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.35f to Color.Transparent, 1f to Color(0x8C000000))))
+                if (t.art != null) Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.35f to Color.Transparent, 1f to Color(0x8C000000))))
                 Box(Modifier.align(Alignment.TopStart).padding(10.dp)) { IconBadge(t.icon) }
                 Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 14.dp, vertical = 10.dp)) {
                     Text(t.label, style = T.rowTitle, color = if (t.art != null) Color.White else c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -672,7 +673,7 @@ private fun LibrarySections(
                         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen; alpha = 0.85f }
                         .drawWithContent {
                             drawContent()
-                            drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.75f to Color.Black), blendMode = BlendMode.DstIn)
+                            drawRect(Brush.horizontalGradient(0.35f to Color.Transparent, 1f to Color.Black), blendMode = BlendMode.DstIn)
                         },
                     corner = 0.dp,
                 )

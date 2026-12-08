@@ -65,6 +65,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.navigation.compose.rememberNavController
 import com.skarif.kairos.ui.MainViewModel
 import com.skarif.kairos.ui.components.CircleButton
+import com.skarif.kairos.ui.components.CoverTop
 import com.skarif.kairos.ui.components.Ic
 import com.skarif.kairos.ui.components.ProvideNavScope
 import com.skarif.kairos.ui.screens.CollectionScreen
@@ -325,7 +326,9 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
         val view = LocalView.current
         val darkUi = P.colors.dark
         val windowBg = P.colors.bg.toArgb()
-        val darkTop = if (playerUp) darkUi || player.page == PlayerPage.MAIN else darkUi || route in DARK_TOP
+        // Until they scroll away: then the page is behind the icons, and that follows the theme.
+        val coverGone by remember { derivedStateOf { player.mainScroll.value > player.coverWidth } }
+        val darkTop = darkUi || if (playerUp) player.page == PlayerPage.MAIN && !coverGone else route in DARK_TOP && !CoverTop.gone
         if (!view.isInEditMode) {
             SideEffect {
                 val window = (view.context as Activity).window
@@ -556,8 +559,11 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
             // A soft fade from just above the mini player down to the bottom edge, so content
             // scrolling underneath recedes. It follows the mini player as it moves and fades out
             // as the player opens. Drawn under the dock and the player.
+            // Over a cover in the light theme it is thinner and in the cover's colour: the plain page colour lay on it like milk.
+            val overCover = !P.colors.dark && backdrop.current != null && backdrop.mode != com.skarif.kairos.data.BackgroundMode.SOLID
+            val fadeTo = backdrop.tints?.a?.takeIf { overCover }?.let { androidx.compose.ui.graphics.lerp(P.colors.bg, it, 0.35f) } ?: P.colors.bg
+            val fadeK = if (overCover) 0.7f else 1f
             if (showPlayer) {
-                val bg = P.colors.bg
                 Box(
                     Modifier.fillMaxSize().drawBehind {
                         val p = player.progress.value.coerceIn(0f, 1f)
@@ -565,7 +571,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                         val top = size.height - miniBottom - 76.dp.toPx() - 48.dp.toPx()
                         drawRect(
                             Brush.verticalGradient(
-                                0f to bg.copy(alpha = 0f), 0.35f to bg.copy(alpha = 0.8f), 1f to bg.copy(alpha = 0.95f),
+                                0f to fadeTo.copy(alpha = 0f), 0.35f to fadeTo.copy(alpha = 0.8f * fadeK), 1f to fadeTo.copy(alpha = 0.95f * fadeK),
                                 startY = top, endY = size.height,
                             ),
                             topLeft = Offset(0f, top),

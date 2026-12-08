@@ -75,6 +75,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.runtime.LaunchedEffect
@@ -697,7 +698,7 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
         modifier
             .fillMaxWidth()
             .clip(Shapes.item)
-            .background(if (c.dark) c.chip else c.line.copy(alpha = 0.5f))
+            .background(if (c.dark) c.chip else c.line)
             .padding(4.dp)
             .drawBehind {
                 val gap = 4.dp.toPx()
@@ -1103,7 +1104,9 @@ internal fun BoxScope.GlassTitleBar(glass: GlassState) {
                     if (blur) {
                         val r = 22.dp.toPx()
                         glass.frost.setBlur(r)
-                        glass.frost.record { drawLayer(glass.source) }
+                        // The page has gaps (the backdrop is not part of it). Filled first, so the blurred copy
+                        // hides the sharp page under the bar instead of mixing with it.
+                        glass.frost.record { drawRect(tint.copy(alpha = 1f)); drawLayer(glass.source) }
                         drawLayer(glass.frost)
                     }
                     drawRect(tint)
@@ -1136,7 +1139,7 @@ fun Modifier.headerPanel(pull: () -> Float = { 0f }): Modifier = this
     .fillMaxWidth()
     // See-through, tinted by the cover: on a dark cover a 92% white slab looked pasted on.
     // (Nothing scrolls under this panel, only the soft backdrop, so no blur is needed, just a lower alpha.)
-    .stretchPanel(frostTint(P.colors.panel, true, lift = -0.10f), pull = pull)
+    .stretchPanel(frostTint(P.colors.panel, true, lift = if (P.colors.dark) -0.10f else -0.32f), pull = pull)
     .clip(HeaderShape)
     .statusBarsPadding()
     .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 18.dp)
@@ -1323,13 +1326,31 @@ fun TabHeader(
         else modifier.fillMaxWidth().statusBarsPadding().padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(if (template == com.skarif.kairos.data.AppTemplate.KAIROS) 14.dp else 18.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            left(chip)
-            Box(Modifier.weight(1f).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
-                if (center != null) center()
-                else Text(title, Modifier.semantics { heading() }, color = c.text, style = T.title, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // The name sits in the middle of the screen, not of the space the buttons leave (one left and two right pushed it aside).
+        Layout(
+            content = {
+                Box { left(chip) }
+                Box {
+                    if (center != null) center()
+                    else Text(title, Modifier.semantics { heading() }, color = c.text, style = T.title, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Box { right(chip) }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { (l, m, r), constraints ->
+            val loose = constraints.copy(minWidth = 0, minHeight = 0)
+            val gap = 4.dp.roundToPx()
+            val lp = l.measure(loose)
+            val rp = r.measure(loose)
+            val mp = m.measure(loose.copy(maxWidth = (constraints.maxWidth - lp.width - rp.width - 2 * gap).coerceAtLeast(0)))
+            val h = maxOf(lp.height, mp.height, rp.height)
+            layout(constraints.maxWidth, h) {
+                val from = lp.width + gap
+                val to = (constraints.maxWidth - rp.width - gap - mp.width).coerceAtLeast(from)
+                lp.placeRelative(0, (h - lp.height) / 2)
+                mp.placeRelative(((constraints.maxWidth - mp.width) / 2).coerceIn(from, to), (h - mp.height) / 2)
+                rp.placeRelative(constraints.maxWidth - rp.width, (h - rp.height) / 2)
             }
-            right(chip)
         }
         CompositionLocalProvider(LocalPillContainer provides chip) { content(chip) }
     }
