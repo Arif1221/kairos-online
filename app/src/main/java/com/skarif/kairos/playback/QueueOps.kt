@@ -39,3 +39,29 @@ fun stableQueueKeys(songIds: List<Long>): List<String> {
  */
 fun restoreSlot(oldIndex: Int, sizeAfterRemoval: Int, sizeNow: Int, currentIndex: Int): Int =
     if (sizeNow == sizeAfterRemoval) oldIndex.coerceIn(0, sizeNow) else (currentIndex + 1).coerceIn(0, sizeNow)
+
+/**
+ * Where a saved queue starts again once songs that no longer exist are left out: the saved song's new
+ * place, or the next song that is still there. Second: true if the saved song itself is still there.
+ */
+fun restoredStart(ids: List<Long>, index: Int, exists: (Long) -> Boolean): Pair<Int, Boolean> =
+    ids.take(index.coerceAtLeast(0)).count(exists) to (ids.getOrNull(index)?.let(exists) == true)
+
+/** [order] (the play order) split around [current]: what has played, and what is still to come. */
+fun splitAround(order: List<Int>, current: Int): Pair<List<Int>, List<Int>> {
+    val at = order.indexOf(current)
+    return order.take(at.coerceAtLeast(0)) to order.drop(at + 1)
+}
+
+/**
+ * The length to judge a listen by. When a song changes, the player already reports the next song's
+ * length, so a length is only taken while the player is still on the song being counted.
+ */
+fun listenLength(known: Long, countedId: Long?, playerId: Long?, playerMs: Long): Long =
+    if (countedId != null && countedId == playerId && playerMs > 0) playerMs else known
+
+/**
+ * True when the 15 s tick should write the listen again. Every write makes the app read the whole play
+ * log, so after the first 45 s (a play counts from 30 s) it is once in two minutes.
+ */
+fun listenSaveDue(totalMs: Long, savedMs: Long): Boolean = totalMs < 45_000 || totalMs - savedMs >= 120_000

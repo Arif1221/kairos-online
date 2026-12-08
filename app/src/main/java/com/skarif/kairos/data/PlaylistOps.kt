@@ -29,4 +29,19 @@ object PlaylistOps {
         val want = songIds.distinct()
         return if (add) playlist + want.filter { it !in playlist } else playlist.filter { it !in want }
     }
+
+    // A playlist can hold songs the app cannot show right now (an SD card that is out). The screen knows
+    // only the [shown] ones, so its edits are applied to the whole saved list, [full], around the rest.
+
+    /** [full] without the shown songs at [rows] (positions as on screen). */
+    fun removeShown(full: List<Long>, shown: Set<Long>, rows: Set<Int>): List<Long> {
+        var row = -1
+        return full.filter { it !in shown || ++row !in rows }
+    }
+
+    /** [full] with its shown songs in the new [order]; the others keep their places. */
+    fun reorderShown(full: List<Long>, shown: Set<Long>, order: List<Long>): List<Long> {
+        val next = order.iterator()
+        return full.map { if (it in shown && next.hasNext()) next.next() else it }
+    }
 }

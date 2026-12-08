@@ -50,7 +50,6 @@ import com.skarif.kairos.ui.components.ActionRow
 import com.skarif.kairos.ui.components.PillMeter
 import com.skarif.kairos.ui.components.ScreenBackground
 import com.skarif.kairos.ui.components.CompactTitleBar
-import com.skarif.kairos.ui.components.stretchTitle
 import kotlinx.coroutines.launch
 import com.skarif.kairos.ui.components.sharedCard
 import com.skarif.kairos.ui.components.cardClick
@@ -72,6 +71,7 @@ import com.skarif.kairos.data.DayPart
 import com.skarif.kairos.data.HomeCardStyle
 import com.skarif.kairos.data.SeekStyle
 import com.skarif.kairos.data.db.SongEntity
+import com.skarif.kairos.data.db.isOnline
 import com.skarif.kairos.ui.components.OnTabReselected
 import com.skarif.kairos.ui.components.SceneBackdrop
 import com.skarif.kairos.ui.components.SectionTitle
@@ -296,22 +296,14 @@ fun HomeScreen(
             val more = mixes.filter { it.songs.isNotEmpty() && it.key !in SHELVED_ELSEWHERE }
             if (more.isNotEmpty()) {
                 Section("Made for you", "All", 5) { onPlaylists() }
-                ShelfRow(
-                    modifier = Modifier,
-                    contentPadding = PaddingValues(horizontal = 18.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    items(more.size, key = { more[it].key }, contentType = { "mix" }) { i ->
-                        val m = more[i]
-                        MixCard(vm, m, card, Modifier.staggerIn(i, offsetY = 0.dp, offsetX = 24.dp, motion = settings.seekMotion).width(300.dp), onOpen = { onOpenCollection(m.key) }, onPlay = { vm.play(m.songs, 0, m.title); onOpenNowPlaying() })
-                    }
-                }
+                ListTiles(vm, more, onOpenCollection)
             } else if (mixesReady) {
                 Text("Play a few songs and mixes made for you will appear here.", Modifier.padding(horizontal = 18.dp), style = T.body, color = c.muted)
             }
 
             // Fresh in your library: newest albums, as the same cover tiles Library and Search use.
-            val fresh = remember(byKey["recent"]) { byKey["recent"]?.songs.orEmpty().distinctBy { it.albumId }.take(12) }
+            // A downloaded song has no album here: it shows as itself, and plays.
+            val fresh = remember(byKey["recent"]) { byKey["recent"]?.songs.orEmpty().distinctBy { if (it.isOnline) it.id else it.albumId }.take(12) }
             if (fresh.isNotEmpty()) {
                 Section("Fresh in your library", "Library", 7) { onLibrary() }
                 ShelfRow(
@@ -319,10 +311,12 @@ fun HomeScreen(
                     contentPadding = PaddingValues(horizontal = 18.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(fresh.size, key = { "fa" + fresh[it].albumId }, contentType = { "album" }) { i ->
+                    items(fresh.size, key = { "fa" + fresh[it].id }, contentType = { "album" }) { i ->
                         val s2 = fresh[i]
                         Box(Modifier.staggerIn(i, offsetY = 0.dp, offsetX = 24.dp, motion = settings.seekMotion).width(170.dp)) {
-                            CoverTile(vm, s2, key = "album:${s2.albumId}", kicker = s2.artist, title = s2.album) { onOpenCollection("album:${s2.albumId}") }
+                            if (s2.isOnline) CoverTile(vm, s2, key = "song:${s2.id}", kicker = s2.artist, title = s2.title, onLongClick = { songMenu = s2 }) {
+                                vm.play(fresh.filter { it.isOnline }, fresh.filter { it.isOnline }.indexOf(s2), "Fresh in your library"); onOpenNowPlaying()
+                            } else CoverTile(vm, s2, key = "album:${s2.albumId}", kicker = s2.artist, title = s2.album) { onOpenCollection("album:${s2.albumId}") }
                         }
                     }
                 }
@@ -334,11 +328,13 @@ fun HomeScreen(
 
 @Composable
 private fun Section(title: String, action: String? = null, order: Int = 0, onAction: () -> Unit = {}) =
-    SectionTitle(title, action = action, onAction = onAction)
+    // The same quiet header as the streaming Home; the other designs have their own.
+    if (P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS) ShelfHeader(title, onAction.takeIf { action != null })
+    else SectionTitle(title, action = action, onAction = onAction)
 
 /** Compact two-up tile: cover, name, count. */
 @Composable
-private fun QuickPick(vm: MainViewModel, m: Collection, card: Color, modifier: Modifier, onOpen: () -> Unit) {
+internal fun QuickPick(vm: MainViewModel, m: Collection, card: Color, modifier: Modifier, onOpen: () -> Unit) {
     val c = P.colors
     val hairline = c.hairline
     val menu = LocalCollectionMenu.current
@@ -352,35 +348,6 @@ private fun QuickPick(vm: MainViewModel, m: Collection, card: Color, modifier: M
         Column(Modifier.weight(1f)) {
             Text(m.title, style = T.title.copy(fontSize = 15.sp, lineHeight = 18.sp), color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(countLabel(m.songs.size, "song"), style = T.small.copy(fontFeatureSettings = "tnum"), color = c.muted, maxLines = 1)
-        }
-    }
-}
-
-@Composable
-private fun MixCard(vm: MainViewModel, m: Collection, card: Color, modifier: Modifier = Modifier, onOpen: () -> Unit, onPlay: () -> Unit) {
-    val c = P.colors
-    val hairline = c.hairline
-    val menu = LocalCollectionMenu.current
-    Row(
-        modifier
-            .sharedCard("col-${m.key}", Shapes.card)
-            .cardClick("Open ${m.title}", onLongClick = { menu(m.key) }, onClick = onOpen)
-            .cardSurface(Radius.card, card)
-            .padding(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Mosaic(vm, m.songs, Modifier.size(112.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(m.title, style = T.cardTitle, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                m.songs.map { it.artist }.distinct().take(3).joinToString(", ").ifEmpty { m.subtitle },
-                style = T.small, color = c.muted, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            )
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(countLabel(m.songs.size, "song"), Modifier.weight(1f), style = T.smallStrong, color = c.text)
-                    CircleButton(Ic.Play, "Play ${m.title}", onPlay, modifier = Modifier.padding(2.dp), size = 44.dp, container = c.accent, content = c.onAccent)
-            }
         }
     }
 }

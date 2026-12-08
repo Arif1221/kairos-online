@@ -1,5 +1,6 @@
 package com.skarif.kairos.online
 
+import com.skarif.kairos.data.words
 import kotlin.math.abs
 import kotlin.math.log10
 /**
@@ -21,7 +22,8 @@ object VideoMatch {
         "parody", "jukebox", "nonstop", "non-stop", "acoustic", "unplugged",
     )
 
-    private fun words(s: String) = s.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
+    private val DASH = Regex("""\s+[-–—]\s+""")
+    private val GENERIC = setOf("official", "video", "full", "song", "music", "new", "lyrical", "hd", "4k")
 
     /**
      * The song's own name without the extras a streaming title carries: "(From \"Brahmastra\")",
@@ -55,9 +57,10 @@ object VideoMatch {
 
     /** Every candidate good enough to be the video, best first (see [pick]). */
     fun rank(title: String, artist: String, durationSec: Long, candidates: List<Candidate>, relaxed: Boolean = false): List<Int> {
-        val want = words(coreTitle(title)).filter { it.length > 1 }
+        val all = words(coreTitle(title))
+        val want = all.filter { it.length > 1 }.ifEmpty { all } // a song can be called "7"
         if (want.isEmpty()) return emptyList()
-        val artistWords = words(artist).filter { it.length > 2 }
+        val artistWords = words(artist).filter { it.length > 2 && it != "the" }
         val songTitle = title.lowercase() // the full title: "(Live)" or "(Remix)" in it makes those versions fine
         val scored = ArrayList<Pair<Int, Double>>()
         candidates.forEachIndexed { i, c ->
@@ -76,6 +79,12 @@ object VideoMatch {
             // Not a cover, remix, live take... unless the song itself is one.
             if (OFF.any { mentions(t, it) && !mentions(songTitle, it) }) return@forEachIndexed
             var score = 3.0 * hits / want.size
+            // Channels are written together: "AdeleVEVO".
+            val channel = words(c.uploader).joinToString("")
+            val artistHits = artistWords.count { it in hay || it.length > 3 && it in channel }
+            // "Lionel Richie - Hello" is not Adele's. A label's upload that names nobody is still fine.
+            val before = c.title.split(DASH, 2).takeIf { it.size == 2 }?.let { words(it[0]) }.orEmpty()
+            if (artistWords.isNotEmpty() && artistHits == 0 && before.isNotEmpty() && before.none { it in all || it in GENERIC }) return@forEachIndexed
             if (durationSec > 0 && c.durationSec > 0) {
                 val diff = abs(c.durationSec - durationSec)
                 // A video has an intro or an outro now and then; a different song is far off.
@@ -85,7 +94,7 @@ object VideoMatch {
             } else if (c.durationSec <= 0) {
                 score -= 1.5 // no duration: a stream or a premiere, usually not playable as a clip
             }
-            if (artistWords.isNotEmpty()) score += 2.0 * artistWords.count { it in hay } / artistWords.size
+            if (artistWords.isNotEmpty()) score += 2.0 * artistHits / artistWords.size
             if ("official" in t) score += 1.0
             // A "video" that is only the audio over a picture is what the Topic upload already is.
             if (mentions(t, "audio") && !mentions(t, "video")) score -= 1.5

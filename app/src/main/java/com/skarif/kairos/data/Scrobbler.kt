@@ -28,6 +28,8 @@ class Scrobbler(
     private val version: String,
     private val token: () -> String,
     private val enabled: () -> Boolean,
+    /** Offline mode: listens are kept and go out later. */
+    private val offline: () -> Boolean,
 ) {
     private val file = File(context.filesDir, "scrobbles.jsonl")
     private val lock = Mutex()
@@ -44,6 +46,7 @@ class Scrobbler(
     /** Is this token a real ListenBrainz token, and whose? */
     suspend fun check(candidate: String): Check = withContext(Dispatchers.IO) {
         if (candidate.isBlank()) return@withContext Check.Invalid
+        if (offline()) return@withContext Check.Failed
         try {
             val c = open("validate-token", candidate.trim(), "GET")
             val code = c.responseCode
@@ -63,7 +66,7 @@ class Scrobbler(
 
     /** Best effort and not queued: "now playing" is only worth anything now. */
     suspend fun nowPlaying(artist: String, title: String, album: String, durationMs: Long) {
-        if (!enabled() || token().isBlank()) return
+        if (!enabled() || token().isBlank() || offline()) return
         val body = ScrobbleJson.payload("playing_now", listOf(ScrobbleJson.listen(null, artist, title, album, durationMs, version)))
         withContext(Dispatchers.IO) { runCatching { post(body) } }
     }
@@ -81,7 +84,7 @@ class Scrobbler(
 
     /** Sends what is waiting, in batches. Stops at the first failure and keeps the rest for next time. */
     suspend fun flush() = withContext(Dispatchers.IO) {
-        if (!enabled() || token().isBlank()) return@withContext
+        if (!enabled() || token().isBlank() || offline()) return@withContext
         lock.withLock {
             var q: List<String> = readQueue()
             while (q.isNotEmpty()) {

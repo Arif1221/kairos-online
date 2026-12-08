@@ -63,7 +63,12 @@ object StreamTier {
 /** Picture quality of online videos. [AUTO] follows the stream quality / data saver (about 720p, the smallest on data saver). */
 enum class VideoQuality(val label: String, val maxHeight: Int) { AUTO("Auto", 0), P360("360p", 360), P480("480p", 480), P720("720p", 720), P1080("1080p", 1080) }
 /** What the online Download action should save when the user chooses to remember it. */
-enum class DownloadMode { AUDIO_ONLY, AUDIO_VIDEO, SAVE_TO_PHONE, SAVE_VIDEO_TO_PHONE }
+enum class DownloadMode {
+    AUDIO_ONLY, AUDIO_VIDEO, SAVE_TO_PHONE, SAVE_VIDEO_TO_PHONE;
+
+    /** Saved as an ordinary file for other apps, not kept inside Kairos. */
+    val toPhone: Boolean get() = this == SAVE_TO_PHONE || this == SAVE_VIDEO_TO_PHONE
+}
 enum class SongSort(val label: String) {
     TITLE("Title"), ARTIST("Artist"), ALBUM("Album"), DATE_ADDED("Date added"), LENGTH("Length"), MOST_PLAYED("Most played")
 }

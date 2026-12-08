@@ -1414,11 +1414,11 @@ private fun DownloadsCard(vm: MainViewModel) {
 
         Text("Downloaded inside Kairos", style = T.title, color = c.text)
         Text(
-            if (dlCount == 0) "Nothing downloaded yet."
+            if (dlCount == 0) (if (dlBytes > 0) "Unfinished downloads: ${dlBytes / 1_048_576} MB." else "Nothing downloaded yet.")
             else "$dlCount songs, ${dlBytes / 1_048_576} MB. Kept until you remove them.",
             style = T.small, color = c.muted,
         )
-        if (dlCount > 0) Pill("Remove all downloads", { confirmRemove = true }, icon = Ic.Trash)
+        if (dlCount > 0 || dlBytes > 0) Pill("Remove all downloads", { confirmRemove = true }, icon = Ic.Trash)
         if (onPhone > 0) Text("Saved to the phone: $onPhone songs in Music/${com.skarif.kairos.data.PhoneSaver.FOLDER}.", style = T.small, color = c.muted)
 
         val cacheLimitLabel = if (s.streamCacheMb < 1024) "${s.streamCacheMb} MB" else String.format("%.1f GB", s.streamCacheMb / 1024f).replace(".0 GB", " GB")

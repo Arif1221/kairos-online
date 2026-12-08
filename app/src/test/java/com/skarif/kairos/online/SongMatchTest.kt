@@ -1,8 +1,10 @@
 package com.skarif.kairos.online
 
+import com.skarif.kairos.lyrics.LyricsMatch
 import com.skarif.kairos.online.SongMatch.Raw
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -35,6 +37,22 @@ class SongMatchTest {
         assertEquals(listOf("Song"), r)
         val mix = rank("arijit mix", Raw("Arijit 2 hour mix", "x", 7200))
         assertEquals(1, mix.size)
+    }
+
+    @Test fun findPicksTheSongNotAnythingSharingAWord() {
+        fun find(title: String, artist: String, vararg r: Pair<String, String>) =
+            SongMatch.find(title, artist, r.map { LyricsMatch.Candidate(it.first, it.second, 0.0, it) })
+        // It used to take the first result with any word in common: here "the".
+        assertEquals("The Night We Met" to "Lord Huron",
+            find("The Night We Met", "Lord Huron", "The Ghost on the Shore" to "Lord Huron", "The Night We Met" to "Lord Huron"))
+        assertNull(find("The Night We Met", "Lord Huron", "The Hills" to "The Weeknd"))
+        // A label's upload hides the artist; a film song's title has extras.
+        assertEquals("Kesariya - Brahmāstra" to "T-Series", find("Kesariya", "Arijit Singh", "Kesariya - Brahmāstra" to "T-Series"))
+    }
+
+    @Test fun uploadsOfOneSongShareAKey() {
+        assertEquals(SongMatch.titleKey("Kesariya"), SongMatch.titleKey("Kesariya (From \"Brahmastra\")"))
+        assertTrue(SongMatch.titleKey("Kesariya") != SongMatch.titleKey("Deva Deva"))
     }
 
     @Test fun cleanTitles() {

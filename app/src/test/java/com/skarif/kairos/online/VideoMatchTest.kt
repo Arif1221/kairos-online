@@ -70,6 +70,17 @@ class VideoMatchTest {
         assertNull(pick("", "x", 100, Candidate("anything", "x", 100)))
     }
 
+    @Test fun anotherArtistsSongWithTheSameNameIsNotTheVideo() {
+        assertNull(pick("Hello", "Adele", 250, Candidate("Lionel Richie - Hello (Official Music Video)", "LionelRichieVEVO", 255, 500_000_000)))
+        assertEquals(0, pick("Hello", "Adele", 250, Candidate("Hello (Official Music Video)", "AdeleVEVO", 290, 3_000_000_000)))
+    }
+
+    @Test fun bengaliAndOneLetterTitlesCanMatch() {
+        assertEquals(0, pick("আমার সোনার বাংলা", "রবীন্দ্রনাথ", 200, Candidate("আমার সোনার বাংলা | Official Video", "Channel", 202)))
+        assertNull(pick("কে", "শিল্পী", 200, Candidate("কী", "শিল্পী", 200)))
+        assertEquals(0, pick("7", "Prince", 300, Candidate("Prince - 7 (Official Music Video)", "Prince", 305)))
+    }
+
     @Test fun artistBreaksTies() {
         val i = pick(
             "Home", "Edward Sharpe", 300,

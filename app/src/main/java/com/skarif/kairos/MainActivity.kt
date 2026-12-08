@@ -260,6 +260,8 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
         val song by vm.currentSong.collectAsStateWithLifecycle()
         // MediaStore may have changed since last time; a rescan is cheap.
         LaunchedEffect(Unit) { if (hasAudioPermission(context)) vm.scanNow() }
+        // Each time the app comes to the front: files may have been deleted in another app meanwhile.
+        androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { vm.onlineUi.checkPhoneFiles(); onPauseOrDispose {} }
         // Online build on Android 9: saving a song to Music/Kairos needs the storage permission.
         val askStorage = rememberLauncherForActivityResult(
             ActivityResultContracts.RequestPermission(),

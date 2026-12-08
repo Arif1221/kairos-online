@@ -192,8 +192,14 @@ interface OnlineMusic {
 
     fun downloadBytes(context: Context): Long
 
+    /** While [offline] is true no stream is opened; songs saved on the phone still play. */
+    fun setOfflineProvider(offline: () -> Boolean)
+
     /** Deletes a download, finished or partial, by video id. Call off the main thread. */
     fun removeDownload(context: Context, videoId: String)
+
+    /** Deletes every download, the unfinished ones too. Call off the main thread. */
+    fun removeAllDownloads(context: Context)
 
     /** Removes only a partially/fully saved video companion, preserving the song audio download. */
     fun removeVideoDownload(context: Context, songId: String) { removeDownload(context, songId) }

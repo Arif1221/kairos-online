@@ -17,7 +17,7 @@ import androidx.room.withTransaction
 import java.io.File
 
 /**
- * Backup and restore of everything you made in Kairos: favourites, playlists (with custom
+ * Backup and restore of everything you made in Kairos: favourites, liked artists and albums, playlists (with custom
  * order), listening history, lyrics timing fixes, hidden/snoozed songs and your settings.
  *
  * Songs are stored by path, title, artist and length, never by Android's id, which changes on
@@ -75,7 +75,8 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
     }
 
     /** [covers]: playlist id -> its custom cover image, saved inside the backup so they come back too. */
-    suspend fun export(songs: List<SongEntity>, covers: Map<Long, File> = emptyMap(), appVersion: String = ""): String {
+    suspend fun export(songs: List<SongEntity>, covers: Map<Long, File> = emptyMap(), appVersion: String = "", likes: JSONObject? = null): String {
+        val s = settings.load()
         val byId = songs.associateBy { it.id }
         // Each song once; everything else points at its index.
         val index = LinkedHashMap<Long, Int>()
@@ -96,6 +97,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
             db.playlists().allLists().forEach { p ->
                 val o = JSONObject().put("name", p.name).put("createdAt", p.createdAt)
                     .put("songs", JSONArray().apply { items[p.id].orEmpty().sortedBy { it.position }.forEach { i -> ref(i.songId)?.let { put(it) } } })
+                if (p.id.toString() in s.pinnedPlaylists) o.put("pinned", true)
                 covers[p.id]?.let { f ->
                     runCatching { Base64.encodeToString(f.readBytes(), Base64.NO_WRAP) }.getOrNull()?.let { o.put("cover", it) }
                 }
@@ -107,7 +109,6 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
         }
         val offsets = JSONArray().apply { db.lyricsOffsets().all().forEach { o -> ref(o.songId)?.let { put(JSONArray().put(it).put(o.offsetMs)) } } }
         val editedLyrics = JSONArray().apply { db.editedLyrics().all().forEach { e -> ref(e.songId)?.let { put(JSONArray().put(it).put(e.lrcText).put(e.updatedAt)) } } }
-        val s = settings.load()
         fun refs(ids: Set<String>) = JSONArray().apply { ids.mapNotNull { it.toLongOrNull() }.forEach { id -> ref(id)?.let { put(it) } } }
         val snoozed = JSONArray().apply {
             s.snoozedSongs.forEach { e -> val (id, until) = e.split(':').let { it[0] to it.getOrNull(1) }; id.toLongOrNull()?.let(::ref)?.let { put(JSONArray().put(it).put(until)) } }
@@ -118,7 +119,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
             .put("replayGain", s.replayGain.name).put("songSort", s.songSort.name).put("sortDescending", s.sortDescending)
             .put("eqEnabled", s.eqEnabled).put("eqGains", JSONArray(s.eqGains.map { it.toDouble() })).put("bassBoost", s.bassBoost)
             .put("virtualizer", s.virtualizer).put("eqPreamp", s.eqPreamp.toDouble()).put("eqPresets", eqPresetsToJson(s.eqPresets)).put("resumeQueue", s.resumeQueue).put("keepScreenOn", s.keepScreenOn.name)
-            .put("ignoreArticles", s.ignoreArticles)
+            .put("ignoreArticles", s.ignoreArticles).put("playlistsOrder", s.playlistsOrder.name)
             .put("minSongSeconds", s.minSongSeconds)
             .put("readEmbeddedLyrics", s.readEmbeddedLyrics).put("readLrcFiles", s.readLrcFiles)
             .put("lyricsPreference", s.lyricsPreference.name)
@@ -152,15 +153,20 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
             .put("songs", songArr).put("favourites", favs).put("playlists", lists).put("plays", plays).put("lyricsOffsets", offsets)
             .put("editedLyrics", editedLyrics)
             .put("hidden", refs(s.hiddenSongs)).put("snoozed", snoozed).put("tasteExcluded", refs(s.tasteExcluded)).put("settings", prefs)
+            .put("likedOnline", likes) // left out when null
             .toString()
     }
 
-    /** [saveCover] stores a playlist's cover image (playlist id, JPEG bytes) for a playlist this restore created. */
+    /**
+     * [saveCover] stores a playlist's cover image (playlist id, JPEG bytes) for a playlist this restore created.
+     * [mergeLikes] gets the liked artists and albums as [export] was given them.
+     */
     suspend fun restore(
         json: String, songs: List<SongEntity>,
         hasCover: (Long) -> Boolean = { true },
         saveCover: (Long, ByteArray) -> Unit = { _, _ -> },
         parts: Parts = Parts(),
+        mergeLikes: (JSONObject) -> Unit = {},
     ): Result {
         val root = JSONObject(json)
         require(root.optString("app") == "Kairos") { "Not a Kairos backup" }
@@ -202,6 +208,9 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
         // Cover files are written after the database is done, so a failed restore leaves none behind.
         val coversToSave = ArrayList<Pair<Long, String>>()
 
+        // Ids are new on this phone, so a pin travels with its playlist.
+        val pinned = HashSet<String>()
+
         // All of it or none of it: a restore that fails halfway leaves the library as it was.
         db.withTransaction {
         if (parts.library) {
@@ -227,10 +236,12 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
                 val p = l.getJSONObject(i)
                 val ids = p.getJSONArray("songs").let { s -> (0 until s.length()).mapNotNull { song(s.getInt(it))?.id } }
                 val name = p.getString("name")
+                fun pin(id: Long) { if (p.optBoolean("pinned")) pinned += id.toString() }
                 val dupId = have[name to ids]
                 if (dupId != null) {
                     // Already here: not added twice, but a cover it is missing still comes back.
                     skippedLists++
+                    pin(dupId)
                     if (!hasCover(dupId)) p.optString("cover").takeIf { it.isNotEmpty() }?.let { coversToSave += dupId to it }
                     continue
                 }
@@ -238,6 +249,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
                 // songs it is missing are added at the end rather than making a second copy.
                 val sameName = existing.firstOrNull { it.name == name }
                 if (sameName != null) {
+                    pin(sameName.id)
                     val there = existingItems[sameName.id].orEmpty().mapTo(HashSet()) { it.songId }
                     val add = ids.filter { it !in there }.distinct()
                     if (add.isEmpty()) { skippedLists++; continue }
@@ -247,6 +259,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
                     continue
                 }
                 val newId = db.playlists().create(name, ids)
+                pin(newId)
                 p.optString("cover").takeIf { it.isNotEmpty() }?.let { coversToSave += newId to it }
                 listCount++
             }
@@ -295,6 +308,8 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
             runCatching { saveCover(id, Base64.decode(enc, Base64.DEFAULT)) }.onSuccess { coverCount++ }
         }
 
+        if (parts.library) root.optJSONObject("likedOnline")?.let(mergeLikes)
+
         fun ids(name: String): Set<String> = root.optJSONArray(name)?.let { a -> (0 until a.length()).mapNotNull { song(a.getInt(it))?.id?.toString() }.toSet() }.orEmpty()
         val hidden = ids("hidden")
         val excluded = ids("tasteExcluded")
@@ -307,6 +322,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
                 hiddenSongs = s.hiddenSongs + hidden,
                 tasteExcluded = s.tasteExcluded + excluded,
                 snoozedSongs = s.snoozedSongs + snoozed,
+                pinnedPlaylists = s.pinnedPlaylists + pinned,
             )
             if (p != null) {
                 fun <E : Enum<E>> enum(key: String, values: Array<E>, d: E) = p.optString(key).let { k -> values.firstOrNull { it.name == k } } ?: d
@@ -321,6 +337,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
                     smartShuffle = p.optBoolean("smartShuffle", n.smartShuffle),
                     replayGain = enum("replayGain", ReplayGainMode.entries.toTypedArray(), n.replayGain),
                     songSort = enum("songSort", SongSort.entries.toTypedArray(), n.songSort),
+                    playlistsOrder = enum("playlistsOrder", PlaylistsOrder.entries.toTypedArray(), n.playlistsOrder),
                     sortDescending = p.optBoolean("sortDescending", n.sortDescending),
                     eqEnabled = p.optBoolean("eqEnabled", n.eqEnabled),
                     eqGains = p.optJSONArray("eqGains")?.let { g -> (0 until g.length()).map { g.getDouble(it).toFloat() } }?.takeIf { it.size == 10 } ?: n.eqGains,

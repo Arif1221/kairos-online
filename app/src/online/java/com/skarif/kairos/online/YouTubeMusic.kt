@@ -412,8 +412,9 @@ internal object YouTubeMusic : OnlineMusic {
         }
         items.filterNot { it.isShortFormContent || it.duration in 1..44 || it.duration > 900 }
             .mapNotNull { it.toSong(tidy = true) }
-            .filter { it.fileName != id && it.fileName != song.fileName }
-            .distinctBy { it.fileName }
+            .filter { it.fileName != id && it.fileName != song.fileName && SongMatch.titleKey(it.title) != SongMatch.titleKey(song.title) }
+            // A mix holds the same song's video, audio and lyric uploads: once is enough.
+            .distinctBy { SongMatch.titleKey(it.title) }
             .take(50)
             .also { if (it.isNotEmpty()) radios.put(id, it) }
     }
@@ -423,10 +424,9 @@ internal object YouTubeMusic : OnlineMusic {
         found.get(key)?.let { return@withContext it }
         val q = if (artist.isBlank() || artist.startsWith("Unknown")) title else "$title $artist"
         val hits = runCatching { search(q, OnlineKind.SONGS).items }.getOrNull() ?: return@withContext null
-        val want = title.lowercase().split(Regex("\\W+")).filter { it.length > 1 }.toSet()
-        hits.filterIsInstance<OnlineItem.Track>().map { it.song }
-            .firstOrNull { s -> want.isEmpty() || s.title.lowercase().split(Regex("\\W+")).any { it in want } }
-            .also { found.put(key, it) }
+        SongMatch.find(title, artist, hits.filterIsInstance<OnlineItem.Track>().map {
+            com.skarif.kairos.lyrics.LyricsMatch.Candidate(it.song.title, it.song.artist, 0.0, it.song)
+        }).also { found.put(key, it) }
     }
 
     override fun lyricsFor(title: String, artist: String, videoId: String?): String? {
@@ -597,6 +597,9 @@ internal object YouTubeMusic : OnlineMusic {
     override fun audioUri(videoId: String): Uri = Uri.parse("$SCHEME:$videoId")
 
     @Volatile private var videoTier: () -> VideoQuality = { VideoQuality.AUTO }
+    @Volatile private var offline: () -> Boolean = { false }
+    override fun setOfflineProvider(offline: () -> Boolean) { this.offline = offline }
+
     override fun setVideoQualityProvider(provider: () -> VideoQuality) { videoTier = provider }
 
     /**
@@ -909,6 +912,11 @@ internal object YouTubeMusic : OnlineMusic {
         matches.edit().remove(videoId).apply()
     }
 
+    override fun removeAllDownloads(context: Context) {
+        for (saved in listOf(StreamCache.downloads(context), StreamCache.videoDownloads(context))) saved.keys.toList().forEach(saved::removeResource)
+        context.getSharedPreferences("video_download_matches", Context.MODE_PRIVATE).edit().clear().apply()
+    }
+
     override fun removeVideoDownload(context: Context, songId: String) {
         val matches = context.getSharedPreferences("video_download_matches", Context.MODE_PRIVATE)
         val matchedVideoId = matches.getString(songId, null) ?: return
@@ -1137,6 +1145,7 @@ internal object YouTubeMusic : OnlineMusic {
 
     /** Called on the player's loading thread, so blocking here is fine. */
     private fun streamUrl(videoId: String, quality: StreamQuality): String {
+        if (offline()) throw IOException("Offline mode is on")
         val key = "$videoId|$quality"
         streamUrls[key]?.let { if (System.currentTimeMillis() - it.at < URL_TTL_MS) return it.url }
         try {
@@ -1164,6 +1173,7 @@ internal object YouTubeMusic : OnlineMusic {
      * Data saver takes the smallest. Called on the player's loading thread, so blocking is fine.
      */
     private fun videoStreamUrl(videoId: String, quality: StreamQuality, tier: VideoQuality = videoTier()): String {
+        if (offline()) throw IOException("Offline mode is on")
         val key = "$videoId|$quality|${tier.name}"
         videoUrls[key]?.let { if (System.currentTimeMillis() - it.at < URL_TTL_MS) return it.url }
         try {

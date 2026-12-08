@@ -16,7 +16,6 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.util.Base64
-import kotlin.math.abs
 
 /** What is asked of a lyrics service: the song's own tags, nothing else. */
 class LyricsQuery(val title: String, val artist: String, val album: String, val durationMs: Long, val videoId: String? = null) {
@@ -84,7 +83,7 @@ class LrclibSource(private val userAgent: String) : LyricsSource {
     /** Exact match on title, artist, album and duration (LRCLIB allows ±2 s). */
     private fun get(q: LyricsQuery): LyricsFound? {
         // LRCLIB refuses lengths outside 1 s..1 h (400); go straight to search for those.
-        if (q.durationMs / 1000 !in 1L..3600L) return null
+        if (q.durationMs / 1000 !in 1L..3600L || !q.artistKnown) return null
         val url = Uri.parse("$BASE/get").buildUpon()
             .appendQueryParameter("track_name", q.title)
             .appendQueryParameter("artist_name", q.artist)
@@ -94,18 +93,17 @@ class LrclibSource(private val userAgent: String) : LyricsSource {
         return parse(JSONObject(LyricsHttp.get(url, userAgent) ?: return null))
     }
 
-    /** Looser: title and artist, then the closest length within 3 s; synced results first. */
+    /** Looser: title and artist (left out when the file has none), then the best match; synced results first. */
     private fun search(q: LyricsQuery): LyricsFound? {
         val url = Uri.parse("$BASE/search").buildUpon()
             .appendQueryParameter("track_name", q.title)
-            .appendQueryParameter("artist_name", q.artist)
+            .apply { if (q.artistKnown) appendQueryParameter("artist_name", q.artist) }
             .build().toString()
         val arr = JSONArray(LyricsHttp.get(url, userAgent) ?: return null)
-        val secs = q.seconds
-        return (0 until arr.length()).map { arr.getJSONObject(it) }
-            .filter { abs(it.optDouble("duration", -100.0) - secs) <= 3.0 }
-            .sortedWith(compareBy({ it.isNull("syncedLyrics") }, { abs(it.optDouble("duration") - secs) }))
-            .firstNotNullOfOrNull { parse(it) }
+        val (synced, plain) = (0 until arr.length()).map { arr.getJSONObject(it) }.mapNotNull { o ->
+            parse(o)?.let { LyricsMatch.Candidate(o.optString("trackName"), o.optString("artistName"), o.optDouble("duration", 0.0), it) }
+        }.partition { it.ref.synced != null }
+        return LyricsMatch.best(q.title, q.artist, q.seconds, synced) ?: LyricsMatch.best(q.title, q.artist, q.seconds, plain)
     }
 
     private fun parse(o: JSONObject): LyricsFound? {

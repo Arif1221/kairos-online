@@ -85,7 +85,7 @@ class MediaScanner(private val context: Context, private val songDao: SongDao) {
                     album = c.getString(iAlbum)?.takeIf { it.isNotBlank() } ?: "Unknown album",
                     albumId = c.getLong(iAlbumId),
                     durationMs = c.getLong(iDur),
-                    track = c.getInt(iTrack) % 1000, // MediaStore stores disc * 1000 + track
+                    track = c.getInt(iTrack), // disc * 1000 + track
                     year = c.getInt(iYear),
                     folder = folder,
                     fileName = name,

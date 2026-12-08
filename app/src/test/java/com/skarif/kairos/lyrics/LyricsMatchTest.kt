@@ -56,5 +56,18 @@ class LyricsMatchTest {
         assertEquals("x", LyricsMatch.best("Closer", "The Chainsmokers", 244.0, listOf(c("Closer", "The Chainsmokers, Halsey", 244.0, "x"))))
     }
 
+    @Test fun anotherArtistsSongWithASimilarTitleIsRefused() {
+        assertNull(LyricsMatch.best("Love", "Lana Del Rey", 235.0, listOf(c("Love Story", "Taylor Swift", 235.0, "x"))))
+        assertNull(LyricsMatch.best("Air", "<unknown>", 200.0, listOf(c("Fairytale", "Alexander Rybak", 200.0, "x"))))
+        // "The" is not an artist in common.
+        assertNull(LyricsMatch.best("Help", "The Weeknd", 0.0, listOf(c("Help", "The Beatles", 138.0, "x"))))
+        // The same name in another script: the title and the length are enough.
+        assertEquals("x", LyricsMatch.best("晴天", "Jay Chou", 269.0, listOf(c("晴天", "周杰伦", 269.0, "x"))))
+    }
+
+    @Test fun accentsAndApostrophesDontMatter() {
+        assertEquals("x", LyricsMatch.best("Dont Hurt Yourself", "Beyonce", 0.0, listOf(c("Don’t Hurt Yourself", "Beyoncé", 0.0, "x"))))
+    }
+
     @Test fun noCandidatesIsNull() = assertNull(LyricsMatch.best("a", "b", 1.0, emptyList<LyricsMatch.Candidate<String>>()))
 }

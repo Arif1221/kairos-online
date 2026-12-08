@@ -207,52 +207,33 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
                     Text(song?.artist ?: "", style = T.small.copy(fontSize = 12.sp), color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (!big) CircleButton(
-                    if (getPanel) Ic.Close else Ic.DownArrow, if (getPanel) "Hide lyrics search" else "Find lyrics",
+                    if (getPanel) Ic.Close else Ic.Search, if (getPanel) "Hide lyrics search" else "Find lyrics",
                     { getPanel = !getPanel; if (getPanel) options = false },
                     size = 44.dp, container = if (getPanel) c.ink else ButtonGlass, content = if (getPanel) c.inkFg else Fg,
                 )
-                val synced = (state as? LyricsState.Ready)?.lyrics?.synced == true
-                if (synced && !big) {
+                // For plain lyrics too: they can be edited, and timed in the editor.
+                if (state is LyricsState.Ready && !big) {
                     CircleButton(
-                        if (options) Ic.Close else Ic.Sliders, if (options) "Hide timing" else "Lyrics timing", { options = !options; if (options) getPanel = false },
+                        if (options) Ic.Close else Ic.Sliders, if (options) "Hide lyrics options" else "Lyrics timing and editing", { options = !options; if (options) getPanel = false },
                         size = 44.dp, container = if (options) c.ink else ButtonGlass, content = if (options) c.inkFg else Fg,
                     )
                 }
             }
 
             // Find lyrics: every chosen source searched at once with words you can change, each answer shown as it comes.
-            AnimatedVisibility(getPanel, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-                LyricsFinder(vm, song, fromOnline, sourceNames, downloading,
-                    onSaveLrc = { vm.saveLyricsFile { vm.notify("Pick the folder this song is in"); pickLyricsFolder.launch(null) } },
-                    onDone = { getPanel = false })
+            AnimatedVisibility(getPanel && !big, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                LyricsFinder(vm, song, sourceNames, downloading, onDone = { getPanel = false })
             }
 
-            AnimatedVisibility(options, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-                Row(
-                    Modifier.padding(horizontal = 18.dp).fillMaxWidth().clip(Shapes.item).background(Glass)
-                        .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    val source = (state as? LyricsState.Ready)?.lyrics?.let { l ->
-                        val base = when (l.source) {
-                            Lyrics.SOURCE_EMBEDDED -> "Embedded"
-                            Lyrics.SOURCE_EDITED -> "Edited"
-                            Lyrics.SOURCE_ONLINE -> l.provider ?: "Online"
-                            else -> ".lrc file"
-                        }
-                        if (l.hasWordTiming()) "$base, word by word" else base
-                    }
-                    Text(
-                        (source?.let { "$it, " } ?: "") + if (offset == 0L) "in sync" else (if (offset > 0) "Later by " else "Earlier by ") + "%.1f s".format(abs(offset) / 1000f) +
-                            if (translation != null) " · Translated" else "",
-                        Modifier.weight(1f), style = T.title.copy(fontSize = 14.sp), color = Fg,
-                    )
-                    SmallPill("−0.1 s", "Show lyrics earlier") { vm.nudgeLyrics(-100) }
-                    SmallPill("+0.1 s", "Show lyrics later") { vm.nudgeLyrics(100) }
-                    if (offset != 0L) SmallPill("Reset", "Reset lyrics timing") { vm.nudgeLyrics(-offset) }
-                    if (state is LyricsState.Ready) SmallPill("Edit", "Fix the words or timing by hand") { editing = true; options = false }
-                }
+            val ready = (state as? LyricsState.Ready)?.lyrics
+            AnimatedVisibility(options && !big && ready != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                if (ready != null) LyricsTools(
+                    vm, ready, offset, translated = translation != null,
+                    onEdit = { editing = true; options = false },
+                    // A streamed song has no file to put an .lrc next to.
+                    onSaveLrc = if (fromOnline && song?.isOnline == false) ({ vm.saveLyricsFile { vm.notify("Pick the folder this song is in"); pickLyricsFolder.launch(null) } }) else null,
+                    onRemove = if (fromOnline) ({ vm.removeDownloadedLyrics(); options = false }) else null,
+                )
             }
 
             // The fade sits on the lines themselves (see edgeFade), not this box, so the share and
@@ -261,13 +242,17 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
                 when (val st = state) {
                     LyricsState.Loading -> Message("Looking for lyrics…")
                     LyricsState.None -> if (downloading) Message("Searching $sourceNames…") else Column {
+                        // Fetching is off: that is the likely reason, so offer it here. Turning it on looks this song up at once.
+                        val offerFetch = !settings.fetchLyricsOnline && !settings.offlineMode
                         Message(
-                            "No lyrics for this song yet. Download them, add them to the file's tags, or put a .lrc " +
+                            if (offerFetch) "No lyrics for this song. Fetching lyrics online is turned off. Turn it on to find lyrics for this and other songs by themselves."
+                            else "No lyrics for this song yet. Download them, add them to the file's tags, or put a .lrc " +
                                 "file with the same name next to the song and allow that folder in Settings.",
                         )
                         Row(Modifier.padding(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (offerFetch) SmallPill("Turn on fetching", "Turn on Fetch lyrics online") { vm.updateSettings { it.copy(fetchLyricsOnline = true) } }
                             SmallPill("Search", "Search your lyrics sources") { getPanel = true; options = false }
-                            SmallPill("Get time-synced", "Download time-synced lyrics") { vm.downloadLyrics(OnlineLyricsType.SYNCED) }
+                            if (!offerFetch) SmallPill("Get time-synced", "Download time-synced lyrics") { vm.downloadLyrics(OnlineLyricsType.SYNCED) }
                         }
                     }
                     is LyricsState.Ready -> if (settings.look.lyricsKinetic && st.lyrics.synced) Box(Modifier.fillMaxSize().edgeFade()) { KineticLyrics(vm, st.lyrics, offset, rememberLivePosition(vm)) }
@@ -940,10 +925,10 @@ private fun Message(text: String) {
 }
 
 @Composable
-private fun SmallPill(text: String, description: String, onClick: () -> Unit) {
+private fun SmallPill(text: String, description: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val press = remember { MutableInteractionSource() }
     Box(
-        Modifier
+        modifier
             .height(40.dp)
             .pressScale(press, 0.94f)
             .clip(Shapes.medium)
@@ -952,7 +937,59 @@ private fun SmallPill(text: String, description: String, onClick: () -> Unit) {
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, style = T.smallBold, color = Fg)
+        Text(text, style = T.smallBold, color = Fg, maxLines = 1)
+    }
+}
+
+/**
+ * The lyrics on screen: where they come from, their timing (synced lyrics only), and what can be done
+ * with them. Stacked in rows, so a long source name never squeezes the buttons.
+ */
+@Composable
+private fun LyricsTools(
+    vm: MainViewModel, lyrics: Lyrics, offset: Long, translated: Boolean,
+    onEdit: () -> Unit, onSaveLrc: (() -> Unit)?, onRemove: (() -> Unit)?,
+) {
+    Column(
+        Modifier.padding(horizontal = 18.dp).fillMaxWidth().clip(Shapes.item).background(Glass).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column {
+            Text(
+                when (lyrics.source) {
+                    Lyrics.SOURCE_EMBEDDED -> "From the song's tags"
+                    Lyrics.SOURCE_EDITED -> "Edited by you"
+                    Lyrics.SOURCE_ONLINE -> "From ${lyrics.provider ?: "online"}"
+                    else -> "From the .lrc file"
+                },
+                style = T.title.copy(fontSize = 14.sp), color = Fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                (if (lyrics.hasWordTiming()) "Word by word" else if (lyrics.synced) "Time-synced" else "Plain text, not timed") + if (translated) " · Translated" else "",
+                style = T.small, color = Dim,
+            )
+        }
+        if (lyrics.synced) {
+            Row(Modifier.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    if (offset == 0L) "Timing: not changed" else "Timing: %.1f s %s".format(abs(offset) / 1000f, if (offset > 0) "later" else "earlier"),
+                    Modifier.weight(1f), style = T.title.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"), color = Fg,
+                )
+                if (offset != 0L) SmallPill("Reset", "Reset lyrics timing") { vm.resetLyricsTiming() }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (ms in listOf(-500L, -100L, 100L, 500L)) {
+                    val s = "%.1f s".format(abs(ms) / 1000f)
+                    SmallPill((if (ms < 0) "−" else "+") + s, "Show lyrics $s ${if (ms < 0) "earlier" else "later"}", Modifier.weight(1f)) { vm.nudgeLyrics(ms) }
+                }
+            }
+            Text("Lyrics behind the singer: tap −. Ahead of the singer: tap +.", style = T.small, color = Dim)
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SmallPill("Edit lyrics", "Fix the words or timing by hand", onClick = onEdit)
+            if (onSaveLrc != null) SmallPill("Save .lrc", "Save lyrics as a file next to the song", onClick = onSaveLrc)
+            if (onRemove != null) SmallPill("Remove", "Remove downloaded lyrics", onClick = onRemove)
+        }
     }
 }
 
@@ -960,12 +997,11 @@ private fun SmallPill(text: String, description: String, onClick: () -> Unit) {
  * Find lyrics: the song's title and artist, ready to change when the tags are off, searched on
  * every chosen source at once. Each source gets a row that shows it searching, then what it has
  * (word-synced, time-synced or plain, with the first lines) or that it has nothing. Tap a result
- * to use it. The quick downloads (best match, no choosing) stay below.
+ * to use it. The quick downloads (best match, no choosing) sit above the results.
  */
 @Composable
 private fun LyricsFinder(
-    vm: MainViewModel, song: com.skarif.kairos.data.db.SongEntity?, fromOnline: Boolean, sourceNames: String, downloading: Boolean,
-    onSaveLrc: () -> Unit, onDone: () -> Unit,
+    vm: MainViewModel, song: com.skarif.kairos.data.db.SongEntity?, sourceNames: String, downloading: Boolean, onDone: () -> Unit,
 ) {
     val hits by vm.lyricsHits.collectAsStateWithLifecycle()
     var title by rememberSaveable(song?.id) { mutableStateOf(song?.title.orEmpty()) }
@@ -984,17 +1020,15 @@ private fun LyricsFinder(
             Text("From $sourceNames", Modifier.weight(1f), style = T.small, color = Dim, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Pill("Search", ::search, accent = true, icon = Ic.Search)
         }
-        hits.forEach { hit -> LyricsHitRow(hit) { vm.useLyrics(hit); onDone() } }
         Text(
-            if (downloading) "Getting the best match…" else "Or take the best match. Kept privately in the app; \"Save .lrc\" also puts a file next to the song.",
+            if (downloading) "Getting the best match…" else "Take the best match, or pick a result below:",
             style = T.small, color = Dim,
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SmallPill("Best time-synced", "Download the best time-synced lyrics") { vm.downloadLyrics(OnlineLyricsType.SYNCED); onDone() }
             SmallPill("Best plain", "Download the best plain lyrics") { vm.downloadLyrics(OnlineLyricsType.PLAIN); onDone() }
-            if (fromOnline) SmallPill("Save .lrc", "Save lyrics as a file next to the song", onSaveLrc)
-            if (fromOnline) SmallPill("Remove", "Remove downloaded lyrics") { vm.removeDownloadedLyrics(); onDone() }
         }
+        hits.forEach { hit -> LyricsHitRow(hit) { vm.useLyrics(hit); onDone() } }
     }
 }
 

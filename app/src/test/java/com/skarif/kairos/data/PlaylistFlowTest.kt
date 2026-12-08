@@ -59,4 +59,13 @@ class PlaylistFlowTest {
         db.playlists().replaceSongs(pid, before) // Undo
         assertEquals(before, ids(pid))
     }
+
+    @Test fun editsKeepSongsTheScreenCannotShow() = runTest {
+        // 9 and 8 are on an SD card that is out; the screen shows 1, 2, 3.
+        val pid = db.playlists().create("Mix", listOf(1L, 9L, 2L, 8L, 3L))
+        val full = db.playlists().songIds(pid)
+        val shown = setOf(1L, 2L, 3L)
+        assertEquals(listOf(1L, 9L, 8L, 3L), PlaylistOps.removeShown(full, shown, setOf(1)))
+        assertEquals(listOf(3L, 9L, 2L, 8L, 1L), PlaylistOps.reorderShown(full, shown, listOf(3L, 2L, 1L)))
+    }
 }

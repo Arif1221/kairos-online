@@ -167,6 +167,9 @@ abstract class PlaylistDao {
     @Query("SELECT * FROM playlist_songs ORDER BY playlistId, position")
     abstract suspend fun allItems(): List<PlaylistSongEntity>
 
+    @Query("SELECT songId FROM playlist_songs WHERE playlistId = :playlistId ORDER BY position")
+    abstract suspend fun songIds(playlistId: Long): List<Long>
+
     @Query("UPDATE playlists SET name = :name WHERE id = :playlistId")
     abstract suspend fun rename(playlistId: Long, name: String)
 

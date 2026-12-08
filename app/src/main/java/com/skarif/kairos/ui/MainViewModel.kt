@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.flowOn
 import com.skarif.kairos.data.splitArtists
 import com.skarif.kairos.data.AlbumGroup
 import com.skarif.kairos.data.Taste
+import com.skarif.kairos.data.UNKNOWN_ARTIST_KEY
 import com.skarif.kairos.data.genreKey
 import com.skarif.kairos.data.groupAlbums
 import com.skarif.kairos.data.groupGenres
@@ -41,10 +42,12 @@ import com.skarif.kairos.data.db.PlayEventEntity
 import com.skarif.kairos.data.db.SongEntity
 import com.skarif.kairos.data.db.isOnline
 import com.skarif.kairos.online.Flavor
+import com.skarif.kairos.online.SongMatch
 import com.skarif.kairos.online.VideoState
 import com.skarif.kairos.lyrics.Lyrics
 import com.skarif.kairos.playback.NowPlaying
 import com.skarif.kairos.playback.SleepState
+import com.skarif.kairos.playback.restoredStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -93,6 +96,7 @@ import com.skarif.kairos.data.CUSTOM_FONT_FILE
 import com.skarif.kairos.data.FontFile
 import com.skarif.kairos.data.LyricsRepository
 import com.skarif.kairos.data.OnlineLyricsType
+import com.skarif.kairos.data.PlaylistOps
 import com.skarif.kairos.data.Scrobbler
 import com.skarif.kairos.data.SearchIndex
 import com.skarif.kairos.data.StreamQuality
@@ -117,6 +121,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 sealed interface LyricsState {
@@ -232,7 +238,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         .flowOn(Dispatchers.Default).always(emptyMap())
     val songMap: StateFlow<Map<Long, SongEntity>> get() = songById
     // Everything computed from the whole listening history runs off the main thread: it
-    // updates on every song change and every 15 s while playing.
+    // updates on every song change and now and then while playing.
     val playCounts: StateFlow<Map<Long, Int>> = events.map { e -> e.groupingBy { it.songId }.eachCount() }
         .flowOn(Dispatchers.Default).state(emptyMap())
     /** When each song was last played (ms), for "Recently played" on the Playlists page. */
@@ -470,7 +476,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     )
 
     /**
-     * The play log is rewritten every 15 s while a song plays, which changes only [PlayEventEntity.listenedMs].
+     * The play log is rewritten now and then while a song plays, which changes only [PlayEventEntity.listenedMs].
      * "Played together" sorts and pairs every play, and depends only on which plays there are and when they
      * started, so it is kept until that changes instead of being rebuilt on every tick.
      */
@@ -494,7 +500,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         for (e in plays) {
             val song = byId[e.songId] ?: continue
             val names = artistsOf.getOrPut(e.songId) { splitArtists(song.artist).map(::normalize) }
-            for (a in names) artistMs.merge(a, e.listenedMs, Long::plus)
+            for (a in names) if (a != UNKNOWN_ARTIST_KEY) artistMs.merge(a, e.listenedMs, Long::plus)
         }
         val lastAt = HashMap<Long, Long>()
         plays.forEach { e -> lastAt.merge(e.songId, e.startedAt, ::maxOf) }
@@ -571,13 +577,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (own.size < 3) return@mapNotNull null
             val name = splitArtists(own.first().artist).first { normalize(it) == key }
             val genreKeys = own.flatMap { splitGenres(it.genre) }.map(::genreKey).toSet()
+            val ownIds = own.mapTo(HashSet()) { it.id }
             val related = if (genreKeys.isEmpty()) emptyList()
-            else open.filter { s -> s !in own && splitGenres(s.genre).any { genreKey(it) in genreKeys } }
+            else open.filter { s -> s.id !in ownIds && splitGenres(s.genre).any { genreKey(it) in genreKeys } }
             val r = rng("artist:$key")
             val songs = spreadShuffle(weightedSample(own, 20, r, taste::score) + weightedSample(related, 30, r, taste::score), r)
             Collection("mix-artist:$name", "$name radio", "$name and similar songs, new every day", songs)
         }
-        val genreMixes = gens.take(6).map { g ->
+        val genreMixes = gens.filter { it.songs.size >= 3 }.take(6).map { g ->
             val songs = pick("genre:${g.name}", g.songs.filter { it.id !in block }, 50)
             Collection("mix-genre:${g.name}", "${g.name} mix", "${countLabel(songs.size, "song")}, new every day", songs)
         }
@@ -700,14 +707,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val backup = Backup(ct.db, ct.settings)
 
+    /** Checked that it reads back before it replaces anything: a half-made file is worse than none. */
+    private suspend fun backupJson(): String =
+        backup.export(ct.db.songs().observeAll().first(), playlistCovers.value, appVersionName(), onlineUi.likesJson()).also { backup.preview(it) }
+
     /** Writes a backup file (favourites, playlists, history, settings) to where you picked. */
     fun backupTo(uri: Uri) {
         _backupBusy.value = true
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
-                val json = backup.export(ct.db.songs().observeAll().first(), playlistCovers.value, appVersionName())
-                // Check it reads back before it replaces anything: a half-made file is worse than none.
-                backup.preview(json)
+                val json = backupJson()
                 getApplication<Application>().contentResolver.openOutputStream(uri, "wt")!!.use { it.write(json.toByteArray()) }
                 markBackedUp(System.currentTimeMillis())
             }.onSuccess { toast("Backup saved") }.onFailure { toast("Couldn't save the backup: ${it.message}") }
@@ -768,7 +777,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             runCatching {
                 backup.restore(pending.json, ct.db.songs().observeAll().first(), hasCover = { _covers.value.containsKey(it) }, saveCover = { id, bytes ->
                     writeCover(id, bytes)
-                }, parts = parts).also { _covers.value = readCovers() }
+                }, parts = parts, mergeLikes = onlineUi::mergeLikes).also { _covers.value = readCovers() }
             }.onSuccess { r -> _restoreResult.value = r }
                 .onFailure { toast("Couldn't restore, nothing was changed: ${it.message ?: "not a Kairos backup"}") }
             _backupBusy.value = false
@@ -853,8 +862,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _backupBusy.value = true
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
-                val json = backup.export(ct.db.songs().observeAll().first(), playlistCovers.value, appVersionName())
-                backup.preview(json)
+                val json = backupJson()
                 val dir = File(context.cacheDir, "share").apply { mkdirs() }
                 dir.listFiles()?.filter { it.name.startsWith("kairos-backup-") }?.forEach { it.delete() }
                 val file = File(dir, "kairos-backup-${java.time.LocalDate.now()}.json")
@@ -876,8 +884,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (!force && System.currentTimeMillis() - _autoLast.value < _autoEvery.value * 24L * 3600 * 1000 - 3600_000L) return
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
-                val json = backup.export(ct.db.songs().observeAll().first(), playlistCovers.value, appVersionName())
-                backup.preview(json)
+                val json = backupJson()
                 val resolver = getApplication<Application>().contentResolver
                 val treeUri = Uri.parse(tree)
                 val treeId = DocumentsContract.getTreeDocumentId(treeUri)
@@ -949,11 +956,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (!ct.settings.load().resumeQueue) return
         val lines = runCatching { queueFile.readLines() }.getOrNull() ?: return
         if (lines.size < 4) return
-        val all = songs.first { it.isNotEmpty() }.associateBy { it.id }
-        val list = lines[3].split(',').mapNotNull { it.toLongOrNull()?.let(all::get) }
+        // Every row, not just the library: streamed songs are in the queue too.
+        val all = ct.db.songs().observeAll().first().associateBy { it.id }
+        val ids = lines[3].split(',').mapNotNull { it.toLongOrNull() }
+        val list = ids.mapNotNull(all::get)
         if (list.isEmpty()) return
+        val (start, same) = restoredStart(ids, lines[0].toIntOrNull() ?: 0, all::containsKey)
         _playingFrom.value = lines[2].ifBlank { null }
-        ct.player.restoreIfEmpty(list, lines[0].toIntOrNull() ?: 0, lines[1].toLongOrNull() ?: 0L)
+        ct.player.restoreIfEmpty(list, start, if (same) lines[1].toLongOrNull() ?: 0L else 0L)
     }
 
     /** The song autoplay last added songs for, so it adds only once per "end of queue". */
@@ -1038,7 +1048,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         while (d in days) { streak++; d = d.minusDays(1) }
         val spanDays = when (range) {
             StatsRange.ALL -> (days.minOrNull()?.let { ChronoUnit.DAYS.between(it, today) + 1 } ?: 1L)
-            else -> ChronoUnit.DAYS.between(from, today) + 1
+            // Days before you first played anything don't pull the average down.
+            else -> ChronoUnit.DAYS.between(maxOf(from, days.minOrNull() ?: from), today) + 1
         }.coerceAtLeast(1L)
         val peak = inRange.groupingBy { Instant.ofEpochMilli(it.startedAt).atZone(zone).hour }.eachCount().maxByOrNull { it.value }?.key
         val peakHour = peak?.let { h -> LocalTime.of(h, 0).format(DateTimeFormatter.ofPattern("h a", loc)) } ?: ""
@@ -1046,8 +1057,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         inRange.forEach { e ->
             byId[e.songId]?.let { s ->
                 splitArtists(s.artist).forEach { a ->
-                    val k = a.lowercase()
-                    artistTime[k] = a to ((artistTime[k]?.second ?: 0L) + e.listenedMs)
+                    val k = normalize(a)
+                    if (k != UNKNOWN_ARTIST_KEY) artistTime[k] = a to ((artistTime[k]?.second ?: 0L) + e.listenedMs)
                 }
             }
         }
@@ -1500,7 +1511,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             viewModelScope.launch {
                 val playedIds = if (alreadyPlaying) now.value.queue.take(now.value.queuePosition + 1).map { it.songId }.toSet() else emptySet()
-                val more = onlineUi.radio(song).filter { it.id != song.id && it.id !in playedIds }
+                val more = onlineUi.radio(song).filter { it.id != song.id && it.id !in playedIds && it.id !in blocked.value }
                 if (more.isEmpty()) {
                     notify(if (onlineUi.networkUp.value) "Couldn't load radio for ${song.title}" else "Radio needs a connection")
                 } else if (now.value.songId == song.id) {
@@ -1586,12 +1597,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { ct.db.playlists().rename(id, name.trim()) }
     }
 
+    /** Saves [edit] of the whole saved list (second argument: the ids on screen); [message] comes with an Undo. */
+    private fun editPlaylist(p: PlaylistUi, message: String?, edit: (full: List<Long>, shown: Set<Long>) -> List<Long>) {
+        viewModelScope.launch {
+            val dao = ct.db.playlists()
+            val before = dao.songIds(p.id)
+            dao.replaceSongs(p.id, edit(before, p.songs.mapTo(HashSet()) { it.id }))
+            if (message != null) notify(message) { viewModelScope.launch { dao.replaceSongs(p.id, before) } }
+        }
+    }
+
     fun removeFromPlaylist(id: Long, index: Int) {
         val p = playlists.value.firstOrNull { it.id == id } ?: return
         if (index !in p.songs.indices) return
-        val before = p.songs.map { it.id }
-        viewModelScope.launch { ct.db.playlists().replaceSongs(id, before.toMutableList().apply { removeAt(index) }) }
-        notify("Removed ${p.songs[index].title} from ${p.name}") { viewModelScope.launch { ct.db.playlists().replaceSongs(id, before) } }
+        editPlaylist(p, "Removed ${p.songs[index].title} from ${p.name}") { full, shown -> PlaylistOps.removeShown(full, shown, setOf(index)) }
     }
 
     /** Reorders a whole playlist; Undo brings the old order back. */
@@ -1609,24 +1628,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             PlaylistSort.SHUFFLE -> p.songs.shuffled()
         }.map { it.id }
         if (sorted == before) return
-        viewModelScope.launch { ct.db.playlists().replaceSongs(id, sorted) }
-        notify("${p.name}: ${by.label.lowercase()}") { viewModelScope.launch { ct.db.playlists().replaceSongs(id, before) } }
+        editPlaylist(p, "${p.name}: ${by.label.lowercase()}") { full, shown -> PlaylistOps.reorderShown(full, shown, sorted) }
     }
 
     /** Keeps each song's first place in the playlist and drops the repeats. */
     fun removePlaylistDuplicates(id: Long) {
         val p = playlists.value.firstOrNull { it.id == id } ?: return
-        val before = p.songs.map { it.id }
-        val after = before.distinct()
-        if (after.size == before.size) { notify("No duplicates in ${p.name}"); return }
-        viewModelScope.launch { ct.db.playlists().replaceSongs(id, after) }
-        notify("Removed ${before.size - after.size} duplicates from ${p.name}") { viewModelScope.launch { ct.db.playlists().replaceSongs(id, before) } }
+        val repeats = p.songs.size - p.songs.distinctBy { it.id }.size
+        if (repeats == 0) { notify("No duplicates in ${p.name}"); return }
+        editPlaylist(p, "Removed $repeats duplicates from ${p.name}") { full, _ -> full.distinct() }
     }
 
     fun duplicatePlaylist(id: Long) {
         val p = playlists.value.firstOrNull { it.id == id } ?: return
         viewModelScope.launch {
-            val newId = ct.db.playlists().create("${p.name} copy", p.songs.map { it.id })
+            val newId = ct.db.playlists().create("${p.name} copy", ct.db.playlists().songIds(id))
             // The copy keeps the cover too.
             _covers.value[id]?.let { f -> withContext(Dispatchers.IO) { runCatching { writeCover(newId, f.readBytes()) } } }
         }
@@ -1637,7 +1653,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val p = playlists.value.firstOrNull { it.id == id } ?: return
         if (from !in p.songs.indices || to !in p.songs.indices || from == to) return
         val ids = p.songs.map { it.id }.toMutableList().apply { add(to, removeAt(from)) }
-        viewModelScope.launch { ct.db.playlists().replaceSongs(id, ids) }
+        editPlaylist(p, null) { full, shown -> PlaylistOps.reorderShown(full, shown, ids) }
     }
 
     /** Copies the picked image into app storage, scaled down, as the playlist's cover. */
@@ -1844,13 +1860,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun applyPlaylistPicks(songIds: List<Long>, addTo: Set<Long>, removeFrom: Set<Long>) {
         val touched = playlists.value.filter { it.id in addTo || it.id in removeFrom }
         if (touched.isEmpty()) return
-        val before = touched.associate { it.id to it.songs.map { s -> s.id } }
+        val before = HashMap<Long, List<Long>>()
         val wanted = songIds.distinct()
         viewModelScope.launch {
             keepOnlineIds(wanted)
             for (p in touched) {
-                val ids = before.getValue(p.id)
-                val next = com.skarif.kairos.data.PlaylistOps.apply(ids, wanted, add = p.id in addTo)
+                val ids = ct.db.playlists().songIds(p.id)
+                before[p.id] = ids
+                val next = PlaylistOps.apply(ids, wanted, add = p.id in addTo)
                 if (next != ids) ct.db.playlists().replaceSongs(p.id, next)
             }
         }
@@ -1879,11 +1896,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Removes the songs at [indices] of a playlist in one go; Undo puts them back. */
     fun removeFromPlaylistAt(id: Long, indices: Set<Int>) {
         val p = playlists.value.firstOrNull { it.id == id } ?: return
-        val before = p.songs.map { it.id }
-        val after = before.filterIndexed { i, _ -> i !in indices }
-        if (after.size == before.size) return
-        viewModelScope.launch { ct.db.playlists().replaceSongs(id, after) }
-        notify("Removed ${countLabel(before.size - after.size, "song")} from ${p.name}") { viewModelScope.launch { ct.db.playlists().replaceSongs(id, before) } }
+        val count = indices.count { it in p.songs.indices }
+        if (count == 0) return
+        editPlaylist(p, "Removed ${countLabel(count, "song")} from ${p.name}") { full, shown -> PlaylistOps.removeShown(full, shown, indices) }
     }
 
     fun createPlaylist(name: String, songIds: List<Long>) {
@@ -1895,21 +1910,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun addToPlaylist(playlistId: Long, songIds: List<Long>) {
-        viewModelScope.launch { keepOnlineIds(songIds); ct.db.playlists().append(playlistId, songIds) }
-    }
-
     fun deletePlaylist(playlistId: Long) {
         val p = playlists.value.firstOrNull { it.id == playlistId }
         // Its cover is kept in memory until the Undo window passes, so Undo brings it back too.
         val coverBytes = _covers.value[playlistId]?.let { f -> runCatching { f.readBytes() }.getOrNull() }
+        var ids = emptyList<Long>()
         viewModelScope.launch {
+            ids = ct.db.playlists().songIds(playlistId)
             ct.db.playlists().delete(playlistId)
             withContext(Dispatchers.IO) { clearCover(playlistId) }
         }
         if (p != null) notify("Deleted ${p.name}") {
             viewModelScope.launch {
-                val ids = p.songs.map { it.id }
                 keepOnlineIds(ids)
                 val newId = ct.db.playlists().create(p.name, ids)
                 if (coverBytes != null) withContext(Dispatchers.IO) { writeCover(newId, coverBytes) }
@@ -1918,10 +1930,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Positive = lyrics appear later. */
+    private val timingLock = Mutex()
+
+    /** Positive = lyrics appear later. One at a time from the saved value, so quick taps all count. */
     fun nudgeLyrics(deltaMs: Long) {
         val s = currentSong.value ?: return
-        viewModelScope.launch { ct.lyrics.setOffset(s.id, lyricsOffset.value + deltaMs) }
+        viewModelScope.launch { timingLock.withLock { ct.lyrics.setOffset(s.id, ct.lyrics.observeOffset(s.id).first() + deltaMs) } }
+    }
+
+    fun resetLyricsTiming() {
+        val s = currentSong.value ?: return
+        viewModelScope.launch { timingLock.withLock { ct.lyrics.setOffset(s.id, 0L) } }
     }
 
     fun updateSettings(change: (Settings) -> Settings) {
@@ -2054,12 +2073,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun downloadLyrics(type: OnlineLyricsType) {
         val song = currentSong.value ?: return
         if (_lyricsDownloading.value) return
+        if (settings.value.offlineMode) { notify("Offline mode is on"); return }
         _lyricsDownloading.value = true
         viewModelScope.launch {
             val r = try { ct.lyrics.download(song, type, settings.value) } finally { _lyricsDownloading.value = false }
+            val edit = if (r.from != null) ct.lyrics.takeEdited(song) else null
             lyricsReload.value++
             val from = r.from?.let { " from $it" }.orEmpty()
-            notify(
+            notifyNewLyrics(
+                song, edit,
                 when (r.result) {
                     LyricsRepository.Download.WORDS -> "Word-by-word lyrics downloaded$from"
                     LyricsRepository.Download.SYNCED -> "Time-synced lyrics downloaded$from"
@@ -2081,6 +2103,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun searchLyrics(title: String, artist: String) {
         val song = currentSong.value ?: return
         if (title.isBlank()) return
+        // Another song's results must not stay on screen to be picked.
+        if (settings.value.offlineMode) { lyricsSearchJob?.cancel(); _lyricsHits.value = emptyList(); notify("Offline mode is on"); return }
         val ids = settings.value.lyricsProviders.ifEmpty { listOf(com.skarif.kairos.data.LyricsProviderId.LRCLIB) }
         val own = com.skarif.kairos.data.LyricsQuery.of(song)
         // The song's own video id only fits its own title: a changed search goes by the words.
@@ -2102,20 +2126,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun clearLyricsSearch() {
-        lyricsSearchJob?.cancel()
-        _lyricsHits.value = emptyList()
-    }
-
     /** Uses a search result as this song's lyrics, pinned like a download. */
     fun useLyrics(hit: LyricsHit) {
         val song = currentSong.value ?: return
         val found = hit.found ?: return
         viewModelScope.launch {
             ct.lyrics.use(song, found, settings.value)
+            val edit = ct.lyrics.takeEdited(song)
             lyricsReload.value++
-            notify("Lyrics from ${hit.provider.label}")
+            notifyNewLyrics(song, edit, "Lyrics from ${hit.provider.label}")
         }
+    }
+
+    /** Your own edit always shows first, so picking other lyrics puts it aside; Undo brings it back. */
+    private fun notifyNewLyrics(song: SongEntity, edit: String?, message: String) {
+        if (edit == null) notify(message)
+        else notify("$message. Your edit was replaced") { viewModelScope.launch { ct.lyrics.saveEdited(song, edit); lyricsReload.value++ } }
     }
 
     /**
@@ -2196,28 +2222,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------------------------------------------------------- colour mood
 
-    /** Album id -> the cover's hue in degrees (null for a grey or black-and-white cover). */
+    /** Album id (song id without one) -> the cover's hue in degrees (null for a grey or black-and-white cover). */
     private var coverHues: MutableMap<Long, Float?>? = null
-    private val huesFile get() = File(getApplication<Application>().filesDir, "cover_hues.txt")
-    private var colourJob: Job? = null
+    private val huesFile get() = File(getApplication<Application>().filesDir, "cover_hues2.txt") // 2: the first one held averaged colours
+    private val huesLock = Mutex()
 
     /**
-     * "Play something blue": shuffles songs whose album cover is mostly that colour. Each cover's
-     * colour is worked out once from an 8x8 copy of its thumbnail and saved, so only the first
+     * Library's colour filter: the ids of the [list] songs whose cover is mostly [colour]. Each cover's
+     * colour is worked out once from a small copy of its thumbnail and saved, so only the first
      * use (or a new album) reads covers.
      */
-    fun playByColour(colour: CoverColour) {
-        if (colourJob?.isActive == true) return
-        colourJob = viewModelScope.launch(Dispatchers.Default) {
+    suspend fun songsWithCover(colour: CoverColour, list: List<SongEntity>): Set<Long> = withContext(Dispatchers.Default) {
+        huesLock.withLock {
             val hues = coverHues ?: loadHues().also { coverHues = it }
-            val byAlbum = songs.value.filter { it.id !in blocked.value }.groupBy { it.albumId }
-            val missing = byAlbum.keys.filter { it !in hues }
+            // Streamed songs have no album id: each has its own cover.
+            val byCover = list.groupBy { if (it.albumId > 0) it.albumId else it.id }
+            val missing = byCover.filterKeys { it !in hues }
             if (missing.size > 20) notify("Reading your covers' colours…")
-            missing.forEach { id -> hues[id] = byAlbum[id]?.first()?.let { s -> ct.artwork.load(s, 160)?.let(::coverHue) } }
+            for ((key, songs) in missing) {
+                val bmp = ct.artwork.load(songs.first(), 160)
+                // A streamed cover that didn't load (no connection) is tried again next time, not saved as grey.
+                if (bmp != null || !songs.first().isOnline) hues[key] = bmp?.let(::coverHue)
+            }
             if (missing.isNotEmpty()) saveHues(hues)
-            val pick = byAlbum.filterKeys { id -> hues[id]?.let(colour::contains) == true }.values.flatten()
-            if (pick.size < 5) { notify("Not enough ${colour.label.lowercase()} covers yet"); return@launch }
-            withContext(Dispatchers.Main) { shuffle(pick, smart = false, from = "${colour.label} covers") }
+            byCover.filterKeys { hues[it]?.let(colour::contains) == true }.values.flatten().mapTo(HashSet()) { it.id }
         }
     }
 
@@ -2276,9 +2304,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val lastSong = queued.lastOrNull()
                 if (lastSong != null && lastSong.isOnline) {
                     val inQueue = queued.mapTo(HashSet()) { it.id }
-                    val online = onlineUi.radio(lastSong).filter { it.id !in inQueue && it.id !in blocked.value }.take(15)
-                    if (online.isNotEmpty()) { keepOnline(online); ct.player.append(online) }
-                    return@collect
+                    val titles = queued.mapTo(HashSet()) { SongMatch.titleKey(it.title) }
+                    val online = onlineUi.radio(lastSong)
+                        .filter { it.id !in inQueue && it.id !in blocked.value && SongMatch.titleKey(it.title) !in titles }.take(15)
+                    if (online.isNotEmpty()) { keepOnline(online); ct.player.append(online); return@collect }
+                    // No connection, or no mix for it: go on with what is on this phone.
                 }
                 val more = withContext(Dispatchers.Default) {
                     similarSongs(queued.takeLast(10), songs.value, historyFlow.value.taste, 15, Random.Default, blocked.value + queued.map { it.id }, drift = true)

@@ -19,6 +19,13 @@ class LibraryIndexTest {
     )
 
     @Test
+    fun aTwoDiscAlbumPlaysDiscByDisc() {
+        // MediaStore's number is disc * 1000 + track.
+        val album = groupAlbums(listOf(song("2-1", track = 2001), song("1-2", track = 1002), song("2-2", track = 2002), song("1-1", track = 1001))).single()
+        assertEquals(listOf("1-1", "1-2", "2-1", "2-2"), album.songs.map { it.title })
+    }
+
+    @Test
     fun normalizeIgnoresCaseAccentsAndPunctuation() {
         assertEquals("beyonce", normalize("  Beyoncé! "))
         assertEquals("আমার সোনার বাংলা", normalize("আমার সোনার বাংলা"))
@@ -29,7 +36,7 @@ class LibraryIndexTest {
         val a = song("Shape of You", "Ed Sheeran", "Divide")
         val b = song("Perfect", "Ed Sheeran", "Divide")
         val c = song("Shape", "Someone else")
-        val r = searchSongs(listOf(a, b, c), "sheeran shape")
+        val r = SearchIndex(listOf(a, b, c)).songs("sheeran shape")
         assertEquals(listOf(a), r)
     }
 
@@ -37,7 +44,7 @@ class LibraryIndexTest {
     fun searchRanksTitleMatchesAboveArtistMatches() {
         val byArtist = song("Hello", "Love Club")
         val byTitle = song("Love Story", "Taylor Swift")
-        assertEquals(listOf(byTitle, byArtist), searchSongs(listOf(byArtist, byTitle), "love"))
+        assertEquals(listOf(byTitle, byArtist), SearchIndex(listOf(byArtist, byTitle)).songs("love"))
     }
 
     @Test
@@ -100,6 +107,65 @@ class LibraryIndexTest {
     }
 
     @Test
+    fun searchFindsNamesTypedWithoutTheirPunctuation() {
+        val dont = song("Don't Stop Me Now", "Queen")
+        val acdc = song("Thunderstruck", "AC/DC")
+        val duo = song("The Boxer", "Simon & Garfunkel")
+        val rose = song("The Rose", "Bette")
+        val idx = SearchIndex(listOf(dont, acdc, duo, rose), artistNames = listOf("AC/DC"))
+        assertEquals(listOf(dont), idx.songs("dont stop"))
+        assertEquals(listOf(dont), idx.songs("don’t stop"))
+        assertEquals(listOf(acdc), idx.songs("acdc"))
+        assertEquals(listOf("AC/DC"), idx.artists("acdc"))
+        assertEquals(listOf(duo), idx.songs("simon and garfunkel"))
+        // Joined words count from the start of a word only: "hero" isn't in "The Rose".
+        assertTrue(idx.songs("hero").isEmpty())
+    }
+
+    @Test
+    fun streamedSongsAreNotOneAlbum() {
+        // Every streamed song has album id 0; the cap of two per album let only two of them in.
+        val seed = song("seed", "X", genre = "Pop", album = "YouTube", albumId = 0)
+        val streamed = (1..8).map { song("s$it", "Artist $it", genre = "Pop", album = "YouTube", albumId = 0) }
+        val other = (1..20).map { song("o$it", "Other $it", genre = "Metal", albumId = 100L + it) }
+        val r = similarSongs(listOf(seed), streamed + other, noTaste, 8, Random(1))
+        assertEquals(streamed.toSet(), r.toSet())
+    }
+
+    @Test
+    fun aBigArtistDoesNotCrowdOutOtherMatches() {
+        // 300 songs by one artist used up the draw, and songs that don't fit filled the list.
+        val seed = song("seed", "Big", genre = "Pop", albumId = 1)
+        val big = (1..300).map { song("b$it", "Big", genre = "Pop", albumId = 10L + it) }
+        val fits = (1..8).map { song("f$it", "Fits $it", genre = "Pop", albumId = 1000L + it) }
+        val not = (1..50).map { song("n$it", "Not $it", genre = "Metal", albumId = 2000L + it) }
+        repeat(10) { seedNo ->
+            val r = similarSongs(listOf(seed), big + fits + not, noTaste, 10, Random(seedNo))
+            assertTrue("picked ${r.map { it.title }}", r.containsAll(fits))
+        }
+    }
+
+    @Test
+    fun separatingAlbumsNeverPutsAnArtistSideBySide() {
+        // Three shared albums, five artists on each.
+        val list = (0 until 30).map { song("s$it", "Artist ${it % 5}", albumId = 1L + it % 3) }
+        fun sideBySide(l: List<SongEntity>) = l.zipWithNext().count { (x, y) -> x.artist == y.artist }
+        val before = (0 until 50).sumOf { sideBySide(spreadShuffle(list.mapIndexed { i, s -> s.copy(albumId = 100L + i) }, Random(it))) }
+        val after = (0 until 50).sumOf { sideBySide(spreadShuffle(list, Random(it))) }
+        assertTrue("$after artist repeats, $before without album swaps", after <= before)
+    }
+
+    @Test
+    fun theMainColourIsOneTheCoverHas() {
+        val red = List(50) { 0f to 0.8f }
+        val green = List(40) { 120f to 0.8f }
+        assertTrue(CoverColour.RED.contains(mainHue(red + green)!!))
+        // Reds sit on both sides of 0 degrees.
+        assertTrue(CoverColour.RED.contains(mainHue(List(10) { 350f to 0.8f } + List(10) { 10f to 0.8f })!!))
+        assertEquals(null, mainHue(List(100) { 200f to 0.05f }))
+    }
+
+    @Test
     fun weightedSamplePrefersHeavyItems() {
         val items = (0 until 100).toList()
         var heavyPicked = 0
@@ -145,7 +211,7 @@ class LibraryIndexTest {
     fun playedTogetherLinksNeighboursInASitting() {
         val t0 = 1_000_000_000L
         val links = playedTogether(listOf(1L to t0, 2L to t0 + 60_000, 3L to t0 + 120_000, 4L to t0 + 5 * 3_600_000))
-        assertEquals(1f, links[1]?.get(2))
+        assertEquals(0.5f, links[1]?.get(2)) // met once: half
         assertTrue((links[1]?.get(3) ?: 0f) > 0f)
         // Hours later is another sitting: no link.
         assertEquals(null, links[3]?.get(4))
@@ -213,13 +279,23 @@ class LibraryIndexTest {
     }
 
     @Test
-    fun searchIndexMatchesSearchSongsAndFiltersOtherLists() {
+    fun m3uPicksTheRightFileAmongTheSameNames() {
+        val one = song("Alpha", "Ann", folder = "Music/").copy(fileName = "01.mp3")
+        val two = song("Beta", "Bob", folder = "Music/Two Words/").copy(fileName = "01.mp3")
+        val all = listOf(one, two)
+        assertEquals(listOf(two), parseM3u("file:///sdcard/Music/Two%20Words/01.mp3", all).first)
+        // "OldMusic/01.mp3" is another folder than "Music/01.mp3": the tags say which song it is.
+        assertEquals(listOf(two), parseM3u("#EXTINF:200,Bob - Beta\nOldMusic/01.mp3", all).first)
+    }
+
+    @Test
+    fun searchIndexFiltersOtherLists() {
         val a = song("Shape of You", "Ed Sheeran", "Divide", albumId = 1)
         val b = song("Perfect", "Ed Sheeran", "Divide", albumId = 1)
         val c = song("Love Story", "Taylor Swift", "Fearless", albumId = 2)
         val all = listOf(a, b, c)
         val idx = SearchIndex(all, groupAlbums(all), listOf("Ed Sheeran", "Taylor Swift"), listOf("Pop"))
-        assertEquals(searchSongs(all, "ed"), idx.songs("ed"))
+        assertEquals(listOf(b, a), idx.songs("ed"))
         assertEquals(setOf(a.id, b.id), idx.songIds("sheeran"))
         assertEquals(listOf("Taylor Swift"), idx.artists("tay"))
         assertEquals(listOf("Fearless"), idx.albums("fear").map { it.title })

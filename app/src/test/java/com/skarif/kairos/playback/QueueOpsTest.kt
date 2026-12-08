@@ -40,6 +40,31 @@ class QueueOpsTest {
         assertEquals(3, restoreSlot(oldIndex = 3, sizeAfterRemoval = 9, sizeNow = 9, currentIndex = 0))
     }
 
+    @Test fun aRestoredQueueStartsAtTheSameSongWhenEarlierOnesAreGone() {
+        val here = setOf(-2L, 3L, -4L)
+        assertEquals(1 to true, restoredStart(listOf(1L, -2L, 3L, -4L), 2, here::contains))
+        // The saved song itself is gone: the next one left, from its start.
+        assertEquals(1 to false, restoredStart(listOf(-2L, 9L, 3L), 1, here::contains))
+    }
+
+    @Test fun reshuffleSplitsByPlayOrderNotListOrder() {
+        // Shuffled order, playing item 4: everything after it in play order is still to come, also items listed before it.
+        assertEquals(listOf(2, 0) to listOf(1, 3), splitAround(listOf(2, 0, 4, 1, 3), 4))
+    }
+
+    @Test fun aListenIsJudgedByItsOwnSongsLength() {
+        assertEquals(200_000L, listenLength(0, countedId = 7, playerId = 7, playerMs = 200_000))
+        // The player is already on the next song, or doesn't know the length: keep what we had.
+        assertEquals(200_000L, listenLength(200_000, countedId = 7, playerId = 8, playerMs = 600_000))
+        assertEquals(200_000L, listenLength(200_000, countedId = 7, playerId = 7, playerMs = -1))
+    }
+
+    @Test fun ticksWriteOftenOnlyAtTheStart() {
+        assertEquals(listOf(15, 30, 150), (15..180 step 15).fold(listOf<Int>()) { w, t ->
+            if (listenSaveDue(t * 1000L, (w.lastOrNull() ?: 0) * 1000L)) w + t else w
+        })
+    }
+
     @Test fun restoreFallsBackToAfterTheCurrentSongWhenTheQueueChanged() {
         assertEquals(5, restoreSlot(oldIndex = 3, sizeAfterRemoval = 9, sizeNow = 12, currentIndex = 4))
         assertEquals(1, restoreSlot(oldIndex = 3, sizeAfterRemoval = 9, sizeNow = 1, currentIndex = 0))

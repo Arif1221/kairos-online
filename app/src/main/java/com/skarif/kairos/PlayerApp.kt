@@ -57,6 +57,7 @@ class AppContainer(app: Application) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val db = PlayerDatabase.create(app)
     val settings = SettingsStore(app, scope)
+    private fun offline() = settings.settings.value.offlineMode
     val scanner = MediaScanner(app, db.songs())
     private val version = runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull() ?: "?"
     private val userAgent = "Kairos/$version (https://github.com/Arif1221/kairos)"
@@ -69,12 +70,14 @@ class AppContainer(app: Application) {
         app, userAgent, version,
         token = { settings.settings.value.listenBrainzToken },
         enabled = { settings.settings.value.scrobbling },
+        offline = ::offline,
     )
-    val artwork = ArtworkRepository(app)
+    val artwork = ArtworkRepository(app, ::offline)
     val player = PlayerConnection(app, scope)
     val sleep = SleepTimer(player, scope)
 
     init {
+        Flavor.online.setOfflineProvider(::offline)
         // Listens kept from an offline stretch go out soon after the app starts.
         scope.launch { delay(8_000); scrobbler.flush() }
     }

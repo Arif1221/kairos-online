@@ -68,6 +68,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.offset
@@ -110,7 +111,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.tween as animTween
-import com.skarif.kairos.ui.components.stretchTitle
 import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.T
 import com.skarif.kairos.ui.theme.mixedHeadline
@@ -195,7 +195,7 @@ private fun open(vm: MainViewModel, item: OnlineItem, onOpenNowPlaying: () -> Un
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun OnlineCard(vm: MainViewModel, item: OnlineItem, onLongClick: (() -> Unit)?, size: Dp = 150.dp, onClick: () -> Unit) {
+private fun OnlineCard(vm: MainViewModel, item: OnlineItem, onLongClick: (() -> Unit)?, size: Dp = 150.dp, subtitle: String = item.subtitle(), onClick: () -> Unit) {
     val c = P.colors
     val round = item is OnlineItem.Artist
     val interaction = remember { MutableInteractionSource() }
@@ -232,7 +232,8 @@ private fun OnlineCard(vm: MainViewModel, item: OnlineItem, onLongClick: (() -> 
         else -> Unit
     }
     Column(
-        Modifier.width(size).pressScale(interaction, 0.96f).clip(Shapes.medium)
+        // Nearly square at the bottom: a round corner there cut into the first letter of the name.
+        Modifier.width(size).pressScale(interaction, 0.96f).clip(RoundedCornerShape(20.dp, 20.dp, 4.dp, 4.dp))
             .combinedClickable(
                 interactionSource = interaction, indication = ripple(),
                 role = Role.Button, onClickLabel = "Open ${item.title()}", onClick = onClick,
@@ -245,10 +246,11 @@ private fun OnlineCard(vm: MainViewModel, item: OnlineItem, onLongClick: (() -> 
         // card made the shelves busy).
         ItemArt(vm, item, size, corner = if (round) size / 2 else if (template == com.skarif.kairos.data.AppTemplate.MONO) 4.dp else 20.dp)
         Text(
+            // One line, so every card in a row is the same height.
             item.title(), Modifier.padding(horizontal = 4.dp), style = T.rowTitle, color = c.text,
-            maxLines = if (round) 1 else 2, overflow = TextOverflow.Ellipsis, textAlign = if (round) TextAlign.Center else TextAlign.Start,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = if (round) TextAlign.Center else TextAlign.Start,
         )
-        if (!round) Text(item.subtitle(), Modifier.padding(horizontal = 4.dp), style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (!round && subtitle.isNotEmpty()) Text(subtitle, Modifier.padding(horizontal = 4.dp).offset(y = (-4).dp), style = T.small, color = c.onBackdrop, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -298,38 +300,37 @@ private fun SkeletonShelf() {
     }
 }
 
-/** A shelf's title, with "See all" on the right when the shelf has a page of its own. */
-@Composable
-private fun ShelfHeader(title: String, subtitle: String?, onSeeAll: (() -> Unit)?, extra: (@Composable () -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().padding(end = 18.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.weight(1f)) { ShelfTitle(title, subtitle) }
-        extra?.invoke()
-        onSeeAll?.let { ShelfAction("See all", Ic.Next, it) }
-    }
-}
+/** Second lines that sit on the page itself: over a cover-coloured background the usual grey is too faint to read. */
+private val com.skarif.kairos.ui.theme.PlayerColors.onBackdrop: Color get() = text.copy(alpha = 0.72f)
 
 /**
- * A shelf header action ("See all", "Play", "Shuffle"): the same quiet text pill as Home's
- * "See all" — 48 dp to tap, the pill itself 29 dp — instead of a 34 dp bordered Pill.
+ * A shelf's title. When the shelf has a page of its own the title opens it, with a small arrow beside
+ * it: a "See all" button on every row was most of what you saw on Home.
  */
 @Composable
-private fun ShelfAction(text: String, icon: ImageVector?, onClick: () -> Unit) {
-    Row(
-        // 48 dp to tap; the pill itself stays 29 dp.
-        Modifier.padding(vertical = 10.dp).cardSurface(16.dp).cardClick(text, onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        if (icon != null) Icon(icon, null, tint = P.colors.text, modifier = Modifier.size(14.dp))
-        Text(text, style = T.smallStrong, color = P.colors.text)
+internal fun ShelfHeader(title: String, onSeeAll: (() -> Unit)? = null, extra: (@Composable () -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).then(if (onSeeAll != null) Modifier.cardClick("See all", onClick = onSeeAll) else Modifier).heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(title, Modifier.weight(1f, fill = false).semantics { heading() }, style = T.h2, color = P.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (onSeeAll != null) Icon(Ic.Chevron, null, Modifier.size(20.dp), tint = P.colors.onBackdrop)
+        }
+        extra?.invoke()
     }
 }
 
+/** Your own lists (Favourites, On repeat, the mixes) as small tiles, two rows high, swiped sideways. */
 @Composable
-private fun ShelfTitle(title: String, subtitle: String?) {
-    Column(Modifier.padding(horizontal = 18.dp)) {
-        subtitle?.let { Text(it.uppercase(), style = T.kicker, color = P.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        SectionHeading(title)
+internal fun ListTiles(vm: MainViewModel, lists: List<Collection>, onOpen: (String) -> Unit) {
+    val columns = remember(lists) { lists.chunked(2) }
+    ShelfRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        itemsIndexed(columns, key = { _, l -> "mx" + l.first().key }) { i, pair ->
+            Column(Modifier.staggerIn(i, offsetY = 0.dp, offsetX = 28.dp).width(212.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                pair.forEach { m -> QuickPick(vm, m, P.colors.cardSoft, Modifier.fillMaxWidth()) { onOpen(m.key) } }
+            }
+        }
     }
 }
 
@@ -342,21 +343,22 @@ private fun PicksShelf(vm: MainViewModel, shelf: Shelf, nowId: Long?, onSong: (S
     val songs = remember(shelf) { shelf.items.filterIsInstance<OnlineItem.Track>().map { it.song } }
     val columns = remember(songs) { songs.chunked(4) }
     val c = P.colors
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        ShelfHeader(shelf.title, shelf.subtitle, onSeeAll) { ShelfAction("Play", Ic.Play) { onPlay(songs, 0) } }
-        // A page of four songs per column, each column a card, snapping one column at a time with
-        // the next one peeking in, so it reads as "more this way" instead of a row cut in half.
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        ShelfHeader(shelf.title, onSeeAll) { CircleButton(Ic.Play, "Play ${shelf.title}", { onPlay(songs, 0) }, size = 40.dp, container = c.text, content = c.bg) }
+        // A page of four songs per column, snapping one column at a time with the next one
+        // peeking in, so it reads as "more this way" instead of a row cut in half.
         val colW = (LocalConfiguration.current.screenWidthDp - 64).coerceIn(260, 420).dp
         val state = rememberLazyListState()
         ShelfRow(
             state = state,
-            contentPadding = PaddingValues(horizontal = 18.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            // The rows have 6 dp of their own, so the covers line up with the title.
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             flingBehavior = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(state),
         ) {
             itemsIndexed(columns, key = { i, _ -> "pc$i" }) { col, group ->
                 Column(
-                    Modifier.staggerIn(col, offsetY = 0.dp, offsetX = 28.dp).width(colW).cardSurface(Radius.item).padding(6.dp),
+                    Modifier.staggerIn(col, offsetY = 0.dp, offsetX = 28.dp).width(colW),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     group.forEachIndexed { row, s ->
@@ -371,11 +373,11 @@ private fun PicksShelf(vm: MainViewModel, shelf: Shelf, nowId: Long?, onSong: (S
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            SongArt(vm, s, 48.dp, corner = 12.dp)
+                            SongArt(vm, s, 52.dp, corner = 12.dp)
                             Column(Modifier.weight(1f)) {
                                 val fg = if (here) c.onAccent else c.text
                                 Text(s.title, style = T.rowTitle, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(s.artist, style = T.small, color = if (here) fg.copy(alpha = 0.8f) else c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(s.artist, style = T.small, color = if (here) fg.copy(alpha = 0.8f) else c.onBackdrop, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -394,11 +396,11 @@ private fun Modifier.combinedClickableCompat(interaction: MutableInteractionSour
 
 @Composable
 private fun CardShelf(
-    vm: MainViewModel, title: String, subtitle: String?, items: List<OnlineItem>,
+    vm: MainViewModel, title: String, items: List<OnlineItem>,
     onSong: (SongEntity) -> Unit, onSeeAll: (() -> Unit)? = null, onOpen: (OnlineItem) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ShelfHeader(title, subtitle, onSeeAll)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        ShelfHeader(title, onSeeAll)
         ShelfRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             itemsIndexed(items, key = { _, it -> it.key }) { i, item ->
                 Box(Modifier.staggerIn(i, offsetY = 0.dp, offsetX = 28.dp)) {
@@ -409,7 +411,9 @@ private fun CardShelf(
                         is OnlineItem.Artist -> 120.dp
                         else -> 156.dp
                     }
-                    OnlineCard(vm, item, onLongClick = (item as? OnlineItem.Track)?.let { t -> { onSong(t.song) } }, size = size) { onOpen(item) }
+                    // Under "More from Ayra Starr" the artist's name on every card says nothing.
+                    val sub = item.subtitle().takeUnless { title == "More from $it" }.orEmpty()
+                    OnlineCard(vm, item, onLongClick = (item as? OnlineItem.Track)?.let { t -> { onSong(t.song) } }, size = size, subtitle = sub) { onOpen(item) }
                 }
             }
         }
@@ -482,7 +486,7 @@ fun ExploreScreen(
             Modifier.fillMaxSize(),
             state = list,
             contentPadding = PaddingValues(bottom = 230.dp),
-            verticalArrangement = Arrangement.spacedBy(26.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             item(key = "header") {
                 TabHeader(
@@ -557,7 +561,7 @@ fun ExploreScreen(
             val downloadedIds = downloads.mapTo(HashSet()) { it.id }
             val cachedOnly = offline.filter { s -> s.id !in downloadedIds }
             if (!up && cachedOnly.isNotEmpty()) item(key = "saved") {
-                CardShelf(vm, "Also saved on this phone", null, cachedOnly.map(OnlineItem::Track), { actionsFor = it }) { item ->
+                CardShelf(vm, "Also saved on this phone", cachedOnly.map(OnlineItem::Track), { actionsFor = it }) { item ->
                     (item as? OnlineItem.Track)?.let { t -> play(cachedOnly, cachedOnly.indexOf(t.song), "Saved on this phone") }
                 }
             }
@@ -565,36 +569,28 @@ fun ExploreScreen(
             fun yours() {
                 val lastPlayed = mixes.firstOrNull { it.key == "lastplayed" }?.songs.orEmpty().take(20)
                 if (lastPlayed.isNotEmpty()) item(key = "recent") {
-                    CardShelf(vm, "Jump back in", null, lastPlayed.map(OnlineItem::Track), { actionsFor = it }, { onOpenCollection("lastplayed") }) { item ->
+                    CardShelf(vm, "Jump back in", lastPlayed.map(OnlineItem::Track), { actionsFor = it }, { onOpenCollection("lastplayed") }) { item ->
                         (item as? OnlineItem.Track)?.let { t -> play(lastPlayed, lastPlayed.indexOf(t.song), "Recently played") }
                     }
                 }
                 if (downloads.isNotEmpty()) item(key = "downloads") {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(Modifier.fillMaxWidth().padding(end = 18.dp), verticalAlignment = Alignment.Bottom) {
-                            Box(Modifier.weight(1f)) { ShelfTitle("Your downloads", "${countLabel(downloads.size, "song")} · play offline") }
-                            ShelfAction("See all", Ic.Next, onDownloads)
-                        }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ShelfHeader("Your downloads", onDownloads)
                         ShelfRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             itemsIndexed(downloads.take(20), key = { _, s -> "dl${s.id}" }) { i, s ->
                                     Box(Modifier.staggerIn(i, offsetY = 0.dp, offsetX = 28.dp, motion = settings.seekMotion)) {
-                                        OnlineCard(vm, OnlineItem.Track(s), onLongClick = { actionsFor = s }, size = 128.dp) { play(downloads, i, "Downloads") }
+                                        OnlineCard(vm, OnlineItem.Track(s), onLongClick = { actionsFor = s }, size = 140.dp) { play(downloads, i, "Downloads") }
                                 }
                             }
                         }
                     }
                 }
-                val own = mixes.filter { it.songs.isNotEmpty() && it.key != "lastplayed" }.take(10)
+                // Not the ones already on Home: Jump back in, and the big card at the top.
+                val own = mixes.filter { it.songs.isNotEmpty() && it.key != "lastplayed" && it.key != heroMix?.key }.take(10)
                 if (own.isNotEmpty()) item(key = "mixes") {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        ShelfTitle("Made for you", "From what you play")
-                        ShelfRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            itemsIndexed(own, key = { _, it -> "mx" + it.key }) { mi, m ->
-                                    Box(Modifier.staggerIn(mi, offsetY = 0.dp, offsetX = 28.dp, motion = settings.seekMotion).width(190.dp)) {
-                                        CoverTile(vm, m.songs.first(), key = m.key, kicker = countLabel(m.songs.size, "song"), title = m.title) { onOpenCollection(m.key) }
-                                }
-                            }
-                        }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ShelfHeader("Made for you")
+                        ListTiles(vm, own, onOpenCollection)
                     }
                 }
             }
@@ -602,13 +598,12 @@ fun ExploreScreen(
                 when (val m = mood) {
                     is Loadable.Ready -> {
                         if (m.value.playlists.isNotEmpty()) item(key = "mood-lists") {
-                            CardShelf(vm, "${m.value.label} playlists", null, m.value.playlists, { }, onOpen = openItem)
+                            CardShelf(vm, "${m.value.label} playlists", m.value.playlists, { }, onOpen = openItem)
                         }
                         if (m.value.songs.isNotEmpty()) {
                             item(key = "mood-songs-h") {
-                                Row(Modifier.fillMaxWidth().padding(end = 18.dp), verticalAlignment = Alignment.Bottom) {
-                                    Box(Modifier.weight(1f)) { ShelfTitle("${m.value.label} songs", null) }
-                                    ShelfAction("Shuffle", Ic.Shuffle) { vm.shuffle(m.value.songs, from = m.value.label); onOpenNowPlaying() }
+                                ShelfHeader("${m.value.label} songs") {
+                                    CircleButton(Ic.Shuffle, "Shuffle ${m.value.label} songs", { vm.shuffle(m.value.songs, from = m.value.label); onOpenNowPlaying() }, size = 40.dp, container = c.text, content = c.bg)
                                 }
                             }
                             itemsIndexed(m.value.songs, key = { _, s -> "ms${s.id}" }) { i, s ->
@@ -636,7 +631,7 @@ fun ExploreScreen(
                                 when (shelf.style) {
                                     ShelfStyle.PICKS -> PicksShelf(vm, shelf, now.songId, { actionsFor = it }, { onShelf(shelf.key) }) { songs, at -> play(songs, at, shelf.title) }
                                     // A song in a shelf plays the shelf from that song, like "See all" and Quick picks do.
-                                    else -> CardShelf(vm, shelf.title, shelf.subtitle, shelf.items, { actionsFor = it }, { onShelf(shelf.key) }) { item ->
+                                    else -> CardShelf(vm, shelf.title, shelf.items, { actionsFor = it }, { onShelf(shelf.key) }) { item ->
                                         if (item is OnlineItem.Track) {
                                             val tracks = shelf.items.filterIsInstance<OnlineItem.Track>().map { it.song }
                                             play(tracks, tracks.indexOf(item.song).coerceAtLeast(0), shelf.title)

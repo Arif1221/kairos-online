@@ -56,7 +56,7 @@ class LyricsRepository(
         }
 
         // Online songs have no file to read tags or a .lrc from: always ask the online services (that's
-        // the point of the online build), synced if they have them, whatever "Fetch lyrics online" says.
+        // the point of the online build), synced if they have them, unless fetching is off.
         if (song.isOnline) {
             val pinnedType = online.pinned(song.id)
             val l = (pinnedType?.let { t -> online.saved(song.id)?.let { fromFound(it, t, s.wordLyrics) } })
@@ -87,8 +87,9 @@ class LyricsRepository(
         result
     }
 
-    /** False when lyrics may only be fetched on Wi-Fi and the phone is on a metered network. Saved answers are used either way. */
+    /** False in Offline mode, with fetching off, or on a metered network when only Wi-Fi is allowed. Saved answers are used either way. */
     private fun networkAllowed(s: Settings): Boolean {
+        if (s.offlineMode || !s.fetchLyricsOnline) return false
         if (!s.fetchLyricsWifiOnly) return true
         return runCatching {
             context.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered != true
@@ -248,6 +249,9 @@ class LyricsRepository(
         edited.upsert(EditedLyricsEntity(song.id, lrcText, System.currentTimeMillis()))
         cache.evictAll()
     }
+
+    /** Drops the edit because other lyrics were picked; returns its text so that can be undone. */
+    suspend fun takeEdited(song: SongEntity): String? = edited.get(song.id)?.lrcText?.also { clearEdited(song) }
 
     /** Drops the edit; the song goes back to its own lyrics (or none). */
     suspend fun clearEdited(song: SongEntity) {

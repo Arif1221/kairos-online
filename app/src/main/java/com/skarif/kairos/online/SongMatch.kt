@@ -1,6 +1,9 @@
 package com.skarif.kairos.online
 
+import com.skarif.kairos.data.words
+import com.skarif.kairos.lyrics.LyricsMatch
 import kotlin.math.log10
+
 /**
  * Turns raw YouTube video results into song results: tidier titles and an order that puts
  * official audio first and covers, reactions and jukeboxes last.
@@ -30,8 +33,6 @@ object SongMatch {
 
     /** "Full Video: Kesariya" → "Kesariya". */
     private val PREFIX = Regex("""^(?:full video|full song|lyrical|lyric video|official video|video|audio)\s*:\s*""", RegexOption.IGNORE_CASE)
-
-    private fun words(s: String) = s.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
 
     private fun mentions(text: String, word: String): Boolean =
         if (' ' in word || '-' in word) word in text else word in words(text)
@@ -81,6 +82,23 @@ object SongMatch {
             .map { it.value }
     }
 
+    /** The same for every upload of one song ("Kesariya", "Kesariya (Lyrics)"), so a radio plays it once. */
+    fun titleKey(title: String): String = words(VideoMatch.coreTitle(title)).joinToString(" ").ifEmpty { title }
+
+    /**
+     * The search result that is the song [title] by [artist]. Results are in the service's order, which is
+     * good, so when none is a sure match the first with that title does (a label's channel hides the artist),
+     * then the first by the artist that shares half the title's words (another spelling).
+     */
+    fun <T> find(title: String, artist: String, results: List<LyricsMatch.Candidate<T>>): T? {
+        LyricsMatch.best(title, artist, 0.0, results)?.let { return it }
+        results.firstOrNull { LyricsMatch.titleScore(title, it.title) > 0 }?.let { return it.ref }
+        val want = words(VideoMatch.coreTitle(title)).toSet()
+        return results.firstOrNull { c ->
+            LyricsMatch.artistScore(artist, c.artist) > 0 && words(c.title).toSet().intersect(want).size * 2 >= want.size
+        }?.ref
+    }
+
     /**
      * A readable title and artist from a video's title and channel. "Arijit Singh - Kesariya
      * (Official Video) | Brahmāstra" by "T-Series" becomes "Kesariya" by "Arijit Singh".
@@ -93,7 +111,7 @@ object SongMatch {
         t = t.split('|', '｜').first().trim()
         t = PREFIX.replace(t, "").trim()
         var artist = channel
-        val squashed = channel.lowercase().filter { it.isLetterOrDigit() }
+        val squashed = words(channel).joinToString("")
         val dash = Regex("""\s+[-–—]\s+""").find(t)
         if (dash != null) {
             val left = t.substring(0, dash.range.first).trim()

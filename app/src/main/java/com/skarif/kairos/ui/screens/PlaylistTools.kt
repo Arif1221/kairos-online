@@ -103,7 +103,6 @@ import com.skarif.kairos.ui.components.ActionRow
 import com.skarif.kairos.ui.components.CoverAction
 import com.skarif.kairos.ui.components.ScreenBackground
 import com.skarif.kairos.ui.components.CompactTitleBar
-import com.skarif.kairos.ui.components.stretchTitle
 import kotlinx.coroutines.launch
 import com.skarif.kairos.ui.components.sharedCard
 import com.skarif.kairos.ui.components.cardClick

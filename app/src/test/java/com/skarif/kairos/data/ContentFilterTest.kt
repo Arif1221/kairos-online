@@ -42,7 +42,9 @@ class ContentFilterTest {
         assertTrue(ContentFilter.isNonMusical(song("Joe Rogan Podcast #12")))
         assertTrue(ContentFilter.isNonMusical(song("Artist interview about the album")))
         assertTrue(ContentFilter.isNonMusical(song("Rain sounds", ms = 4 * 3_600_000L)))
-        assertFalse(ContentFilter.isNonMusical(song("Kesariya")))
+        assertTrue(ContentFilter.isNonMusical(song("How to play Kesariya on guitar")))
+        assertTrue(ContentFilter.isNonMusical(song("Breaking News at 9")))
+        listOf("Kesariya", "How to Save a Life", "Bad News").forEach { assertFalse(it, ContentFilter.isNonMusical(song(it))) }
         assertFalse(ContentFilter.isNonMusical(song("Full album mix", ms = 70 * 60_000L)))
     }
 

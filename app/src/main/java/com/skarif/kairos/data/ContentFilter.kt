@@ -31,7 +31,9 @@ object ContentFilter {
     private val EXPLICIT = Regex("""(?i)[(\[]\s*(explicit|dirty)\s*[)\]]|\s-\s*explicit\b""")
     private val NON_MUSICAL = Regex(
         """(?i)\b(podcast|full episode|episode\s*\d+|ep\.?\s*\d+|interview|reaction|reacts?\s+to|vlog|trailer|teaser|""" +
-            """audiobook|full movie|tutorial|how to|unboxing|gameplay|live ?stream|lecture|sermon|news|asmr)\b""",
+            // Not "how to" or "news" alone: "How to Save a Life" and "Bad News" are songs.
+            """audiobook|full movie|tutorial|how to (?:play|sing|make|draw|use|get|fix|learn)|unboxing|gameplay|live ?stream|lecture|sermon|""" +
+            """(?:breaking|latest|today'?s) news|news (?:today|live|update)|asmr)\b""",
     )
     /** Nothing sung runs this long as one "song"; it is a stream, a talk or a loop. */
     const val MAX_SONG_MS = 3L * 60 * 60 * 1000

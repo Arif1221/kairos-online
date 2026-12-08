@@ -1,7 +1,6 @@
 package com.skarif.kairos.data
 
 import org.junit.Assert.assertEquals
-import org.junit.Ignore
 import org.junit.Test
 
 class ArtistsTest {
@@ -28,10 +27,11 @@ class ArtistsTest {
         assertEquals(listOf("A", "B"), splitArtists("A with B"))
     }
 
-    @Ignore("Known bug: the separator needs a space before 'feat', so \"A (feat. B)\" stays one artist: \"A (feat. B\"")
     @Test
     fun splitsBracketedFeaturing() {
         assertEquals(listOf("A", "B"), splitArtists("A (feat. B)"))
+        assertEquals(listOf("(G)I-DLE"), splitArtists("(G)I-DLE"))
+        assertEquals(listOf("Nirvana (UK)"), splitArtists("Nirvana (UK)"))
     }
 
     @Test
@@ -52,9 +52,10 @@ class ArtistsTest {
     }
 
     @Test
-    fun knownTradeOffSlashSplitsBandNames() {
-        // The comment in Artists.kt accepts this: "/" always splits, so AC/DC becomes two artists.
-        assertEquals(listOf("AC", "DC"), splitArtists("AC/DC"))
+    fun wellKnownNamesWithASeparatorStayWhole() {
+        assertEquals(listOf("AC/DC"), splitArtists("AC/DC"))
+        assertEquals(listOf("Kali Uchis", "Tyler, The Creator", "Bootsy Collins"), splitArtists("Kali Uchis feat. Tyler, The Creator & Bootsy Collins"))
+        assertEquals(listOf("Simon & Garfunkel", "Earth, Wind & Fire"), splitArtists("Simon & Garfunkel, Earth, Wind & Fire"))
     }
 
     @Test

@@ -24,7 +24,8 @@ import kotlin.math.abs
 /** The two colours every screen takes from the album art. Stored as ARGB ints. */
 data class AlbumColors(val accent: Int, val onAccent: Int)
 
-class ArtworkRepository(private val context: Context) {
+/** [offline]: while true (Offline mode) only covers already on the phone are shown. */
+class ArtworkRepository(private val context: Context, private val offline: () -> Boolean) {
     /** Sized in bytes (32 MB), keyed by song and size, so list thumbnails and full art coexist. */
     private val bitmaps = object : LruCache<String, Bitmap>(32 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
@@ -115,6 +116,7 @@ class ArtworkRepository(private val context: Context) {
                 return it
             }
         }
+        if (offline()) return null
         val conn = URL(url).openConnection() as HttpURLConnection
         val bytes = try {
             conn.connectTimeout = 10_000

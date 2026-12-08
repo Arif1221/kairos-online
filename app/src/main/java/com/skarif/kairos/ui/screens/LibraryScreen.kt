@@ -12,8 +12,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import com.skarif.kairos.ui.motion.staggerIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -64,6 +62,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -78,6 +77,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -191,7 +191,14 @@ fun LibraryScreen(
     LaunchedEffect(filter) { vm.setLibraryFilter(filter) }
     val h = hits?.takeIf { filter.isNotBlank() }
     LaunchedEffect(h) { if (h != null && grid.firstVisibleItemIndex > 1) grid.scrollToItem(1) }
-    val shownSongs = remember(allSongs, h) { h?.let { x -> allSongs.filter { it.id in x.songs } } ?: allSongs }
+    // A colour dot keeps only songs with that cover colour, on top of the search and the sort order.
+    var colour by rememberSaveable { mutableStateOf<CoverColour?>(null) }
+    val colourHits by produceState<Set<Long>?>(null, colour, allSongs) { value = colour?.let { vm.songsWithCover(it, allSongs) } }
+    val inColour = colourHits.takeIf { colour != null }
+    val shownSongs = remember(allSongs, h, inColour) {
+        if (h == null && inColour == null) allSongs
+        else allSongs.filter { (h == null || it.id in h.songs) && (inColour == null || it.id in inColour) }
+    }
     val albums = remember(allAlbums, h) { h?.let { x -> allAlbums.filter { it.id in x.albums } } ?: allAlbums }
     val artists = remember(allArtists, h) { h?.let { x -> allArtists.filter { it.name in x.artists } } ?: allArtists }
     val genres = remember(allGenres, h) { h?.let { x -> allGenres.filter { it.name in x.genres } } ?: allGenres }
@@ -262,13 +269,6 @@ fun LibraryScreen(
     val fg = c.text
     val soft = c.muted
 
-    // How far down the list must land so its first row is not hidden under the compact bar (status bar + 104 dp).
-    val barDensity = LocalDensity.current
-    // Status-bar height from the View, not WindowInsets.statusBars: that Compose property
-    // does not resolve in this file (it does in PlayerSheet/NowPlayingScreen), while the
-    // View insets give the same top inset. 0 before the view is attached.
-    val statusTopPx = LocalView.current.rootWindowInsets?.systemWindowInsetTop ?: 0
-    val barClearPx = with(barDensity) { 104.dp.roundToPx() } + statusTopPx
     OnTabReselected(vm, "library") { grid.animateScrollToItem(0) }
 
     ScreenBackground {
@@ -317,16 +317,26 @@ fun LibraryScreen(
                 LibrarySections(vm, onOpenCollection, onPlaylists, onDownloads)
                 if (hasLocal) ActionRow(Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 8.dp)) {
                     Pill("Shuffle", { vm.shuffleAll(shownSongs); onOpenNowPlaying() }, accent = true, icon = Ic.Shuffle)
-                    // Mood by colour: each dot shuffles the songs whose cover is mostly that colour.
+                    // Each dot shows only the songs whose cover is mostly that colour; tapping it again shows all.
                     CoverColour.entries.forEach { col ->
+                        val on = col == colour
                         Box(
                             Modifier.size(36.dp).clip(CircleShape)
-                                .cardClick("Shuffle ${col.label.lowercase()} covers") { vm.playByColour(col) },
+                                .then(if (on) Modifier.border(2.dp, c.text, CircleShape) else Modifier)
+                                .semantics { contentDescription = "${col.label} covers"; selected = on }
+                                .cardClick(if (on) "Show all songs" else "Show only ${col.label.lowercase()} covers") { colour = if (on) null else col },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Box(Modifier.size(28.dp).clip(CircleShape).background(Color(col.swatch)).border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape))
+                            Box(Modifier.size(if (on) 26.dp else 28.dp).clip(CircleShape).background(Color(col.swatch)).border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape))
                         }
                     }
+                }
+                colour?.let { col ->
+                    if (hasLocal) Text(
+                        if (inColour == null) "Looking for ${col.label.lowercase()} covers…"
+                        else "${col.label} covers: ${countLabel(shownSongs.size, "song")}. Tap the colour again to show all.",
+                        Modifier.padding(horizontal = 18.dp, vertical = 4.dp), style = T.small, color = c.muted,
+                    )
                 }
                 }
             }
@@ -335,6 +345,10 @@ fun LibraryScreen(
                     if (shownSongs.isEmpty() && filter.isNotBlank()) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
                             EmptyState(Ic.Search, "Nothing matches \"$filter\"", "Try fewer words. Accents and capitals don't matter.")
+                        }
+                    } else if (shownSongs.isEmpty() && hasLocal) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            EmptyState(Ic.Disc, "No ${colour?.label.orEmpty().lowercase()} covers", "Try another colour, or tap it again to show all songs.")
                         }
                     } else if (shownSongs.isEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }) {

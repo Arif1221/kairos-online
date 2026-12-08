@@ -18,6 +18,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -92,6 +93,9 @@ class PlaybackService : MediaSessionService() {
     private var playingSince = 0L
     private var listenedMs = 0L
     private var songStartedAt = 0L
+    private var songLengthMs = 0L
+    /** Listening time at the last write, see [listenSaveDue]. */
+    private var savedMs = 0L
     /** Row id of the current song's play event once saved, so later saves update the same row. */
     private var eventRow = EventRow()
     private val saveLock = Mutex()
@@ -377,7 +381,8 @@ class PlaybackService : MediaSessionService() {
             val permanent = generateSequence<Throwable>(error) { it.cause }.any { t ->
                 val m = t.message.orEmpty()
                 "Age-restricted" in m || "Not available in your region" in m || "video is private" in m ||
-                    "Paid content" in m || "Unavailable on YouTube" in m || "No playable audio" in m
+                    "Paid content" in m || "Unavailable on YouTube" in m || "No playable audio" in m ||
+                    "Offline mode is on" in m
             }
             if (online && !permanent && retriedItem != item?.mediaId) {
                 retriedItem = item?.mediaId
@@ -388,8 +393,7 @@ class PlaybackService : MediaSessionService() {
             if (online && onlineSkips < 3 && p.hasNextMediaItem()) {
                 onlineSkips++
                 p.seekToNextMediaItem()
-                p.prepare()
-                p.play()
+                p.prepare() // no play(): the player keeps "playing" or "paused" as it was
             }
         }
 
@@ -430,11 +434,16 @@ class PlaybackService : MediaSessionService() {
             }
             songStartedAt = System.currentTimeMillis()
             listenedMs = 0
+            songLengthMs = 0
+            savedMs = 0
+            noteLength()
             scrobbled = false
             nowPlayingSent = false
             playingSince = if (session?.player?.isPlaying == true) System.currentTimeMillis() else 0
             applyReplayGain(container.settings.settings.value)
         }
+
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) = noteLength()
 
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
             if (reason == Player.DISCONTINUITY_REASON_SEEK) updateWidget() // the widget's time line jumps with it
@@ -453,7 +462,7 @@ class PlaybackService : MediaSessionService() {
                 retriedItem = null
                 playingSince = now
                 tickJob?.cancel()
-                tickJob = scope.launch { while (true) { delay(15_000); saveListening() } }
+                tickJob = scope.launch { while (true) { delay(15_000); saveListening(tick = true) } }
             } else {
                 tickJob?.cancel()
                 if (playingSince > 0) {
@@ -664,22 +673,30 @@ class PlaybackService : MediaSessionService() {
         (Build.VERSION.SDK_INT >= 31 && (type == AudioDeviceInfo.TYPE_BLE_HEADSET || type == AudioDeviceInfo.TYPE_BLE_SPEAKER))
 
     /**
-     * Saves the current song's listening time. Called every 15 s while playing, on pause, and
-     * when the song changes, so Stats update live and nothing is lost if the app is killed.
+     * Saves the current song's listening time. Called every 15 s while playing ([tick], which may skip
+     * the write), on pause, and when the song changes. If the app is killed, at most two minutes are lost.
      */
-    private fun saveListening() {
+    private fun saveListening(tick: Boolean = false) {
         val id = currentSongId ?: return
         val total = listenedMs + if (playingSince > 0) System.currentTimeMillis() - playingSince else 0
         if (total < 5_000) return
-        val duration = session?.player?.duration?.takeIf { it > 0 } ?: Long.MAX_VALUE
+        noteLength()
+        val duration = songLengthMs.takeIf { it > 0 } ?: Long.MAX_VALUE
         val row = eventRow
         val startedAt = songStartedAt
-        maybeScrobble(id, total, session?.player?.duration?.takeIf { it > 0 } ?: 0L, startedAt)
+        maybeScrobble(id, total, songLengthMs, startedAt)
+        if (tick && !listenSaveDue(total, savedMs)) return
+        savedMs = total
         container.scope.launch(Dispatchers.IO) { saveLock.lock(); try {
             val dao = container.db.playEvents()
             val e = PlayEventEntity(id = row.id, songId = id, startedAt = startedAt, listenedMs = total, completed = total >= duration * 0.9)
             if (row.id == 0L) row.id = dao.insert(e) else dao.update(e)
         } finally { saveLock.unlock() } }
+    }
+
+    private fun noteLength() {
+        val p = session?.player ?: return
+        songLengthMs = listenLength(songLengthMs, currentSongId, p.currentMediaItem?.mediaId?.toLongOrNull(), p.duration)
     }
 
     /** Final save for the song that is ending; the next song starts a new row. */

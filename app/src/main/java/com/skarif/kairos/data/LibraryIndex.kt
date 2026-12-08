@@ -1,6 +1,7 @@
 package com.skarif.kairos.data
 
 import com.skarif.kairos.data.db.SongEntity
+import java.net.URLDecoder
 import java.text.Normalizer
 import kotlin.math.ln
 import kotlin.random.Random
@@ -22,12 +23,16 @@ import kotlin.math.sin
 /** Accents on Latin letters only: Bengali and Hindi vowel signs are marks too, and must stay. */
 private val LATIN_MARKS = Regex("(?<=\\p{IsLatin})\\p{Mn}+")
 private val NON_WORD = Regex("[^\\p{L}\\p{M}\\p{N}&]+")
+private val APOSTROPHE = Regex("['’‘ʼ`]")
 
-/** "Beyoncé", "BEYONCE " and "beyonce" all become "beyonce". Keeps non-Latin scripts intact. */
+/** "Beyoncé", "BEYONCE " and "beyonce" all become "beyonce"; "Don't" is "dont". Keeps non-Latin scripts intact. */
 fun normalize(s: String): String {
     val stripped = Normalizer.normalize(s, Normalizer.Form.NFD).replace(LATIN_MARKS, "")
-    return Normalizer.normalize(stripped, Normalizer.Form.NFC).lowercase().replace(NON_WORD, " ").trim()
+    return Normalizer.normalize(stripped, Normalizer.Form.NFC).lowercase().replace(APOSTROPHE, "").replace(NON_WORD, " ").trim()
 }
+
+/** The words of [s], normalized, for comparing titles and names. */
+fun words(s: String): List<String> = normalize(s).split(' ').filter { it.isNotEmpty() && it != "&" }
 
 /** Lowercase, with a leading "The ", "A " or "An " dropped: "The Weeknd" sorts under W. */
 fun sortTitle(s: String): String {
@@ -38,38 +43,6 @@ fun sortTitle(s: String): String {
 
 /** Same, with a leading "the " dropped, for sorting and grouping. */
 fun sortKey(s: String): String = normalize(s).removePrefix("the ")
-
-// ---------------------------------------------------------------- search
-
-/**
- * Every word you type must appear somewhere in the title, artist or album, in any order.
- * Results are ranked: title starts with the query, a title word starts with it, title contains it,
- * then artist, then album.
- */
-fun searchSongs(all: List<SongEntity>, query: String, limit: Int = 300): List<SongEntity> {
-    val q = normalize(query)
-    if (q.isEmpty()) return emptyList()
-    val words = q.split(' ')
-    return all.asSequence()
-        .mapNotNull { s ->
-            val title = normalize(s.title)
-            val artist = normalize(s.artist)
-            val album = normalize(s.album)
-            val hay = "$title $artist $album"
-            if (!words.all { it in hay }) return@mapNotNull null
-            val rank = when {
-                title.startsWith(q) -> 0
-                title.split(' ').any { it.startsWith(q) } -> 1
-                q in title -> 2
-                artist.startsWith(q) || q in artist -> 3
-                q in album -> 4
-                else -> 5
-            }
-            Triple(s, rank, title)
-        }
-        .sortedWith(compareBy({ it.second }, { it.third.length }, { it.third }))
-        .take(limit).map { it.first }.toList()
-}
 
 // ---------------------------------------------------------------- albums
 
@@ -126,6 +99,8 @@ fun groupAlbums(all: List<SongEntity>): List<AlbumGroup> {
 
 const val UNKNOWN_ALBUM = "Unknown album"
 const val UNKNOWN_ARTIST = "Unknown artist"
+/** [UNKNOWN_ARTIST] normalized: files without an artist tag, not an artist you can like. */
+const val UNKNOWN_ARTIST_KEY = "unknown artist"
 
 private fun primaryArtists(songs: List<SongEntity>): Map<String, Int> =
     songs.groupingBy { normalize(splitArtists(it.artist).first()) }.eachCount()
@@ -254,21 +229,34 @@ fun spreadShuffle(songs: List<SongEntity>, rnd: Random): List<SongEntity> {
     return separateAlbums(placed.sortedBy { it.first }.map { it.second })
 }
 
-/** Moves a song down the list when it would follow another from the same album. */
+/**
+ * Moves a song down the list when it would follow another from the same album, unless that puts an
+ * artist's songs side by side. Streamed songs have no album id, so they are never "the same album".
+ */
 private fun separateAlbums(list: List<SongEntity>): List<SongEntity> {
-    val out = list.toMutableList()
+    val out = list.mapTo(ArrayList(list.size)) { it to normalize(splitArtists(it.artist).first()) }
+    fun sameAlbum(a: Int, b: Int) = out[a].first.albumId > 0 && out[a].first.albumId == out[b].first.albumId
+    fun swap(a: Int, b: Int) { val t = out[a]; out[a] = out[b]; out[b] = t }
+    fun repeats(vararg at: Int) = at.flatMap { listOf(it, it + 1) }.distinct()
+        .count { it in 1 until out.size && out[it].second == out[it - 1].second }
     for (i in 1 until out.size) {
-        if (out[i].albumId != out[i - 1].albumId) continue
-        val j = (i + 1 until out.size).firstOrNull { out[it].albumId != out[i - 1].albumId } ?: continue
-        val t = out[i]; out[i] = out[j]; out[j] = t
+        if (!sameAlbum(i, i - 1)) continue
+        for (j in i + 1..minOf(i + 30, out.lastIndex)) {
+            if (sameAlbum(j, i - 1)) continue
+            val before = repeats(i, j)
+            swap(i, j)
+            if (repeats(i, j) <= before) break
+            swap(i, j)
+        }
     }
-    return out
+    return out.map { it.first }
 }
 
 /**
  * The "played together" map from your history: plays are split into sittings (a gap of more than
  * 30 minutes ends one), and songs up to 3 places apart in a sitting are linked, nearer ones more.
- * Each song keeps its 30 strongest links, scaled to 0..1.
+ * Each song keeps its 30 strongest links, scaled to 0..1; songs met only once count half at most,
+ * so one chance meeting doesn't weigh as much as a habit.
  */
 fun playedTogether(plays: List<Pair<Long, Long>>): Map<Long, Map<Long, Float>> {
     val sorted = plays.sortedBy { it.second }
@@ -288,7 +276,7 @@ fun playedTogether(plays: List<Pair<Long, Long>>): Map<Long, Map<Long, Float>> {
     }
     return raw.mapValues { (_, m) ->
         val top = m.entries.sortedByDescending { it.value }.take(30)
-        val max = top.firstOrNull()?.value ?: 1f
+        val max = top.first().value.coerceAtLeast(2f)
         top.associate { it.key to it.value / max }
     }
 }
@@ -324,10 +312,10 @@ fun similarSongs(
         splitGenres(s.genre).forEach { genreW.merge(genreKey(it), w, Double::plus) }
         taste.together[s.id]?.forEach { (id, t) -> togetherW.merge(id, w * t, Double::plus) }
     }
-    artistW.remove(normalize(UNKNOWN_ARTIST))
+    artistW.remove(UNKNOWN_ARTIST_KEY)
     val maxA = artistW.values.maxOrNull() ?: 1.0
     val maxG = genreW.values.maxOrNull() ?: 1.0
-    val maxT = togetherW.values.maxOrNull() ?: 1.0
+    val maxT = (togetherW.values.maxOrNull() ?: 1.0).coerceAtLeast(1.0) // a weak link stays weak
     val skip = exclude + seeds.map { it.id }
     val now = System.currentTimeMillis()
     val open = all.filter { it.id !in skip }
@@ -339,11 +327,11 @@ fun similarSongs(
         val sim = 3.0 * t + 2.0 * a + 1.2 * g + 0.4 * y
         if (sim > 0.4) s to sim else null
     }
-    // Draw three times as many matches as needed, by weight, then keep them while the variety
-    // caps allow. Only real matches are drawn here: mixing the fallback in with them let forty
-    // barely-weighted songs outweigh five good ones.
+    // Put every match in a weighted random order, then keep them while the variety caps allow.
+    // Only real matches are drawn here: mixing the fallback in with them let forty barely-weighted
+    // songs outweigh five good ones.
     val weight = { p: Pair<SongEntity, Double> -> p.second * taste.score(p.first) * taste.freshness(p.first, now) }
-    val drawn = weightedSample(scored, minOf(scored.size, n * 3), rnd, weight)
+    val drawn = weightedSample(scored, scored.size, rnd, weight)
     val perArtist = HashMap<String, Int>()
     val perAlbum = HashMap<Long, Int>()
     val artistCap = (n / 4).coerceAtLeast(2)
@@ -352,8 +340,9 @@ fun similarSongs(
         if (picked.size >= n) break
         // Untagged songs share one "Unknown" album and artist on Android: those aren't capped,
         // or every loose file in the library would count as one album.
-        val artist = normalize(splitArtists(s.artist).first()).takeIf { it != normalize(UNKNOWN_ARTIST) }
-        val album = s.albumId.takeIf { s.album.isNotBlank() && s.album != UNKNOWN_ALBUM }
+        val artist = normalize(splitArtists(s.artist).first()).takeIf { it != UNKNOWN_ARTIST_KEY }
+        // Streamed songs all have album id 0: not an album either.
+        val album = s.albumId.takeIf { it > 0 && s.album.isNotBlank() && s.album != UNKNOWN_ALBUM }
         if (artist != null && (perArtist[artist] ?: 0) >= artistCap) continue
         if (album != null && (perAlbum[album] ?: 0) >= 2) continue
         artist?.let { perArtist.merge(it, 1, Int::plus) }
@@ -390,7 +379,8 @@ fun smartShuffle(list: List<SongEntity>, all: List<SongEntity>, taste: Taste, rn
     if (pool.isEmpty()) return base
     fun fit(c: SongEntity, around: List<SongEntity>): Double = around.sumOf { s ->
         var f = 0.1
-        if (splitArtists(c.artist).any { a -> splitArtists(s.artist).any { normalize(it) == normalize(a) } }) f += 1.0
+        val names = splitArtists(s.artist).map(::normalize)
+        if (splitArtists(c.artist).map(::normalize).any { it != UNKNOWN_ARTIST_KEY && it in names }) f += 1.0
         if (splitGenres(c.genre).any { g -> splitGenres(s.genre).any { genreKey(it) == genreKey(g) } }) f += 0.8
         f += 1.5 * (taste.together[s.id]?.get(c.id) ?: 0f)
         f
@@ -453,7 +443,7 @@ fun yearRecap(
     val genreMs = HashMap<String, Pair<String, Long>>()
     for (e in inYear) {
         val s = byId.getValue(e.songId)
-        splitArtists(s.artist).forEach { a -> val k = normalize(a); artistMs[k] = a to ((artistMs[k]?.second ?: 0L) + e.listenedMs) }
+        splitArtists(s.artist).forEach { a -> val k = normalize(a); if (k != UNKNOWN_ARTIST_KEY) artistMs[k] = a to ((artistMs[k]?.second ?: 0L) + e.listenedMs) }
         splitGenres(s.genre).forEach { g -> val k = genreKey(g); genreMs[k] = g to ((genreMs[k]?.second ?: 0L) + e.listenedMs) }
     }
     val earlierArtists = before.mapNotNull { byId[it.songId] }.flatMap { splitArtists(it.artist) }.mapTo(HashSet()) { normalize(it) }
@@ -499,14 +489,16 @@ fun parseM3u(text: String, all: List<SongEntity>): Pair<List<SongEntity>, Int> {
         if (line.isEmpty()) continue
         if (line.startsWith("#EXTINF", true)) { info = line.substringAfter(',', ""); continue }
         if (line.startsWith("#")) continue
-        val path = line.replace('\\', '/').removePrefix("file://")
-        val rel = path.lowercase().let { p ->
-            // "/storage/emulated/0/Music/a.mp3" and "../Music/a.mp3" both end with a known relative path.
-            byPath.keys.firstOrNull { p.endsWith(it) }
-        }
-        val song = rel?.let { byPath[it] }
-            ?: byFile[path.substringAfterLast('/').lowercase()]?.firstOrNull()
-            ?: info?.let { byTag[normalize(it.replace(" - ", " "))]?.firstOrNull() }
+        // A file:// entry is a web address: "%20" in it is a space.
+        val path = (if (line.startsWith("file://", true)) runCatching { URLDecoder.decode(line.drop(7).replace("+", "%2B"), "UTF-8") }.getOrDefault(line.drop(7)) else line)
+            .replace('\\', '/').lowercase()
+        // "/storage/emulated/0/Music/a.mp3" and "../Music/a.mp3" both end with a known relative path.
+        // Whole folder names only ("MyMusic/a.mp3" is not "Music/a.mp3"), the longest first.
+        val byRel = generateSequence(path) { p -> p.substringAfter('/', "").ifEmpty { null } }.firstNotNullOfOrNull { byPath[it] }
+        val tagged = info?.let { byTag[normalize(it.replace(" - ", " "))] }.orEmpty()
+        val named = byFile[path.substringAfterLast('/')].orEmpty()
+        // Several files called "01.mp3": the one with the right artist and title.
+        val song = byRel ?: named.firstOrNull { it in tagged } ?: named.singleOrNull() ?: tagged.firstOrNull() ?: named.firstOrNull()
         if (song != null) out += song else missing++
         info = null
     }
@@ -525,21 +517,35 @@ class SearchIndex(
     artistNames: List<String> = emptyList(),
     genreNames: List<String> = emptyList(),
 ) {
+    /** Normalized text with "&" read as "and", and the same without spaces so "acdc" finds "AC/DC". */
+    private class Text(val s: String) {
+        private val parts = s.split(' ')
+        private val joined = parts.joinToString("")
+        private val starts = parts.runningFold(0) { at, p -> at + p.length }
+        fun has(q: String, words: List<String>): Boolean =
+            words.all { it in s } || q.length >= 3 && q.replace(" ", "").let { j -> starts.any { joined.startsWith(j, it) } }
+    }
     private class Entry(val song: SongEntity, val title: String, val artist: String, val album: String) {
-        val hay = "$title $artist $album"
+        val hay = Text("$title $artist $album")
         val titleWords = title.split(' ')
     }
-    private val entries = songs.map { Entry(it, normalize(it.title), normalize(it.artist), normalize(it.album)) }
-    private val albumKeys = albums.map { it to normalize("${it.title} ${it.artist}") }
-    private val artistKeys = artistNames.map { it to normalize(it) }
-    private val genreKeys = genreNames.map { it to normalize(it) }
+    private fun key(s: String) = normalize(s).split(' ').joinToString(" ") { if (it == "&") "and" else it }
 
-    /** Ranked like [searchSongs]. */
+    private val entries = songs.map { Entry(it, key(it.title), key(it.artist), key(it.album)) }
+    private val albumKeys = albums.map { it to Text(key("${it.title} ${it.artist}")) }
+    private val artistKeys = artistNames.map { it to Text(key(it)) }
+    private val genreKeys = genreNames.map { it to Text(key(it)) }
+
+    /**
+     * Every word you type must appear somewhere in the title, artist or album, in any order.
+     * Ranked: title starts with the query, a title word starts with it, title contains it,
+     * then artist, then album.
+     */
     fun songs(query: String, limit: Int = 300): List<SongEntity> {
-        val q = normalize(query)
+        val q = key(query)
         if (q.isEmpty()) return emptyList()
         val words = q.split(' ')
-        return entries.asSequence().filter { e -> words.all { it in e.hay } }
+        return entries.asSequence().filter { e -> e.hay.has(q, words) }
             .map { e ->
                 val rank = when {
                     e.title.startsWith(q) -> 0
@@ -557,16 +563,17 @@ class SearchIndex(
 
     /** Ids of every song matching all the words, in no particular order (for filtering a list). */
     fun songIds(query: String): Set<Long> {
-        val words = normalize(query).split(' ').filter { it.isNotEmpty() }
-        if (words.isEmpty()) return entries.mapTo(HashSet()) { it.song.id }
-        return entries.filter { e -> words.all { it in e.hay } }.mapTo(HashSet()) { it.song.id }
+        val q = key(query)
+        if (q.isEmpty()) return entries.mapTo(HashSet()) { it.song.id }
+        val words = q.split(' ')
+        return entries.filter { e -> e.hay.has(q, words) }.mapTo(HashSet()) { it.song.id }
     }
 
-    private fun <T> match(keys: List<Pair<T, String>>, query: String): List<T> {
-        val q = normalize(query)
-        val words = q.split(' ').filter { it.isNotEmpty() }
-        if (words.isEmpty()) return keys.map { it.first }
-        return keys.filter { (_, k) -> words.all { it in k } }.sortedBy { (_, k) -> if (k.startsWith(q)) 0 else 1 }.map { it.first }
+    private fun <T> match(keys: List<Pair<T, Text>>, query: String): List<T> {
+        val q = key(query)
+        if (q.isEmpty()) return keys.map { it.first }
+        val words = q.split(' ')
+        return keys.filter { (_, k) -> k.has(q, words) }.sortedBy { (_, k) -> if (k.s.startsWith(q)) 0 else 1 }.map { it.first }
     }
 
     fun albums(query: String): List<AlbumGroup> = match(albumKeys, query)
@@ -630,22 +637,27 @@ enum class CoverColour(val label: String, val swatch: Long, private val from: Fl
     fun contains(hue: Float): Boolean = if (from < to) hue >= from && hue < to else hue >= from || hue < to
 }
 
-/**
- * A cover's main hue: the vivid pixels of an 8x8 copy, averaged around the colour wheel and
- * weighted by how vivid they are. Null for a grey, black or white cover.
- */
+/** A cover's main hue, from a small copy of it. Null for a grey, black or white cover. */
 fun coverHue(bmp: Bitmap): Float? {
-    val small = Bitmap.createScaledBitmap(bmp, 8, 8, true)
-    val hsv = FloatArray(3)
-    var x = 0.0; var y = 0.0; var weight = 0.0
-    for (px in 0 until 8) for (py in 0 until 8) {
-        Color.colorToHSV(small.getPixel(px, py), hsv)
-        val w = (hsv[1] * hsv[2]).toDouble()
-        if (w < 0.12) continue
-        val rad = Math.toRadians(hsv[0].toDouble())
-        x += cos(rad) * w; y += sin(rad) * w; weight += w
-    }
+    val small = Bitmap.createScaledBitmap(bmp, 24, 24, true)
+    val px = IntArray(24 * 24)
+    small.getPixels(px, 0, 24, 0, 0, 24, 24)
     if (small !== bmp) small.recycle()
-    if (weight < 1.5) return null
+    val hsv = FloatArray(3)
+    return mainHue(px.map { Color.colorToHSV(it, hsv); hsv[0] to hsv[1] * hsv[2] })
+}
+
+/**
+ * The main hue of pixels given as (hue, how vivid 0..1): the colour with the most vivid pixels wins,
+ * then the average inside it. Averaging all of them gave colours the cover doesn't have: half red and
+ * half green came out yellow.
+ */
+fun mainHue(pixels: List<Pair<Float, Float>>): Float? {
+    val vivid = pixels.filter { it.second >= 0.12f }
+    if (vivid.sumOf { it.second.toDouble() } < pixels.size * 0.023) return null
+    val main = vivid.groupBy { p -> CoverColour.entries.first { it.contains(p.first) } }
+        .values.maxBy { l -> l.sumOf { it.second.toDouble() } }
+    val x = main.sumOf { (h, w) -> cos(Math.toRadians(h.toDouble())) * w }
+    val y = main.sumOf { (h, w) -> sin(Math.toRadians(h.toDouble())) * w }
     return ((Math.toDegrees(atan2(y, x)) + 360.0) % 360.0).toFloat()
 }

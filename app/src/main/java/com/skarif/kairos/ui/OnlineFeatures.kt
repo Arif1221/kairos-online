@@ -5,12 +5,13 @@ import android.app.Application
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.Uri
 import com.skarif.kairos.AppContainer
 import com.skarif.kairos.data.PhoneSaver
 import com.skarif.kairos.data.DownloadMode
-import com.skarif.kairos.data.db.ONLINE_VOLUME
 import com.skarif.kairos.data.db.SongEntity
 import com.skarif.kairos.data.db.isOnline
+import com.skarif.kairos.lyrics.LyricsMatch
 import com.skarif.kairos.online.Flavor
 import com.skarif.kairos.online.OnlineArtist
 import com.skarif.kairos.online.OnlineCheck
@@ -18,7 +19,9 @@ import com.skarif.kairos.online.OnlineCollection
 import com.skarif.kairos.online.OnlineItem
 import com.skarif.kairos.online.OnlineKind
 import com.skarif.kairos.online.OnlinePage
+import com.skarif.kairos.online.itemFromJson
 import com.skarif.kairos.online.onlineId
+import com.skarif.kairos.online.toJson
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +30,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,6 +55,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.time.LocalDate
@@ -65,6 +70,7 @@ import com.skarif.kairos.online.OnlineMusic
 import com.skarif.kairos.online.PlaylistLink
 import com.skarif.kairos.online.PlaylistLinks
 import com.skarif.kairos.online.SelfUpdate
+import com.skarif.kairos.online.SongMatch
 import com.skarif.kairos.online.SpotifyImport
 import java.net.ConnectException
 import java.net.SocketTimeoutException
@@ -241,8 +247,8 @@ class OnlineFeatures(
     val downloading: StateFlow<Map<Long, Float>> = _downloading.asStateFlow()
 
     /** The songs behind [downloading], in queue order, so the Downloads page can list them. */
-    private val taskSongs = ConcurrentHashMap<Long, SongEntity>()
-    val downloadingSongs: StateFlow<List<SongEntity>> = _downloading.map { m -> m.keys.mapNotNull { taskSongs[it] } }
+    private val tasks = ConcurrentHashMap<Long, DownloadTask>()
+    val downloadingSongs: StateFlow<List<SongEntity>> = _downloading.map { m -> m.keys.mapNotNull { tasks[it]?.song } }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     /** Video ids of finished downloads. */
@@ -261,36 +267,51 @@ class OnlineFeatures(
     private val _downloadBytes = MutableStateFlow(0L)
     val downloadBytes: StateFlow<Long> = _downloadBytes.asStateFlow()
 
-    /** Video ids saved to the phone as files (kept across launches). */
+    /** Video ids saved to the phone as files (kept across launches), and where each file is ("ids:<video id>"). */
     private val phonePrefs = app.getSharedPreferences("saved_to_phone", Context.MODE_PRIVATE)
     private val _savedToPhone = MutableStateFlow(phonePrefs.getStringSet("ids", emptySet()).orEmpty())
     val savedToPhoneIds: StateFlow<Set<Long>> = _savedToPhone.map { ids -> ids.mapTo(HashSet(), ::onlineId) }
         .stateIn(scope, SharingStarted.Eagerly, emptySet())
-
-    private fun markSavedToPhone(videoId: String) {
-        _savedToPhone.update { it + videoId }
-        phonePrefs.edit().putStringSet("ids", _savedToPhone.value).apply()
-    }
 
     /** Video ids whose music video was saved to Movies/Kairos. */
     private val _videoToPhone = MutableStateFlow(phonePrefs.getStringSet("video_ids", emptySet()).orEmpty())
     val videoToPhoneIds: StateFlow<Set<Long>> = _videoToPhone.map { ids -> ids.mapTo(HashSet(), ::onlineId) }
         .stateIn(scope, SharingStarted.Eagerly, emptySet())
 
-    private fun markVideoToPhone(videoId: String) {
-        _videoToPhone.update { it + videoId }
-        phonePrefs.edit().putStringSet("video_ids", _videoToPhone.value).apply()
+    private fun markOnPhone(key: String, ids: MutableStateFlow<Set<String>>, videoId: String, file: Uri) {
+        ids.update { it + videoId }
+        phonePrefs.edit().putStringSet(key, ids.value).putString("$key:$videoId", file.toString()).apply()
     }
 
-    /** Saves [songs]' music videos as MP4 files in Movies/Kairos. */
-    fun saveVideoToPhone(songs: List<SongEntity>) = enqueue(songs, DownloadMode.SAVE_VIDEO_TO_PHONE)
+    /** Forgets files deleted outside Kairos, so their songs can be saved again. */
+    fun checkPhoneFiles() {
+        scope.launch(Dispatchers.IO) {
+            checkPhoneFiles("ids", _savedToPhone, video = false)
+            checkPhoneFiles("video_ids", _videoToPhone, video = true)
+        }
+    }
+
+    private suspend fun checkPhoneFiles(key: String, ids: MutableStateFlow<Set<String>>, video: Boolean) {
+        val known = ids.value
+        // Saved by a version that didn't note where the file went: found by its name.
+        val unplaced = known.filterTo(HashSet()) { phonePrefs.getString("$key:$it", null) == null }
+        val rows = if (unplaced.isEmpty()) emptyMap() else ct.db.songs().observeAll().first().filter { it.fileName in unplaced }.associateBy { it.fileName }
+        val gone = known.filterTo(HashSet()) { id ->
+            val uri = phonePrefs.getString("$key:$id", null)?.let(Uri::parse)
+                ?: rows[id]?.let { PhoneSaver.find(app, it, video) }?.also { markOnPhone(key, ids, id, it) }
+            uri == null || !PhoneSaver.exists(app, uri)
+        }
+        if (gone.isEmpty()) return
+        ids.update { it - gone }
+        phonePrefs.edit().putStringSet(key, ids.value).also { e -> gone.forEach { e.remove("$key:$it") } }.apply()
+    }
 
     /** Fires when Android 9 needs the storage permission before saving files; MainActivity asks for it. */
     private val _askStorage = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val askStorage: SharedFlow<Unit> = _askStorage
 
-    private class Task(val song: SongEntity, val mode: DownloadMode)
-    private val queue = Channel<Task>(Channel.UNLIMITED)
+    private val queue = Channel<DownloadTask>(Channel.UNLIMITED)
+    private val queuePrefs = app.getSharedPreferences("download_queue", Context.MODE_PRIVATE)
     private val jobs = ConcurrentHashMap<Long, Job>()
 
     private fun refreshDownloads() {
@@ -314,7 +335,6 @@ class OnlineFeatures(
     fun saveToPhone(songs: List<SongEntity>) = enqueue(songs, DownloadMode.SAVE_TO_PHONE)
 
     private fun enqueue(songs: List<SongEntity>, mode: DownloadMode) {
-        val toPhone = mode == DownloadMode.SAVE_TO_PHONE || mode == DownloadMode.SAVE_VIDEO_TO_PHONE
         val todo = songs.filter { song ->
             if (!song.isOnline || song.id in _downloading.value) return@filter false
             when (mode) {
@@ -334,32 +354,41 @@ class OnlineFeatures(
             return
         }
         if (!networkUp.value) { notify("Downloading needs a connection"); return }
-        if (toPhone && PhoneSaver.needsPermission &&
+        if (mode.toPhone && PhoneSaver.needsPermission &&
             app.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
         ) {
             _askStorage.tryEmit(Unit)
             notify("Allow storage access, then try again")
             return
         }
-        todo.forEach { taskSongs[it.id] = it }
-        _downloading.update { m -> m + todo.associate { it.id to 0f } }
+        start(todo.map { DownloadTask(it, mode) })
+        val what = if (mode.toPhone) "Saving" else "Downloading"
+        notify(if (todo.size == 1) "$what ${todo[0].title}" else "$what ${todo.size} songs")
+    }
+
+    private fun start(list: List<DownloadTask>) {
+        val new = list.filter { tasks.putIfAbsent(it.song.id, it) == null }
+        if (new.isEmpty()) return
+        _downloading.update { m -> m + new.associate { it.song.id to 0f } }
         scope.launch {
             // Downloads need their rows, so they show up offline under Downloads.
-            if (!toPhone) ct.db.songs().upsertAll(todo)
-            todo.forEach { queue.send(Task(it, mode)) }
+            ct.db.songs().upsertAll(new.filterNot { it.mode.toPhone }.map { it.song })
+            new.forEach { queue.send(it) }
         }
-        val what = if (toPhone) "Saving" else "Downloading"
-        notify(if (todo.size == 1) "$what ${todo[0].title}" else "$what ${todo.size} songs")
     }
 
     /** Stops a download (or takes it out of the queue) and deletes what was saved of it. */
     fun cancelDownload(song: SongEntity) {
+        val task = tasks.remove(song.id) ?: return
         _downloading.update { it - song.id }
-        taskSongs.remove(song.id)
-        jobs.remove(song.id)?.cancel()
+        val job = jobs.remove(song.id)
         scope.launch(Dispatchers.IO) {
-            if (song.fileName in _downloaded.value) source.removeVideoDownload(app, song.fileName)
-            else source.removeDownload(app, song.fileName)
+            job?.cancelAndJoin()
+            when (task.cleanup(audioWasDownloaded = song.fileName in _downloaded.value)) {
+                DownloadTask.Cleanup.NOTHING -> {}
+                DownloadTask.Cleanup.VIDEO -> source.removeVideoDownload(app, song.fileName)
+                DownloadTask.Cleanup.ALL -> source.removeDownload(app, song.fileName)
+            }
             refreshDownloads()
         }
     }
@@ -373,12 +402,14 @@ class OnlineFeatures(
         }
     }
 
+    /** Every download, the unfinished ones too. */
     fun removeAllDownloads() {
-        _downloading.value.keys.forEach { jobs.remove(it)?.cancel() }
+        tasks.clear()
         _downloading.value = emptyMap()
-        taskSongs.clear()
+        val running = jobs.values.toList()
         scope.launch(Dispatchers.IO) {
-            source.downloadedIds(app).forEach { source.removeDownload(app, it) }
+            running.forEach { it.cancelAndJoin() }
+            source.removeAllDownloads(app)
             ct.artwork.unkeepAll()
             refreshDownloads()
             cacheChanged.value++
@@ -388,7 +419,8 @@ class OnlineFeatures(
     private suspend fun runDownloads() {
         for (task in queue) {
             val song = task.song
-            if (song.id !in _downloading.value) continue // cancelled while waiting
+            networkUp.first { it } // no connection or Offline mode: wait here
+            if (tasks[song.id] !== task) continue // cancelled while waiting
             var failed: Exception? = null
             var partialFailure: Exception? = null
             val job = scope.launch {
@@ -407,16 +439,16 @@ class OnlineFeatures(
                             try {
                                 source.fetchM4a(song, tmp) { p -> report(p * 0.95f) }
                                 val lyrics = runCatchingCancellable { ct.lyrics.textFor(song, ct.settings.settings.value) }.getOrNull()
-                                PhoneSaver.save(app, song, tmp, ct.artwork.load(song, 720), lyrics)
-                                markSavedToPhone(song.fileName)
+                                val file = PhoneSaver.save(app, song, tmp, ct.artwork.load(song, 720), lyrics)
+                                markOnPhone("ids", _savedToPhone, song.fileName, file)
                             } finally { tmp.delete() }
                         }
                         DownloadMode.SAVE_VIDEO_TO_PHONE -> {
                             val tmp = File(app.cacheDir, "save/${song.fileName}.mp4").apply { parentFile?.mkdirs() }
                             try {
                                 source.fetchMp4Video(song, tmp) { p -> report(p * 0.95f) }
-                                PhoneSaver.saveVideo(app, song, tmp)
-                                markVideoToPhone(song.fileName)
+                                val file = PhoneSaver.saveVideo(app, song, tmp)
+                                markOnPhone("video_ids", _videoToPhone, song.fileName, file)
                             } finally { tmp.delete() }
                         }
                         DownloadMode.AUDIO_ONLY, DownloadMode.AUDIO_VIDEO -> {
@@ -443,17 +475,22 @@ class OnlineFeatures(
             jobs[song.id] = job
             job.join()
             jobs.remove(song.id)
-            val wasCancelled = song.id !in _downloading.value
-            _downloading.update { it - song.id }
-            taskSongs.remove(song.id)
+            // The connection went (Android may say so a moment after the download fails), or Offline mode
+            // stopped it: the song stays in the queue and carries on later.
+            val paused = job.isCancelled ||
+                ((failed ?: partialFailure) is IOException && withTimeoutOrNull(2_000) { networkUp.first { !it } } != null)
+            if (paused && tasks[song.id] === task) {
+                notify("Downloads paused. They carry on when you're back online")
+                queue.send(task)
+                continue
+            }
+            val wasCancelled = !tasks.remove(song.id, task)
+            if (!wasCancelled) _downloading.update { it - song.id }
             refreshDownloads()
             cacheChanged.value++
             when {
                 wasCancelled -> {}
-                failed != null -> notify(
-                    if (!networkUp.value) "Download paused: you're offline"
-                    else "Couldn't download ${song.title}: ${describeError(failed).removeSuffix(".")}",
-                )
+                failed != null -> notify("Couldn't download ${song.title}: ${describeError(failed).removeSuffix(".")}")
                 task.mode == DownloadMode.SAVE_TO_PHONE && _downloading.value.isEmpty() -> notify("Saved to Music/${PhoneSaver.FOLDER}")
                 task.mode == DownloadMode.SAVE_VIDEO_TO_PHONE && _downloading.value.isEmpty() -> notify("Video saved to Movies/${PhoneSaver.FOLDER}")
                 partialFailure != null && _downloading.value.isEmpty() -> notify(
@@ -494,6 +531,20 @@ class OnlineFeatures(
 
     private fun saveLikes(key: String, items: List<OnlineItem>) =
         likesPrefs.edit().putString(key, JSONArray().apply { items.forEach { put(it.toJson()) } }.toString()).apply()
+
+    /** Liked artists, albums and playlists, for a backup. */
+    fun likesJson(): JSONObject = JSONObject()
+        .put("artists", JSONArray().apply { _likedArtists.value.forEach { put(it.toJson()) } })
+        .put("collections", JSONArray().apply { _likedCollections.value.forEach { put(it.toJson()) } })
+
+    /** Adds a backup's likes after the ones already here; nothing is removed. */
+    fun mergeLikes(o: JSONObject) {
+        fun items(key: String) = o.optJSONArray(key)?.let { a -> (0 until a.length()).mapNotNull { itemFromJson(a.getJSONObject(it)) } }.orEmpty()
+        _likedArtists.update { mine -> (mine + items("artists").filterIsInstance<OnlineItem.Artist>()).distinctBy { it.name.lowercase() } }
+        _likedCollections.update { mine -> (mine + items("collections").filterIsInstance<OnlineItem.Collection>()).distinctBy { it.id } }
+        saveLikes("artists", _likedArtists.value)
+        saveLikes("collections", _likedCollections.value)
+    }
 
     fun isLiked(id: String) = _likedArtists.value.any { it.id == id } || _likedCollections.value.any { it.id == id }
 
@@ -616,8 +667,8 @@ class OnlineFeatures(
                                 // Online first, so an imported playlist plays the same everywhere; a file on
                                 // this phone stands in only when the song can't be found online.
                                 found[i] = direct ?: runCatchingCancellable {
-                                    // "(feat. …)" and "[From …]" make the search worse, not better.
-                                    val plain = t.title.replace(Regex("""\s*[(\[][^)\]]*[)\]]"""), "").trim().ifEmpty { t.title }
+                                    // "(feat. …)" and "[From …]" make the search worse, not better; "(Remix)" is part of which song it is.
+                                    val plain = t.title.replace(Regex("""(?i)\s*[(\[](?:feat|ft|featuring|with|from)\b[^)\]]*[)\]]"""), "").trim().ifEmpty { t.title }
                                     withTimeoutOrNull(20_000) { source.findSong(plain, SpotifyImport.firstArtist(t.artist)) }
                                 }.getOrNull() ?: local[SpotifyImport.key(t.title)]
                                     ?.firstOrNull { artist.isEmpty() || artist in it.artist.lowercase() }
@@ -734,16 +785,15 @@ class OnlineFeatures(
 
     /**
      * The online album that matches a local one, or null when there is none. Searches
-     * "Albums & playlists" for the title and artist, prefers an exact title match, then
-     * loads the first album match. Best effort, like [findSong].
+     * "Albums & playlists" for the title and artist and loads the album that is the same one;
+     * null rather than some other album.
      */
     suspend fun findAlbum(title: String, artist: String): Loadable<OnlineCollection?> {
         return try {
             val albums = source.search("$title $artist".trim(), OnlineKind.PLAYLISTS).items
                 .filterIsInstance<OnlineItem.Collection>().filter { it.isAlbum }
-            val hit = albums.firstOrNull { it.title.equals(title, ignoreCase = true) }
-                ?: albums.firstOrNull { it.owner?.equals(artist, ignoreCase = true) == true }
-                ?: albums.firstOrNull()
+            val who = artist.takeUnless { it == "Various artists" }.orEmpty() // a compilation's online owner is a label
+            val hit = LyricsMatch.best(title, who, 0.0, albums.map { LyricsMatch.Candidate(it.title, it.owner.orEmpty(), 0.0, it) })
             Loadable.Ready(hit?.let { source.collection(it.id).also { c -> seen(c.songs) } })
         } catch (e: CancellationException) { throw e } catch (e: Exception) { Loadable.Failed(failMessage(e)) }
     }
@@ -844,13 +894,14 @@ class OnlineFeatures(
             val seeds = (topSongs.take(3) + recentlyStreamed.value.take(1)).distinctBy { it.title.lowercase() }.take(3)
             val mixes = seeds.map { seed -> async { runCatchingCancellable { source.radio(seed) }.getOrDefault(emptyList()) } }.awaitAll()
             val woven = mixes.flatMap { it.withIndex() }.sortedBy { it.index }.map { it.value }
-                .distinctBy { it.fileName }.filter { m -> seeds.none { it.title.equals(m.title, true) } }
+                .distinctBy { SongMatch.titleKey(it.title) }.filter { m -> seeds.none { SongMatch.titleKey(it.title) == SongMatch.titleKey(m.title) } }
             val list = woven.ifEmpty { tracks("top hits ${now.year}", 20).map { it.song } }.take(20)
             list.takeIf { it.isNotEmpty() }?.let {
                 Shelf("picks", "Quick picks", if (seeds.isEmpty()) "Popular right now" else "From what you play", ShelfStyle.PICKS, it.map(OnlineItem::Track))
             }
         }
-        val forArtists = topArtists.take(2).map { a ->
+        // One row is enough: the other artists are a tap away in "Your artists".
+        val forArtist = topArtists.take(1).map { a ->
             safe { tracks(a, 12).takeIf { it.size >= 3 }?.let { Shelf("more:$a", "More from $a", null, ShelfStyle.CARDS, it) } }
         }
         val artists = safe {
@@ -875,7 +926,7 @@ class OnlineFeatures(
             source.search("top 50 ${now.year}", OnlineKind.PLAYLISTS).items.take(12).takeIf { it.isNotEmpty() }
                 ?.let { Shelf("charts", "Charts", null, ShelfStyle.CARDS, it) }
         }
-        val shelves = (listOf(picks) + forArtists.take(1) + listOf(artists, playlists) + forArtists.drop(1) + listOf(fresh, charts))
+        val shelves = (listOf(picks) + forArtist + listOf(artists, playlists, fresh, charts))
             .awaitAll().filterNotNull()
         shelves.forEach { seenItems(it.items) }
         shelves
@@ -940,34 +991,6 @@ class OnlineFeatures(
             )
         }.filter { it.items.isNotEmpty() }.also { list -> list.forEach { seenItems(it.items) } }
     }.getOrNull()?.takeIf { it.second.isNotEmpty() }
-
-    private fun OnlineItem.toJson(): JSONObject = when (this) {
-        is OnlineItem.Track -> JSONObject().put("t", "s").put("id", song.fileName).put("title", song.title).put("artist", song.artist)
-            .put("album", song.album).put("ms", song.durationMs).put("art", song.artUrl)
-        is OnlineItem.Artist -> JSONObject().put("t", "a").put("id", id).put("name", name).put("art", art).put("detail", detail)
-        is OnlineItem.Collection -> JSONObject().put("t", "c").put("id", id).put("title", title).put("owner", owner).put("art", art)
-            .put("album", isAlbum).put("n", count)
-    }
-
-    private fun JSONObject.str(k: String) = optString(k).takeIf { it.isNotEmpty() && it != "null" }
-
-    private fun itemFromJson(o: JSONObject): OnlineItem? = when (o.optString("t")) {
-        "s" -> {
-            val vid = o.getString("id")
-            OnlineItem.Track(
-                // Same id as the source gives it, so a song saved from Explore is the same row as from search.
-                SongEntity(
-                    id = onlineId(vid), title = o.getString("title"), artist = o.getString("artist"), album = o.optString("album"),
-                    albumId = 0, durationMs = o.optLong("ms"), track = 0, year = 0, folder = "", fileName = vid,
-                    volume = ONLINE_VOLUME, mimeType = "audio/opus", sizeBytes = 0, dateAddedSec = System.currentTimeMillis() / 1000,
-                    bitrate = 0, artUrl = o.str("art"),
-                ),
-            )
-        }
-        "a" -> OnlineItem.Artist(o.getString("id"), o.getString("name"), o.str("art"), o.str("detail"))
-        "c" -> OnlineItem.Collection(o.getString("id"), o.getString("title"), o.str("owner"), o.str("art"), o.optBoolean("album"), o.optInt("n"))
-        else -> null
-    }
 
     // ---- Updates ---------------------------------------------------------------------------
 
@@ -1056,9 +1079,8 @@ class OnlineFeatures(
         updatePrefs.edit().putString("skipped", version).apply()
     }
 
-    private val _snoozedUntil = MutableStateFlow(updatePrefs.getLong("snoozed_until", 0L))
     /** Until when the update popup stays away ("Remind me tomorrow / in a week"); the banner stays. */
-    val updateSnoozedUntil: StateFlow<Long> = _snoozedUntil.asStateFlow()
+    private val _snoozedUntil = MutableStateFlow(updatePrefs.getLong("snoozed_until", 0L))
 
     /** Ask again about this update after [ms]; a newer version still shows at once. */
     fun snoozeUpdate(ms: Long) {
@@ -1107,6 +1129,15 @@ class OnlineFeatures(
         }
         // Two songs at a time; each also fetches its file in parallel pieces.
         repeat(2) { scope.launch { runDownloads() } }
+        // Downloads that were waiting when the app was closed go first; from then on the list is kept up to date.
+        scope.launch {
+            ct.settings.load() // Offline mode must be known before anything starts
+            start(withContext(Dispatchers.IO) { DownloadTask.decode(queuePrefs.getString("tasks", null)) })
+            _downloading.map { it.keys }.distinctUntilChanged().collect { ids ->
+                withContext(Dispatchers.IO) { queuePrefs.edit().putString("tasks", DownloadTask.encode(ids.mapNotNull { tasks[it] })).apply() }
+            }
+        }
+        scope.launch { offline.filter { it }.collect { jobs.values.forEach { it.cancel() } } }
         // One quiet update check per launch, once there is a connection.
         scope.launch {
             networkUp.filter { it }.first()

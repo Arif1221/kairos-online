@@ -28,6 +28,18 @@ class LyricsProvidersTest {
         LyricsProviderId.entries.forEach { assertTrue(it.label.isNotBlank() && '.' in it.host && it.note.isNotBlank()) }
     }
 
+    @Test fun removedAndSecondBestLyricsAreLeftAloneForAWhile() {
+        val o = OnlineLyrics.Options(LyricsProviderId.DEFAULT, wantSynced = true, wantWords = true, missTtlMs = 1_000)
+        // Removed lyrics came straight back: the mark didn't count with more than one source.
+        val removed = OnlineLyrics.Entry(null, at = 0, sig = OnlineLyrics.REMOVED)
+        assertTrue(removed.fresh(o, 500))
+        assertTrue(!removed.fresh(o, 2_000))
+        // Plain lyrics found while the synced source was down are not kept for good.
+        val plain = com.skarif.kairos.lyrics.LyricsFound(null, "words")
+        assertTrue(!OnlineLyrics.Entry(plain, 0, o.sig, partial = true).fresh(o, 2_000))
+        assertTrue(OnlineLyrics.Entry(plain, 0, o.sig).fresh(o, 2_000))
+    }
+
     @Test fun missRetryGrowsAndNeverIsForever() {
         val ms = MissRetry.entries.map { it.ms }
         assertEquals(ms.sorted(), ms)

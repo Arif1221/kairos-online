@@ -1151,12 +1151,6 @@ fun Modifier.stretchPanel(
     translate(top = -p) { drawOutline(outline, color) }
 }
 
-fun Modifier.stretchTitle(pull: () -> Float): Modifier = graphicsLayer {
-    val s = 1f + (pull().coerceAtLeast(0f) / 1400f).coerceAtMost(0.1f)
-    scaleX = s; scaleY = s
-    transformOrigin = TransformOrigin(0f, 0.5f)
-}
-
 /**
  * Every dialog in the app. Same slots as Material's AlertDialog, but it pops in like an iOS
  * alert: from slightly larger and transparent to its size, on a spring with a touch of life,

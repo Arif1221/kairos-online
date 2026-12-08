@@ -44,11 +44,15 @@ class OnlineLyrics(context: Context, userAgent: String) {
     private val dir = File(context.filesDir, "lyrics_online").apply { mkdirs() }
     private val sources = lyricsSources(userAgent)
 
-    /** A saved answer: lyrics, or a remembered miss. [sig] is empty for answers saved before services were a choice (LRCLIB only). */
-    private class Entry(val found: LyricsFound?, val at: Long, val sig: String) {
-        fun sameSources(o: Options) = sig == o.sig || (sig.isEmpty() && o.providers == listOf(LyricsProviderId.LRCLIB))
+    /**
+     * A saved answer: lyrics, or a remembered miss. [sig] is empty for answers saved before services were a
+     * choice (LRCLIB only), and [REMOVED] when you removed the lyrics. [partial]: a service that might have had
+     * better ones couldn't be reached, so it is asked again after a while, like a miss.
+     */
+    internal class Entry(val found: LyricsFound?, val at: Long, val sig: String, val partial: Boolean = false) {
+        fun sameSources(o: Options) = sig == o.sig || sig == REMOVED || (sig.isEmpty() && o.providers == listOf(LyricsProviderId.LRCLIB))
         fun fresh(o: Options, now: Long): Boolean = when {
-            found == null -> sameSources(o) && (o.missTtlMs == Long.MAX_VALUE || now - at <= o.missTtlMs)
+            found == null || partial -> sameSources(o) && (o.missTtlMs == Long.MAX_VALUE || now - at <= o.missTtlMs)
             else -> sameSources(o) || (found.words && o.wantSynced) // word-timed is the best there is
         }
     }
@@ -63,27 +67,27 @@ class OnlineLyrics(context: Context, userAgent: String) {
         val saved = readEntry(file)
         if (saved != null && saved.fresh(o, System.currentTimeMillis())) return saved.found
         if (!allowNetwork) return saved?.found
-        val found = try {
+        val (found, partial) = try {
             ask(song, o)
         } catch (e: Exception) {
             // Offline, timeout, server trouble: say nothing and don't save, so it's tried again later.
             Log.w(TAG, "Lookup failed for ${song.id}", e)
             return saved?.found
         }
-        writeEntry(file, found, o.sig)
+        writeEntry(file, found, o.sig, partial)
         return found
     }
 
     /** Asks the services again, ignoring anything saved (the lyrics page's download button). */
     fun fetchFresh(song: SongEntity, o: Options): Fetch {
         if (song.title.isBlank()) return Fetch.NotFound
-        val found = try {
+        val (found, partial) = try {
             ask(song, o)
         } catch (e: Exception) {
             Log.w(TAG, "Fetch failed for ${song.id}", e)
             return Fetch.Failed
         }
-        writeEntry(File(dir, "${song.id}.json"), found, o.sig)
+        writeEntry(File(dir, "${song.id}.json"), found, o.sig, partial)
         return if (found == null) Fetch.NotFound else Fetch.Got(found)
     }
 
@@ -113,7 +117,7 @@ class OnlineLyrics(context: Context, userAgent: String) {
     /** Drops a song's downloaded lyrics and remembers it as a miss, so auto-fetch leaves it alone for a while. */
     fun remove(songId: Long) {
         File(dir, "$songId.pin").delete()
-        writeEntry(File(dir, "$songId.json"), null, "")
+        writeEntry(File(dir, "$songId.json"), null, REMOVED)
     }
 
     /** Forgets every saved answer (Settings > Lyrics > Clear). */
@@ -121,8 +125,8 @@ class OnlineLyrics(context: Context, userAgent: String) {
         dir.listFiles()?.forEach { it.delete() }
     }
 
-    /** The services in order until one has the best there is; the best answer so far if none does. Throws if nothing was found and a service could not be asked. */
-    private fun ask(song: SongEntity, o: Options): LyricsFound? {
+    /** The services in order until one has the best there is; the best answer so far if none does, and whether a service that could not be asked might have had better. Throws if nothing was found and a service could not be asked. */
+    private fun ask(song: SongEntity, o: Options): Pair<LyricsFound?, Boolean> {
         val q = LyricsQuery.of(song)
         var best: LyricsFound? = null
         var failed = 0
@@ -139,7 +143,7 @@ class OnlineLyrics(context: Context, userAgent: String) {
             if (LyricsPick.score(best, o.wantSynced, o.wantWords) >= LyricsPick.top(o.wantSynced, o.wantWords)) break
         }
         if (best == null && failed > 0) throw IOException("$failed lyrics service(s) could not be reached")
-        return best
+        return best to (failed > 0 && LyricsPick.score(best, o.wantSynced, o.wantWords) < LyricsPick.top(o.wantSynced, o.wantWords))
     }
 
     private fun readEntry(file: File): Entry? {
@@ -152,22 +156,23 @@ class OnlineLyrics(context: Context, userAgent: String) {
                 val synced = o.optString("synced").ifEmpty { null }
                 val plain = o.optString("plain").ifEmpty { null }
                 if (synced == null && plain == null) null
-                else Entry(LyricsFound(synced, plain, o.optString("source").ifEmpty { LyricsProviderId.LRCLIB.name }, o.optBoolean("words")), o.optLong("at"), sig)
+                else Entry(LyricsFound(synced, plain, o.optString("source").ifEmpty { LyricsProviderId.LRCLIB.name }, o.optBoolean("words")), o.optLong("at"), sig, o.optBoolean("partial"))
             }
         }.getOrNull()
     }
 
-    private fun writeEntry(file: File, found: LyricsFound?, sig: String) {
+    private fun writeEntry(file: File, found: LyricsFound?, sig: String, partial: Boolean = false) {
         runCatching {
-            val o = JSONObject().put("at", System.currentTimeMillis()).put("sig", sig)
+            val o = JSONObject().put("at", System.currentTimeMillis()).put("sig", sig).put("partial", partial)
             if (found == null) o.put("miss", true)
             else o.put("synced", found.synced ?: "").put("plain", found.plain ?: "").put("source", found.source).put("words", found.words)
             file.writeText(o.toString())
         }
     }
 
-    private companion object {
-        const val TAG = "OnlineLyrics"
+    internal companion object {
+        private const val TAG = "OnlineLyrics"
+        const val REMOVED = "removed"
     }
 }
 

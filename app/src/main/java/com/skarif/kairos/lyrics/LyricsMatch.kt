@@ -1,5 +1,6 @@
 package com.skarif.kairos.lyrics
 
+import com.skarif.kairos.data.words
 import kotlin.math.abs
 
 /**
@@ -15,15 +16,16 @@ object LyricsMatch {
 
     private val BRACKETS = Regex("[(\\[（【][^)\\]）】]*[)\\]）】]")
     private val FEAT = Regex("\\s(?:feat|ft|featuring)\\.?\\s.*$", RegexOption.IGNORE_CASE)
-    private val NOT_WORD = Regex("[^\\p{L}\\p{N}]+")
+    /** In so many names that sharing one says nothing: The Weeknd is not The Beatles. */
+    private val COMMON = setOf("the", "and", "a", "of")
     private val UNKNOWN = setOf("", "unknown", "unknown artist", "youtube")
 
     /** Local files with no artist tag read as "<unknown>"; searching for that only adds noise. */
     fun isUnknown(artist: String): Boolean = norm(artist) in UNKNOWN
 
-    /** "Song (Remastered 2011) [feat. X]" and "song" compare equal. */
+    /** "Song (Remastered 2011) [feat. X]" and "song" compare equal, and so do "Beyoncé" and "beyonce". */
     fun norm(s: String): String =
-        FEAT.replace(BRACKETS.replace(s, " "), "").lowercase().replace(NOT_WORD, " ").trim()
+        words(FEAT.replace(BRACKETS.replace(s, " "), "")).ifEmpty { words(s) }.joinToString(" ")
 
     private fun tokens(s: String) = norm(s).split(' ').filter { it.isNotEmpty() }.toSet()
 
@@ -33,7 +35,8 @@ object LyricsMatch {
         val b = norm(got)
         if (a.isEmpty() || b.isEmpty()) return 0.0
         if (a == b) return 3.0
-        if (a.length >= 3 && b.length >= 3 && (a in b || b in a)) return 1.5
+        // Whole words only: "Air" is not in "Fairytale".
+        if (a.length >= 3 && b.length >= 3 && (" $a " in " $b " || " $b " in " $a ")) return 1.5
         val ta = tokens(want)
         val tb = tokens(got)
         val share = ta.intersect(tb).size.toDouble() / maxOf(ta.size, tb.size).coerceAtLeast(1)
@@ -43,10 +46,11 @@ object LyricsMatch {
     /** Artists are compared by their words; "A, B" and "A & B" both contain "A". 0 when unknown. */
     internal fun artistScore(want: String, got: String): Double {
         if (isUnknown(want) || isUnknown(got)) return 0.0
-        val a = tokens(want)
-        val b = tokens(got)
-        if (a.isEmpty() || b.isEmpty()) return 0.0
-        return if (a.intersect(b).isNotEmpty() || norm(want) in norm(got) || norm(got) in norm(want)) 1.0 else -1.0
+        if ((tokens(want) - COMMON).intersect(tokens(got)).isNotEmpty()) return 1.0
+        // "TheWeekndVEVO" and "The Weeknd".
+        val a = norm(want).replace(" ", "")
+        val b = norm(got).replace(" ", "")
+        return if (a == b || a.length >= 4 && a in b || b.length >= 4 && b in a) 1.0 else -1.0
     }
 
     /** The best candidate, or null when none is the same song. */
@@ -56,8 +60,13 @@ object LyricsMatch {
         for (c in candidates) {
             val t = titleScore(title, c.title)
             if (t <= 0.0) continue
-            var s = t + artistScore(artist, c.artist)
-            if (durationSec > 0 && c.durationSec > 0) {
+            val a = artistScore(artist, c.artist)
+            val lengths = durationSec > 0 && c.durationSec > 0
+            // Another artist's name can be the same one in another script, so it doesn't rule a song out;
+            // but then the title must be the same and the length must agree.
+            if (a < 0 && (t < 3.0 || !lengths)) continue
+            var s = t + a
+            if (lengths) {
                 val gap = abs(durationSec - c.durationSec)
                 if (gap > MAX_SECONDS_APART) continue
                 s -= gap * 0.2

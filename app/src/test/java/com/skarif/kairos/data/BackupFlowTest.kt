@@ -11,6 +11,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.runTest
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -65,6 +67,24 @@ class BackupFlowTest {
         assertEquals("Evening", list.name)
         assertEquals(listOf(103L, 101L), newPhone.playlists().allItems().sortedBy { it.position }.map { it.songId })
         assertTrue(result.plays >= 1)
+    }
+
+    @Test fun pinsPlaylistOrderAndLikesComeBack() = runTest {
+        val settings = SettingsStore(ctx, scope)
+        val oldId = oldPhone.playlists().create("Evening", emptyList())
+        settings.update { it.copy(pinnedPlaylists = setOf("$oldId"), playlistsOrder = PlaylistsOrder.entries.last()) }
+        val likes = JSONObject().put("artists", JSONArray().put(JSONObject().put("t", "a").put("id", "x").put("name", "X")))
+        val json = Backup(oldPhone, settings).export(emptyList(), likes = likes)
+
+        settings.update { it.copy(pinnedPlaylists = emptySet(), playlistsOrder = PlaylistsOrder.entries.first()) }
+        newPhone.playlists().create("Other", emptyList()) // so the restored playlist gets another id
+        var restored: JSONObject? = null
+        Backup(newPhone, settings).restore(json, emptyList(), mergeLikes = { restored = it })
+
+        val newId = newPhone.playlists().allLists().single { it.name == "Evening" }.id
+        assertEquals(setOf("$newId"), settings.load().pinnedPlaylists)
+        assertEquals(PlaylistsOrder.entries.last(), settings.load().playlistsOrder)
+        assertEquals(likes.toString(), restored.toString())
     }
 
     @Test fun notABackupIsRefused() = runTest {

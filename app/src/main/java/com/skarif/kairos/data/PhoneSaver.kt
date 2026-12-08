@@ -1,5 +1,6 @@
 package com.skarif.kairos.data
 
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
@@ -28,9 +29,39 @@ object PhoneSaver {
     fun fileName(song: SongEntity): String =
         "${song.artist} - ${song.title}".replace(Regex("""[\\/:*?"<>|\p{Cntrl}]"""), "_").take(120).trim() + ".m4a"
 
+    /** True while the saved file [uri] is still there (a file in the bin is not). */
+    fun exists(context: Context, uri: Uri): Boolean {
+        if (uri.scheme == "file") return File(uri.path.orEmpty()).exists()
+        val bin = Build.VERSION.SDK_INT >= 30
+        val column = if (bin) MediaStore.MediaColumns.IS_TRASHED else MediaStore.MediaColumns._ID
+        // When Android can't answer, the file counts as still there.
+        return runCatching {
+            context.contentResolver.query(uri, arrayOf(column), null, null, null)?.use { it.moveToFirst() && (!bin || it.getInt(0) == 0) }
+        }.getOrNull() ?: true
+    }
+
+    /** The file [song] was saved as, looked up by its name in the Kairos folder. */
+    @Suppress("DEPRECATION")
+    fun find(context: Context, song: SongEntity, video: Boolean): Uri? {
+        val name = if (video) videoName(song) else fileName(song)
+        val dir = if (video) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_MUSIC
+        if (Build.VERSION.SDK_INT < 29) {
+            return File(File(Environment.getExternalStoragePublicDirectory(dir), FOLDER), name).takeIf { it.exists() }?.let(Uri::fromFile)
+        }
+        val table = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        return runCatching {
+            context.contentResolver.query(
+                table, arrayOf(MediaStore.MediaColumns._ID),
+                "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?", arrayOf(name, "$dir/$FOLDER/"), null,
+            )?.use { if (it.moveToFirst()) ContentUris.withAppendedId(table, it.getLong(0)) else null }
+        }.getOrNull()
+    }
+
+    private fun videoName(song: SongEntity) = fileName(song).removeSuffix(".m4a") + ".mp4"
+
     /** Copies the music video [mp4] to Movies/Kairos, where gallery and video apps find it. Throws on failure. */
     suspend fun saveVideo(context: Context, song: SongEntity, mp4: File): Uri = withContext(Dispatchers.IO) {
-        val name = fileName(song).removeSuffix(".m4a") + ".mp4"
+        val name = videoName(song)
         if (Build.VERSION.SDK_INT >= 29) {
             val resolver = context.contentResolver
             val values = ContentValues().apply {

@@ -108,7 +108,6 @@ import com.skarif.kairos.ui.components.ActionRow
 import com.skarif.kairos.ui.components.CoverAction
 import com.skarif.kairos.ui.components.ScreenBackground
 import com.skarif.kairos.ui.components.CompactTitleBar
-import com.skarif.kairos.ui.components.stretchTitle
 import kotlinx.coroutines.launch
 import com.skarif.kairos.ui.components.sharedCard
 import com.skarif.kairos.ui.components.cardClick
@@ -464,10 +463,10 @@ private fun SearchSection(title: String, count: Int? = null) {
 
 /** Cover card that grows into the album/artist page when tapped. */
 @Composable
-fun CoverTile(vm: MainViewModel, song: SongEntity, key: String, kicker: String, title: String, onClick: () -> Unit) {
+fun CoverTile(vm: MainViewModel, song: SongEntity, key: String, kicker: String, title: String, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     // Long-press: the shared menu for this album, genre or mix (see LocalCollectionMenu).
     val menu = LocalCollectionMenu.current
-    CoverTileFrame(key, kicker, title, onLongClick = { menu(key) }, onClick = onClick) {
+    CoverTileFrame(key, kicker, title, onLongClick = onLongClick ?: { menu(key) }, onClick = onClick) {
         val img = rememberCover(vm, song)
         if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     }
@@ -1277,7 +1276,7 @@ fun CollectionScreen(
                         val toggle = { if (i in picked) picked.remove(i) else picked.add(i); if (picked.isEmpty()) selecting = false }
                         SongRow(
                             s, s.id == now.songId, vm, favourite = s.id in favs,
-                            number = if (isAlbum) (s.track.takeIf { it > 0 } ?: (i + 1)) else null,
+                            number = if (isAlbum) ((s.track % 1000).takeIf { it > 0 } ?: (i + 1)) else null,
                             onLongClick = { if (selecting) toggle() else { actionIndex = i; actionsFor = s } },
                             selected = if (selecting) i in picked else null,
                         ) {

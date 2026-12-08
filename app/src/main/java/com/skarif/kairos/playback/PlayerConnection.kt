@@ -156,7 +156,7 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
                         val permanent = reason in setOf(
                             "Age-restricted on YouTube", "Not available in your region",
                             "This video is private", "Paid content cannot be streamed",
-                            "Unavailable on YouTube", "No playable audio stream",
+                            "Unavailable on YouTube", "No playable audio stream", "Offline mode is on",
                         )
                         // Skip notifying on the first transient online retry unless it's permanent or local.
                         if (!online || permanent || lastAudioErrorId == id || !c.hasNextMediaItem()) {
@@ -231,6 +231,7 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
             "Too many requests — try again shortly",
             "No playable video stream",
             "No playable audio stream",
+            "Offline mode is on",
             "No internet connection",
             "Connection timed out",
         )
@@ -478,17 +479,23 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
      * Shake to shuffle: puts everything after the current song in a new random order. Done as
      * one remove and one add (not one move per song, which is a binder call each). With shuffle
      * mode on, "what's next" isn't the list order, so it's switched off: the list itself is now
-     * random, and the queue shows exactly what will play. False if there's nothing to shuffle.
+     * random, and the queue shows exactly what will play. Songs already heard go before the current one,
+     * in the order they played. False if there's nothing to shuffle.
      */
     fun reshuffleUpcoming(): Boolean {
         val c = controller ?: return false
         if (filling.value) return false
-        if (c.shuffleModeEnabled) c.shuffleModeEnabled = false
         val cur = c.currentMediaItemIndex
-        val n = c.mediaItemCount
-        if (n - cur - 1 < 2) return false
-        val rest = (cur + 1 until n).map { c.getMediaItemAt(it) }.shuffled()
-        c.removeMediaItems(cur + 1, n)
+        val (played, upcoming) = splitAround(playOrder(c), cur)
+        if (upcoming.size < 2) return false
+        val rest = upcoming.map { c.getMediaItemAt(it) }.shuffled()
+        val before = played.map { c.getMediaItemAt(it) }
+        c.removeMediaItems(cur + 1, c.mediaItemCount)
+        if (c.shuffleModeEnabled) {
+            c.shuffleModeEnabled = false
+            c.removeMediaItems(0, cur)
+            c.addMediaItems(0, before)
+        }
         c.addMediaItems(rest)
         return true
     }
@@ -517,7 +524,6 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
 
     /** Adds songs right after the current one. */
     fun playNext(songs: List<SongEntity>) = controller?.run {
-        fillJob?.let { if (it.isActive) { it.cancel(); _filling.value = false } }
         addMediaItems((currentMediaItemIndex + 1).coerceAtMost(mediaItemCount), songs.map { it.toMediaItem() })
     }
 
