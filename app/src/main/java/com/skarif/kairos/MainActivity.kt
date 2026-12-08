@@ -136,7 +136,6 @@ import com.skarif.kairos.data.BACKGROUND_IMAGE_FILE
 import com.skarif.kairos.data.KeepScreenOn
 import com.skarif.kairos.data.db.ONLINE_VOLUME
 import com.skarif.kairos.data.normalize
-import com.skarif.kairos.online.Flavor
 import com.skarif.kairos.perf.PerfLog
 import com.skarif.kairos.ui.components.EdgeGlowOverlay
 import com.skarif.kairos.ui.components.Haptics
@@ -182,12 +181,8 @@ class MainActivity : ComponentActivity() {
                 val onboarded = saved.onboarded
                 // Settings > Appearance > Navigation: the page Kairos opens on.
                 val home = saved.look.startTab.route
-                start = when {
-                    onboarded && hasAudioPermission(this@MainActivity) -> home
-                    // Online build: streaming needs no permission, so someone who skipped the library starts on Explore.
-                    onboarded && Flavor.online != null -> home
-                    else -> "onboarding"
-                }
+                // Streaming needs no permission, so someone who skipped the library starts on Home too.
+                start = if (onboarded) home else "onboarding"
             }
             val destination = start
             if (destination == null) {
@@ -470,8 +465,8 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                     }
                 }
                 screen("home") {
-                    // Two Homes on purpose: the online Home (ExploreScreen) is built from
-                    // streamed shelves and moods, the offline Home (HomeScreen) from the local
+                    // Two Homes on purpose: the usual Home (ExploreScreen) is built from
+                    // streamed shelves and moods, Offline mode's Home (HomeScreen) from the local
                     // mixes, continue-listening and rediscover. Their section orders differ
                     // because the content sources differ; one Home would need a merged feed.
                     if (vm.onlineName != null) ExploreScreen(

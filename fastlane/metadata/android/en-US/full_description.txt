@@ -1,4 +1,10 @@
-Kairos is an offline music player for the songs already on your phone. No account, no ads, no tracking, and no internet permission.
+Kairos Music plays the songs on your phone and streams from YouTube Music and YouTube. No account, no ads, no tracking.
+
+<b>Streaming</b>
+• Search songs, videos, artists, albums and playlists
+• Switch between song and video when a song has one
+• Download songs and videos to play without a connection
+• Offline mode: no network use at all, just your music and downloads
 
 <b>Synced lyrics</b>
 • Karaoke-style lyrics that fill line by line as the song plays

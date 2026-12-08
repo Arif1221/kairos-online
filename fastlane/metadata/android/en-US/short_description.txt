@@ -1,1 +1,1 @@
-Offline music player with synced lyrics, hi-res audio and album-art colours
+Your music and YouTube Music in one player, with downloads and synced lyrics

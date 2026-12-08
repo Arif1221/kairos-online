@@ -144,39 +144,38 @@ class PlaybackService : MediaSessionService() {
                 /* handleAudioFocus = */ true,
             )
             .setHandleAudioBecomingNoisy(true) // pause when headphones are unplugged
-            // Online flavor: a data source that also understands streamed songs' Uris.
+            // A data source that also understands streamed songs' Uris.
             .apply {
-                Flavor.online?.let { online ->
-                    online.setVideoQualityProvider { container.settings.settings.value.videoQuality }
-                    val data = online.dataSourceFactory(this@PlaybackService, ::streamQuality)
-                    val default = DefaultMediaSourceFactory(data)
-                    // Video mode: the picture-only stream merged with the song's own audio.
-                    setMediaSourceFactory(object : MediaSource.Factory by default {
-                        override fun createMediaSource(mediaItem: MediaItem): MediaSource {
-                            val uri = mediaItem.localConfiguration?.uri
-                            if (uri?.scheme != VIDEO_SCHEME) return default.createMediaSource(mediaItem)
-                            val videoId = uri.schemeSpecificPart.orEmpty()
-                            if (videoId.isBlank()) {
-                                Log.w("KairosVideo", "Empty video id in $uri; falling back to default source")
-                                return default.createMediaSource(mediaItem)
-                            }
-                            return try {
-                                val progressive = ProgressiveMediaSource.Factory(data)
-                                MergingMediaSource(
-                                    // Pass the original mediaItem so MergingMediaSource preserves mediaId and mediaMetadata in the Timeline.
-                                    progressive.createMediaSource(mediaItem),
-                                    progressive.createMediaSource(MediaItem.fromUri(online.audioUri(videoId))),
-                                )
-                            } catch (e: Exception) {
-                                Log.w("KairosVideo", "Failed to build MergingMediaSource for $videoId; falling back to audio", e)
-                                default.createMediaSource(mediaItem.buildUpon().setUri(online.audioUri(videoId)).build())
-                            }
+                val online = Flavor.online
+                online.setVideoQualityProvider { container.settings.settings.value.videoQuality }
+                val data = online.dataSourceFactory(this@PlaybackService, ::streamQuality)
+                val default = DefaultMediaSourceFactory(data)
+                // Video mode: the picture-only stream merged with the song's own audio.
+                setMediaSourceFactory(object : MediaSource.Factory by default {
+                    override fun createMediaSource(mediaItem: MediaItem): MediaSource {
+                        val uri = mediaItem.localConfiguration?.uri
+                        if (uri?.scheme != VIDEO_SCHEME) return default.createMediaSource(mediaItem)
+                        val videoId = uri.schemeSpecificPart.orEmpty()
+                        if (videoId.isBlank()) {
+                            Log.w("KairosVideo", "Empty video id in $uri; falling back to default source")
+                            return default.createMediaSource(mediaItem)
                         }
-                    })
-                }
+                        return try {
+                            val progressive = ProgressiveMediaSource.Factory(data)
+                            MergingMediaSource(
+                                // Pass the original mediaItem so MergingMediaSource preserves mediaId and mediaMetadata in the Timeline.
+                                progressive.createMediaSource(mediaItem),
+                                progressive.createMediaSource(MediaItem.fromUri(online.audioUri(videoId))),
+                            )
+                        } catch (e: Exception) {
+                            Log.w("KairosVideo", "Failed to build MergingMediaSource for $videoId; falling back to audio", e)
+                            default.createMediaSource(mediaItem.buildUpon().setUri(online.audioUri(videoId)).build())
+                        }
+                    }
+                })
             }
             // Streams need the network to stay up while the screen is off.
-            .setWakeMode(if (Flavor.online != null) C.WAKE_MODE_NETWORK else C.WAKE_MODE_LOCAL)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         player.addListener(playerListener)
         player.addAnalyticsListener(analytics)
@@ -372,7 +371,7 @@ class PlaybackService : MediaSessionService() {
             val p = session?.player ?: return
             val item = p.currentMediaItem
             val online = (item?.mediaId?.toLongOrNull() ?: 0L) < 0
-            if (online) item?.localConfiguration?.uri?.let { Flavor.online?.forgetStream(it) }
+            if (online) item?.localConfiguration?.uri?.let { Flavor.online.forgetStream(it) }
             // A video that fails is the screen's to handle: it goes back to the song's sound, not on to the next song.
             if (item?.requestMetadata?.mediaUri?.scheme == VIDEO_SCHEME) return
             val permanent = generateSequence<Throwable>(error) { it.cause }.any { t ->
@@ -427,7 +426,7 @@ class PlaybackService : MediaSessionService() {
             session?.player?.let { p ->
                 val keep = listOfNotNull(p.currentMediaItem, p.nextMediaItemIndex.takeIf { it >= 0 }?.let { p.getMediaItemAt(it) })
                     .mapNotNull { it.localConfiguration?.uri?.schemeSpecificPart }.toSet()
-                Flavor.online?.releaseStreamPins(keep)
+                Flavor.online.releaseStreamPins(keep)
             }
             songStartedAt = System.currentTimeMillis()
             listenedMs = 0
@@ -537,7 +536,7 @@ class PlaybackService : MediaSessionService() {
     private fun streamQuality(): StreamQuality {
         val s = container.settings.settings.value
         val metered = getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered == true
-        return com.skarif.kairos.data.StreamTier.pick(s, metered, Flavor.online?.measuredBitrate())
+        return com.skarif.kairos.data.StreamTier.pick(s, metered, Flavor.online.measuredBitrate())
     }
 
     /** Float output is chosen when the player is built; changing the mode needs a new player. */

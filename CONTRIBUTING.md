@@ -14,7 +14,7 @@ Use the [feature request form](https://github.com/Arif1221/kairos-online/issues/
 ## Pull requests
 1. Open an issue first for anything bigger than a small fix, so we can agree on the approach.
 2. Fork, branch from `main`, keep the change focused.
-3. Run `./gradlew assembleDebug testReleaseUnitTest` before pushing.
+3. Run `./gradlew assembleOnlineDebug testOnlineDebugUnitTest` before pushing.
 4. Describe what changed and how you tested it (phone, Android version).
 
 ### Code style
@@ -23,9 +23,5 @@ Use the [feature request form](https://github.com/Arif1221/kairos-online/issues/
 - Movement uses the springs and timings in `ui/motion/Motion.kt`.
 - UI text is plain and specific: sentence case, active verbs, no jargon.
 - The `lyrics/` package stays pure Java with no Android imports, so it runs in unit tests.
-
-## Branches
-- `main`: the offline app (Play Store and GitHub releases).
-- `feature/online-flavor`: the online build, kept separate.
 
 By contributing you agree that your contribution is licensed under the [GPL-3.0](LICENSE) with the attribution terms in [NOTICE](NOTICE).

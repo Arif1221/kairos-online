@@ -1,6 +1,6 @@
 package com.skarif.kairos.online
 
-/** GitHub build: local files plus YouTube Music. */
+/** The streaming source this app uses. */
 object Flavor {
-    val online: OnlineMusic? = YouTubeMusic
+    val online: OnlineMusic = YouTubeMusic
 }

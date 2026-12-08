@@ -309,7 +309,7 @@ fun SongActionsDialog(
         if (fav) "Favourited" else "Favourite", if (fav) Ic.HeartFilled else Ic.Heart, selected = fav,
     ) { vm.toggleFavorite(song.id) }
     val shareAction = SheetAction("Share", Ic.Share) { shareSong(ctx, song) }
-    // Online songs: download to keep on the phone (the online build only).
+    // Online songs: download to keep on the phone.
     val online = song.volume == ONLINE_VOLUME && vm.onlineName != null
     // Download progress ticks many times a second; an offline song's menu doesn't need to hear it.
     val downloaded = if (online) vm.onlineUi.downloadedIds.collectAsStateWithLifecycle().value else emptySet<Long>()
@@ -1022,7 +1022,7 @@ fun ConfirmDialog(
 /**
  * The app-wide Offline / Online view, shared by every page that has the switch (artist, album,
  * playlist, Artists, Albums), so moving it on one page moves it on all. [available] is false in
- * offline mode and in the offline build: no switch then, only the songs on this phone.
+ * Offline mode: no switch then, only the songs on this phone.
  */
 class SourceView(val available: Boolean, val online: Boolean, val set: (Boolean) -> Unit)
 

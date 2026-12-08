@@ -386,7 +386,7 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
                     },
                 )
             } else if (q.isNotEmpty()) {
-                // Offline (or the offline build): this phone only. All shows a few songs under the
+                // Offline: this phone only. All shows a few songs under the
                 // artists, albums and genres; the Songs pill shows every one.
                 localResults(this, true, if (localType == LocalType.ALL) 8 else Int.MAX_VALUE)
             } else {

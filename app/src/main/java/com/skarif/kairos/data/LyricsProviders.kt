@@ -9,9 +9,6 @@ enum class LyricsProviderId(val label: String, val host: String, val note: Strin
     LRCRED("lrc.red", "lrc.red", "Free and open. Timed lyrics from the lrc.red catalogue"),
     YOUTUBE_MUSIC("YouTube Music", "music.youtube.com", "Plain text, licensed. Covers many songs the free services miss");
 
-    /** Whether this build can use it: YouTube Music needs the online build. */
-    val available: Boolean get() = this != YOUTUBE_MUSIC || com.skarif.kairos.online.Flavor.online != null
-
     companion object {
         /**
          * Word-by-word sources first (they're the best there is), then line-timed ones, plain text

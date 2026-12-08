@@ -66,8 +66,7 @@ class OnlineArtist(
 class OnlineCheck(val name: String, val ok: Boolean, val detail: String)
 
 /**
- * A streaming source, present only in the "online" build flavor.
- * Shared code reaches it through [Flavor.online], which is null in the Play Store build.
+ * A streaming source. The rest of the app reaches it through [Flavor.online].
  *
  * Online songs are ordinary [SongEntity] rows with a negative id and volume [com.skarif.kairos.data.db.ONLINE_VOLUME],
  * so favourites, playlists, stats and the queue work for them unchanged.

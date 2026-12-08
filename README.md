@@ -15,7 +15,7 @@
 
 </div>
 
-> **Kairos Music** was called **Kairos Online** until this release; the repository, package (`com.skarif.kairos.online`) and `v*-online` release tags keep the old name, so updates install over it as before. The offline app (Play Store) is [Arif1221/kairos](https://github.com/Arif1221/kairos). Offline features are built there and merged in here; nothing goes back.
+> **Kairos Music** was called **Kairos Online** until this release; the repository, package (`com.skarif.kairos.online`) and `v*-online` release tags keep the old name, so updates install over it as before. The offline app (Play Store) is a separate project: [Arif1221/kairos](https://github.com/Arif1221/kairos).
 
 Kairos Music plays the music already on your phone (MP3, FLAC, M4A/AAC, OGG, Opus, WAV) and streams audio, or video for songs that have one, from YouTube Music and YouTube. No account, no ads, no tracking. It is built with Jetpack Compose and Media3 (ExoPlayer).
 
@@ -30,7 +30,7 @@ Kairos Music plays the music already on your phone (MP3, FLAC, M4A/AAC, OGG, Opu
   <img src="docs/screenshots/templates.webp" width="23%" alt="Templates: a whole look in one tap — Kairos, Meadow and Midnight" />
   <img src="docs/screenshots/seekbar.webp" width="23%" alt="Seekbar settings: the Starry Horizon scene, reactive animation and album-colour options" />
 </p>
-<p align="center"><sub>Kairos Music (online build) on Android.</sub></p>
+<p align="center"><sub>Kairos Music on Android.</sub></p>
 
 ## Features
 
@@ -104,11 +104,6 @@ Kairos Music collects nothing and has no account. To stream, it talks to YouTube
 
 ## Online
 
-### How the online build is set up
-This repo keeps two Gradle flavors so the offline repo's code merges in cleanly:
-- `online` (`assembleOnlineRelease`): what this repo builds and releases.
-- `play`: the offline app, kept only so shared code compiles both ways. It isn't built or released here.
-
 ### Online features
 
 - **Same dock as offline Kairos**: Home · Library · ▶ Now playing · Stats · Search.
@@ -135,23 +130,15 @@ This repo keeps two Gradle flavors so the offline repo's code merges in cleanly:
 
 ### How it is wired
 
-- `main/.../online/OnlineMusic.kt` is the only thing shared code knows about. `Flavor.online` is `null` in `src/play` and `YouTubeMusic` in `src/online`.
+- `main/.../online/OnlineMusic.kt` is the only thing the rest of the app knows about; `Flavor.online` is the `YouTubeMusic` behind it. `online` is the only Gradle flavor, kept because the app id, task names and release tags use it.
 - Online songs are normal `songs` rows with a **negative id** and `volume = "online"`, so favourites, playlists, stats and the queue need no special cases. They are saved only once played, favourited or added to a playlist, and never appear in the Library.
-- Online state that isn't playback (Home shelves, online search, network, cache) lives in `ui/OnlineFeatures.kt`, not `MainViewModel`, so merges from main stay small.
+- Online state that isn't playback (Home shelves, online search, network, cache) lives in `ui/OnlineFeatures.kt`, not `MainViewModel`.
 - Playback goes through `RoutingDataSource`: local Uris go straight to the file, and `kairos-yt:` Uris go through `CacheDataSource` and then `ResolvingDataSource` (the stream URL is only fetched for bytes not in the cache). Each song's quality is pinned the first time it's opened, because seeking reopens the stream at a byte offset and a quality change mid-song would corrupt it.
 - Quality is read each time a stream opens (`dataSourceFactory(context, quality)`), so the setting and Wi-Fi/mobile changes apply from the next song. Resolved URLs are cached per song and quality for 3 hours.
 - Stream URLs expire, so the player gets `kairos-yt:<videoId>` and a `ResolvingDataSource` swaps in a fresh URL when the song is opened.
 - YouTube access goes through [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor) (unofficial). When streaming breaks, bump `newpipeExtractor` in `gradle/libs.versions.toml` first.
 
 > NewPipeExtractor is GPL-3.0, so the online APK must be distributed under the GPL-3.0.
-
-### Keeping up with the offline app
-```
-git remote add offline https://github.com/Arif1221/kairos.git   # once
-git fetch offline
-git merge offline/main
-```
-Conflicts to expect: `versionCode`/`versionName` (keep online's numbering, ahead of offline), `.github/workflows/build.yml` (keep this repo's), and `MainViewModel.mixes` (the favourites mix must read `byId`, which includes saved online songs).
 
 ## Build from source
 
@@ -189,8 +176,7 @@ app/src/main/java/com/skarif/kairos/
 ├── widget/      home-screen Now playing widget
 └── lyrics/      TagReader and LrcParser (pure Java)
 
-app/src/online/  YouTubeMusic, StreamCache, NewPipeDownloader (only in the online flavor)
-app/src/play/    the offline flavor's stub, so shared code compiles both ways
+app/src/online/  YouTubeMusic, StreamCache, NewPipeDownloader
 ```
 
 ### Performance notes

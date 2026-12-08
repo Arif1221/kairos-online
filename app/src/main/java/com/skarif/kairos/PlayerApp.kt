@@ -40,7 +40,7 @@ class PlayerApp : Application() {
             }
             previous?.uncaughtException(thread, error)
         }
-        Flavor.online?.init(this)
+        Flavor.online.init(this)
         container = AppContainer(this)
     }
 

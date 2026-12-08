@@ -248,16 +248,15 @@ class LrcRedSource(private val userAgent: String) : LyricsSource {
 
 /**
  * YouTube Music's own lyrics (licensed from Musixmatch and others): plain text, but they cover
- * songs the free catalogues miss. Only in builds with YouTube Music; the song's own video id is
+ * songs the free catalogues miss. The song's own video id is
  * used when it is an online song, else the best search match.
  */
 class YouTubeMusicLyricsSource : LyricsSource {
     override val id = LyricsProviderId.YOUTUBE_MUSIC
 
     override fun find(q: LyricsQuery): LyricsFound? {
-        val online = Flavor.online ?: return null
         if (q.title.isBlank()) return null
-        val text = online.lyricsFor(q.title, if (q.artistKnown) q.artist else "", q.videoId)?.trim()
+        val text = Flavor.online.lyricsFor(q.title, if (q.artistKnown) q.artist else "", q.videoId)?.trim()
         return if (text.isNullOrEmpty()) null else LyricsFound(null, text, id.name, words = false)
     }
 }

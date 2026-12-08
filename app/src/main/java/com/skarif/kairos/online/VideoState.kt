@@ -2,7 +2,7 @@ package com.skarif.kairos.online
 
 /** Whether the playing song can be shown as a video. */
 sealed interface VideoState {
-    /** Not an online song (or the offline build): no Song/Video switch at all. */
+    /** Not an online song: no Song/Video switch at all. */
     data object None : VideoState
     /** Looking for the song's video. */
     data object Checking : VideoState

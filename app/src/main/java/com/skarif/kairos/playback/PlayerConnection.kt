@@ -57,7 +57,7 @@ data class NowPlaying(
     val videoActive: Boolean = false,
 )
 
-/** Uri scheme of an online video; the online flavor's data source plays it with its picture. */
+/** Uri scheme of an online video; the streaming data source plays it with its picture. */
 const val VIDEO_SCHEME = "kairos-ytv"
 
 /** A streamed song or video that has been buffering this long gets a "slow connection" notice. */
@@ -599,9 +599,8 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
         .setMediaId(id.toString())
         // Online songs carry their stream Uri across to the service; local ones are resolved there from the id.
         .apply {
-            val online = Flavor.online
-            if (isOnline && online != null) {
-                setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(online.mediaUri(this@toMediaItem)).build())
+            if (isOnline) {
+                setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(Flavor.online.mediaUri(this@toMediaItem)).build())
             }
         }
         .setMediaMetadata(

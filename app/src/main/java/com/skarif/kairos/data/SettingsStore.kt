@@ -142,7 +142,7 @@ data class Settings(
     val lyricsPreference: LyricsPreference = LyricsPreference.EMBEDDED,
     /** Folders the user granted through the system picker, used to find .lrc files. */
     val lrcFolderUris: Set<String> = emptySet(),
-    /** Look lyrics up on lrclib.net when the song has none (off by default: the app is offline otherwise). */
+    /** Look lyrics up on lrclib.net when the song has none. */
     val fetchLyricsOnline: Boolean = true,
     val onlineLyricsType: OnlineLyricsType = OnlineLyricsType.SYNCED,
     /** The online services to ask, in order. Only LRCLIB until the user adds more. */

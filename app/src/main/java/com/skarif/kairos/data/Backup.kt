@@ -8,7 +8,6 @@ import com.skarif.kairos.data.db.PlayerDatabase
 import com.skarif.kairos.data.db.ONLINE_VOLUME
 import com.skarif.kairos.data.db.SongEntity
 import com.skarif.kairos.data.db.isOnline
-import com.skarif.kairos.online.Flavor
 import com.skarif.kairos.online.onlineId
 import org.json.JSONArray
 import org.json.JSONObject
@@ -176,7 +175,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
             if (a.optString(4) == ONLINE_VOLUME) {
                 // An online song: its id is a hash of the YouTube id, so it is the same on every phone.
                 val videoId = a.getString(0)
-                if (Flavor.online == null || videoId.isBlank()) { missing++; null }
+                if (videoId.isBlank()) { missing++; null }
                 else SongEntity(
                     id = onlineId(videoId), title = a.getString(1), artist = a.getString(2), album = a.optString(5),
                     albumId = 0, durationMs = a.optLong(3), track = 0, year = 0, folder = "", fileName = videoId,

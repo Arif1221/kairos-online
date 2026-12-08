@@ -394,7 +394,7 @@ private fun LyricsList(
                 val audio = if (!online) song.contentUri()
                 else if (vm.settings.value.offlineMode) null
                 else runCatching {
-                    withContext(Dispatchers.IO) { com.skarif.kairos.online.Flavor.online!!.fetchM4a(song, fetched!!) { p -> videoProgress = 0.3f * p } }
+                    withContext(Dispatchers.IO) { com.skarif.kairos.online.Flavor.online.fetchM4a(song, fetched!!) { p -> videoProgress = 0.3f * p } }
                     android.net.Uri.fromFile(fetched)
                 }.getOrNull()
                 val base = if (online) 0.3f else 0f

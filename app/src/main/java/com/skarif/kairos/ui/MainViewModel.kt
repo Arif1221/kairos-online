@@ -214,11 +214,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val downloadedOnline = MutableStateFlow<Set<Long>>(emptySet())
 
     /**
-     * Your library: files on this phone, plus (online build) songs downloaded in the app, so
+     * Your library: files on this phone, plus songs downloaded in the app, so
      * Songs, Artists and Search show both. Streamed-only songs stay out.
      */
     val songs: StateFlow<List<SongEntity>> = combine(allSongs, downloadedOnline) { l, dl ->
-        if (Flavor.online == null) l else l.filter { !it.isOnline || it.id in dl }
+        l.filter { !it.isOnline || it.id in dl }
     }.flowOn(Dispatchers.Default).always(emptyList())
     private val events: StateFlow<List<PlayEventEntity>> = ct.db.playEvents().observeAll().state(emptyList())
     val favorites: StateFlow<Set<Long>> = ct.db.favorites().observeIds().map { it.toSet() }.always(emptySet())
@@ -1135,15 +1135,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------------------------------------------------------- online (online flavor)
 
-    /** True in the build that can stream at all (the GitHub build), whether or not Offline mode is on. */
-    val onlineAvailable: Boolean = Flavor.online != null
-
     // Offline mode as snapshot state, so every screen that reads [onlineName] recomposes when it flips.
     private val offlineState = mutableStateOf(settings.value.offlineMode)
     val offline: Boolean get() = offlineState.value
 
-    /** The streaming source's name, or null in the Play Store build and while Offline mode is on. */
-    val onlineName: String? get() = if (offlineState.value) null else Flavor.online?.name
+    /** The streaming source's name, or null while Offline mode is on. */
+    val onlineName: String? get() = if (offlineState.value) null else Flavor.online.name
 
     private val activeOnline: OnlineMusic? get() = if (offlineState.value) null else Flavor.online
 
@@ -1159,10 +1156,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Online songs seen this session, so they can be saved when favourited or added to a playlist. */
     private val seenOnline = ConcurrentHashMap<Long, SongEntity>()
 
-    /** Explore, online search, network state and the stream cache; inert in the play build. */
     private val offlineFlow: StateFlow<Boolean> = settings.map { it.offlineMode }.distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, settings.value.offlineMode)
 
+    /** Explore, online search, network state and the stream cache. */
     val onlineUi = OnlineFeatures(app, ct, viewModelScope, seen = { l -> l.forEach { seenOnline[it.id] = it } },
         offline = offlineFlow,
         notify = { notify(it) },
@@ -1230,7 +1227,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Search again for [song]'s video, also when an earlier search found nothing (that answer is cached for a day). */
     fun retryVideoCheck(song: SongEntity? = null) {
-        if (song != null) Flavor.online?.forgetVideoMatch(song)
+        if (song != null) Flavor.online.forgetVideoMatch(song)
         videoRetryTick.value++
     }
 
@@ -2084,7 +2081,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun searchLyrics(title: String, artist: String) {
         val song = currentSong.value ?: return
         if (title.isBlank()) return
-        val ids = settings.value.lyricsProviders.ifEmpty { listOf(com.skarif.kairos.data.LyricsProviderId.LRCLIB) }.filter { it.available }
+        val ids = settings.value.lyricsProviders.ifEmpty { listOf(com.skarif.kairos.data.LyricsProviderId.LRCLIB) }
         val own = com.skarif.kairos.data.LyricsQuery.of(song)
         // The song's own video id only fits its own title: a changed search goes by the words.
         val q = if (title.trim() == own.title && artist.trim() == own.artist) own

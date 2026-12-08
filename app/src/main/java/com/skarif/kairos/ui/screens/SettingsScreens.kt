@@ -316,8 +316,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     SearchField(settingsQuery, { settingsQuery = it }, "Search settings", container = chip, height = 52.dp)
                 }
                 if (settingsQuery.isNotBlank()) {
-                    // The Content page only exists in the online build.
-                    val found = SettingsIndex.search(settingsQuery).filter { it.page != "online" || vm.onlineAvailable }
+                    val found = SettingsIndex.search(settingsQuery)
                     if (found.isEmpty()) Text("Nothing matches \"${settingsQuery.trim()}\". Try a shorter word, like \"lyrics\" or \"dark\".", style = T.small, color = c.muted)
                     else HubGroup {
                         found.forEach { en -> HubRow(Ic.Search, en.title, en.pageLabel) { target = SettingTarget(en.row); page = en.page; settingsQuery = "" } }
@@ -327,7 +326,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 val kind = if (s.colorFromArt) "album colours" else "fixed colour"
                 // Online first (it decides what the rest of the app can do), then how it looks, how it
                 // plays, and your music and data.
-                if (vm.onlineAvailable) HubGroup {
+                HubGroup {
                     HubRow(
                         Ic.Discover, "Online",
                         if (s.offlineMode) "Offline mode is on" else "${if (s.autoStreamQuality) "Auto" else s.streamQuality.label} quality, downloads, filters, country",
@@ -351,19 +350,17 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     HubRow(Ic.Folder, "Backup and data", "Backup, restore, history, performance log") { page = "backup" }
                 }
                 HubGroup {
-                    if (vm.onlineAvailable) {
-                        val u by vm.onlineUi.update.collectAsStateWithLifecycle()
-                        HubRow(
-                            Ic.Refresh, "Check for updates",
-                            when (u) {
-                                is UpdateState.Available -> "Version ${(u as UpdateState.Available).version} is out: tap to update"
-                                UpdateState.Checking -> "Checking…"
-                                UpdateState.UpToDate -> "You're up to date"
-                                UpdateState.Failed -> "Couldn't check: tap to try again"
-                                else -> "Tap to check GitHub now"
-                            },
-                        ) { if (u is UpdateState.Available) vm.onlineUi.showUpdate() else vm.onlineUi.checkForUpdate() }
-                    }
+                    val u by vm.onlineUi.update.collectAsStateWithLifecycle()
+                    HubRow(
+                        Ic.Refresh, "Check for updates",
+                        when (u) {
+                            is UpdateState.Available -> "Version ${(u as UpdateState.Available).version} is out: tap to update"
+                            UpdateState.Checking -> "Checking…"
+                            UpdateState.UpToDate -> "You're up to date"
+                            UpdateState.Failed -> "Couldn't check: tap to try again"
+                            else -> "Tap to check GitHub now"
+                        },
+                    ) { if (u is UpdateState.Available) vm.onlineUi.showUpdate() else vm.onlineUi.checkForUpdate() }
                     HubRow(Ic.Info, "About", "Kairos, credits and services") { page = "about" }
                 }
                 }
@@ -839,7 +836,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     style = T.small, color = c.muted,
                 )
                 val on = s.lyricsProviders
-                val ordered = on + LyricsProviderId.entries.filter { it !in on && it.available }
+                val ordered = on + LyricsProviderId.entries.filter { it !in on }
                 ordered.forEach { p ->
                     val enabled = p in on
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1143,7 +1140,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
 
             }
 
-            if (pg == "online" && vm.onlineAvailable) {
+            if (pg == "online") {
             Card(Modifier) {
                 ToggleRow(
                     "Offline mode", s.offlineMode, { v -> vm.setOfflineMode(v) },

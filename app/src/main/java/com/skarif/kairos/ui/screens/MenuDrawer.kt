@@ -283,7 +283,7 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
                     CircleButton(Ic.Close, "Close menu", { close() }, size = 40.dp, container = c.chip, content = c.text, iconSize = 18.dp)
                 }
                 // Online/Offline: the same switch as on the artist and album pages.
-                if (vm.onlineAvailable) Row(Modifier.arrive(0), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.arrive(0), verticalAlignment = Alignment.CenterVertically) {
                     Text(if (settings.offlineMode) "Offline mode" else "Online", Modifier.weight(1f), style = T.label, color = c.text)
                     SourceToggle(!settings.offlineMode, { on -> vm.setOfflineMode(!on) })
                 }
