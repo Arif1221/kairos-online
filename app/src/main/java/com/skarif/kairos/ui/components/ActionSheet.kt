@@ -214,7 +214,8 @@ fun ActionSheet(
                     .then(if (look?.softShadow == true) Modifier.shadow(24.dp, Shapes.card, ambientColor = P.style.shadow.copy(alpha = 0.25f), spotColor = P.style.shadow.copy(alpha = 0.3f)) else Modifier)
                     .clip(Shapes.card)
                     .background(look?.sheet ?: c.sheet)
-                    .then(if (look != null && look.rim.alpha > 0f) Modifier.border(1.dp, look.rim, Shapes.card) else Modifier)
+                    // The same edge as the dialogs.
+                    .border(if (look != null && look.rim.alpha > 0f) 1.dp else c.hairlineWidth, if (look != null && look.rim.alpha > 0f) look.rim else c.hairlineSoft, Shapes.card)
                     // Pull down on the header to close; on the list, once it's at the top (see [pull]).
                     .draggable(
                         rememberDraggableState { d -> if (!closing) drag = (drag + d).coerceAtLeast(0f) },
@@ -283,7 +284,8 @@ fun ActionSheet(
  * so there is no second animation to run or cancel.
  */
 private fun Modifier.stagger(shown: Animatable<Float, *>, index: Int): Modifier = graphicsLayer {
-    val p = ((shown.value - 0.15f - index * 0.07f) / 0.55f).coerceIn(0f, 1f)
+    // At most 4 beats: a later block would still be faded when the sheet is fully open.
+    val p = ((shown.value - 0.15f - index.coerceAtMost(4) * 0.07f) / 0.55f).coerceIn(0f, 1f)
     alpha = p
     translationY = (1f - p) * 14.dp.toPx()
 }

@@ -2,6 +2,7 @@
 
 package com.skarif.kairos.ui.components
 
+import androidx.compose.ui.draw.clip
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -55,13 +56,17 @@ fun Modifier.sharedCard(key: String, shape: Shape = RectangleShape): Modifier {
     }
 }
 
-/** Tappable card: shrinks a little under the finger, ripples, then runs [onClick]. [onLongClick] opens its menu. */
+/**
+ * Tappable card: shrinks a little under the finger, ripples, then runs [onClick]. [onLongClick] opens its menu.
+ * [shape]: the card's own shape, for a soft shadow that shrinks with it and a ripple that keeps its corners.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun Modifier.cardClick(label: String, onLongClick: (() -> Unit)? = null, onClick: () -> Unit): Modifier {
+fun Modifier.cardClick(label: String, onLongClick: (() -> Unit)? = null, shape: Shape? = null, onClick: () -> Unit): Modifier {
     val interaction = remember { MutableInteractionSource() }
     return this
         .pressScale(interaction, 0.96f)
+        .then(if (shape != null) Modifier.depth(shape).clip(shape) else Modifier)
         .then(
             if (onLongClick == null) Modifier.clickable(interactionSource = interaction, indication = ripple(), role = Role.Button, onClickLabel = label, onClick = onClick)
             else Modifier.combinedClickable(

@@ -3,6 +3,7 @@ package com.skarif.kairos.playback
 import android.media.audiofx.BassBoost
 import android.media.audiofx.DynamicsProcessing
 import android.media.audiofx.Equalizer
+import android.media.audiofx.PresetReverb
 import android.media.audiofx.Virtualizer
 import android.util.Log
 import com.skarif.kairos.data.OutputMode
@@ -11,7 +12,7 @@ import com.skarif.kairos.data.eqGainAt
 import com.skarif.kairos.data.eqInputGain
 
 /**
- * 10-band EQ, bass boost and virtualizer on the player's audio session.
+ * 10-band EQ, bass boost, virtualizer and reverb on the player's audio session.
  *
  * Uses DynamicsProcessing (Android 9+) rather than the old Equalizer effect, because Equalizer's
  * band count depends on the phone (often only 5). The design has 10 bands.
@@ -28,6 +29,7 @@ class AudioEffects {
     private var bass: BassBoost? = null
     private var virt: Virtualizer? = null
     private var eq: Equalizer? = null
+    private var reverb: PresetReverb? = null
     private var last: Settings? = null
 
     fun attach(sessionId: Int, s: Settings) {
@@ -49,9 +51,11 @@ class AudioEffects {
             if (dp == null) eq = runCatching { Equalizer(PRIORITY, sessionId) }.onFailure { Log.w(TAG, "Equalizer unavailable", it) }.getOrNull()
             bass = runCatching { BassBoost(PRIORITY, sessionId) }.getOrNull()
             virt = runCatching { Virtualizer(PRIORITY, sessionId) }.getOrNull()
+            reverb = runCatching { PresetReverb(PRIORITY, sessionId) }.onFailure { Log.w(TAG, "Reverb unavailable", it) }.getOrNull()
+            reverbAvailable.value = reverb != null
             // Taken over by another app's effect and then handed back: put our settings back.
             val regain = android.media.audiofx.AudioEffect.OnControlStatusChangeListener { _, has -> if (has) last?.let { apply(it) } }
-            listOf(dp, eq, bass, virt).forEach { fx -> runCatching { fx?.setControlStatusListener(regain) } }
+            listOf(dp, eq, bass, virt, reverb).forEach { fx -> runCatching { fx?.setControlStatusListener(regain) } }
         }
         apply(s)
     }
@@ -86,6 +90,8 @@ class AudioEffects {
         }
         bass?.let { b -> runCatching { b.setStrength((s.bassBoost * 100).toShort()); b.enabled = !bypass && s.bassBoost > 0 } }
         virt?.let { v -> runCatching { v.setStrength((s.virtualizer * 100).toShort()); v.enabled = !bypass && s.virtualizer > 0 } }
+        // REVERBS is in the order of PresetReverb's own presets (0 = none).
+        reverb?.let { r -> runCatching { r.preset = s.reverb.toShort(); r.enabled = !bypass && s.reverb > 0 }.onFailure { Log.w(TAG, "Reverb apply failed", it) } }
     }
 
     fun release() {
@@ -93,12 +99,15 @@ class AudioEffects {
         runCatching { bass?.release() }
         runCatching { virt?.release() }
         runCatching { eq?.release() }
-        dp = null; bass = null; virt = null; eq = null; session = 0
+        runCatching { reverb?.release() }
+        dp = null; bass = null; virt = null; eq = null; reverb = null; session = 0
     }
 
     companion object {
         private const val TAG = "AudioEffects"
         const val BANDS = 10
+        /** False once a phone has refused the reverb effect, so the equalizer can say so. */
+        val reverbAvailable = kotlinx.coroutines.flow.MutableStateFlow(true)
         /** Above an ordinary app's 0, so a phone's own effects don't silently take the session. */
         private const val PRIORITY = 1000
         /** Upper edge of each band, halfway (geometrically) between the design's centres 31 Hz ... 16 kHz. */

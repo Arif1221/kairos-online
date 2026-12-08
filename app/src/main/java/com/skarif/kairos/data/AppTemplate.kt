@@ -34,8 +34,9 @@ enum class AppTemplate(val label: String, val blurb: String, val dark: Boolean?)
                 look = l.copy(
                     background = BackgroundMode.BLUR, layout = PlayerLayout.CLASSIC, coverShape = CoverShape.ROUNDED,
                     controls = ControlStyle.CIRCLE, font = AppFont.URBANIST, colorStyle = ColorStyle.NATURAL,
+                    frostedGlass = true, // Mono turns both of these off
                 ),
-                themeMode = ThemeMode.SYSTEM, pureBlack = false, seekStyle = SeekStyle.WAVE,
+                themeMode = ThemeMode.SYSTEM, pureBlack = false, colorFromArt = true, seekStyle = SeekStyle.WAVE,
             )
             MEADOW -> s.copy(
                 look = l.copy(

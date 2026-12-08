@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.components.DoodleTitle
 import androidx.compose.runtime.mutableStateListOf
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.HorizontalDivider
@@ -7,9 +8,6 @@ import com.skarif.kairos.ui.components.cardSurface
 import com.skarif.kairos.ui.theme.Shapes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.graphicsLayer
 import com.skarif.kairos.ui.motion.staggerIn
@@ -31,8 +29,6 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -47,14 +43,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -75,7 +69,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -86,7 +79,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skarif.kairos.data.SongSort
-import com.skarif.kairos.ui.motion.Motion
 import com.skarif.kairos.ui.components.KairosDialog
 import com.skarif.kairos.ui.components.TabHeader
 import com.skarif.kairos.data.db.SongEntity
@@ -94,6 +86,7 @@ import com.skarif.kairos.ui.MainViewModel
 import com.skarif.kairos.ui.countLabel
 import com.skarif.kairos.ui.ScanState
 import com.skarif.kairos.ui.components.CircleButton
+import com.skarif.kairos.ui.components.CompactTitleBar
 import com.skarif.kairos.ui.components.Ic
 import com.skarif.kairos.ui.components.Pill
 import com.skarif.kairos.ui.components.ActionRow
@@ -165,7 +158,6 @@ fun LibraryScreen(
     val menu = LocalCollectionMenu.current
     val songs by vm.sortedSongs.collectAsStateWithLifecycle()
     val now by vm.now.collectAsStateWithLifecycle()
-    val art by vm.artwork.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     // Album and genre tiles per row (Settings > Library). Songs and artists stay one per row.
     val cols = settings.look.libraryColumns
@@ -258,7 +250,7 @@ fun LibraryScreen(
             text = {
                 OutlinedTextField(
                     name, { name = it }, singleLine = true, textStyle = T.body.copy(color = c.text),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth(), shape = Shapes.item,
                     placeholder = { Text("Playlist name", style = T.body, color = c.muted) },
                 )
             },
@@ -299,8 +291,8 @@ fun LibraryScreen(
                 ) { chipCol ->
                     val playlistCount = vm.playlists.collectAsStateWithLifecycle().value.size
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(mixedHeadline("Your " to false, "library" to true), Modifier.semantics { heading() }, style = T.h1, color = c.text)
-                        Text("${countLabel(allSongs.size, "song")} · ${countLabel(playlistCount, "playlist")}", style = T.body, color = soft)
+                        DoodleTitle(mixedHeadline("Your " to false, "library" to true), Modifier.semantics { heading() })
+                        Text(countLabel(allSongs.size, "song") + if (playlistCount > 0) " · ${countLabel(playlistCount, "playlist")}" else "", style = T.body, color = soft)
                     }
                     // The search bar stays visible now, with the sort control beside it.
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -392,7 +384,7 @@ fun LibraryScreen(
                         if (run.letter != null) {
                             item(span = { GridItemSpan(maxLineSpan) }, key = "h${run.start}", contentType = "letter") {
                                 Text(
-                                    "${run.letter}", Modifier.animateItem().padding(start = 22.dp, top = 14.dp, bottom = 4.dp),
+                                    "${run.letter}", Modifier.animateItem().padding(start = 18.dp, top = 14.dp, bottom = 4.dp),
                                     style = T.title.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold), color = c.accent,
                                 )
                             }
@@ -463,32 +455,24 @@ fun LibraryScreen(
         }
 
         // Compact bar once the sections and tabs have scrolled away: count, sort, and back to top.
-        // Solid background: text used to show through the frosted panel.
-        AnimatedVisibility(
-            collapsed,
-            modifier = Modifier.align(Alignment.TopCenter),
-            enter = slideInVertically(tween(260)) { -it } + fadeIn(),
-            exit = slideOutVertically(tween(200)) { -it } + fadeOut(),
-        ) {
-            Column(Modifier.fillMaxWidth().background(c.bg).statusBarsPadding()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Library", style = T.title, color = fg)
-                        Text("${fmt.format(count)} $noun", style = T.small.copy(fontFeatureSettings = "tnum"), color = soft)
-                    }
-                    // What you reach for while scrolling a long list, without going back to the top first.
-                    CircleButton(Ic.Search, "Search ${tab.label.lowercase()}", { scope.launch { grid.animateScrollToItem(0) } }, size = 40.dp, container = chip, content = fg)
-                    if (hasLocal) CircleButton(Ic.Shuffle, "Shuffle ${tab.label.lowercase()}", { vm.shuffleAll(shownSongs); onOpenNowPlaying() }, size = 40.dp, container = chip, content = fg)
-                    if (tab == LibTab.SONGS) CircleButton(Ic.Sort, "Sort songs", onSort, size = 40.dp, container = chip, content = fg)
-                    CircleButton(Ic.Up, "Back to top", { scope.launch { grid.animateScrollToItem(0) } }, size = 40.dp, container = c.ink, content = c.inkFg)
+        // The same frosted bar as the other pages, with buttons in it.
+        CompactTitleBar("Library", collapsed, onTop = { scope.launch { grid.animateScrollToItem(0) } }, content = {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Library", style = T.title, color = fg)
+                    Text("${fmt.format(count)} $noun", style = T.small.copy(fontFeatureSettings = "tnum"), color = soft)
                 }
-                Box(Modifier.fillMaxWidth().height(0.8.dp).background(c.line.copy(alpha = 0.25f)))
+                // What you reach for while scrolling a long list, without going back to the top first.
+                CircleButton(Ic.Search, "Search ${tab.label.lowercase()}", { scope.launch { grid.animateScrollToItem(0) } }, size = 40.dp, container = chip, content = fg)
+                if (hasLocal) CircleButton(Ic.Shuffle, "Shuffle ${tab.label.lowercase()}", { vm.shuffleAll(shownSongs); onOpenNowPlaying() }, size = 40.dp, container = chip, content = fg)
+                if (tab == LibTab.SONGS) CircleButton(Ic.Sort, "Sort songs", onSort, size = 40.dp, container = chip, content = fg)
+                CircleButton(Ic.Up, "Back to top", { scope.launch { grid.animateScrollToItem(0) } }, size = 40.dp, container = c.ink, content = c.inkFg)
             }
-        }
+        })
 
         // The A-Z strip appears once the tile sections and the Songs / Albums tabs have scrolled away, so it
         // never sits on top of them (it used to cover the header count and the tab bar).
@@ -673,7 +657,7 @@ private fun LibrarySections(
                         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen; alpha = 0.85f }
                         .drawWithContent {
                             drawContent()
-                            drawRect(Brush.horizontalGradient(0.35f to Color.Transparent, 1f to Color.Black), blendMode = BlendMode.DstIn)
+                            drawRect(Brush.horizontalGradient(0.1f to Color.Transparent, 0.5f to Color.Black.copy(alpha = 0.18f), 0.75f to Color.Black.copy(alpha = 0.6f), 1f to Color.Black), blendMode = BlendMode.DstIn)
                         },
                     corner = 0.dp,
                 )
@@ -708,8 +692,8 @@ private fun LibrarySections(
         tiles.chunked(2).forEachIndexed { rowIndex, row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEachIndexed { colIndex, t -> Tile(rowIndex * 2 + colIndex, t, Modifier.weight(1f)) }
-                // An odd last tile keeps half the width instead of stretching across.
-                if (row.size == 1) Spacer(Modifier.weight(1f))
+                // An odd last tile fills its row, so there is no hole beside it. Meadow's photo tile is too short to be that wide.
+                if (row.size == 1 && meadowTiles) Spacer(Modifier.weight(1f))
             }
         }
     }

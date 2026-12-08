@@ -1,13 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="widget_card">#FF1D1E33</color>
-    <color name="widget_scrim">#B81A1B30</color>
-    <color name="widget_text">#FFFFFFFF</color>
-    <color name="widget_text_2">#CCE3E3FF</color>
-    <color name="widget_icon">#FFFFFFFF</color>
-    <color name="widget_button">#26FFFFFF</color>
-    <color name="widget_on_play">#FF2E3166</color>
-    <color name="widget_wave">#33B7B9FF</color>
+    <color name="widget_card">#FF3B3B3D</color>
+    <color name="widget_scrim">#94000000</color>
+    <color name="widget_text">#FFF4F4F0</color>
+    <color name="widget_text_2">#D9F4F4F0</color>
+    <color name="widget_icon">#FFF4F4F0</color>
+    <color name="widget_button">#29FFFFFF</color>
+    <color name="widget_edge">#29FFFFFF</color>
+    <color name="widget_play">#FFE2E1DB</color>
+    <color name="widget_track">#40FFFFFF</color>
+    <color name="widget_on_play">#FF141414</color>
+    <color name="widget_wave">#14FFFFFF</color>
     <color name="widget_heart">#FFFF7FA3</color>
     <color name="vinyl_deck_top">#FF2B2C30</color>
     <color name="vinyl_deck_bottom">#FF1C1D20</color>

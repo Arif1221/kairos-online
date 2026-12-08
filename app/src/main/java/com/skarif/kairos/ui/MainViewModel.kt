@@ -179,7 +179,8 @@ data class SearchHits(
 data class PlaylistUi(val id: Long, val name: String, val songs: List<SongEntity>)
 
 enum class StatsRange(val label: String) { WEEK("W"), MONTH("M"), YEAR("Y"), ALL("All") }
-data class StatBar(val label: String, val listenedMs: Long)
+/** [name] is what a screen reader says, when [label] is too short to mean much ("D"). */
+data class StatBar(val label: String, val listenedMs: Long, val name: String = label)
 data class TopSong(val song: SongEntity, val plays: Int, val listenedMs: Long)
 data class StatsUi(
     val totalMs: Long = 0,
@@ -1027,12 +1028,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             StatsRange.MONTH -> (3 downTo 0).map { back ->
                 val end = today.minusDays(back * 7L)
-                val start = end.minusDays(6)
+                // The range is 30 days: the first bar takes the two left over, so the bars add up to the total.
+                val start = if (back == 3) from else end.minusDays(6)
                 StatBar("${start.dayOfMonth}/${start.monthValue}", inRange.filter { val d = dayOf(it); !d.isBefore(start) && !d.isAfter(end) }.sumOf { it.listenedMs })
             }
-            StatsRange.YEAR -> (5 downTo 0).map { back ->
+            StatsRange.YEAR -> (11 downTo 0).map { back ->
                 val m = today.minusMonths(back.toLong())
-                StatBar(m.month.getDisplayName(TextStyle.SHORT, loc), inRange.filter { val d = dayOf(it); d.year == m.year && d.month == m.month }.sumOf { it.listenedMs })
+                StatBar(
+                    // Twelve bars leave room for one letter each.
+                    m.month.getDisplayName(TextStyle.NARROW_STANDALONE, loc),
+                    inRange.filter { val d = dayOf(it); d.year == m.year && d.month == m.month }.sumOf { it.listenedMs },
+                    name = m.month.getDisplayName(TextStyle.FULL_STANDALONE, loc),
+                )
             }
             StatsRange.ALL -> {
                 val years = ev.map { dayOf(it).year }.distinct().sorted().takeLast(6).ifEmpty { listOf(today.year) }

@@ -17,6 +17,12 @@ class AppTemplateTest {
         assertEquals(false, l.pureBlack)
     }
 
+    @Test fun backToKairosFromMonoBringsGlassAndAlbumColourBack() {
+        val s = AppTemplate.KAIROS.applyTo(AppTemplate.MONO.applyTo(Settings()))
+        assertTrue(s.look.frostedGlass)
+        assertTrue(s.colorFromArt)
+    }
+
     @Test fun templateSurvivesSaving() {
         val look = Look(template = AppTemplate.MEADOW)
         assertEquals(AppTemplate.MEADOW, Look.fromJson(look.toJson()).template)

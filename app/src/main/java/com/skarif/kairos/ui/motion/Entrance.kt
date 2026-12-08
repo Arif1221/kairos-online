@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.motion
 
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,6 +56,8 @@ fun Modifier.staggerIn(
     return this.graphicsLayer {
         val p = progress.value
         alpha = p.coerceIn(0f, 1f)
+        // No offscreen buffer: cheaper, and it would cut off the soft shadow outside the item until the fade ends.
+        compositingStrategy = CompositingStrategy.ModulateAlpha
         translationY = (1f - p) * dy
         translationX = (1f - p) * dx
         if (startScale != 1f) {

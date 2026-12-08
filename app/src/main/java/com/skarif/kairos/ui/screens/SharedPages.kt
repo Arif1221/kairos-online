@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
@@ -112,7 +111,7 @@ fun LazyListScope.onlineArtistGroup(
                 itemsIndexed(shown, key = { _, song -> "oa${song.id}" }, contentType = { _, _ -> "song" }) { i, song ->
                     Box(Modifier.animateItem().staggerIn(i, offsetY = 10.dp)) {
                         SongRow(
-                            song, song.id == nowSongId, vm, favourite = song.id in favs,
+                            song, song.id == nowSongId, vm, favourite = song.id in favs, sayOnline = false,
                             onLongClick = { if (selected != null) onToggle(song) else onSongMenu(song) },
                             selected = selected?.invoke(song),
                         ) {
@@ -202,7 +201,7 @@ fun LazyListScope.onlineAlbumGroup(
             itemsIndexed(col.songs, key = { _, song -> "oal${song.id}" }, contentType = { _, _ -> "song" }) { i, song ->
                 Box(Modifier.animateItem().staggerIn(i, offsetY = 10.dp)) {
                     SongRow(
-                        song, song.id == nowSongId, vm, number = if (numbered) i + 1 else null, favourite = song.id in favs,
+                        song, song.id == nowSongId, vm, number = if (numbered) i + 1 else null, favourite = song.id in favs, sayOnline = false,
                         onLongClick = { if (selected != null) onToggle(song) else onSongMenu(song) },
                         selected = selected?.invoke(song),
                     ) {

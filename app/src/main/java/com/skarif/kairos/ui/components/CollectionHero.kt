@@ -11,7 +11,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.border
@@ -112,7 +111,7 @@ fun CollectionHero(
                         translationY = minOf(listState.firstVisibleItemScrollOffset * 0.45f, HERO_SLACK.toPx())
                     }
                 }
-                .clip(HeroShape).background(P.colors.accent),
+                .depth(HeroShape).clip(HeroShape).background(P.colors.accent),
         ) {
             art()
             Box(Modifier.fillMaxWidth().height(240.dp).align(Alignment.BottomCenter).background(HeroColors.scrim))
@@ -137,7 +136,8 @@ fun CollectionHero(
                 else Spacer(Modifier.size(52.dp))
             }
             Column(
-                Modifier.align(Alignment.BottomStart).padding(start = 22.dp, end = 22.dp, bottom = 30.dp),
+                // 18 dp, the page margin: the title lines up with everything under the cover.
+                Modifier.align(Alignment.BottomStart).padding(start = 18.dp, end = 18.dp, bottom = 30.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 kicker()

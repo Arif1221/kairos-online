@@ -60,12 +60,15 @@ internal const val ACCENT_MIX = 0.18f
 internal const val LIGHT_LIFT = 0.36f
 
 /** In light mode the sky gradient is mixed this far towards white; more than [LIGHT_LIFT], so the shapes stand out of it. */
-internal const val LIGHT_SKY_LIFT = 0.55f
+internal const val LIGHT_SKY_LIFT = 0.80f
+
+/** In light mode the sky is this solid: the page shows through it, so the bar is tinted glass and not a grey block. */
+internal const val LIGHT_SKY_ALPHA = 0.55f
 
 /** Ahead of the knob the scene loses this much of its colour (0 = none, 1 = grey). The colour arrives as the song plays. */
 internal const val MUTE_AHEAD = 0.55f
 
-/** Ahead of the knob the scene is also darkened by this much. */
+/** Ahead of the knob the scene is also darkened by this much; in light mode it is lightened instead (dark on light is muddy). */
 internal const val AHEAD_DIM = 0.14f
 
 /**
@@ -984,7 +987,7 @@ val LocalSeekStyling = staticCompositionLocalOf { SeekStyling() }
 
 internal fun DrawScope.drawThemeProgress(
     th: SeekTheme, t: Float, amp: Float, beat: Float, playX: Float, path: Path, edgeDp: Float = 1.5f,
-    styling: SeekStyling = SeekStyling(),
+    styling: SeekStyling = SeekStyling(), light: Boolean = false,
 ) {
     val h = size.height
     val w = size.width
@@ -994,12 +997,13 @@ internal fun DrawScope.drawThemeProgress(
     val canMute = Build.VERSION.SDK_INT >= 29
     val grey = Color(0xFF808080)
     val muteAlpha = if (canMute) MUTE_AHEAD else 0.30f
-    drawRect(
+    if (!light) drawRect(
         Brush.horizontalGradient(listOf(grey.copy(alpha = 0f), grey.copy(alpha = muteAlpha)), startX = from, endX = from + ease),
         topLeft = Offset(from, 0f), size = ahead, blendMode = if (canMute) BlendMode.Saturation else BlendMode.SrcOver,
     )
+    val dim = if (light) Color.White else Color.Black
     drawRect(
-        Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0f), Color.Black.copy(alpha = AHEAD_DIM)), startX = from, endX = from + ease),
+        Brush.horizontalGradient(listOf(dim.copy(alpha = 0f), dim.copy(alpha = AHEAD_DIM)), startX = from, endX = from + ease),
         topLeft = Offset(from, 0f), size = ahead,
     )
     if (playX > 1f) {

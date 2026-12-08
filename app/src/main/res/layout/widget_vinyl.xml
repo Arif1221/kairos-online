@@ -46,10 +46,15 @@
             android:textColor="@color/vinyl_text_2"
             android:textSize="13sp" />
 
+        <include
+            layout="@layout/widget_seek"
+            android:layout_width="match_parent"
+            android:layout_height="20dp" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="2dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 

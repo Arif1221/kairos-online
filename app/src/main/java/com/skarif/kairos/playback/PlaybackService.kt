@@ -218,6 +218,7 @@ class PlaybackService : MediaSessionService() {
             this, screenReceiver, IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) },
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
+        KairosWidget.live = ::updateWidget
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -229,6 +230,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         // The buttons can't reach a stopped service: point them at the app until it plays again.
+        KairosWidget.live = null
         runCatching { KairosWidget.refresh(this) }
         recordListening()
         effects.release()
@@ -299,6 +301,7 @@ class PlaybackService : MediaSessionService() {
      */
     private fun updateWidget() {
         updateLyricsWidget()
+        moveWidgetSeekBar()
         if (!KairosWidget.active(this)) return
         val p = session?.player ?: return
         val item = p.currentMediaItem
@@ -320,6 +323,23 @@ class PlaybackService : MediaSessionService() {
                     durationMs = p.duration.takeIf { it != C.TIME_UNSET } ?: song?.durationMs ?: 0,
                     shuffle = p.shuffleModeEnabled, repeat = p.repeatMode, favorite = fav,
                 )
+            }
+        }
+    }
+
+    private var seekBarJob: Job? = null
+
+    /** Moves the widgets' seek bars along, only while a song plays, the screen is on and a widget exists. */
+    private fun moveWidgetSeekBar() {
+        seekBarJob?.cancel()
+        val p = session?.player ?: return
+        if (!p.isPlaying || !KairosWidget.active(this) || !(getSystemService(POWER_SERVICE) as PowerManager).isInteractive) return
+        seekBarJob = scope.launch {
+            while (true) {
+                val duration = p.duration.takeIf { it > 0 }
+                if (duration != null) runCatching { KairosWidget.pushProgress(this@PlaybackService, p.currentPosition, duration) }
+                // A step is about a pixel or two of the bar; more often would not show.
+                delay(((duration ?: 0L) / 250).coerceAtLeast(1_000))
             }
         }
     }
@@ -363,7 +383,7 @@ class PlaybackService : MediaSessionService() {
 
     // Screen on: the Lyrics widget catches up; screen off: it stops.
     private val screenReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = updateLyricsWidget()
+        override fun onReceive(context: Context, intent: Intent) { updateLyricsWidget(); moveWidgetSeekBar() }
     }
 
     private val playerListener = object : Player.Listener {

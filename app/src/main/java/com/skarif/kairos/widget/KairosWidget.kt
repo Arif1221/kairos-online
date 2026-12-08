@@ -40,8 +40,7 @@ import kotlinx.coroutines.launch
  * cover to 12 px and stretching it back (smooth scaling smears it); cheap, and no extra library.
  *
  * Resizable from 1x1 to the whole screen: five layouts, and the one that fits the widget's size is
- * shown (see [Layout]). Android 12+ switches between them itself as the widget is resized; older
- * versions get the one that fits the size the launcher reports.
+ * shown (see [Layout]), redrawn when it is resized.
  */
 class KairosWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
@@ -49,19 +48,22 @@ class KairosWidget : AppWidgetProvider() {
         refresh(context)
     }
 
-    // Heart, shuffle and repeat: the media-button intent has no key for them, so they come here and go
+    // Heart, shuffle, repeat and the seek bar: the media-button intent has no key for them, so they come here and go
     // to the player through a MediaController (a broadcast works in the background on every version).
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action
-        if (action != SHUFFLE && action != REPEAT && action != FAVORITE) return super.onReceive(context, intent)
+        if (action != SHUFFLE && action != REPEAT && action != FAVORITE && action != SEEK) return super.onReceive(context, intent)
         val done = goAsync()
-        val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
-        val future = MediaController.Builder(context, token).buildAsync()
+        // The app's context: a receiver's own may not bind to a service, and these buttons crashed the app.
+        val app = context.applicationContext
+        val token = SessionToken(app, ComponentName(app, PlaybackService::class.java))
+        val future = MediaController.Builder(app, token).buildAsync()
         future.addListener({
             val c = runCatching { future.get() }.getOrNull()
             if (c == null) { done.finish(); return@addListener }
             when (action) {
                 SHUFFLE -> c.shuffleModeEnabled = !c.shuffleModeEnabled
+                SEEK -> if (c.duration > 0) c.seekTo((c.duration * intent.getFloatExtra(SEEK, 0f)).toLong())
                 REPEAT -> c.repeatMode = (c.repeatMode + 1) % 3 // off, one, all
             }
             val id = c.currentMediaItem?.mediaId?.toLongOrNull()?.takeIf { action == FAVORITE && it > 0 }
@@ -76,24 +78,33 @@ class KairosWidget : AppWidgetProvider() {
         }, ContextCompat.getMainExecutor(context))
     }
 
-    // Resized on Android 11 or older: pick the layout for the new size.
+    // Resized: pick the layout for the new size.
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: android.os.Bundle) {
         refresh(context)
     }
 
-    /** The five layouts, smallest first, with the smallest size (dp) each one needs. */
+    /** The layouts of the resizable widgets, with the smallest size (dp) each one needs. */
     private enum class Layout(val res: Int, val minW: Float, val minH: Float) {
         TINY(R.layout.widget_np_tiny, 40f, 40f), // 1x1, 2x1: cover and play
         SQUARE(R.layout.widget_np_square, 110f, 110f), // 2x2: cover, song, play
         ROW(R.layout.widget_np_row, 180f, 40f), // 4x1: one row with all three buttons
         MEDIUM(R.layout.widget_np_medium, 250f, 110f), // 4x2 (the default): cover beside song and buttons
-        LARGE(R.layout.widget_np_large, 180f, 220f), // 3x3 and up: big cover over song and buttons
+        LARGE(R.layout.widget_np_large, 180f, 280f), // 3x3 and up: big cover over song and buttons
+
+        // The Vinyl widget's two.
+        VINYL_SQUARE(R.layout.widget_vinyl_square, 110f, 110f),
+        VINYL(R.layout.widget_vinyl, 230f, 100f),
     }
 
     companion object {
         const val SHUFFLE = "com.skarif.kairos.widget.SHUFFLE"
         const val REPEAT = "com.skarif.kairos.widget.REPEAT"
         const val FAVORITE = "com.skarif.kairos.widget.FAVORITE"
+
+        private const val SEEK = "com.skarif.kairos.widget.SEEK"
+        private const val ZONES = 25 // taps along the seek bar: 4% of the song each
+        private val VINYLS = listOf(Layout.VINYL_SQUARE, Layout.VINYL)
+        private val NOW_PLAYING = Layout.entries - VINYLS.toSet()
 
         private fun prefs(context: Context) = context.getSharedPreferences("widget", Context.MODE_PRIVATE)
 
@@ -157,8 +168,12 @@ class KairosWidget : AppWidgetProvider() {
          * isn't (app closed), they open Kairos instead: starting the service from a widget with an
          * empty player would have nothing to play, and Android would stop it with an error.
          */
-        /** Redraws with the last known song, play state and cover (added, resized, or Android asked). */
+        /** Set by the playback service while it runs: redraws with the live song and working buttons. */
+        @Volatile var live: (() -> Unit)? = null
+
+        /** Redraws (added, resized, or Android asked): live, or with the last known song and cover. */
         fun refresh(context: Context) {
+            live?.let { return it() }
             val p = prefs(context)
             push(
                 context, p.getString("title", null), p.getString("artist", null), cover = null, playing = p.getBoolean("playing", false),
@@ -190,7 +205,7 @@ class KairosWidget : AppWidgetProvider() {
                 // (not the last song's).
                 ?: if (!live) runCatching { BitmapFactory.decodeFile(file.path) }.getOrNull() else null
             val blurred = art?.let { blur(it) }
-            val roundedArt = art?.let { rounded(it, 40f) }
+            val roundedArt = art?.let { rounded(it, 56f) }
             fun build(res: Int) = RemoteViews(context.packageName, res).apply {
                 setTextViewText(R.id.widget_title, title ?: "Kairos Music")
                 setTextViewText(R.id.widget_artist, artist ?: "Tap play to start")
@@ -201,6 +216,7 @@ class KairosWidget : AppWidgetProvider() {
                     setImageViewBitmap(R.id.widget_cover, roundedArt)
                 } else {
                     setImageViewResource(R.id.widget_cover, R.drawable.ic_launcher_foreground)
+                    setImageViewResource(R.id.widget_blur, android.R.color.transparent) // not the last song's colours
                 }
                 val open = PendingIntent.getActivity(
                     context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -212,6 +228,14 @@ class KairosWidget : AppWidgetProvider() {
                 setOnClickPendingIntent(R.id.widget_root, open)
                 // Layouts without a view simply ignore the calls for it.
                 setChronometer(R.id.widget_time, SystemClock.elapsedRealtime() - positionMs, null, playing && live)
+                // Paused: plain text, or the clock would move on each time the launcher draws the widget again.
+                if (!(playing && live)) setTextViewText(R.id.widget_time, android.text.format.DateUtils.formatElapsedTime(positionMs / 1000))
+                setProgress(positionMs, durationMs)
+                // Each tap zone jumps to its middle. Only while the player runs; otherwise a tap opens the app.
+                removeAllViews(R.id.widget_zones)
+                if (live && durationMs > 0 && res != R.layout.widget_np_tiny) for (i in 0 until ZONES) {
+                    addView(R.id.widget_zones, RemoteViews(context.packageName, R.layout.widget_seek_zone).apply { setOnClickPendingIntent(R.id.widget_zone, seekTo(context, i)) })
+                }
                 setTextViewText(R.id.widget_duration, if (durationMs > 0) DateUtils.formatElapsedTime(durationMs / 1000) else "")
                 setImageViewResource(R.id.widget_repeat, if (repeat == Player.REPEAT_MODE_ONE) R.drawable.widget_repeat_one else R.drawable.widget_repeat)
                 setInt(R.id.widget_repeat, "setImageAlpha", if (repeat != Player.REPEAT_MODE_OFF) 255 else 110)
@@ -223,51 +247,62 @@ class KairosWidget : AppWidgetProvider() {
                 setOnClickPendingIntent(R.id.widget_repeat, if (live) own(context, REPEAT) else open)
                 setOnClickPendingIntent(R.id.widget_heart, if (live) own(context, FAVORITE) else open)
             }
-            fun build(layout: Layout) = build(layout.res)
             val manager = AppWidgetManager.getInstance(context)
             if (controlIds.isNotEmpty()) manager.updateAppWidget(controlIds, build(R.layout.widget_controls))
             if (lyricsIds.isNotEmpty()) manager.updateAppWidget(lyricsIds, build(R.layout.widget_lyrics).apply {
                 setLyrics()
-                // The quote card shows the photo, only softly blurred (the shared blur is too smeared for it).
-                art?.let { setImageViewBitmap(R.id.widget_blur, it.scale(48, 48, filter = true).scale(320, 320, filter = true)) }
+                // The quote card shows the photo itself under a dark shade, like the shared lyrics card.
+                art?.let { setImageViewBitmap(R.id.widget_blur, it) }
                 setTextViewText(R.id.widget_title, title ?: "Lyrics")
             })
             if (vinylIds.isNotEmpty()) {
                 val deck = turntable(art, playing && live)
-                fun vinyl(res: Int) = build(res).apply {
-                    setImageViewBitmap(R.id.widget_disc, deck)
-                    // The square layout has one line: "Artist - Song", like a record sleeve.
-                    if (res == R.layout.widget_vinyl_square) setTextViewText(R.id.widget_title, listOfNotNull(artist, title).joinToString(" - ").ifEmpty { "Kairos Music" })
-                }
-                if (android.os.Build.VERSION.SDK_INT >= 31) {
-                    manager.updateAppWidget(vinylIds, RemoteViews(mapOf(
-                        android.util.SizeF(110f, 110f) to vinyl(R.layout.widget_vinyl_square),
-                        android.util.SizeF(230f, 100f) to vinyl(R.layout.widget_vinyl),
-                    )))
-                } else for (id in vinylIds) {
-                    val w = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250)
-                    manager.updateAppWidget(id, vinyl(if (w >= 230) R.layout.widget_vinyl else R.layout.widget_vinyl_square))
+                send(context, vinylIds, VINYLS) { res ->
+                    build(res).apply {
+                        setImageViewBitmap(R.id.widget_disc, deck)
+                        // The square layout has one line: "Artist - Song", like a record sleeve.
+                        if (res == R.layout.widget_vinyl_square) setTextViewText(R.id.widget_title, listOfNotNull(artist, title).joinToString(" - ").ifEmpty { "Kairos Music" })
+                    }
                 }
             }
-            if (ids.isEmpty()) return
-            if (android.os.Build.VERSION.SDK_INT >= 31) {
-                // Android picks the largest layout that fits, live, while the widget is resized.
-                val sized = Layout.entries.associate { android.util.SizeF(it.minW, it.minH) to build(it) }
-                manager.updateAppWidget(ids, RemoteViews(sized))
-            } else {
-                // Older Android: the size the launcher reports (narrowest width, tallest height in portrait).
-                for (id in ids) {
-                    val o = manager.getAppWidgetOptions(id)
-                    val w = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250).toFloat()
-                    val h = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 110).toFloat()
-                    manager.updateAppWidget(id, build(pick(w, h)))
-                }
+            send(context, ids, NOW_PLAYING, build = ::build)
+        }
+
+        /**
+         * Moves the seek bars, and nothing else: no cover, no text, so it can run about once a second.
+         */
+        fun pushProgress(context: Context, positionMs: Long, durationMs: Long) {
+            val manager = AppWidgetManager.getInstance(context)
+            fun bar(res: Int) = RemoteViews(context.packageName, res).apply { setProgress(positionMs, durationMs) }
+            controlIds(context).takeIf { it.isNotEmpty() }?.let { manager.partiallyUpdateAppWidget(it, bar(R.layout.widget_controls)) }
+            lyricsIds(context).takeIf { it.isNotEmpty() }?.let { manager.partiallyUpdateAppWidget(it, bar(R.layout.widget_lyrics)) }
+            send(context, vinylIds(context), VINYLS, partial = true, build = ::bar)
+            send(context, ids(context), NOW_PLAYING, partial = true, build = ::bar)
+        }
+
+        private fun RemoteViews.setProgress(positionMs: Long, durationMs: Long) =
+            setProgressBar(R.id.widget_progress, 1000, if (durationMs > 0) (positionMs * 1000 / durationMs).toInt().coerceIn(0, 1000) else 0, false)
+
+        /**
+         * Sends each widget the one layout that fits its size. Not Android 12's "all layouts at once" form:
+         * that ignores partial updates, so the seek bar would stand still. A resize redraws (onAppWidgetOptionsChanged).
+         */
+        private fun send(context: Context, ids: IntArray, layouts: List<Layout>, partial: Boolean = false, build: (Int) -> RemoteViews) {
+            val manager = AppWidgetManager.getInstance(context)
+            // The launcher reports two sizes: narrow and tall (portrait), wide and short (landscape).
+            val wide = context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+            for (id in ids) {
+                val o = manager.getAppWidgetOptions(id)
+                val w = o.getInt(if (wide) AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH else AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).takeIf { it > 0 } ?: 250
+                val h = o.getInt(if (wide) AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT else AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT).takeIf { it > 0 } ?: 110
+                val rv = build(pick(layouts, w.toFloat(), h.toFloat()).res)
+                if (partial) manager.partiallyUpdateAppWidget(id, rv) else manager.updateAppWidget(id, rv)
             }
         }
 
-        /** The largest layout that fits [w] x [h] dp (by area), the same rule Android 12+ uses. */
-        private fun pick(w: Float, h: Float): Layout =
-            Layout.entries.filter { w >= it.minW && h >= it.minH }.maxByOrNull { it.minW * it.minH } ?: Layout.TINY
+        /** The largest layout that fits [w] x [h] dp (by area). */
+        private fun pick(layouts: List<Layout>, w: Float, h: Float): Layout =
+            layouts.filter { w >= it.minW && h >= it.minH }.maxByOrNull { it.minW * it.minH } ?: layouts.first()
 
         /** A media-button press sent to the playback service, as a headset button would. */
         private fun mediaKey(context: Context, code: Int): PendingIntent {
@@ -278,6 +313,11 @@ class KairosWidget : AppWidgetProvider() {
 
         private fun own(context: Context, action: String): PendingIntent = PendingIntent.getBroadcast(
             context, action.hashCode(), Intent(action).setClass(context, KairosWidget::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+
+        private fun seekTo(context: Context, zone: Int): PendingIntent = PendingIntent.getBroadcast(
+            context, zone, Intent(SEEK).setClass(context, KairosWidget::class.java).putExtra(SEEK, (zone + 0.5f) / ZONES),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
@@ -325,7 +365,17 @@ class KairosWidget : AppWidgetProvider() {
             return out
         }
 
-        private fun blur(src: Bitmap): Bitmap = src.scale(12, 12, filter = true).scale(240, 240, filter = true)
+        /** Grown back in small steps (one big step shows the 12 px squares), more colourful and pulled to mid tones: a black cover under the light glass turned to dirty grey. */
+        private fun blur(src: Bitmap): Bitmap {
+            val soft = src.scale(12, 12, filter = true).scale(24, 24, filter = true).scale(60, 60, filter = true).scale(240, 240, filter = true)
+            val out = Bitmap.createBitmap(240, 240, Bitmap.Config.ARGB_8888)
+            val paint = Paint().apply { colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply {
+                setSaturation(2.4f)
+                postConcat(android.graphics.ColorMatrix(floatArrayOf(0.62f, 0f, 0f, 0f, 92f, 0f, 0.62f, 0f, 0f, 92f, 0f, 0f, 0.62f, 0f, 92f, 0f, 0f, 0f, 1f, 0f)))
+            }) }
+            Canvas(out).drawBitmap(soft, 0f, 0f, paint)
+            return out
+        }
 
         private fun rounded(src: Bitmap, radius: Float): Bitmap {
             val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)

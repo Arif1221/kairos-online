@@ -1,8 +1,12 @@
 package com.skarif.kairos.ui.screens
 
-import androidx.compose.foundation.shape.RoundedCornerShape
+import com.skarif.kairos.ui.components.soundDoodle
+import com.skarif.kairos.ui.player.LocalPlayer
+import com.skarif.kairos.ui.components.frosted
+import com.skarif.kairos.ui.components.CompactTitleBar
+import androidx.compose.foundation.ScrollState
+import com.skarif.kairos.ui.components.depth
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.togetherWith
@@ -45,7 +49,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -155,7 +158,7 @@ fun SongArt(vm: MainViewModel, song: SongEntity?, size: Dp, modifier: Modifier =
     // A cached picture is there on the first frame, so it never animates.
     val shape = LocalCoverShape.current.toShape(corner)
     Crossfade(
-        bmp, modifier.size(size).clip(shape).then(if (corner > 0.dp) Modifier.coverEdge(shape) else Modifier),
+        bmp, modifier.size(size).then(if (corner > 0.dp) Modifier.depth(shape, (size / 8).coerceAtMost(14.dp)) else Modifier).clip(shape).then(if (corner > 0.dp) Modifier.coverEdge(shape) else Modifier),
         animationSpec = tween(220), label = "songArt",
     ) { img ->
         if (img != null) {
@@ -196,24 +199,26 @@ fun SongRow(
     favourite: Boolean? = null,
     /** Non-null while the list is selecting: shows a tick circle, and taps toggle. */
     selected: Boolean? = null,
+    /** False where the whole list is online already, so each row needn't repeat it. */
+    sayOnline: Boolean = true,
     onClick: () -> Unit,
 ) {
     if (selected != null) {
-        SongRowContent(song, playing, vm, number, onLongClick, onClick, selected)
+        SongRowContent(song, playing, vm, number, onLongClick, onClick, selected, sayOnline)
     } else if (swipe) {
         val fav = favourite ?: (song.id in vm.favorites.collectAsStateWithLifecycle().value)
         SwipeActions(
             "Play next", Ic.Queue, { vm.playNext(listOf(song)) },
             if (fav) "Unfavourite" else "Favourite", if (fav) Ic.Heart else Ic.HeartFilled, { vm.toggleFavorite(song.id) },
-        ) { SongRowContent(song, playing, vm, number, onLongClick, onClick) }
+        ) { SongRowContent(song, playing, vm, number, onLongClick, onClick, sayOnline = sayOnline) }
     } else {
-        SongRowContent(song, playing, vm, number, onLongClick, onClick)
+        SongRowContent(song, playing, vm, number, onLongClick, onClick, sayOnline = sayOnline)
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SongRowContent(song: SongEntity, playing: Boolean, vm: MainViewModel, number: Int?, onLongClick: (() -> Unit)?, onClick: () -> Unit, selected: Boolean? = null) {
+private fun SongRowContent(song: SongEntity, playing: Boolean, vm: MainViewModel, number: Int?, onLongClick: (() -> Unit)?, onClick: () -> Unit, selected: Boolean? = null, sayOnline: Boolean = true) {
     val c = P.colors
     // The highlight and its text colours ease in and out as the song starts and stops.
     // The playing song: Kairos fills it with the album colour; Meadow lifts it as milky glass;
@@ -263,8 +268,7 @@ private fun SongRowContent(song: SongEntity, playing: Boolean, vm: MainViewModel
             val tag = when {
                 vm.onlineName == null -> null
                 song.volume != ONLINE_VOLUME -> "Offline"
-                song.album == "YouTube" -> "Online · Video"
-                else -> "Online · Audio"
+                else -> (if (sayOnline) "Online · " else "") + if (song.album == "YouTube") "Video" else "Audio"
             }
             Text(
                 if (tag != null) "${song.artist} · $tag" else song.artist,
@@ -670,7 +674,6 @@ fun SwipeActions(
  */
 @Composable
 fun NoticeBar(vm: MainViewModel, modifier: Modifier = Modifier) {
-    val c = P.colors
     val notice by vm.notice.collectAsStateWithLifecycle()
     val n = notice
     var held by remember { mutableStateOf(false) }
@@ -713,8 +716,10 @@ private fun NoticeContent(vm: MainViewModel, m: Notice, life: Animatable<Float, 
     val c = P.colors
     // The template's own message bar (Meadow milky pill, Midnight dark glass pill, Lavender white card).
     val toastLook = P.style.surfaces
-    val toastBg = toastLook?.toast ?: c.ink
-    val toastFg = toastLook?.toastFg ?: c.inkFg
+    // Kairos: the mini player's glass. On the old black bar a dark album colour made Undo unreadable.
+    val toastFg = toastLook?.toastFg ?: c.text
+    val toastShape = if (toastLook?.pillToast == true) CircleShape else Shapes.item
+    val player = LocalPlayer.current
     val scope = rememberCoroutineScope()
     val dragX = remember(m.group) { Animatable(0f) }
     val density = LocalDensity.current
@@ -725,11 +730,13 @@ private fun NoticeContent(vm: MainViewModel, m: Notice, life: Animatable<Float, 
             .graphicsLayer {
                 translationX = dragX.value
                 alpha = 1f - (kotlin.math.abs(dragX.value) / far).coerceIn(0f, 0.9f)
-                shadowElevation = 10.dp.toPx()
-                shape = if (toastLook?.pillToast == true) CircleShape else Shapes.item
-                clip = true
             }
-            .background(toastBg)
+            .depth(toastShape, 16.dp)
+            .then(
+                if (toastLook != null) Modifier.clip(toastShape).background(toastLook.toast)
+                // Over the open player there is no page to blur: a firm tint instead.
+                else Modifier.frosted(toastShape, c.panel, lift = 0.08f, active = { player.progress.value == 0f }),
+            )
             .pointerInput(m.group) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -861,7 +868,7 @@ fun CollectionActionsSheet(
                 text = {
                     OutlinedTextField(
                         name, { name = it }, singleLine = true, textStyle = T.body.copy(color = c.text),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth(), shape = Shapes.item,
                     )
                 },
                 confirmButton = { Pill("Save", { if (name.isNotBlank()) vm.renamePlaylist(pid, name.trim()); onDismiss() }, accent = true) },
@@ -927,7 +934,7 @@ fun CollectionActionsSheet(
  * iOS scrolling, status and navigation bar insets, page padding, and room for the mini player.
  */
 @Composable
-fun PageColumn(spacing: Dp = 18.dp, content: @Composable ColumnScope.() -> Unit) {
+fun PageColumn(title: String, scroll: ScrollState = rememberScrollState(), content: @Composable ColumnScope.() -> Unit) {
     // Its own rubber band, handed to the header panel (LocalHeaderPull) so the panel stretches with
     // the pull. With the app-wide one the content moved down and left the panel behind: a gap opened
     // between the header and the page when pulled down.
@@ -937,13 +944,14 @@ fun PageColumn(spacing: Dp = 18.dp, content: @Composable ColumnScope.() -> Unit)
         androidx.compose.runtime.CompositionLocalProvider(LocalHeaderPull provides { 0f }) {
         Column(
             Modifier.fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
                 .navigationBarsPadding()
                 .padding(start = 18.dp, end = 18.dp, bottom = 40.dp + LocalBottomClearance.current),
-            verticalArrangement = Arrangement.spacedBy(spacing),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
             content = content,
         )
         }
+        CompactTitleBar(title, scroll)
     }
 }
 
@@ -973,7 +981,7 @@ fun EmptyState(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(
-            Modifier.size(56.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }
+            Modifier.padding(vertical = 8.dp).size(56.dp).soundDoodle().graphicsLayer { scaleX = pop.value; scaleY = pop.value }
                 .clip(CircleShape).background(c.tint),
             contentAlignment = Alignment.Center,
         ) { Icon(icon, null, Modifier.size(26.dp), tint = c.accent) }

@@ -1,5 +1,7 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.components.DoodleTitle
+import com.skarif.kairos.ui.components.depth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
@@ -44,16 +46,11 @@ import com.skarif.kairos.ui.components.HatchedBars
 import com.skarif.kairos.ui.components.Ic
 import com.skarif.kairos.ui.components.ScreenBackground
 import com.skarif.kairos.ui.components.CompactTitleBar
-import kotlinx.coroutines.launch
 import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.T
 import com.skarif.kairos.ui.theme.mixedHeadline
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.platform.LocalDensity
 import com.skarif.kairos.data.Recap
 import com.skarif.kairos.ui.components.ActionRow
 import com.skarif.kairos.ui.components.OnTabReselected
@@ -98,17 +95,12 @@ fun StatsScreen(
     }
     if (story) WrappedStory(vm, st, rangeName) { story = false }
     val sel by vm.selectedBar.collectAsStateWithLifecycle()
-    val art by vm.artwork.collectAsStateWithLifecycle()
-    val settings by vm.settings.collectAsStateWithLifecycle()
     val recap by vm.recap.collectAsStateWithLifecycle()
     val selected = if (sel in st.bars.indices) sel else st.bars.indices.maxByOrNull { st.bars[it].listenedMs } ?: -1
     val max = (st.bars.maxOfOrNull { it.listenedMs } ?: 0L).coerceAtLeast(1L)
 
     val scroll = rememberScrollState()
-    val scope = rememberCoroutineScope()
-    val density = LocalDensity.current
     OnTabReselected(vm, "stats") { scroll.animateScrollTo(0, Motion.sheet()) }
-    val pastTitle by remember { derivedStateOf { scroll.value > with(density) { 140.dp.toPx() } } }
 
     ScreenBackground {
         Column(
@@ -124,23 +116,17 @@ fun StatsScreen(
                 pull = { 0f },
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        mixedHeadline(hoursText(st.totalMs) to false, " listened" to true),
-                        Modifier,
-                        style = T.h1,
-                        color = c.text,
-                    )
+                    DoodleTitle(mixedHeadline(hoursText(st.totalMs) to false, " listened" to true))
                     Text(st.change, style = T.small.copy(fontFeatureSettings = "tnum"), color = c.muted)
                 }
                 if (st.plays > 0) ActionRow {
                     Pill("Play $rangeName story", { story = true }, icon = Ic.Play, accent = true)
                 }
             }
-            val hairline = c.hairline
             val cardBg = c.cardSoft
             Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(
-                Modifier.staggerIn(0, offsetY = 18.dp).fillMaxWidth().clip(Shapes.card).background(c.accent).padding(16.dp),
+                Modifier.staggerIn(0, offsetY = 18.dp).fillMaxWidth().depth(Shapes.card).clip(Shapes.card).background(c.accent).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -168,6 +154,7 @@ fun StatsScreen(
                 HatchedBars(
                     values = st.bars.map { it.listenedMs.toFloat() / max },
                     labels = st.bars.map { it.label },
+                    names = st.bars.map { it.name },
                     selected = selected,
                     tooltip = st.bars.getOrNull(selected)?.let { hoursText(it.listenedMs) },
                     onSelect = vm::selectBar,
@@ -217,17 +204,20 @@ fun StatsScreen(
             }
 
             if (st.plays > 0) Text("OVERVIEW", Modifier.padding(top = 4.dp), style = T.kicker, color = c.muted)
-            if (st.plays > 0) Row(Modifier.staggerIn(2, offsetY = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatTile("PLAYS", num(st.plays), Modifier.weight(1f))
-                StatTile("SONGS", num(st.uniqueSongs), Modifier.weight(1f))
-            }
-            if (st.plays > 0) Row(Modifier.staggerIn(3, offsetY = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatTile("DAILY AVG", hoursText(st.avgPerDayMs), Modifier.weight(1f))
-                StatTile("STREAK", countLabel(st.streakDays, "day"), Modifier.weight(1f))
-            }
-            if (st.plays > 0) Row(Modifier.staggerIn(4, offsetY = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatTile("COMPLETED", "${st.completedPct}%", Modifier.weight(1f))
-                StatTile("PEAK HOUR", st.peakHour.ifEmpty { "–" }, Modifier.weight(1f))
+            // One grid: the same gap between rows as between columns.
+            if (st.plays > 0) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.staggerIn(2, offsetY = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StatTile("PLAYS", num(st.plays), Modifier.weight(1f))
+                    StatTile("SONGS", num(st.uniqueSongs), Modifier.weight(1f))
+                }
+                Row(Modifier.staggerIn(3, offsetY = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StatTile("DAILY AVG", hoursText(st.avgPerDayMs), Modifier.weight(1f))
+                    StatTile("STREAK", countLabel(st.streakDays, "day"), Modifier.weight(1f))
+                }
+                Row(Modifier.staggerIn(4, offsetY = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StatTile("COMPLETED", "${st.completedPct}%", Modifier.weight(1f))
+                    StatTile("PEAK HOUR", st.peakHour.ifEmpty { "–" }, Modifier.weight(1f))
+                }
             }
 
             if (st.topArtists.isNotEmpty()) {
@@ -241,7 +231,7 @@ fun StatsScreen(
                     st.topArtists.forEachIndexed { i, (name, ms) ->
                         // Tap an artist to open their page.
                         Column(
-                            Modifier.clip(Shapes.tiny).cardClick("Open $name") { onOpenCollection("artist:$name") }.padding(4.dp),
+                            Modifier.clip(Shapes.tiny).cardClick("Open $name") { onOpenCollection("artist:$name") }.padding(vertical = 4.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -249,7 +239,7 @@ fun StatsScreen(
                                 Text(name, Modifier.weight(1f), style = T.rowTitle, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(hoursText(ms), style = T.num, color = c.text)
                             }
-                            ShareBar(ms.toFloat() / most, c.accent)
+                            ShareBar(ms.toFloat() / most, if (i == 0) c.accent else c.accent.copy(alpha = 0.55f), height = 5.dp)
                         }
                     }
                 }
@@ -258,7 +248,7 @@ fun StatsScreen(
             Text("Stats update while you listen.", style = T.small, color = c.muted)
             }
         }
-        CompactTitleBar("Statistics", pastTitle) { scope.launch { scroll.animateScrollTo(0, Motion.sheet()) } }
+        CompactTitleBar("Statistics", scroll)
     }
 }
 
@@ -268,7 +258,7 @@ private fun RecapCard(vm: MainViewModel, r: Recap) {
     val c = P.colors
     val month = Month.of(r.topMonth).getDisplayName(TextStyle.FULL, Locale.getDefault())
     Column(
-        Modifier.fillMaxWidth().clip(Shapes.card).background(c.ink).padding(20.dp),
+        Modifier.fillMaxWidth().depth(Shapes.card).clip(Shapes.card).background(c.ink).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text("Your ${r.year} in music", style = T.smallBold, color = c.inkFg.copy(alpha = 0.7f))
@@ -307,7 +297,6 @@ private fun RecapLine(label: String, value: String) {
 @Composable
 private fun StatTile(label: String, value: String, modifier: Modifier) {
     val c = P.colors
-    val hairline = c.hairline
     when (P.style.template) {
         // Midnight: a big thin number in a glass ring, the label under it.
         com.skarif.kairos.data.AppTemplate.MIDNIGHT -> {

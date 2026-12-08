@@ -1,14 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Widget palette: lavender glass by day, deep periwinkle by night (values-night). -->
+<!-- Widget palette: the app's own neutrals, so the cover gives the colour (dark: values-night). -->
 <resources>
-    <color name="widget_card">#FFEDEBFA</color>
-    <color name="widget_scrim">#C7EEEBFB</color>
-    <color name="widget_text">#FF262A52</color>
-    <color name="widget_text_2">#FF6D7099</color>
-    <color name="widget_icon">#FF3F4378</color>
-    <color name="widget_button">#1F3F4378</color>
-    <color name="widget_on_play">#FF3F4378</color>
-    <color name="widget_wave">#335B5FB8</color>
+    <color name="widget_card">#FFC6C9CF</color>
+    <color name="widget_scrim">#94FFFFFF</color>
+    <color name="widget_text">#FF141414</color>
+    <color name="widget_text_2">#D9141414</color>
+    <color name="widget_icon">#FF141414</color>
+    <color name="widget_button">#73FFFFFF</color>
+    <color name="widget_edge">#8CFFFFFF</color>
+    <color name="widget_play">#FF141414</color>
+    <color name="widget_track">#33141414</color>
+    <color name="widget_on_play">#FFFFFFFF</color>
+    <color name="widget_wave">#40FFFFFF</color>
     <color name="widget_heart">#FFE0567F</color>
     <color name="vinyl_deck_top">#FFE4E5E8</color>
     <color name="vinyl_deck_bottom">#FFC9CBCF</color>

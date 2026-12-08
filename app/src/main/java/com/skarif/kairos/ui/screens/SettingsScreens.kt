@@ -1,7 +1,9 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.components.DoodleTitle
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.draw.shadow
-import com.skarif.kairos.ui.components.TemplatePicker
 import com.skarif.kairos.ui.components.Gate
 import com.skarif.kairos.ui.UpdateState
 import com.skarif.kairos.data.AppTemplate
@@ -162,6 +164,11 @@ private fun Header(title: String, onBack: () -> Unit, content: @Composable Colum
     BackTabHeader(title, onBack, Modifier.bleed(18.dp), content = content)
 }
 
+private fun pageTitle(page: String) = when (page) {
+    "templates" -> "Templates"; "appearance" -> "Appearance"; "player" -> "Player"; "lyrics" -> "Lyrics"
+    "audio" -> "Audio and playback"; "library" -> "Library"; "online" -> "Online"; "backup" -> "Backup and data"; "general" -> "General"; else -> "About"
+}
+
 /** One tappable category on the Settings hub: an icon in an accent circle, a title, a one-line summary of the current choices. */
 @Composable
 internal fun HubRow(icon: ImageVector, title: String, summary: String, onClick: () -> Unit) {
@@ -295,8 +302,19 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
         onConfirm = { vm.clearHistory(); confirmClear = false }, onDismiss = { confirmClear = false },
     )
 
+    // Every page opens at its top; going back returns to where the list was left.
+    val scroll = rememberScrollState()
+    var listAt by rememberSaveable { mutableIntStateOf(0) }
+    var shownPage by rememberSaveable { mutableStateOf(page) }
+    LaunchedEffect(page) {
+        if (page == shownPage) return@LaunchedEffect
+        if (shownPage == null) listAt = scroll.value
+        shownPage = page
+        withFrameNanos {} // the new page is laid out, so it can be scrolled
+        scroll.scrollTo(if (page == null) listAt else 0)
+    }
     CompositionLocalProvider(LocalSettingTarget provides target) {
-    PageColumn {
+    PageColumn(page?.let(::pageTitle) ?: "Settings", scroll) {
             // Going into a page slides it in from the right, going back slides it out the same way.
             AnimatedContent(
                 targetState = page,
@@ -312,7 +330,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             if (pg == null) {
                 Header("Settings", onBack) { chip ->
-                    Text(mixedHeadline("Make it " to false, "yours" to true), style = T.h1, color = c.text)
+                    DoodleTitle(mixedHeadline("Make it " to false, "yours" to true))
                     SearchField(settingsQuery, { settingsQuery = it }, "Search settings", container = chip, height = 52.dp)
                 }
                 if (settingsQuery.isNotBlank()) {
@@ -342,7 +360,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 }
                 HubGroup {
                     HubRow(Ic.Speed, "Audio and playback", "Output, fades, autoplay, shuffle") { page = "audio" }
-                    HubRow(Ic.Sliders, "Equalizer", "Bands and presets", onClick = onEqualizer)
+                    HubRow(Ic.Sliders, "Equalizer", "Bands, presets, bass and reverb", onClick = onEqualizer)
                     HubRow(Ic.Settings, "General", "Start page, dock buttons, haptics, screenshots") { page = "general" }
                 }
                 HubGroup {
@@ -365,11 +383,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 }
                 }
             } else {
-                val title = when (pg) {
-                    "templates" -> "Templates"; "appearance" -> "Appearance"; "player" -> "Player"; "lyrics" -> "Lyrics"
-                    "audio" -> "Audio and playback"; "library" -> "Library"; "online" -> "Online"; "backup" -> "Backup and data"; "general" -> "General"; else -> "About"
-                }
-                Header(title, { page = null })
+                Header(pageTitle(pg), { page = null })
                 BackHandler { page = null }
             }
 
@@ -650,7 +664,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
             Card(Modifier) {
                 SectionHeading("Seekbar")
                 Gate(!ownBar, barWhy) {
-                Text("How the song's progress looks in the player. Eighteen animated scenes, coloured by the album (see Seekbar colours below).", style = T.small, color = c.muted)
+                Text("How the song's progress looks in the player. Animated scenes, coloured by the album (see Seekbar colours below).", style = T.small, color = c.muted)
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(s.seekStyle.label, style = T.label, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     if (s.seekStyle.tag.isNotEmpty()) {
@@ -1224,7 +1238,6 @@ internal fun readableTree(uri: String): String = runCatching {
 fun FoldersScreen(vm: MainViewModel, onBack: () -> Unit) {
     val c = P.colors
     val s by vm.settings.collectAsStateWithLifecycle()
-    val art by vm.artwork.collectAsStateWithLifecycle()
     val folders by vm.folders.collectAsStateWithLifecycle()
     val scan by vm.scan.collectAsStateWithLifecycle()
     // A short wait, so dragging the length slider asks the phone once, not at every step.
@@ -1233,9 +1246,9 @@ fun FoldersScreen(vm: MainViewModel, onBack: () -> Unit) {
     val total = included.sumOf { it.count }
     fun files(n: Int) = "$n " + if (n == 1) "file" else "files"
 
-    PageColumn {
+    PageColumn("Music folders") {
             Header("Music folders", onBack) {
-                Text(mixedHeadline("Choose " to false, "where" to true, " to look for " to false, "music" to true), style = T.h1, color = c.text)
+                DoodleTitle(mixedHeadline("Choose " to false, "where" to true, " to look for " to false, "music" to true))
             }
             if (folders.isEmpty()) {
                 EmptyState(Ic.Folder, "No music folders found", "No audio files on this phone yet. Add some music, then scan again.", inset = 0.dp)
@@ -1290,7 +1303,8 @@ private fun ScrobbleCard(vm: MainViewModel) {
         )
         if (!connected) {
             Box(
-                Modifier.fillMaxWidth().height(52.dp).clip(Shapes.item).background(c.card).padding(horizontal = 18.dp),
+                // The card is already c.card: the field needs its own shade to be seen.
+                Modifier.fillMaxWidth().height(52.dp).clip(Shapes.item).background(c.text.copy(alpha = 0.06f)).padding(horizontal = 18.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 if (token.isEmpty()) Text("Paste your user token", style = T.bodyLarge, color = c.muted)

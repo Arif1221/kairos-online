@@ -15,10 +15,10 @@
         android:importantForAccessibility="no"
         android:scaleType="centerCrop" />
 
-    <View
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="@color/widget_scrim" />
+        android:background="@drawable/widget_glass" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -34,7 +34,8 @@
             android:adjustViewBounds="true"
             android:contentDescription="Album art"
             android:maxWidth="132dp"
-            android:scaleType="fitCenter" />
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_launcher_foreground" />
 
         <LinearLayout
             android:layout_width="0dp"
@@ -128,10 +129,15 @@
             </FrameLayout>
         </LinearLayout>
 
+        <include
+            layout="@layout/widget_seek"
+            android:layout_width="match_parent"
+            android:layout_height="20dp"
+                android:layout_marginTop="2dp" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
             android:orientation="horizontal">
 
             <Chronometer
@@ -139,6 +145,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:fontFeatureSettings="tnum"
                 android:textColor="@color/widget_text_2"
                 android:textSize="12sp" />
 
@@ -146,6 +153,7 @@
                 android:id="@+id/widget_duration"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:fontFeatureSettings="tnum"
                 android:textColor="@color/widget_text_2"
                 android:textSize="12sp" />
         </LinearLayout>

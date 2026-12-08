@@ -181,6 +181,8 @@ data class Settings(
     val eqGains: List<Float> = List(10) { 0f },
     val bassBoost: Int = 0,
     val virtualizer: Int = 0,
+    /** An index into [REVERBS]; 0 is off. */
+    val reverb: Int = 0,
     /** Extra level in dB on top of the automatic headroom, [EQ_PREAMP_MIN] to [EQ_PREAMP_MAX]. */
     val eqPreamp: Float = 0f,
     /** Curves the listener saved; the built-in ones are in [BUILTIN_EQ_PRESETS]. */
@@ -329,6 +331,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         val eqGains = stringPreferencesKey("eq_gains")
         val bass = intPreferencesKey("bass_boost")
         val virt = intPreferencesKey("virtualizer")
+        val reverb = intPreferencesKey("reverb")
         val eqPreamp = floatPreferencesKey("eq_preamp")
         val eqPresets = stringPreferencesKey("eq_presets")
         val onboarded = booleanPreferencesKey("onboarded")
@@ -449,6 +452,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             eqGains = p[K.eqGains]?.split(',')?.mapNotNull { it.toFloatOrNull() }?.takeIf { it.size == 10 } ?: d.eqGains,
             bassBoost = p[K.bass] ?: d.bassBoost,
             virtualizer = p[K.virt] ?: d.virtualizer,
+            reverb = (p[K.reverb] ?: d.reverb).coerceIn(REVERBS.indices),
             eqPreamp = (p[K.eqPreamp] ?: d.eqPreamp).coerceIn(EQ_PREAMP_MIN, EQ_PREAMP_MAX),
             eqPresets = decodeEqPresets(p[K.eqPresets]),
             onboarded = p[K.onboarded] ?: d.onboarded,
@@ -529,6 +533,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         p[K.eqGains] = s.eqGains.joinToString(",")
         p[K.bass] = s.bassBoost
         p[K.virt] = s.virtualizer
+        p[K.reverb] = s.reverb
         p[K.eqPreamp] = s.eqPreamp.coerceIn(EQ_PREAMP_MIN, EQ_PREAMP_MAX)
         p[K.eqPresets] = encodeEqPresets(s.eqPresets)
         p[K.onboarded] = s.onboarded

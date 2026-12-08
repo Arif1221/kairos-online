@@ -40,7 +40,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skarif.kairos.data.Backup
 import com.skarif.kairos.ui.components.Hints
 import com.skarif.kairos.ui.MainViewModel
-import com.skarif.kairos.ui.UpdateState
 import com.skarif.kairos.ui.components.Card
 import com.skarif.kairos.ui.components.KairosDialog
 import com.skarif.kairos.ui.components.Ic

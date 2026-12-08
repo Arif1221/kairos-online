@@ -12,6 +12,8 @@
 | Backup and restore | `BackupFlowTest` | Back up one phone, restore onto another with different song ids: favourites, playlists, plays land on the right songs; a non-backup is refused |
 | Download | `DownloadPlanTest` | File size from the URL, pieces that cover the file exactly once, quality never below the setting |
 | Play (queue) | `QueueOpsTest` | Removing several queue rows, stable keys |
+| Widgets | `WidgetLayoutTest` | Widget layouts use only views Android allows; anything else shows "Can't load widget" |
+| Equalizer | `EqPresetsTest` | Saved curves, headroom, and reverb names at Android's own preset numbers |
 
 Playback itself (the media service, ExoPlayer, the notification) is not covered: it needs a real device or an emulator.
 
@@ -34,11 +36,19 @@ Tick these on a real phone. Each was added recently, and code checks alone don't
 - [ ] Check for updates (Settings main page) reports the state
 
 **Look**
-- [ ] Each template (Kairos, Meadow, Midnight): Home, a playlist, the player, the side menu, a pop-up
-- [ ] Blur background in dark mode looks like the lyrics share card
-- [ ] Share a lyric card: soft blur, no panel
+- [ ] Each template (Kairos, Meadow, Midnight, Mono): Home, a playlist, the player, the side menu, a pop-up
+- [ ] Blur background, light and dark: the cover's shapes and colours show, nothing milky
+- [ ] Share one lyric line and several: the cover fills the card, no border
 - [ ] Fresh install (or clear data): onboarding, pick a template, scan
 - [ ] Launcher icon is the record; Android 13+ themed icon
+
+**Sound**
+- [ ] Equalizer › Reverb: Large hall is clearly heard with the equalizer off; Off removes it; it survives a restart
+
+**Widgets**
+- [ ] Add Now playing, Music controls, Lyrics and Vinyl: each loads, and its seek bar moves while a song plays
+- [ ] Tap the seek bar: the song jumps there. Shuffle, repeat and the heart work with the app closed
+- [ ] Pause, go to another app and back: the widget's time has not moved
 
 **Backup**
 - [ ] Back up, uninstall, reinstall, restore: favourites, playlists, stats and settings come back

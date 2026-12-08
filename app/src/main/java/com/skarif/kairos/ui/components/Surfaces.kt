@@ -1,5 +1,13 @@
 package com.skarif.kairos.ui.components
 
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.shadow
 import androidx.compose.animation.core.Animatable
@@ -56,7 +64,7 @@ fun Modifier.cardSurface(radius: Dp = Radius.card, color: Color = P.colors.cardS
     val shape = RoundedCornerShape(radius)
     val st = P.style
     // Lavender: cards float on a soft lilac shadow. Glass templates: a brighter edge, like light on glass.
-    val lifted = if (st.softTiles) this.shadow(14.dp, shape, ambientColor = st.shadow.copy(alpha = 0.18f), spotColor = st.shadow.copy(alpha = 0.22f)) else this
+    val lifted = if (st.softTiles) this.shadow(14.dp, shape, ambientColor = st.shadow.copy(alpha = 0.18f), spotColor = st.shadow.copy(alpha = 0.22f)) else this.depth(shape)
     val edge = if (st.glass) P.colors.line else P.colors.hairline
     // Meadow: liquid glass for the app's own card surfaces (a colour of the caller's own stays solid).
     if (st.template == com.skarif.kairos.data.AppTemplate.MEADOW && (color == P.colors.cardSoft || color == P.colors.card)) {
@@ -72,6 +80,27 @@ fun Modifier.cardSurface(radius: Dp = Radius.card, color: Color = P.colors.cardS
     return lifted.clip(shape).background(color)
         .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(sheen, Color.Transparent)))
         .border(P.colors.hairlineWidth, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(rim, edge)), shape)
+}
+
+/**
+ * A soft shadow under anything that sits on the blurred page, so it floats on it. Drawn only outside
+ * [shape]: see-through glass stays clean and the blur itself is never washed. Put it before the clip.
+ */
+@Composable
+fun Modifier.depth(shape: Shape, blur: Dp = 12.dp): Modifier {
+    // Mono is flat paper.
+    if (P.style.template == com.skarif.kairos.data.AppTemplate.MONO) return this
+    val color = Color.Black.copy(alpha = if (P.colors.dark) 0.45f else 0.20f).toArgb()
+    return drawWithCache {
+        val path = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            setShadowLayer(blur.toPx(), 0f, blur.toPx() / 3f, color)
+        }
+        onDrawBehind {
+            clipPath(path, ClipOp.Difference) { drawContext.canvas.nativeCanvas.drawPath(path.asAndroidPath(), paint) }
+        }
+    }
 }
 
 /** A hair-thin edge on cover art, so a white (or black) cover keeps its shape on a page of the same colour. */
@@ -190,7 +219,7 @@ fun ShareBar(fraction: Float, color: Color, modifier: Modifier = Modifier, heigh
     val fill = remember { Animatable(0f) }
     LaunchedEffect(fraction) { fill.animateTo(fraction.coerceIn(0.02f, 1f), Motion.spatial()) }
     Box(
-        modifier.fillMaxWidth().height(height).clip(r).background(P.colors.chip)
+        modifier.fillMaxWidth().height(height).clip(r).background(P.colors.text.copy(alpha = 0.08f))
             .drawBehind { drawRoundRect(color, size = Size(size.width * fill.value, size.height), cornerRadius = CornerRadius(size.height / 2)) },
     )
 }

@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.components.DoodleTitle
 import com.skarif.kairos.ui.components.ShelfRow
 import com.skarif.kairos.ui.motion.staggerIn
 import com.skarif.kairos.ui.theme.Shapes
@@ -51,13 +52,11 @@ import com.skarif.kairos.ui.components.PillMeter
 import com.skarif.kairos.ui.components.ScreenBackground
 import com.skarif.kairos.ui.components.CompactTitleBar
 import kotlinx.coroutines.launch
-import com.skarif.kairos.ui.components.sharedCard
 import com.skarif.kairos.ui.components.cardClick
 import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.T
 import com.skarif.kairos.ui.theme.mixedHeadline
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -107,7 +106,6 @@ fun HomeScreen(
     var songMenu by remember { mutableStateOf<SongEntity?>(null) }
     songMenu?.let { s -> SongActionsDialog(vm, s, { onOpenCollection("album:$it") }, onOpenArtist = { a -> onOpenCollection("artist:$a") }) { songMenu = null } }
     val settings by vm.settings.collectAsStateWithLifecycle()
-    val art by vm.artwork.collectAsStateWithLifecycle()
     val mixes by vm.mixes.collectAsStateWithLifecycle()
     val mixesReady by vm.mixesReady.collectAsStateWithLifecycle()
     val cont by vm.continueAlbum.collectAsStateWithLifecycle()
@@ -162,10 +160,7 @@ fun HomeScreen(
                 pull = { 0f },
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        mixedHeadline("Good " to false, part to true), Modifier,
-                        style = T.h1, color = c.text,
-                    )
+                    DoodleTitle(mixedHeadline("Good " to false, part to true))
                     Text(
                         "${countLabel(songs.size, "song")}, ${countLabel(playlists.size, "playlist")}",
                         style = T.small.copy(fontFeatureSettings = "tnum"), color = c.muted,

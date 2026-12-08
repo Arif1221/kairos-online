@@ -51,7 +51,7 @@ fun HintCard(key: String, title: String, lines: List<String>, modifier: Modifier
             androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(200), targetScale = 0.96f),
     ) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = inset).clip(Shapes.item).background(c.card).padding(16.dp),
+        Modifier.fillMaxWidth().padding(horizontal = inset).depth(Shapes.item).clip(Shapes.item).background(c.card).padding(16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Icon(Ic.Info, null, tint = c.accent, modifier = Modifier.size(22.dp))
@@ -59,7 +59,7 @@ fun HintCard(key: String, title: String, lines: List<String>, modifier: Modifier
             Text(title, style = T.rowTitle, color = c.text)
             lines.forEach { Text(it, style = T.small, color = c.muted) }
         }
-        CircleButton(Ic.Close, "Got it, hide this tip", { Hints.dismiss(ctx, key); shown = false }, size = 48.dp, container = c.chip, content = c.text, iconSize = 18.dp)
+        CircleButton(Ic.Close, "Got it, hide this tip", { Hints.dismiss(ctx, key); shown = false }, size = 48.dp, container = androidx.compose.ui.graphics.Color.Transparent, content = c.muted, iconSize = 18.dp)
     }
     }
 }

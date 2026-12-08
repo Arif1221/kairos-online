@@ -1,5 +1,9 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.components.DoodleTitle
+import androidx.compose.animation.core.animateDpAsState
+import com.skarif.kairos.ui.motion.Motion
+import com.skarif.kairos.ui.components.depth
 import com.skarif.kairos.ui.components.CollectionHeroSkeleton
 import androidx.compose.ui.graphics.Shadow
 import com.skarif.kairos.data.PlaylistsOrder
@@ -104,8 +108,6 @@ import com.skarif.kairos.ui.components.Pill
 import com.skarif.kairos.ui.components.PillGroup
 import com.skarif.kairos.ui.components.PlayActionsRow
 import com.skarif.kairos.ui.components.ListDivider
-import com.skarif.kairos.ui.components.ActionRow
-import com.skarif.kairos.ui.components.CoverAction
 import com.skarif.kairos.ui.components.ScreenBackground
 import com.skarif.kairos.ui.components.CompactTitleBar
 import com.skarif.kairos.ui.components.CoverTop
@@ -121,13 +123,11 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.LazyRow
 import com.skarif.kairos.data.splitGenres
 import com.skarif.kairos.data.genreKey
 import com.skarif.kairos.data.splitArtists
 import com.skarif.kairos.data.AlbumGroup
 import com.skarif.kairos.ui.components.CollectionHero
-import com.skarif.kairos.ui.components.PageHeader
 import com.skarif.kairos.ui.components.SourceToggle
 import com.skarif.kairos.ui.components.HeroKicker
 import android.graphics.BitmapFactory
@@ -165,12 +165,13 @@ fun SearchField(
     container: Color = P.colors.card, height: Dp = 60.dp,
     /** Runs when the keyboard's search key is pressed (after the keyboard is put away). */
     onSubmit: () -> Unit = {},
+    icon: ImageVector = Ic.Search,
 ) {
     val c = P.colors
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     Row(
-        modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(height / 2)).background(container)
+        modifier.fillMaxWidth().height(height).depth(RoundedCornerShape(height / 2), 8.dp).clip(RoundedCornerShape(height / 2)).background(container)
             .border(c.hairlineWidth, c.hairlineSoft, RoundedCornerShape(height / 2))
             // Tapping anywhere on the pill (not just the text) starts typing.
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { focus.requestFocus() }
@@ -189,7 +190,7 @@ fun SearchField(
         }
         if (value.isNotEmpty()) CircleButton(Ic.Close, "Clear", { onChange("") }, size = height - 16.dp, container = c.tint)
         else Box(Modifier.size(height - 16.dp).clip(CircleShape).background(c.accent), contentAlignment = Alignment.Center) {
-            Icon(Ic.Search, null, tint = c.onAccent, modifier = Modifier.size(20.dp))
+            Icon(icon, null, tint = c.onAccent, modifier = Modifier.size(20.dp))
         }
     }
 }
@@ -210,8 +211,6 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
     val hits by vm.searchHits.collectAsStateWithLifecycle()
     val favs by vm.favorites.collectAsStateWithLifecycle()
     val now by vm.now.collectAsStateWithLifecycle()
-    val art by vm.artwork.collectAsStateWithLifecycle()
-    val settings by vm.settings.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(0) }
     var actionsFor by remember { mutableStateOf<SongEntity?>(null) }
     val albumGroups by vm.albums.collectAsStateWithLifecycle()
@@ -241,7 +240,6 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
     val searchGrid = rememberLazyGridState()
     val scope = rememberCoroutineScope()
     OnTabReselected(vm, "search") { searchGrid.animateScrollToItem(0) }
-    val pastTitle by remember { derivedStateOf { searchGrid.firstVisibleItemIndex > 0 } }
     // Scrolling the results puts the keyboard away, so the list isn't half hidden while you browse.
     val focusManager = LocalFocusManager.current
     LaunchedEffect(searchGrid.isScrollInProgress) { if (searchGrid.isScrollInProgress) focusManager.clearFocus() }
@@ -337,16 +335,16 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
                 ) { chip ->
                     // The big headline gives way to the results as soon as you type.
                     AnimatedVisibility(visible = q.isEmpty()) {
-                        Text(mixedHeadline("Explore " to false, "your music" to true), Modifier, style = T.h1, color = c.text)
+                        DoodleTitle(mixedHeadline("Explore " to false, "your music" to true), Modifier)
                     }
                     SearchField(
                         q, vm::setQuery,
                         if (onlineName != null) "Songs, artists, albums, playlists" else "Songs, artists, albums, genres",
                         container = chip, height = 52.dp,
                     )
-                    // One row of type pills for the side that is showing; it scrolls sideways, so none is cut off.
-                    AnimatedVisibility(visible = q.isNotEmpty()) {
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // One row of type pills for the side that is showing; it scrolls sideways, out to the screen edge.
+                    AnimatedVisibility(visible = q.isNotEmpty(), modifier = Modifier.bleed(18.dp)) {
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (showOnline) PillGroup(OnlineKind.entries, onlineKind, { it.label }, { vm.onlineUi.setKind(it) })
                             else PillGroup(LocalType.entries, localType, { it.label }, { localType = it })
                         }
@@ -363,7 +361,7 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
                         )
                     }
                     if (q.isEmpty()) {
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.bleed(18.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             PillGroup(
                                 listOf(0, 1, 2, 3), tab, { listOf("Albums", "Artists", "Genres", "Playlists")[it] }, { tab = it },
                                 icon = { listOf(Ic.Disc, Ic.Person, Ic.Wave, Ic.Queue)[it] },
@@ -455,7 +453,7 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
                 }
             }
         }
-        CompactTitleBar("Search", pastTitle) { scope.launch { searchGrid.animateScrollToItem(0) } }
+        CompactTitleBar("Search", searchGrid)
     }
 }
 
@@ -543,8 +541,8 @@ private fun CoverTileFrame(key: String, kicker: String, title: String, onLongCli
     Box(
         Modifier.fillMaxWidth().height(214.dp)
             .sharedCard("col-$key", shape)
-            .cardClick("Open $title", onLongClick = onLongClick, onClick = onClick)
-            .clip(shape).background(c.tint),
+            .cardClick("Open $title", onLongClick = onLongClick, shape = shape, onClick = onClick)
+            .background(c.tint),
     ) {
         art()
         Box(Modifier.fillMaxWidth().height(110.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000)))))
@@ -588,7 +586,7 @@ fun PlaylistsScreen(vm: MainViewModel, onBack: () -> Unit, onNew: () -> Unit, on
             PlaylistsOrder.SIZE -> playlists.sortedByDescending { it.songs.size }
             PlaylistsOrder.PLAYED -> playlists.sortedByDescending { p -> p.songs.maxOfOrNull { lastPlayed[it.id] ?: 0L } ?: 0L }
         }.sortedByDescending { it.id.toString() in pinned }.filter { q.isEmpty() || it.name.contains(q, true) }
-        listOfNotNull(favs?.takeIf { q.isEmpty() }?.let { Tile("favourites", "Favourites", if (it.songs.size == 1) "1 song you love" else "${it.songs.size} songs you love", it.songs) }) +
+        listOfNotNull(favs?.takeIf { q.isEmpty() }?.let { Tile("favourites", "Favourites", when (it.songs.size) { 0 -> "No songs yet"; 1 -> "1 song you love"; else -> "${it.songs.size} songs you love" }, it.songs) }) +
             ordered.map { Tile("playlist:${it.id}", it.name, countLabel(it.songs.size, "song"), it.songs) }
     }
 
@@ -622,10 +620,12 @@ fun PlaylistsScreen(vm: MainViewModel, onBack: () -> Unit, onNew: () -> Unit, on
         onDismiss = { moreMenu = false },
     )
 
+    val grid = rememberLazyGridState()
     ScreenBackground {
         LazyVerticalGrid(
             GridCells.Fixed(2),
             Modifier.fillMaxSize(),
+            state = grid,
             contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 40.dp + navBarBottom() + LocalBottomClearance.current),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -645,7 +645,7 @@ fun PlaylistsScreen(vm: MainViewModel, onBack: () -> Unit, onNew: () -> Unit, on
                     center = {},
                 ) { chip ->
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("Playlists", Modifier.semantics { heading() }, style = T.h1, color = c.text)
+                        DoodleTitle(mixedHeadline("Your " to false, "playlists" to true), Modifier.semantics { heading() })
                         Text(
                             listOfNotNull(countLabel(ownCount, "playlist"), if (hasSaved) "${savedOnline.size} saved" else null, "${smartMixes.size} smart").joinToString(" · "),
                             style = T.body, color = c.muted,
@@ -696,6 +696,7 @@ fun PlaylistsScreen(vm: MainViewModel, onBack: () -> Unit, onNew: () -> Unit, on
                 ) { Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(22.dp * Radius.scale)).background(c.tint)) { RemoteFill(vm, oc.art, Modifier.fillMaxSize()) } }
             }
         }
+        CompactTitleBar("Playlists", grid)
     }
 }
 
@@ -709,7 +710,7 @@ private fun PlaylistTile(
     // Midnight and Mono: no card, the art and the name straight on the page (centred in Midnight), like their album tiles.
     val bare = P.style.template == com.skarif.kairos.data.AppTemplate.MIDNIGHT || P.style.template == com.skarif.kairos.data.AppTemplate.MONO
     Column(
-        modifier.cardClick("Open $name", onLongClick = onLongClick, onClick = onClick)
+        modifier.cardClick("Open $name", onLongClick = onLongClick, shape = if (bare) null else Shapes.card, onClick = onClick)
             .then(if (bare) Modifier.padding(bottom = 6.dp) else Modifier.cardSurface(Radius.card, c.card).padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 14.dp)),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -741,6 +742,11 @@ fun PlaylistArt(vm: MainViewModel, key: String, songs: List<SongEntity>, modifie
         // While the picture loads, a plain tile: showing the album mosaic first made the cover flash.
         if (i != null) Image(i, null, modifier.clip(RoundedCornerShape(corner)), contentScale = ContentScale.Crop)
         else Box(modifier.clip(RoundedCornerShape(corner)).background(P.colors.tint))
+    } else if (songs.isEmpty()) {
+        // Nothing in it yet: an icon, not a blank square.
+        Box(modifier.clip(RoundedCornerShape(corner)).background(P.colors.tint), contentAlignment = Alignment.Center) {
+            Icon(if (key == "favourites") Ic.Heart else Ic.Music, null, tint = P.colors.accent, modifier = Modifier.size(40.dp))
+        }
     } else Mosaic(vm, songs, modifier, corner)
 }
 
@@ -750,6 +756,8 @@ fun Mosaic(vm: MainViewModel, songs: List<SongEntity>, modifier: Modifier, corne
     val corner = if (P.style.template == com.skarif.kairos.data.AppTemplate.MONO) minOf(corner, 3.dp) else corner
     val c = P.colors
     val four = songs.distinctBy { if (it.albumId == 0L) it.artUrl ?: it.id else it.albumId }.take(4)
+    // Tiles show a thin seam between covers; a full-width header runs them together.
+    val seam = if (corner > 0.dp) 3.dp else 0.dp
     // One or two albums: a single cover or a pair, not a grid with empty squares.
     if (four.size == 1) {
         Box(modifier.clip(RoundedCornerShape(corner)).background(c.tint)) {
@@ -758,7 +766,7 @@ fun Mosaic(vm: MainViewModel, songs: List<SongEntity>, modifier: Modifier, corne
         return
     }
     if (four.size == 2) {
-        Row(modifier.clip(RoundedCornerShape(corner)).background(c.tint), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(modifier.clip(RoundedCornerShape(corner)).background(c.tint), horizontalArrangement = Arrangement.spacedBy(seam)) {
             four.forEach { s ->
                 Box(Modifier.weight(1f).fillMaxSize()) { rememberCover(vm, s)?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } }
             }
@@ -766,9 +774,9 @@ fun Mosaic(vm: MainViewModel, songs: List<SongEntity>, modifier: Modifier, corne
         return
     }
     // [corner] is honoured: the full-bleed playlist header asks for 0 and used to get rounded corners anyway.
-    Column(modifier.clip(RoundedCornerShape(corner)).background(c.tint), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(modifier.clip(RoundedCornerShape(corner)).background(c.tint), verticalArrangement = Arrangement.spacedBy(seam)) {
         for (row in 0..1) {
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(seam)) {
                 for (col in 0..1) {
                     val s = four.getOrNull(row * 2 + col)
                     Box(Modifier.weight(1f).fillMaxSize()) {
@@ -787,8 +795,6 @@ fun Mosaic(vm: MainViewModel, songs: List<SongEntity>, modifier: Modifier, corne
 fun NewPlaylistScreen(vm: MainViewModel, onDone: () -> Unit, initialSongs: List<Long> = emptyList()) {
     val c = P.colors
     val songs by vm.songs.collectAsStateWithLifecycle()
-    val art by vm.artwork.collectAsStateWithLifecycle()
-    val settings by vm.settings.collectAsStateWithLifecycle()
     var name by remember { mutableStateOf("") }
     var find by remember { mutableStateOf("") }
     val picked = remember { mutableStateListOf<Long>().apply { addAll(initialSongs) } }
@@ -1155,7 +1161,9 @@ fun CollectionScreen(
                                     Modifier.clickable(role = Role.Button, onClickLabel = "Open artist") {
                                         onOpenCollection("artist:${splitArtists(albumArtist).first()}")
                                     },
-                                    style = T.body.copy(fontWeight = FontWeight.SemiBold), color = Color.White,
+                                    style = T.body.copy(fontWeight = FontWeight.SemiBold),
+                                    // Only Kairos sets it on the cover; the others on the page.
+                                    color = if (P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS) Color.White else c.text,
                                 )
                             }
                         }
@@ -1167,7 +1175,8 @@ fun CollectionScreen(
                         remoteData != null -> RemoteFill(vm, remoteData.art, Modifier.fillMaxSize())
                         isArtist && artistPhoto != null -> RemoteFill(vm, artistPhoto, Modifier.fillMaxSize())
                         isAlbum && cover != null -> Image(cover, "${col?.title} cover", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                        cover != null || pid != null -> PlaylistArt(vm, key, col?.songs.orEmpty(), Modifier.fillMaxSize(), corner = 0.dp)
+                        // Empty (Favourites on day one): the tile's icon, not a bare hole.
+                        cover != null || pid != null || col?.songs?.isEmpty() == true -> PlaylistArt(vm, key, col?.songs.orEmpty(), Modifier.fillMaxSize(), corner = 0.dp)
                     }
                 }
             }
@@ -1183,8 +1192,9 @@ fun CollectionScreen(
                     listOfNotNull(
                         // What kind of page, where the title doesn't already say it (not on Favourites or mixes).
                         when {
+                            remoteData != null -> null // the cover says it
                             isAlbum -> "Album"; isArtist -> "Artist"; isGenre -> "Genre"
-                            pid != null || remoteData != null -> "Playlist"
+                            pid != null -> "Playlist"
                             else -> null
                         },
                         countLabel(all.size, "song"),
@@ -1433,7 +1443,8 @@ private fun GenreTab(label: String, on: Boolean, onClick: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(label, style = T.label.copy(fontWeight = if (on) FontWeight.Bold else FontWeight.Medium), color = if (on) c.text else c.muted, maxLines = 1)
-        Box(Modifier.padding(top = 10.dp).width(if (on) 36.dp else 0.dp).height(3.dp).clip(CircleShape).background(c.accent))
+        val line by animateDpAsState(if (on) 36.dp else 0.dp, Motion.snappy(), label = "tabLine")
+        Box(Modifier.padding(top = 10.dp).width(line).height(3.dp).clip(CircleShape).background(c.accent))
     }
 }
 
@@ -1458,9 +1469,9 @@ private fun MoodCard(m: SearchMood, onPlay: () -> Unit) {
     // Mono: the mood's colours as greys.
     val colors = if (P.style.template == com.skarif.kairos.data.AppTemplate.MONO) m.colors.map { (it.red + it.green + it.blue).div(3f).let { g -> Color(g, g, g) } } else m.colors
     Box(
-        Modifier.fillMaxWidth().height(92.dp).clip(RoundedCornerShape(18.dp * Radius.scale))
-            .background(Brush.linearGradient(colors))
-            .cardClick("Play ${m.label}", onClick = onPlay),
+        Modifier.fillMaxWidth().height(92.dp)
+            .cardClick("Play ${m.label}", shape = RoundedCornerShape(18.dp * Radius.scale), onClick = onPlay)
+            .background(Brush.linearGradient(colors)),
     ) {
         Text(
             m.label, Modifier.align(Alignment.BottomStart).padding(14.dp),

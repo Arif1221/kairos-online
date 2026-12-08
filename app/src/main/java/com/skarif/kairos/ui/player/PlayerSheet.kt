@@ -74,7 +74,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
@@ -358,7 +357,6 @@ fun PlayerSheet(
     val photo = playerSettings.look.layout == PlayerLayout.PHOTO
     // Mono: the hero cover has square corners.
     val squareHero = P.style.template == com.skarif.kairos.data.AppTemplate.MONO
-    val screenCfg = LocalConfiguration.current
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
 

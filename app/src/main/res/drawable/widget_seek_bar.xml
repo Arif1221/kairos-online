@@ -1,0 +1,11 @@
+<!-- The widgets' seek bar. "scale", not "clip": the filled part keeps its round end. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@android:id/background">
+        <shape android:shape="rectangle"><corners android:radius="2dp" /><solid android:color="@color/widget_track" /></shape>
+    </item>
+    <item android:id="@android:id/progress">
+        <scale android:scaleGravity="start|center_vertical" android:scaleWidth="100%">
+            <shape android:shape="rectangle"><corners android:radius="2dp" /><solid android:color="@color/widget_text" /></shape>
+        </scale>
+    </item>
+</layer-list>

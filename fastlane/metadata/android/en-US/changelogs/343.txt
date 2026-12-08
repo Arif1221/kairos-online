@@ -1,0 +1,4 @@
+• Reverb in the equalizer, from a small room to a large hall
+• Widgets: a seek bar you tap to jump, clear glass, and fixes for widgets that didn't load or crashed the app
+• Lyrics share card: the cover fills the whole card
+• Real glass for the Blur background, and every page refined

@@ -87,4 +87,11 @@ class EqPresetsTest {
         assertEquals("-1.5 dB", formatDb(-1.5f))
         assertEquals("+2.5 dB", formatDb(2.5f))
     }
+
+    @Test fun reverbNamesSitAtAndroidsOwnNumbers() {
+        assertEquals("Off", REVERBS[android.media.audiofx.PresetReverb.PRESET_NONE.toInt()])
+        assertEquals("Small room", REVERBS[android.media.audiofx.PresetReverb.PRESET_SMALLROOM.toInt()])
+        assertEquals("Large hall", REVERBS[android.media.audiofx.PresetReverb.PRESET_LARGEHALL.toInt()])
+        assertEquals("Plate", REVERBS[android.media.audiofx.PresetReverb.PRESET_PLATE.toInt()])
+    }
 }

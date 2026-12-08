@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.components.depth
 import com.skarif.kairos.ui.components.glassLight
 import com.skarif.kairos.ui.components.frosted
 import androidx.compose.ui.geometry.Offset
@@ -110,7 +111,6 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
     val sleepOn by remember { derivedStateOf { sleepState.value.active } }
     val settings by vm.settings.collectAsStateWithLifecycle()
     val playlists by vm.playlists.collectAsStateWithLifecycle()
-    val online = vm.onlineName != null
 
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -160,7 +160,8 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
 
     // Each block arrives a beat after the one above, tied to the drawer's own progress.
     fun Modifier.arrive(index: Int): Modifier = graphicsLayer {
-        val p = ((open.value - 0.2f - index * 0.08f) / 0.5f).coerceIn(0f, 1f)
+        // The last block (5) must reach 1 when the drawer is open: 0.2 + 5 * 0.08 + 0.4.
+        val p = ((open.value - 0.2f - index * 0.08f) / 0.4f).coerceIn(0f, 1f)
         alpha = p
         translationX = (1f - p) * -18.dp.toPx()
     }
@@ -200,7 +201,8 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
             Text(
                 item.label, Modifier.weight(1f),
                 style = T.label.copy(fontWeight = if (template != com.skarif.kairos.data.AppTemplate.KAIROS) (if (here) FontWeight.SemiBold else FontWeight.Normal) else if (here) FontWeight.ExtraBold else FontWeight.SemiBold),
-                color = if (here) c.accent else c.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                // On its tinted row the accent word was hard to read; the icon keeps the colour.
+                color = if (here && (meadow || midnight || mono)) c.accent else c.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             item.badge?.let { b ->
                 Text(
@@ -267,7 +269,7 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
                         meadow -> Modifier.frosted(panelShape, Color(0xFFF3F5EF), blur = 12.dp, lift = -0.3f, lens = 1.08f).glassLight(panelShape, c.dark)
                         midnight -> Modifier.background(Color(0xFF07060A)).drawBehind { drawLine(Color.White.copy(alpha = 0.12f), Offset(size.width - 0.5f, 0f), Offset(size.width - 0.5f, size.height), 1f) }
                         mono -> Modifier.background(c.card)
-                        else -> Modifier.background(c.bg)
+                        else -> Modifier.frosted(panelShape, c.bg, blur = 56.dp, lift = 0.08f, edge = false)
                     },
                 )
                 .then(if (meadow) Modifier else Modifier.statusBarsPadding().navigationBarsPadding()),
@@ -284,7 +286,7 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
                 }
                 // Online/Offline: the same switch as on the artist and album pages.
                 Row(Modifier.arrive(0), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (settings.offlineMode) "Offline mode" else "Online", Modifier.weight(1f), style = T.label, color = c.text)
+                    Text("Music", Modifier.weight(1f), style = T.label, color = c.text)
                     SourceToggle(!settings.offlineMode, { on -> vm.setOfflineMode(!on) })
                 }
                 cur?.let { song ->
@@ -326,6 +328,7 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
                         Modifier
                             .arrive(1)
                             .fillMaxWidth()
+                            .depth(Shapes.item)
                             .clip(Shapes.item)
                             .background(if (mono) c.bg else c.card)
                             .cardClick("Open now playing") { close { onNavigate("now") } }

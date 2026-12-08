@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Music Controls: shuffle, previous, play, next and repeat over soft hills. Stretches to any width. -->
+<!-- Music Controls: shuffle, previous, play, next and repeat over the blurred cover and soft hills. Stretches to any width. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
@@ -9,11 +9,31 @@
     android:theme="@android:style/Theme.DeviceDefault">
 
     <ImageView
+        android:id="@+id/widget_blur"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="centerCrop" />
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/widget_glass" />
+
+    <ImageView
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:importantForAccessibility="no"
         android:scaleType="fitXY"
         android:src="@drawable/widget_wave" />
+
+        <include
+            layout="@layout/widget_seek"
+            android:layout_width="match_parent"
+            android:layout_height="20dp"
+        android:layout_gravity="bottom"
+        android:layout_marginStart="24dp"
+        android:layout_marginEnd="24dp" />
 
         <LinearLayout
             android:layout_width="match_parent"

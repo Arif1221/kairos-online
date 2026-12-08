@@ -118,7 +118,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
             .put("blur", s.blurBackground).put("pureBlack", s.pureBlack).put("autoplay", s.autoplay).put("smartShuffle", s.smartShuffle)
             .put("replayGain", s.replayGain.name).put("songSort", s.songSort.name).put("sortDescending", s.sortDescending)
             .put("eqEnabled", s.eqEnabled).put("eqGains", JSONArray(s.eqGains.map { it.toDouble() })).put("bassBoost", s.bassBoost)
-            .put("virtualizer", s.virtualizer).put("eqPreamp", s.eqPreamp.toDouble()).put("eqPresets", eqPresetsToJson(s.eqPresets)).put("resumeQueue", s.resumeQueue).put("keepScreenOn", s.keepScreenOn.name)
+            .put("virtualizer", s.virtualizer).put("reverb", s.reverb).put("eqPreamp", s.eqPreamp.toDouble()).put("eqPresets", eqPresetsToJson(s.eqPresets)).put("resumeQueue", s.resumeQueue).put("keepScreenOn", s.keepScreenOn.name)
             .put("ignoreArticles", s.ignoreArticles).put("playlistsOrder", s.playlistsOrder.name)
             .put("minSongSeconds", s.minSongSeconds)
             .put("readEmbeddedLyrics", s.readEmbeddedLyrics).put("readLrcFiles", s.readLrcFiles)
@@ -343,6 +343,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
                     eqGains = p.optJSONArray("eqGains")?.let { g -> (0 until g.length()).map { g.getDouble(it).toFloat() } }?.takeIf { it.size == 10 } ?: n.eqGains,
                     bassBoost = p.optInt("bassBoost", n.bassBoost),
                     virtualizer = p.optInt("virtualizer", n.virtualizer),
+                    reverb = p.optInt("reverb", n.reverb).coerceIn(REVERBS.indices),
                     eqPreamp = p.optDouble("eqPreamp", n.eqPreamp.toDouble()).toFloat().coerceIn(EQ_PREAMP_MIN, EQ_PREAMP_MAX),
                     eqPresets = eqPresetsFromJson(p.optJSONArray("eqPresets")) ?: n.eqPresets,
                     resumeQueue = p.optBoolean("resumeQueue", n.resumeQueue),

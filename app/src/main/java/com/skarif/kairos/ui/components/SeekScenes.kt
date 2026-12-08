@@ -304,7 +304,6 @@ internal fun DrawScope.drawSeekScene(
     style: SeekStyle, p: ScenePalette, f: SceneField, t: Float, amp: Float, beat: Float, path: Path,
     compact: Boolean = false, hero: Boolean = false,
 ) {
-    val w = size.width
     val h = size.height
     drawRect(Brush.verticalGradient(listOf(p.deep, p.mid), startY = 0f, endY = h))
     val n = if (compact) minOf(8, f.size) else if (hero) 14 else f.size
@@ -683,14 +682,14 @@ internal fun SeekBarBody(
         else (if (sync == SeekSync.OFF) own.tinted(p.base, ACCENT_MIX) else own).shifted(shift)
     }
     val layerPaint = remember(shift) { Paint().apply { colorFilter = shift?.filter() } }
-    Box(modifier) {
+    Box(modifier.depth(RoundedCornerShape(50))) {
         Canvas(Modifier.fillMaxSize().clip(RoundedCornerShape(50))) {
             val t = clock.value
             val rb = if (reactive) AudioLevels.beat() else -1f
             val beat = (if (rb >= 0f) rb else beatPulse(t, bpm)) * playK()
             val a = amp * (1f + 0.35f * lens())
             if (shift != null) {
-                drawRect(Brush.verticalGradient(theme.sky))
+                drawRect(Brush.verticalGradient(theme.sky), alpha = if (light) LIGHT_SKY_ALPHA else 1f)
                 val canvas = drawContext.canvas
                 canvas.saveLayer(Rect(0f, 0f, size.width, size.height), layerPaint)
                 drawThemeScene(style, own, field, t, a, path, compact, sky = false)
@@ -698,7 +697,7 @@ internal fun SeekBarBody(
             } else {
                 drawThemeScene(style, theme, field, t, a, path, compact)
             }
-            drawThemeProgress(theme, t, a, beat, frac() * size.width, path, edgeDp, styling)
+            drawThemeProgress(theme, t, a, beat, frac() * size.width, path, edgeDp, styling, light)
         }
         Canvas(Modifier.fillMaxSize()) {
             val t = clock.value
@@ -823,7 +822,8 @@ fun SceneSeek(
                 )
             }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        // No end padding: the right-hand time brings its own 6 dp for tapping.
+        Row(Modifier.fillMaxWidth().padding(start = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             // While scrubbing, the time you would jump to lights up in the accent colour.
             // Both by baseline: the minus sign is from a fallback font and the right one has a tap padding.
             Text(formatTime(shownSec * 1000), Modifier.alignByBaseline(), style = T.num, color = if (scrub != null) c.accent else c.text)

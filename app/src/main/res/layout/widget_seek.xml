@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A seek bar for a widget. Android allows no SeekBar there, so it is a progress bar under a row of invisible
+     taps (widget_seek_zone), each of which jumps to its place in the song. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="20dp">
+
+    <ProgressBar
+        android:id="@+id/widget_progress"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="4dp"
+        android:layout_gravity="center_vertical"
+        android:importantForAccessibility="no"
+        android:max="1000"
+        android:minHeight="4dp"
+        android:progressDrawable="@drawable/widget_seek_bar" />
+
+    <LinearLayout
+        android:id="@+id/widget_zones"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="horizontal" />
+</FrameLayout>

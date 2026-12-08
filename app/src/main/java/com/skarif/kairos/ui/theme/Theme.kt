@@ -416,7 +416,7 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
         // AMOLED: true black everywhere, surfaces only a step above it, so the whole screen goes
         // dark (before, only the page background changed and every card and button stayed grey).
         PlayerColors(
-            bg = Color.Black, card = Color(0xFF0E0E0F), text = Color(0xFFF4F4F0), muted = Color(0xABF4F4F0),
+            bg = Color.Black, card = Color(0xFF0E0E0F), text = Color(0xFFF4F4F0), muted = Color(0xC7F4F4F0),
             ink = Color(0xFFF4F4F0), inkFg = Color.Black, veil = Color(0xE6000000),
             line = Color(0x24FFFFFF), sheet = Color.Black,
             panel = Color(0xF2000000), chip = Color(0xFF19191A), mini = Color(0xF70E0E0F), dots = Color(0x0FFFFFFF),
@@ -426,7 +426,7 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
         // Neutral greys with the same slight warmth as the light theme's off-white, instead of flat #2A2A2A, which looked
         // muddy over a coloured background. Elevation goes bg < card < chip.
         PlayerColors(
-            bg = Color(0xFF121211), card = Color(0xFF1D1D1B), text = Color(0xFFF4F4F0), muted = Color(0xB0F4F4F0),
+            bg = Color(0xFF121211), card = Color(0xFF1D1D1B), text = Color(0xFFF4F4F0), muted = Color(0xCCF4F4F0),
             // ink = the selected pill and the big round buttons: a soft stone, not near-white glare.
             ink = Color(0xFFDEDED8), inkFg = Color(0xFF151515), veil = Color(0xD10E0E10),
             line = Color(0x29FFFFFF), sheet = Color(0xFF1D1D1B),
@@ -435,7 +435,7 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
         )
     } else {
         PlayerColors(
-            bg = Color(0xFFF7F7F4), card = Color.White, text = Color(0xFF151515), muted = Color(0xB8151515),
+            bg = Color(0xFFF7F7F4), card = Color.White, text = Color(0xFF151515), muted = Color(0xD1151515),
             ink = Color(0xFF151515), inkFg = Color.White, veil = Color(0x9EFAFAF7),
             line = Color(0x24151515), sheet = Color(0xFFF7F7F4),
             panel = Color.White.copy(alpha = 0.92f), chip = Color(0xFFF7F7F4), mini = Color(0xF5FFFFFF), dots = Color(0x337F7F7F),

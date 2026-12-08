@@ -146,25 +146,17 @@ fun Modifier.frosted(
 
 /**
  * Glass for bars inside the player, where the page behind is already the cover blurred into soft
- * colour (so blurring it again would show nothing). It is a thin wash of white (light theme) or
- * near-black (dark theme) that lets the cover's colour through, lighter at the top than the bottom,
- * with an edge that catches the light. The base is deliberately not grey: a grey wash over a coloured
+ * colour (so blurring it again would show nothing). It is a thin, even wash of white that lets the
+ * cover's colour through, with a fine edge that catches the light. The base is deliberately not grey: a grey wash over a coloured
  * cover looks dirty. No blur, so it costs nothing and looks the same on every Android version.
  */
 @Composable
 fun Modifier.glassBar(shape: Shape): Modifier {
     val dark = P.colors.dark
-    // Milky, frosted look: a strong white wash that is brightest at the top, so the bar reads as
-    // blurred glass even though nothing behind it is actually blurred.
-    val fill = if (dark) {
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.12f)))
-    } else {
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.82f), Color.White.copy(alpha = 0.60f)))
-    }
-    val top = if (dark) 0.40f else 1f
-    val bottom = if (dark) 0.06f else 0.35f
-    val edge = Brush.verticalGradient(listOf(Color.White.copy(alpha = top), Color.White.copy(alpha = bottom)))
-    return this.clip(shape).background(fill).border(if (dark) 0.5.dp else 1.dp, edge, shape)
+    // One thin, even wash, so the page's own colour comes through. A strong white one looked milky.
+    val fill = Color.White.copy(alpha = if (dark) 0.12f else 0.36f)
+    val edge = Color.White.copy(alpha = if (dark) 0.16f else 0.45f)
+    return this.depth(shape).clip(shape).background(fill).border(0.5.dp, edge, shape)
 }
 
 /**

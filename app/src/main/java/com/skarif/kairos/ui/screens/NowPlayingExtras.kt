@@ -1,5 +1,7 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.data.db.isOnline
+import com.skarif.kairos.ui.components.depth
 import androidx.compose.ui.draw.drawBehind
 import com.skarif.kairos.ui.components.cardSurface
 import com.skarif.kairos.ui.theme.Radius
@@ -32,12 +34,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -50,7 +50,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,7 +65,6 @@ import com.skarif.kairos.ui.LyricsState
 import com.skarif.kairos.ui.MainViewModel
 import com.skarif.kairos.ui.countLabel
 import com.skarif.kairos.ui.components.Pill
-import com.skarif.kairos.ui.components.PillGroup
 import com.skarif.kairos.ui.components.formatTime
 import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.T
@@ -129,7 +127,6 @@ fun PlayerMenu(
     vm: MainViewModel, song: SongEntity, onOpenAlbum: (Long) -> Unit, onOpenArtist: (String) -> Unit,
     onSleep: () -> Unit, onEqualizer: () -> Unit, onDismiss: () -> Unit,
 ) {
-    val ctx = LocalContext.current
     var speed by remember { mutableStateOf(false) }
     var info by remember { mutableStateOf(false) }
     val onlineNav = LocalOnlineNav.current
@@ -245,13 +242,14 @@ private fun SongInfoRows(vm: MainViewModel, song: SongEntity) {
         now.output?.takeIf { now.songId == song.id }?.let { "Output now" to it },
         song.sizeBytes.takeIf { it > 0 }?.let { "Size" to String.format("%.1f MB", it / 1_000_000.0) },
         "Plays" to "${counts[song.id] ?: 0}",
-        "Added" to Instant.ofEpochSecond(song.dateAddedSec).atZone(ZoneId.systemDefault()).toLocalDate().toString(),
-        "File" to song.folder + song.fileName,
+        "Added" to Instant.ofEpochSecond(song.dateAddedSec).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.getDefault())),
+        // A streamed song has no file: its "name" is only an id.
+        (song.folder + song.fileName).takeUnless { song.isOnline }?.let { "File" to it },
     )
     // A small memory: when this song first came into your life (from your listening history).
     val first by produceState<Long?>(null, song.id) { value = vm.firstPlayedAt(song.id) }
     Column {
-        first?.let { Text(firstPlayedLine(it), style = T.body.copy(fontWeight = FontWeight.SemiBold), color = c.accent, modifier = Modifier.padding(bottom = 8.dp)) }
+        first?.let { Text(firstPlayedLine(it), style = T.body.copy(fontWeight = FontWeight.SemiBold), color = c.text, modifier = Modifier.padding(bottom = 8.dp)) }
         rows.forEachIndexed { i, (k, v) ->
             if (i > 0) HorizontalDivider(thickness = 0.5.dp, color = c.line)
             Row(Modifier.padding(vertical = 9.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
@@ -280,6 +278,9 @@ private fun InfoCard(
     val shape = Shapes.card
     val interaction = remember { MutableInteractionSource() }
     val template = P.style.template
+    // Kairos: the live lyrics card is filled with the album's colour, like the row of the song that plays.
+    val filled = tinted && template == com.skarif.kairos.data.AppTemplate.KAIROS
+    val fg = if (filled) c.onAccent else c.text
     Column(
         Modifier.fillMaxWidth()
             .then(if (onClick != null) Modifier.pressScale(interaction, 0.98f) else Modifier)
@@ -288,7 +289,7 @@ private fun InfoCard(
             .then(
                 when (template) {
                     com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Modifier.clip(shape).drawBehind { drawLine(c.line, androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Offset(size.width, 0f), 0.5.dp.toPx()) }
-                    com.skarif.kairos.data.AppTemplate.KAIROS -> Modifier.clip(shape).background(if (tinted) lerp(c.card, c.accent, if (c.dark) 0.12f else 0.09f) else c.card).border(c.hairlineWidth, c.hairlineSoft, shape)
+                    com.skarif.kairos.data.AppTemplate.KAIROS -> Modifier.depth(shape).clip(shape).background(if (filled) c.accent else c.card).border(c.hairlineWidth, c.hairlineSoft, shape)
                     else -> Modifier.cardSurface(Radius.card, c.card)
                 },
             )
@@ -297,17 +298,17 @@ private fun InfoCard(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (template == com.skarif.kairos.data.AppTemplate.KAIROS) Box(Modifier.size(32.dp).clip(CircleShape).background(c.tint), contentAlignment = Alignment.Center) {
-                Icon(icon, null, tint = c.accent, modifier = Modifier.size(17.dp))
+            if (template == com.skarif.kairos.data.AppTemplate.KAIROS) Box(Modifier.size(32.dp).clip(CircleShape).background(if (filled) fg.copy(alpha = 0.16f) else c.tint), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = if (filled) fg else c.accent, modifier = Modifier.size(17.dp))
             } else IconBadge(icon)
-            Text(title, Modifier.weight(1f), style = T.title.copy(fontSize = 18.sp), color = c.text)
+            Text(title, Modifier.weight(1f), style = T.title.copy(fontSize = 18.sp), color = fg)
             if (action != null) {
                 Row(
-                    Modifier.clip(RoundedCornerShape(if (template == com.skarif.kairos.data.AppTemplate.MONO) 8.dp else 50.dp)).background(if (tinted && template == com.skarif.kairos.data.AppTemplate.KAIROS) c.card.copy(alpha = 0.7f) else c.chip).padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                    Modifier.clip(RoundedCornerShape(if (template == com.skarif.kairos.data.AppTemplate.MONO) 8.dp else 50.dp)).background(if (filled) fg.copy(alpha = 0.16f) else c.chip).padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(action, style = T.smallStrong, color = c.text)
-                    Icon(Ic.Chevron, null, tint = c.muted, modifier = Modifier.size(15.dp))
+                    Text(action, style = T.smallStrong, color = fg)
+                    Icon(Ic.Chevron, null, tint = if (filled) fg else c.muted, modifier = Modifier.size(15.dp))
                 }
             }
         }
@@ -338,6 +339,7 @@ fun NowPlayingCards(
             // not on every position tick (the whole Column used to recompose about every 100 ms).
             val pos = vm.position.collectAsStateWithLifecycle()
             val at by remember(l, offset) { derivedStateOf { if (l.synced) l.indexAt(pos.value - offset).coerceAtLeast(0) else 0 } }
+            val on = if (P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS) c.onAccent else c.text // on the filled card
             InfoCard("Lyrics", Ic.Lyrics, "Show all", onLyrics, tinted = true) {
                 // The block rolls up as the song moves to the next line (and down if you seek back),
                 // and the lines fade with distance from the one being sung.
@@ -362,10 +364,9 @@ fun NowPlayingCards(
                                     fontWeight = if (i == 0 && l.synced) FontWeight.ExtraBold else FontWeight.SemiBold,
                                 ),
                                 color = when {
-                                    !l.synced -> c.text
-                                    i == 0 -> c.text
-                                    i == 1 -> c.text.copy(alpha = 0.55f)
-                                    else -> c.text.copy(alpha = 0.32f)
+                                    !l.synced || i == 0 -> on
+                                    i == 1 -> on.copy(alpha = 0.7f)
+                                    else -> on.copy(alpha = 0.45f)
                                 },
                             )
                         }
@@ -408,7 +409,7 @@ fun NowPlayingCards(
                     Column(Modifier.weight(1f)) {
                         Text(artist.name, style = T.h2, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            "${countLabel(artist.songs.size, "song")}, ${countLabel(albums, "album")} on this phone. You've played them $plays times.",
+                            "${countLabel(artist.songs.size, "song")}, ${countLabel(albums, "album")} on this phone. You've played them ${countLabel(plays, "time")}.",
                             style = T.small, color = c.muted,
                         )
                     }

@@ -41,15 +41,16 @@ Kairos Music plays the music already on your phone (MP3, FLAC, M4A/AAC, OGG, Opu
 - Make it yours: system (Material You) colours, colour style (natural, vivid, soft, mono), cover shape (rounded, squircle, circle, cookie), interface size, solid and aurora backgrounds, and your own .ttf/.otf font
 - Duets: lines tagged `v1:` / `v2:` put the second singer on the right. Backing vocals in brackets, "(oh oh)", are smaller and softer
 - Tap a line to jump there
-- Fetch missing lyrics (synced or plain, your pick), keep them in the app, or save them as `.lrc` next to the song. Sources, in the order you set: LRCLIB, NetEase Cloud Music, Kugou, lyrics.ovh, lrc.red and YouTube Music; only LRCLIB is on until you add more
+- Fetch missing lyrics (synced or plain, your pick), keep them in the app, or save them as `.lrc` next to the song. Sources, in the order you set: LRCLIB, NetEase Cloud Music, Kugou, lyrics.ovh, lrc.red and YouTube Music; all are on, and you can turn any of them off
 - Word-by-word lyrics from NetEase and Kugou (the line fills as each word is sung), optionally replacing line-synced lyrics from your files; fetch on Wi-Fi only; choose how long a song with no lyrics is left before it is tried again
 - Translate lyrics under the original (off by default; Google Translate) and show them in Latin letters for other scripts (on-device romanization)
 - **Lyrics editor** with three modes: fix words and nudge times; **Sync lines**, where you tap as each line starts (turns plain lyrics into synced ones); and **Sync words**, where you tap each word as it's sung for the karaoke fill (saved as enhanced LRC)
-- Share one or several lines as an image card in the album's colours
+- Three ways to show them: Lines, Focus, or Kinetic (big words on the beat, in five styles)
+- Share one or several lines as a quote card over the album cover, or as a 9:16 video with the song's audio
 
 **Sound**
 - Hi-res output (32-bit float) and bit-perfect USB output on Android 14+
-- 10-band equalizer, bass boost and virtualizer
+- 10-band equalizer with presets, bass boost, wider sound and reverb (small room to large hall, and plate)
 - ReplayGain (track and album), gapless playback
 - Sleep timer that can fade out or stop at the end of the song
 
@@ -73,10 +74,10 @@ Kairos Music plays the music already on your phone (MP3, FLAC, M4A/AAC, OGG, Opu
 - Vinyl mode for the player, an edge glow with each new song, and a "Kairos moment" when the chorus hits
 - Light, dark and pure-black themes
 - Frosted-glass dock, mini player and title bar that blur the page under them (real blur on Android 12+; older versions get a plain, more opaque bar)
-- Three player looks to start from (Default, Minimal, Power saving), then every part tunable on its own
+- Four templates, each a whole look in one tap: Kairos, Meadow, Midnight and Mono; then every part tunable on its own
 - The Seekbar Collection: 16 animated, hand-drawn seek bar scenes (Sakura Flow, Aurora Drift, Starry Horizon, Cosmic Orbit, Minimal Wave+, Mountain Dawn, Firefly Grove, Lantern Festival, Coastal Tide, Desert Dunes, Ancient Ruins, Neon Highway, Rainy Window, Winter Snow, Autumn Leaves, Festival Fireworks) with a hint of the album's colour in the glow, plus the original Classic Bars, and an Animation setting (Still, Calm, Normal, Lively)
-- Backgrounds: Blur, Gradient, Artwork, your own image, Aurora or Solid
-- A resizable home-screen widget, from 1×1 to full screen
+- Backgrounds: Blur (Soft, Fractal glass, Frosted, Textured glass, Rain or Smoke), Gradient, Artwork, your own image, Aurora or Solid
+- Four resizable home-screen widgets: Now playing, Music controls, Lyrics and Vinyl, with a seek bar you tap to jump (Android doesn't let widgets be dragged)
 - A Home card that follows the time of day or matches your seek bar
 
 ## Download
@@ -100,7 +101,7 @@ Found something else? [Open an issue](https://github.com/Arif1221/kairos-online/
 
 ## Privacy
 
-Kairos Music collects nothing and has no account. To stream, it talks to YouTube (search, stream URLs, audio; and, for Home, the titles and artists of the songs you play most) and to [LRCLIB](https://lrclib.net) (lyrics) and, only if you turn them on, NetEase, Kugou, lyrics.ovh lrc.red and YouTube Music's lyrics; those services see your IP address and what you search or play, as with any client. Your library, playlists, history and the stream cache stay on your phone. Read the full [privacy policy](PRIVACY.md).
+Kairos Music collects nothing and has no account. To stream, it talks to YouTube (search, stream URLs, audio; and, for Home, the titles and artists of the songs you play most) and to [LRCLIB](https://lrclib.net) (lyrics) and, unless you turn them off, NetEase, Kugou, lyrics.ovh, lrc.red and YouTube Music for lyrics; those services see your IP address and what you search or play, as with any client. Your library, playlists, history and the stream cache stay on your phone. Read the full [privacy policy](PRIVACY.md).
 
 ## Online
 
@@ -162,7 +163,7 @@ Release builds are signed in CI with a key stored in GitHub secrets. Local relea
 | Library | MediaStore scan into Room; settings in DataStore |
 | Lyrics | A tag reader and LRC parser in plain Java, with no Android imports, so they run in unit tests |
 | Colour | Palette API: the accent is the colour that covers the most of the cover |
-| Audio | `DynamicsProcessing` EQ, float output, `AudioManager` mixer attributes for bit-perfect USB |
+| Audio | `DynamicsProcessing` EQ, `PresetReverb`, float output, `AudioManager` mixer attributes for bit-perfect USB |
 | Online | NewPipeExtractor for YouTube, OkHttp, a 1 GB audio and 128 MB video cache on Media3 `CacheDataSource` |
 | Performance | Baseline profile, JankStats-based on-device performance log, cover cache on disk |
 
@@ -173,7 +174,7 @@ app/src/main/java/com/skarif/kairos/
 ├── data/        Room database, MediaScanner, SettingsStore, Lyrics and Artwork repositories, Backup
 ├── online/      shared online code: song and video matching, playlist import (Spotify, Deezer, links), content filters, self-update
 ├── perf/        PerfLog (dropped-frame log)
-├── widget/      home-screen Now playing widget
+├── widget/      home-screen widgets (Now playing, Music controls, Lyrics, Vinyl)
 └── lyrics/      TagReader and LrcParser (pure Java)
 
 app/src/online/  YouTubeMusic, StreamCache, NewPipeDownloader
@@ -199,7 +200,7 @@ app/src/online/  YouTubeMusic, StreamCache, NewPipeDownloader
 
 ## Contributing
 
-Bug reports, ideas and pull requests are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first. For security issues, see [SECURITY.md](SECURITY.md).
+Bug reports, ideas and pull requests are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first; coding agents also read [AGENTS.md](AGENTS.md). For security issues, see [SECURITY.md](SECURITY.md).
 
 ## Credits
 

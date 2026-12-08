@@ -1,7 +1,11 @@
 package com.skarif.kairos.ui.components
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.withFrameNanos
@@ -31,7 +35,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
@@ -219,14 +222,19 @@ fun CircleButton(
     val bg by animateColorAsState(container, tween(250), label = "circleBg")
     val fg by animateColorAsState(content, tween(250), label = "circleFg")
     val needsBorder = container == c.card || container == c.chip
+    // Tapping an empty heart: a few notes fly out (the tap, not the icon, starts it: the next song may be liked already).
+    val burst = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val heart = icon === Ic.Heart || icon === Ic.HeartFilled
     val st = P.style
     // Lavender: rounded squares on a soft shadow; the others: circles. Glass: a bright edge.
     val shape = if (st.softTiles) RoundedCornerShape(size * 0.3f) else CircleShape
     Box(
         modifier
             .size(size)
+            .then(if (heart) Modifier.noteBurst(c.accent) { burst.value } else Modifier)
             .pressScale(interaction)
-            .then(if (st.softTiles && needsBorder) Modifier.shadow(10.dp, shape, ambientColor = st.shadow.copy(alpha = 0.16f), spotColor = st.shadow.copy(alpha = 0.20f)) else Modifier)
+            .then(if (st.softTiles && needsBorder) Modifier.shadow(10.dp, shape, ambientColor = st.shadow.copy(alpha = 0.16f), spotColor = st.shadow.copy(alpha = 0.20f)) else if (container.alpha > 0.5f) Modifier.depth(shape, 8.dp) else Modifier)
             .then(
                 // Meadow: liquid glass. Others: the fill and a hairline.
                 if (needsBorder && st.template == com.skarif.kairos.data.AppTemplate.MEADOW) Modifier.liquidGlass(shape)
@@ -234,7 +242,11 @@ fun CircleButton(
                 else if (needsBorder && st.template == com.skarif.kairos.data.AppTemplate.MONO) Modifier.clip(shape)
                 else Modifier.clip(shape).background(bg).then(if (needsBorder) Modifier.border(c.hairlineWidth, if (st.glass) c.line else c.hairlineSoft, shape) else Modifier),
             )
-            .clickable(interactionSource = interaction, indication = ripple(), role = Role.Button) { view.tick(); onClick() },
+            .clickable(interactionSource = interaction, indication = ripple(), role = Role.Button) {
+                view.tick()
+                if (icon === Ic.Heart) scope.launch { burst.snapTo(0f); burst.animateTo(1f, tween(700)) }
+                onClick()
+            },
         contentAlignment = Alignment.Center,
     ) {
         Crossfade(icon, animationSpec = tween(180), label = "icon") { ic ->
@@ -314,6 +326,7 @@ fun Pill(
             .height(when { big -> 60.dp; small -> 34.dp; else -> 44.dp })
             .graphicsLayer { scaleX = pop.value; scaleY = pop.value }
             .pressScale(interaction, 0.96f)
+            .then(if (bg.alpha > 0.5f) Modifier.depth(pillShape, if (small) 6.dp else 8.dp) else Modifier)
             .then(if (liquid) Modifier.liquidGlass(pillShape) else Modifier)
             .clip(pillShape)
             .background(if (liquid) Color.Transparent else bgA)
@@ -911,6 +924,8 @@ fun HatchedBars(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     chartHeight: Dp = 150.dp,
+    /** What a screen reader says for each bar. */
+    names: List<String> = labels,
     /** When set, dragging on the chart paints values: the bar under the finger follows its height (0 bottom, 1 top). */
     onValueChange: ((index: Int, fraction: Float) -> Unit)? = null,
     onValueChangeFinished: (() -> Unit)? = null,
@@ -921,6 +936,8 @@ fun HatchedBars(
     val select by rememberUpdatedState(onSelect)
     // While a finger is painting, bars follow it at once instead of easing, or they would trail behind it.
     var painting by remember { mutableStateOf(false) }
+    val many = values.size > 7
+    val gap = if (many) 5.dp else 8.dp
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             Modifier.fillMaxWidth().height(chartHeight).then(
@@ -945,13 +962,13 @@ fun HatchedBars(
                     }
                 },
             ),
-            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.Bottom,
         ) {
             values.forEachIndexed { i, v ->
                 val on = i == selected
                 Box(
                     Modifier.weight(1f).fillMaxSize().selectable(selected = on, role = Role.Tab) { onSelect(i) }
-                        .semantics { contentDescription = labels.getOrElse(i) { "" } },
+                        .semantics { contentDescription = names.getOrElse(i) { "" } },
                     contentAlignment = Alignment.BottomCenter,
                 ) {
                     // Bars grow up from the baseline, left to right the first time; after that they ease to new values.
@@ -967,7 +984,9 @@ fun HatchedBars(
                         val h = size.height * grow.value
                         val top = size.height - h
                         val r = CornerRadius(10.dp.toPx())
-                        if (solid < 1f) {
+                        // A faint full-height column behind every bar, so a mostly empty chart still reads as a chart.
+                        drawRoundRect(c.onAccent, cornerRadius = r, alpha = 0.10f)
+                        if (solid < 1f && v > 0f) {
                             val path = Path().apply { addRoundRect(RoundRect(0f, top, size.width, size.height, r)) }
                             clipPath(path) {
                                 var x = -h
@@ -982,7 +1001,12 @@ fun HatchedBars(
                     if (on && tooltip != null) {
                         Text(
                             tooltip, style = T.smallBold, color = Color(0xFF151515),
-                            modifier = Modifier.align(Alignment.TopCenter).clip(RoundedCornerShape(50)).background(Color.White)
+                            // Wider than a narrow bar when it has to be: "29m" was cut to "29".
+                            modifier = Modifier.align(Alignment.TopCenter).wrapContentWidth(
+                                // On thin bars the end labels grow inwards, so the card never cuts them.
+                                if (many && i == 0) Alignment.Start else if (many && i == values.lastIndex) Alignment.End else Alignment.CenterHorizontally,
+                                unbounded = true,
+                            ).clip(RoundedCornerShape(50)).background(Color.White)
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                             maxLines = 1,
                         )
@@ -990,7 +1014,7 @@ fun HatchedBars(
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
             labels.forEachIndexed { i, l ->
                 Text(
                     l, Modifier.weight(1f), style = T.small.copy(fontWeight = if (i == selected) FontWeight.ExtraBold else FontWeight.Medium),
@@ -1046,6 +1070,8 @@ class GlassState(
     /** Null while the page has no small title bar. */
     var title by mutableStateOf<String?>(null)
     var showBar by mutableStateOf(false)
+    /** What the bar shows in place of the centred title, for a page with buttons in it (Library). */
+    var content by mutableStateOf<(@Composable () -> Unit)?>(null)
     var onTop: () -> Unit = {}
 }
 
@@ -1057,7 +1083,7 @@ val LocalGlass = staticCompositionLocalOf<GlassState?> { null }
  * blurs what is under it; older versions get a plainer, more opaque bar.
  */
 @Composable
-fun BoxScope.CompactTitleBar(title: String, visible: Boolean, onTop: () -> Unit) {
+fun BoxScope.CompactTitleBar(title: String, visible: Boolean, content: (@Composable () -> Unit)? = null, onTop: () -> Unit) {
     val glass = LocalGlass.current
     if (glass != null) {
         // Hand over to ScreenBackground, which draws the bar above the recorded page. Written only
@@ -1065,9 +1091,10 @@ fun BoxScope.CompactTitleBar(title: String, visible: Boolean, onTop: () -> Unit)
         SideEffect {
             if (glass.title != title) glass.title = title
             if (glass.showBar != visible) glass.showBar = visible
+            if (glass.content !== content) glass.content = content
             glass.onTop = onTop
         }
-        DisposableEffect(glass) { onDispose { glass.title = null; glass.showBar = false } }
+        DisposableEffect(glass) { onDispose { glass.title = null; glass.showBar = false; glass.content = null } }
         return
     }
     val c = P.colors
@@ -1078,9 +1105,34 @@ fun BoxScope.CompactTitleBar(title: String, visible: Boolean, onTop: () -> Unit)
         exit = fadeOut(tween(140)),
     ) {
         Column(Modifier.fillMaxWidth().background(c.panel).clickable(onClickLabel = "Scroll to top", role = Role.Button, onClick = onTop).statusBarsPadding()) {
-            Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) { Text(title, Modifier.padding(horizontal = 24.dp), style = T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            if (content != null) content()
+            else Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) { Text(title, Modifier.padding(horizontal = 24.dp), style = T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
     }
+}
+
+/** Scrolled this far, a page's big title is reaching the status bar: the small title bar takes over. */
+private val TITLE_GONE = 100.dp
+
+/** [CompactTitleBar] for a page that scrolls in [scroll]: it comes and goes by itself, and a tap goes to the top. */
+@Composable
+fun BoxScope.CompactTitleBar(title: String, scroll: ScrollState) =
+    CompactTitleBar(title, { scroll.value }) { scroll.animateScrollTo(0, Motion.sheet()) }
+
+@Composable
+fun BoxScope.CompactTitleBar(title: String, list: LazyListState) =
+    CompactTitleBar(title, { if (list.firstVisibleItemIndex > 0) Int.MAX_VALUE else list.firstVisibleItemScrollOffset }) { list.animateScrollToItem(0) }
+
+@Composable
+fun BoxScope.CompactTitleBar(title: String, grid: LazyGridState) =
+    CompactTitleBar(title, { if (grid.firstVisibleItemIndex > 0) Int.MAX_VALUE else grid.firstVisibleItemScrollOffset }) { grid.animateScrollToItem(0) }
+
+@Composable
+private fun BoxScope.CompactTitleBar(title: String, scrolled: () -> Int, toTop: suspend () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val gone = with(LocalDensity.current) { TITLE_GONE.roundToPx() }
+    val visible by remember(gone) { derivedStateOf { scrolled() > gone } }
+    CompactTitleBar(title, visible) { scope.launch { toTop() } }
 }
 
 /** The frosted small title bar, drawn by [ScreenBackground] above the recorded page. */
@@ -1114,7 +1166,9 @@ internal fun BoxScope.GlassTitleBar(glass: GlassState) {
                 .clickable(onClickLabel = "Scroll to top", role = Role.Button) { glass.onTop() }
                 .statusBarsPadding(),
         ) {
-            Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+            val content = glass.content
+            if (content != null) content()
+            else Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
                 Text(glass.title.orEmpty(), Modifier.padding(horizontal = 24.dp), style = T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }

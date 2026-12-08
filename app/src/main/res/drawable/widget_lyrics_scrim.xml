@@ -1,4 +1,4 @@
 <!-- Lyrics widget: the cover shows through at the top, darker under the footer so it stays readable. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <gradient android:angle="270" android:startColor="#59000000" android:centerColor="#73000000" android:endColor="#B3000000" />
+    <gradient android:angle="270" android:startColor="#59000000" android:centerColor="#A6000000" android:endColor="#E6000000" />
 </shape>

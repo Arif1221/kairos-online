@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.9.4.23 — 2026-12-09
+
+- Reverb in the equalizer: small, medium and large room, medium and large hall, and plate. Works with the equalizer off
+- Widgets: a seek bar that moves with the song; tap it to jump. Clear glass over the cover, colours that match the app
+- Widget fixes: Now playing and Lyrics load again ("Can't load widget"), shuffle, repeat and the heart no longer crash the app, and a paused song's time stays put
+- Lyrics share card: the cover fills the whole card, with no border or page around it
+- Real glass for the Blur background: the cover's own colours and shapes stay visible. New effects: a new Frosted, Textured glass and Rain; the default blur is 50%
+- Every page refined: player, lyrics, library, search, album, artist, playlist, folders, downloads, statistics, importer, settings and the side menu. Cards and buttons have soft depth, and text is easier to read over any cover
+- Menus, pop-ups and messages match the rest of the app
+- Small musical touches: a string that is plucked under titles, sound waves on empty pages, and notes when you like a song
+- Online pages that fail to load say so; better song matching and mixes; a cleaner Home
+- Fixes to queue restore, downloads, backup, playlists and play history
+
 ## 0.9.4.22 — 2026-12-07
 
 - Share lyrics as a kinetic video: pick lines and get a 9:16 story (up to 30 s) with the song's audio, online songs too

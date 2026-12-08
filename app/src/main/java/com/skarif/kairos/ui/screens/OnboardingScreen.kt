@@ -32,9 +32,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
@@ -110,7 +107,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.skarif.kairos.data.LookPreset
-import com.skarif.kairos.data.SeekStyle
 import com.skarif.kairos.ui.components.CircleButton
 import com.skarif.kairos.ui.components.MadeBy
 import com.skarif.kairos.ui.components.KairosLogo

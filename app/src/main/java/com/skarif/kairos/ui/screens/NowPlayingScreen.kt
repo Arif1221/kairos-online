@@ -1,5 +1,8 @@
 package com.skarif.kairos.ui.screens
 
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.CompositingStrategy
 import com.skarif.kairos.ui.components.liquidGlass
 import kotlin.math.roundToInt
 import androidx.compose.runtime.mutableFloatStateOf
@@ -122,7 +125,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.mutableStateOf
@@ -131,10 +133,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.media3.common.Player
@@ -162,7 +162,6 @@ import com.skarif.kairos.ui.player.PlayerPage
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 
 /**
@@ -213,8 +212,6 @@ fun NowPlayingPane(
     // Must match the cover rectangle in PlayerSheet: both take it from CoverLayout.fit.
     val heroHeight = fit.heroDp.dp
     val k = fit.scale // everything under the cover is sized by this (see CoverLayout.fit)
-    val scope = rememberCoroutineScope()
-    val tracker = remember { VelocityTracker() }
     val liked = s.id in favs
     val from by vm.playingFrom.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -327,7 +324,17 @@ fun NowPlayingPane(
             )
     }
     val orbit = settings.look.layout == PlayerLayout.ORBIT
-    Column(Modifier.fillMaxSize().nestedScroll(pullToClose).verticalScroll(ctrl.mainScroll).navigationBarsPadding()) {
+    // Scrolled: the cards fade out under the clock instead of running through it. At the top it costs nothing.
+    val scrolled by remember(ctrl) { derivedStateOf { ctrl.mainScroll.value > 0 } }
+    val clock = WindowInsets.statusBars
+    val underClock = Modifier
+        .graphicsLayer { compositingStrategy = if (scrolled) CompositingStrategy.Offscreen else CompositingStrategy.Auto }
+        .drawWithContent {
+            drawContent()
+            val h = clock.getTop(this).toFloat()
+            if (scrolled && h > 0f) drawRect(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color.Black, endY = h * 1.3f), size = size.copy(height = h * 1.3f), blendMode = BlendMode.DstIn)
+        }
+    Column(Modifier.fillMaxSize().then(underClock).nestedScroll(pullToClose).verticalScroll(ctrl.mainScroll).navigationBarsPadding()) {
         if (orbit) {
             OrbitFirstPage(
                 vm, ctrl, s, fit.pageDp, liked, onSkip, hasPrev, hasNext, onLyrics, onQueue, onEqualizer, onSleep,
@@ -421,8 +428,8 @@ fun NowPlayingPane(
                         .background(Brush.verticalGradient(listOf(Color(0x99000000), Color.Transparent))),
                 )
                 if (!wantsVideo && !card && !mono) Box(
-                    Modifier.fillMaxWidth().height(240.dp).align(Alignment.BottomCenter)
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x66000000), Color(0xC7000000)))),
+                    Modifier.fillMaxWidth().height(200.dp).align(Alignment.BottomCenter)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x66000000), Color(0xB3000000)))),
                 )
                 Row(
                     Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 18.dp, vertical = 12.dp),
@@ -516,7 +523,7 @@ fun NowPlayingPane(
                     )
                 }
                 if (!wantsVideo && !card && !mono) Column(
-                    Modifier.align(Alignment.BottomStart).padding(start = 22.dp, bottom = 34.dp, end = 110.dp),
+                    Modifier.align(Alignment.BottomStart).padding(start = 18.dp, bottom = 34.dp, end = 110.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     // Online songs have no real album ("YouTube" is just the source): show only where it is playing
@@ -1204,7 +1211,6 @@ private fun OrbitDock(
 /** A circular arrow with "20" in it: back or forward 20 seconds. */
 @Composable
 private fun SkipTwenty(forward: Boolean, seconds: Int = 20, tint: Color = P.colors.text, onClick: () -> Unit) {
-    val c = P.colors
     val press = remember { MutableInteractionSource() }
     Box(
         Modifier.size(52.dp).then(PressScaleHolder.modifier(press, 0.88f)).clip(CircleShape)
@@ -1255,8 +1261,15 @@ private fun PhotoFirstPage(
                     // Over the cover (drawn underneath by the sheet): clear at the top, the album colour at the bottom.
                     drawRect(Brush.verticalGradient(
                         0f to Color.Black.copy(alpha = 0.18f), 0.16f to Color.Transparent, 0.42f to Color.Transparent,
-                        0.72f to melt.copy(alpha = 0.82f), 1f to melt,
+                        // Solid by the cover's own edge, or that edge shows as a line.
+                        0.72f to melt.copy(alpha = 0.86f), CoverLayout.PHOTO_SHARE - 0.02f to melt, 1f to melt,
                     ), size = Size(size.width, size.height + navDp.toPx()))
+                    // Below the first page the colour fades away behind the cards instead of stopping at a line.
+                    val foot = size.height + navDp.toPx()
+                    drawRect(
+                        Brush.verticalGradient(listOf(melt, melt.copy(alpha = 0f)), startY = foot, endY = foot + 140.dp.toPx()),
+                        topLeft = Offset(0f, foot), size = Size(size.width, 140.dp.toPx()),
+                    )
                 }
         ) {
             Column(Modifier.fillMaxSize().padding(horizontal = 22.dp)) {

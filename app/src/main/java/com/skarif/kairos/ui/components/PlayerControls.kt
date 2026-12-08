@@ -113,13 +113,13 @@ private fun IconControls(
         ControlStyle.CIRCLE -> {
             // Kairos: the side buttons are a soft tint of the text colour, no outline, so they sit in the
             // page instead of on it like stickers; the play disc stays the one solid shape.
-            side = if (P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS) ButtonLook(60.dp, 24.dp, c.text.copy(alpha = 0.07f), null, 0.dp, c.text)
-            else ButtonLook(60.dp, 24.dp, if (c.dark) c.chip else c.card, c.hairlineSoft, c.hairlineWidth, c.text)
-            play = ButtonLook(104.dp, 42.dp, c.ink, null, 0.dp, c.inkFg)
+            side = if (P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS) ButtonLook(60.dp, 32.dp, c.text.copy(alpha = 0.07f), null, 0.dp, c.text)
+            else ButtonLook(60.dp, 32.dp, if (c.dark) c.chip else c.card, c.hairlineSoft, c.hairlineWidth, c.text)
+            play = ButtonLook(104.dp, 54.dp, c.ink, null, 0.dp, c.inkFg)
         }
         ControlStyle.OUTLINE -> {
-            side = ButtonLook(58.dp, 24.dp, null, c.text.copy(alpha = 0.35f), 1.5.dp, c.text)
-            play = ButtonLook(100.dp, 40.dp, null, c.text, 2.dp, c.text)
+            side = ButtonLook(58.dp, 30.dp, null, c.text.copy(alpha = 0.35f), 1.5.dp, c.text)
+            play = ButtonLook(100.dp, 50.dp, null, c.text, 2.dp, c.text)
         }
         ControlStyle.GLYPH -> {
             side = ButtonLook(60.dp, 30.dp, null, null, 0.dp, c.text)
@@ -158,6 +158,7 @@ private fun IconControl(icon: ImageVector, description: String, onClick: () -> U
         Modifier
             .size(look.size)
             .pressScale(interaction)
+            .then(if (look.fill != null && look.fill.alpha > 0.5f) Modifier.depth(CircleShape, 16.dp) else Modifier)
             .clip(CircleShape)
             .then(if (look.fill != null) Modifier.background(look.fill) else Modifier)
             .then(if (look.line != null) Modifier.border(look.lineWidth, look.line, CircleShape) else Modifier)

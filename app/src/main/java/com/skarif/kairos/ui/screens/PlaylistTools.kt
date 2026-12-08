@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.components.depth
 import com.skarif.kairos.ui.PlaylistUi
 import com.skarif.kairos.data.PlaylistOps
 import com.skarif.kairos.ui.components.KairosSheet
@@ -9,147 +10,65 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.navigationBarsPadding
 
-import com.skarif.kairos.ui.components.liquidGlass
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.draw.shadow
-import com.skarif.kairos.ui.components.ShelfRow
-import com.skarif.kairos.ui.components.bleed
-import com.skarif.kairos.ui.components.BackTabHeader
 import com.skarif.kairos.ui.components.cardSurface
 import com.skarif.kairos.ui.theme.Shapes
-import com.skarif.kairos.ui.components.downloadRing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import com.skarif.kairos.ui.motion.staggerIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skarif.kairos.data.db.SongEntity
 import com.skarif.kairos.data.db.isOnline
-import com.skarif.kairos.online.OnlineArtist
-import com.skarif.kairos.online.OnlineItem
-import com.skarif.kairos.online.OnlineCollection
-import com.skarif.kairos.ui.Loadable
 import com.skarif.kairos.ui.MainViewModel
-import com.skarif.kairos.ui.components.SheetAction
 import com.skarif.kairos.ui.components.CircleButton
-import com.skarif.kairos.ui.components.GroupLabel
 import com.skarif.kairos.ui.countLabel
 import com.skarif.kairos.ui.components.Ic
 import com.skarif.kairos.ui.components.Pill
-import com.skarif.kairos.ui.components.PillGroup
 
-import com.skarif.kairos.ui.components.ActionRow
-import com.skarif.kairos.ui.components.CoverAction
-import com.skarif.kairos.ui.components.ScreenBackground
-import com.skarif.kairos.ui.components.CompactTitleBar
-import kotlinx.coroutines.launch
-import com.skarif.kairos.ui.components.sharedCard
-import com.skarif.kairos.ui.components.cardClick
 import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.T
-import com.skarif.kairos.ui.theme.mixedHeadline
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.LazyRow
-import com.skarif.kairos.data.splitGenres
-import com.skarif.kairos.data.genreKey
-import com.skarif.kairos.data.splitArtists
-import com.skarif.kairos.data.AlbumGroup
-import com.skarif.kairos.ui.components.CollectionHero
-import com.skarif.kairos.ui.components.PageHeader
-import com.skarif.kairos.ui.components.SourceToggle
-import com.skarif.kairos.ui.components.HeroKicker
-import android.graphics.BitmapFactory
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.lazy.grid.LazyGridScope
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.unit.Dp
-import com.skarif.kairos.online.OnlineKind
-import com.skarif.kairos.ui.components.HintCard
-import com.skarif.kairos.ui.components.OnTabReselected
-import com.skarif.kairos.ui.components.SectionTitle
-import com.skarif.kairos.ui.components.TabHeader
 import com.skarif.kairos.ui.theme.Radius
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 
 /**
  * Spotify's "Add to playlist": every playlist with a tick when it already holds the song(s), a
@@ -279,7 +198,7 @@ private fun TickCircle(on: Boolean, partial: Boolean) {
 internal fun PickerSearch(value: String, onChange: (String) -> Unit, placeholder: String = "Find a playlist") {
     val c = P.colors
     Row(
-        Modifier.fillMaxWidth().height(44.dp).clip(Shapes.item).background(c.card).padding(horizontal = 14.dp),
+        Modifier.fillMaxWidth().height(44.dp).depth(Shapes.item, 8.dp).clip(Shapes.item).background(c.card).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Icon(Ic.Search, null, tint = c.muted, modifier = Modifier.size(18.dp))

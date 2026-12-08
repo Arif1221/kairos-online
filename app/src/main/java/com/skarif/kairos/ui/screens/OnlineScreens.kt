@@ -1,5 +1,7 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.components.DoodleTitle
+import com.skarif.kairos.ui.components.depth
 import com.skarif.kairos.ui.components.skeletonPulse
 import com.skarif.kairos.data.db.isOnline
 import androidx.compose.foundation.border
@@ -34,7 +36,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.items
@@ -45,7 +46,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -94,7 +94,6 @@ import com.skarif.kairos.ui.Shelf
 import com.skarif.kairos.ui.ShelfStyle
 import com.skarif.kairos.ui.components.CircleButton
 import com.skarif.kairos.ui.components.CompactTitleBar
-import com.skarif.kairos.ui.components.SectionHeading
 import com.skarif.kairos.ui.components.Ic
 import com.skarif.kairos.ui.components.cardClick
 import com.skarif.kairos.ui.components.KairosDialog
@@ -119,7 +118,6 @@ import com.skarif.kairos.ui.theme.mixedHeadline
 import kotlinx.coroutines.launch
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -155,7 +153,7 @@ fun RemoteArt(vm: MainViewModel, url: String?, size: Dp, modifier: Modifier = Mo
     val shape = if (circle) CircleShape else RoundedCornerShape(corner)
     // Fades in over the placeholder, like [SongArt]; a cached picture is there on the first frame.
     Crossfade(
-        bmp, modifier.size(size).clip(shape).then(if (circle || corner > 0.dp) Modifier.coverEdge(shape) else Modifier),
+        bmp, modifier.size(size).then(if (circle || corner > 0.dp) Modifier.depth(shape, (size / 8).coerceAtMost(14.dp)) else Modifier).clip(shape).then(if (circle || corner > 0.dp) Modifier.coverEdge(shape) else Modifier),
         animationSpec = tween(220), label = "remoteArt",
     ) { img ->
         if (img != null) {
@@ -239,10 +237,10 @@ private fun OnlineCard(vm: MainViewModel, item: OnlineItem, onLongClick: (() -> 
         else -> Unit
     }
     Column(
-        // Nearly square at the bottom: a round corner there cut into the first letter of the name.
-        Modifier.width(size).pressScale(interaction, 0.96f).clip(RoundedCornerShape(20.dp, 20.dp, 4.dp, 4.dp))
+        // Not clipped, so the cover's shadow shows all round; the press is felt by the card shrinking, not a ripple.
+        Modifier.width(size).pressScale(interaction, 0.96f)
             .combinedClickable(
-                interactionSource = interaction, indication = ripple(),
+                interactionSource = interaction, indication = null,
                 role = Role.Button, onClickLabel = "Open ${item.title()}", onClick = onClick,
                 onLongClickLabel = if (onLongClick != null) "More options" else null, onLongClick = onLongClick,
             ),
@@ -437,7 +435,6 @@ fun ExploreScreen(
     val o = vm.onlineUi
     val c = P.colors
     val nav = LocalOnlineNav.current
-    val uri = LocalUriHandler.current
     val ctx = LocalContext.current
     // Read once per visit to this page: the list below is not composable, so it cannot remember this itself.
     val hintClosed = remember { Hints.seen(ctx, "home") }
@@ -512,7 +509,7 @@ fun ExploreScreen(
                     pull = { 0f },
                 ) {
                         val part = remember(hour) { when (hour) { in 5..11 -> "morning"; in 12..16 -> "afternoon"; in 17..21 -> "evening"; else -> "night" } }
-                    Text(mixedHeadline("Good " to false, part to true), Modifier, style = T.h1, color = c.text)
+                    DoodleTitle(mixedHeadline("Good " to false, part to true))
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PillGroup(
                             listOf(-1) + EXPLORE_MOODS.indices, moodIndex.coerceAtLeast(-1),
@@ -706,7 +703,7 @@ fun LazyGridScope.onlineSearchItems(
                 item(span = full, key = "o-${item.key}", contentType = if (item is OnlineItem.Track) "song" else "page") {
                     if (i >= results.items.size - 6) LaunchedEffect(results.items.size) { vm.onlineUi.loadMore() }
                     when (item) {
-                        is OnlineItem.Track -> SongRow(item.song, item.song.id == nowId, vm, favourite = item.song.id in favs, onLongClick = { onSong(item.song) }) {
+                        is OnlineItem.Track -> SongRow(item.song, item.song.id == nowId, vm, favourite = item.song.id in favs, sayOnline = false, onLongClick = { onSong(item.song) }) {
                             onOpen(item)
                         }
                         else -> OnlinePageRow(vm, item) { onOpen(item) }
@@ -842,9 +839,10 @@ fun DownloadsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenNowPlaying: () 
         1 -> onPhone
         else -> remember(downloads, withVideo) { downloads.filter { it.id in withVideo } }
     }
+    val list = rememberLazyListState()
     ScreenBackground {
         LazyColumn(
-            Modifier.fillMaxSize(),
+            Modifier.fillMaxSize(), state = list,
             contentPadding = PaddingValues(bottom = 40.dp + navBarBottom() + LocalBottomClearance.current),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -921,12 +919,13 @@ fun DownloadsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenNowPlaying: () 
             }
             itemsIndexed(shown, key = { _, s -> "k$kind-${s.id}" }) { i, s ->
                 Box(Modifier.animateItem().staggerIn(i, offsetY = 10.dp)) {
-                    SongRow(s, s.id == now.songId, vm, favourite = s.id in favs, onLongClick = { actionsFor = s }) {
+                    SongRow(s, s.id == now.songId, vm, favourite = s.id in favs, sayOnline = false, onLongClick = { actionsFor = s }) {
                         vm.play(shown, i, kinds[kind]); onOpenNowPlaying()
                     }
                 }
             }
         }
+        CompactTitleBar("Downloads", list)
     }
     actionsFor?.let { s -> SongActionsDialog(vm, s, onOpenAlbum = {}) { actionsFor = null } }
     if (confirmRemove) ConfirmDialog(
@@ -1254,9 +1253,10 @@ fun ShelfScreen(vm: MainViewModel, key: String, onBack: () -> Unit, onOpenNowPla
     var actionsFor by remember { mutableStateOf<SongEntity?>(null) }
     val shelf = (state as? ExploreState.Ready)?.shelves?.firstOrNull { it.key == key }
     val songs = shelf?.items?.filterIsInstance<OnlineItem.Track>()?.map { it.song }.orEmpty()
+    val list = rememberLazyListState()
     ScreenBackground {
         LazyColumn(
-            Modifier.fillMaxSize(),
+            Modifier.fillMaxSize(), state = list,
             contentPadding = PaddingValues(bottom = 40.dp + navBarBottom() + LocalBottomClearance.current),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -1284,6 +1284,7 @@ fun ShelfScreen(vm: MainViewModel, key: String, onBack: () -> Unit, onOpenNowPla
                 }
             }
         }
+        CompactTitleBar(shelf?.title.orEmpty(), list)
     }
     actionsFor?.let { s -> SongActionsDialog(vm, s, onOpenAlbum = {}) { actionsFor = null } }
 }
@@ -1297,9 +1298,10 @@ fun PlaylistImportScreen(vm: MainViewModel, onBack: () -> Unit, onOpenPlaylist: 
     var link by remember { mutableStateOf("") }
     val nav = LocalOnlineNav.current
     val clipboard = LocalClipboardManager.current
+    val list = rememberLazyListState()
     ScreenBackground {
         LazyColumn(
-            Modifier.fillMaxSize(),
+            Modifier.fillMaxSize(), state = list,
             contentPadding = PaddingValues(bottom = 40.dp + navBarBottom() + LocalBottomClearance.current),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -1325,7 +1327,7 @@ fun PlaylistImportScreen(vm: MainViewModel, onBack: () -> Unit, onOpenPlaylist: 
                     }
                     val busy = state is OnlineFeatures.ImportState.Reading || state is OnlineFeatures.ImportState.Reading2 || state is OnlineFeatures.ImportState.Matching
                     val start = { if (link.isBlank()) vm.notify("Paste a link first") else o.importPlaylist(link) }
-                    SearchField(link, { link = it }, "Paste a playlist or album link…", height = 52.dp, onSubmit = { if (!busy) start() })
+                    SearchField(link, { link = it }, "Paste a playlist or album link…", height = 52.dp, onSubmit = { if (!busy) start() }, icon = Ic.PlaylistAdd)
                     // Say what the pasted link is before importing it.
                     val found = remember(link) { PlaylistLinks.parse(link) }
                     if (link.isNotBlank()) Text(
@@ -1348,7 +1350,9 @@ fun PlaylistImportScreen(vm: MainViewModel, onBack: () -> Unit, onOpenPlaylist: 
                 }
             }
             item(key = "state") {
-                Column(Modifier.padding(horizontal = 18.dp).animateContentSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Progress and results get a card; the idle note is plain text.
+                val card = if (state == OnlineFeatures.ImportState.Idle) Modifier else Modifier.cardSurface(Radius.card, c.card).padding(16.dp)
+                Column(Modifier.padding(horizontal = 18.dp).fillMaxWidth().then(card).animateContentSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     when (val st = state) {
                         OnlineFeatures.ImportState.Idle -> Text(
                             "Works with open.spotify.com, music.youtube.com (or youtube.com) and deezer.com links, public or unlisted. Songs from YouTube Music are used as they are; for the others, each is looked for on this phone first, then on ${vm.onlineName ?: "YouTube Music"}.",
@@ -1367,7 +1371,10 @@ fun PlaylistImportScreen(vm: MainViewModel, onBack: () -> Unit, onOpenPlaylist: 
                             PillMeter((st.done * 20 / st.total.coerceAtLeast(1)), 20, c.accent, height = 10.dp)
                         }
                         is OnlineFeatures.ImportState.Done -> {
-                            Text(st.name, style = T.h2, color = c.text)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Icon(Ic.Check, null, Modifier.size(22.dp), tint = c.accent)
+                                Text(st.name, style = T.h2, color = c.text)
+                            }
                             Text(
                                 "Made a playlist with ${st.found} of ${st.total} songs." +
                                     if (st.maybeCut) " ${st.provider.ifBlank { "The service" }} only shared the first 100 this time." +
@@ -1378,10 +1385,6 @@ fun PlaylistImportScreen(vm: MainViewModel, onBack: () -> Unit, onOpenPlaylist: 
                                 Pill("Open playlist", { onOpenPlaylist(st.playlistId) }, accent = true, icon = Ic.Play)
                                 Pill("Import another", { link = ""; o.resetImport() })
                             }
-                            if (st.missing.isNotEmpty()) {
-                                SectionTitle("Not found", Modifier.padding(top = 8.dp).offset(x = (-18).dp), count = st.missing.size)
-                                Text("Tap one to search for it, then add it with Add to playlist.", style = T.small, color = c.muted)
-                            }
                         }
                         is OnlineFeatures.ImportState.Failed -> {
                             Text(st.message, style = T.body, color = c.accent)
@@ -1390,13 +1393,17 @@ fun PlaylistImportScreen(vm: MainViewModel, onBack: () -> Unit, onOpenPlaylist: 
                     }
                 }
             }
-            (state as? OnlineFeatures.ImportState.Done)?.missing?.let { missing ->
+            (state as? OnlineFeatures.ImportState.Done)?.missing?.takeIf { it.isNotEmpty() }?.let { missing ->
+                item(key = "missing-h") {
+                    SectionTitle("Not found", Modifier.padding(top = 8.dp), count = missing.size)
+                    Text("Tap one to search for it, then add it with Add to playlist.", Modifier.padding(horizontal = 18.dp), style = T.small, color = c.muted)
+                }
                 items(missing.size, key = { "m$it" }) { i ->
                     val t = missing[i]
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 18.dp).clip(Shapes.art).background(c.card)
-                            .cardClick("Search ${t.title}") { nav.search("${t.title} ${com.skarif.kairos.online.SpotifyImport.firstArtist(t.artist)}", OnlineKind.SONGS) }
-                            .padding(12.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = 18.dp)
+                            .cardClick("Search ${t.title}", shape = Shapes.art) { nav.search("${t.title} ${com.skarif.kairos.online.SpotifyImport.firstArtist(t.artist)}", OnlineKind.SONGS) }
+                            .background(c.card).padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
@@ -1408,5 +1415,6 @@ fun PlaylistImportScreen(vm: MainViewModel, onBack: () -> Unit, onOpenPlaylist: 
                 }
             }
         }
+        CompactTitleBar("Import", list)
     }
 }

@@ -24,8 +24,8 @@ import android.text.TextUtils
 
 /**
  * Shareable images (a lyric line, a Wrapped card), drawn with plain android.graphics: no extra
- * library, no off-screen Compose. 1080 x 1350 (Instagram's 4:5), the cover blurred behind,
- * the album colour as an accent, the Urbanist type of the app.
+ * library, no off-screen Compose. Wrapped: 1080 x 1350 (Instagram's 4:5), the cover blurred behind,
+ * the album colour as an accent. Lyrics: the card alone (see lyricsCard). The Urbanist type of the app.
  */
 object ShareCard {
     private const val W = 1080
@@ -43,7 +43,7 @@ object ShareCard {
         headline: String,
         title: String,
         subtitle: String,
-        /** Lyrics: a frosted quote card on the blurred cover (see drawLyricsCard). */
+        /** Lyrics: a quote card, the image is the card itself (see lyricsCard). */
         lyrics: Boolean = false,
         /** The app's template: the card is drawn in its look (Kairos dark blur, Meadow milky light, Midnight black glow, Mono flat paper). */
         template: com.skarif.kairos.data.AppTemplate = com.skarif.kairos.data.AppTemplate.KAIROS,
@@ -55,9 +55,10 @@ object ShareCard {
         corner = if (t == com.skarif.kairos.data.AppTemplate.MONO) 4f else 26f
         @Suppress("NAME_SHADOWING")
         val accent = if (t == com.skarif.kairos.data.AppTemplate.MONO) fg else accent
+        val font = runCatching { ResourcesCompat.getFont(context, R.font.urbanist) }.getOrNull() ?: Typeface.DEFAULT
+        if (lyrics) return lyricsCard(font, cover, accent, headline, title, subtitle, timeMs)
         val out = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
         val cv = Canvas(out)
-        val font = runCatching { ResourcesCompat.getFont(context, R.font.urbanist) }.getOrNull() ?: Typeface.DEFAULT
 
         // Background: the cover, blurred (same blur as the app's backdrop), darkened toward the bottom.
         // Mono: flat paper. Midnight: black with the album colour glowing from the top. Meadow: the blur under a milky wash.
@@ -81,10 +82,6 @@ object ShareCard {
         })
 
         val pad = 84f
-        if (lyrics) {
-            drawLyricsCard(cv, font, cover, accent, headline, title, subtitle, timeMs, light = t == com.skarif.kairos.data.AppTemplate.MEADOW || t == com.skarif.kairos.data.AppTemplate.MONO)
-            return out
-        }
         // Accent bar and kicker.
         cv.drawRoundRect(RectF(pad, 150f, pad + 96f, 162f), 6f, 6f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent })
         val small = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -100,28 +97,27 @@ object ShareCard {
     }
 
     /**
-     * Lyrics: a quote card floating on the blurred cover, the card itself filled with the lightly
-     * softened photo under a dark shade. A small soft quote mark, the lines in medium type (each lyric
-     * line its own block), and the song along the card's foot: cover, title, artist, and the time the
-     * line is sung (the app's name when there is none).
+     * Lyrics: the image is the quote card and nothing else, with no page round it and no outline. The cover
+     * fills it edge to edge and sinks into black toward the foot; a soft quote mark, the lines, and the song
+     * along the bottom with the time the line is sung (the app's name when there is none). Every template
+     * shares it: the photo is the look. As tall as its text needs, 4:3 for a short quote.
      */
-    private fun drawLyricsCard(
-        cv: Canvas, font: Typeface, cover: Bitmap?, accent: Int, text: String, title: String, subtitle: String, timeMs: Long?, light: Boolean,
-    ) {
-        val margin = 72f
-        val inner = 68f
-        val cardW = W - 2 * margin
-        val boxW = (cardW - 2 * inner).toInt()
-        val quoteH = 76f
-        val footH = 112f
-        val footGap = 72f
-        val maxTextH = H - 2 * margin - 2 * inner - quoteH - footGap - footH - 120f
+    private fun lyricsCard(
+        font: Typeface, cover: Bitmap?, accent: Int, text: String, title: String, subtitle: String, timeMs: Long?,
+    ): Bitmap {
+        fg = 0xFFFFFFFF.toInt()
+        val inner = 76f
+        val boxW = (W - 2 * inner).toInt()
+        val textTop = 246f // under the quote mark
+        val thumb = 116f
+        val footGap = 84f
+        val maxTextH = H - textTop - footGap - thumb - inner
         val semi = runCatching { Typeface.create(font, 600, false) }.getOrDefault(Typeface.create(font, Typeface.BOLD))
         val medium = runCatching { Typeface.create(font, 500, false) }.getOrDefault(font)
-        // Semibold, like the reference quote card: medium looked thin over a photo.
-        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = semi; color = fg; letterSpacing = -0.015f }
+        // Semibold: medium looked thin over a photo.
+        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = semi; color = fg; letterSpacing = -0.01f }
         val lines = text.split('\n').map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf(text) }
-        var size = 84f
+        var size = 88f
         var layouts: List<StaticLayout>
         var gap: Float
         var textH: Float
@@ -137,66 +133,56 @@ object ShareCard {
             textH = layouts.sumOf { it.height }.toFloat() + gap * (layouts.size - 1)
             size -= 3f
         } while (textH > maxTextH && size > 36f)
-        val cardH = inner * 2 + quoteH + textH + footGap + footH
-        val top = (H - cardH) / 2f
-        val card = RectF(margin, top, W - margin, top + cardH)
-        val radius = if (corner < 10f) corner else 56f
-        val clip = Path().apply { addRoundRect(card, radius, radius, Path.Direction.CW) }
-        if (cover != null && !light) {
-            // The card is the photo: the cover only lightly softened (the page behind is the heavy blur),
-            // under a dark shade that deepens toward the song line.
-            cv.save(); cv.clipPath(clip)
-            val s = minOf(cover.width, cover.height)
-            val src = Bitmap.createBitmap(cover, (cover.width - s) / 2, (cover.height - s) / 2, s, s)
-            // Lightly softened but smooth: a small blur raised to 720 px and smoothed there (scaling a
-            // 96 px copy straight up showed its pixels as blocks).
-            val soft = smoothedUp(blurredTiny(src, side = 140, radius = 1), 720).asAndroidBitmap()
-            val side = maxOf(card.width(), card.height())
-            val dst = RectF(card.centerX() - side / 2, card.centerY() - side / 2, card.centerX() + side / 2, card.centerY() + side / 2)
-            cv.drawBitmap(soft, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
-            cv.drawRect(card, Paint().apply { shader = LinearGradient(0f, card.top, 0f, card.bottom, 0x66000000, 0xA6000000.toInt(), Shader.TileMode.CLAMP) })
-            cv.restore()
-        } else {
-            // No cover, or a light look: a frosted panel instead.
-            cv.drawRoundRect(card, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (light) 0xB3FFFFFF.toInt() else 0x40000000 })
-        }
-        cv.drawRoundRect(card, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE; strokeWidth = 2f; color = if (light) 0x1F000000 else 0x29FFFFFF
+        val h = maxOf(W * 3f / 4f, textTop + textH + footGap + thumb + inner)
+        val card = RectF(0f, 0f, W.toFloat(), h)
+        val out = Bitmap.createBitmap(W, h.toInt(), Bitmap.Config.ARGB_8888)
+        val cv = Canvas(out)
+        val radius = if (corner < 10f) 0f else 84f
+        // Painted as a rounded shape, not clipped to one: a clip leaves a jagged edge.
+        fun fill(p: Paint) = cv.drawRoundRect(card, radius, radius, p)
+        fill(Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (cover == null) androidx.core.graphics.ColorUtils.blendARGB(accent, 0xFF000000.toInt(), 0.35f) else 0xFF0B0B0C.toInt() })
+        if (cover != null) fill(Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            val k = maxOf(W / cover.width.toFloat(), h / cover.height)
+            shader = android.graphics.BitmapShader(cover, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+                setLocalMatrix(android.graphics.Matrix().apply { setScale(k, k); postTranslate((W - cover.width * k) / 2f, (h - cover.height * k) / 2f) })
+            }
+        })
+        // Dark enough behind the words for a white cover too, nearly black under the song.
+        fill(Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(0f, 0f, 0f, h, intArrayOf(0x59000000, 0x99000000.toInt(), 0xE6000000.toInt()), floatArrayOf(0f, 0.36f, 1f), Shader.TileMode.CLAMP)
         })
 
-        val quote = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = semi; color = soft(0x73); textSize = 120f }
-        cv.drawText("“", card.left + inner - 4f, card.top + inner + 84f, quote)
+        val fy = h - inner - thumb
+        // The phone's font: the app's own draws this mark as two plain bars.
+        val quote = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = android.graphics.Typeface.DEFAULT_BOLD; color = soft(0x99); textSize = 150f }
+        cv.drawText("“", inner - 6f, inner + 112f, quote)
         cv.save()
-        cv.translate(card.left + inner, card.top + inner + quoteH)
+        // Sits on the song line, as in a quote; a short one leaves the air above it.
+        cv.translate(inner, fy - footGap - textH)
         layouts.forEach { l -> l.draw(cv); cv.translate(0f, l.height + gap) }
         cv.restore()
 
         // The foot: the song, like the line under a quote.
-        val fy = card.bottom - inner - footH
-        val thumb = footH
         if (cover != null) {
-            val r = RectF(card.left + inner, fy, card.left + inner + thumb, fy + thumb)
-            cv.save()
-            cv.clipPath(Path().apply { addRoundRect(r, minOf(corner, 22f), minOf(corner, 22f), Path.Direction.CW) })
+            val r = RectF(inner, fy, inner + thumb, fy + thumb)
             val s = minOf(cover.width, cover.height)
+            cv.save()
+            cv.clipPath(Path().apply { addRoundRect(r, minOf(corner, 26f), minOf(corner, 26f), Path.Direction.CW) })
             cv.drawBitmap(cover, Rect((cover.width - s) / 2, (cover.height - s) / 2, (cover.width + s) / 2, (cover.height + s) / 2), r, Paint(Paint.FILTER_BITMAP_FLAG))
             cv.restore()
         }
-        val tx = if (cover != null) card.left + inner + thumb + 30f else card.left + inner
-        val name = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = medium; textSize = 40f; color = fg }
-        val sub = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = font; color = soft(0x99); textSize = 34f }
+        val tx = if (cover != null) inner + thumb + 34f else inner
+        val name = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = medium; textSize = 43f; color = fg }
+        val sub = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = medium; color = soft(0x99); textSize = 39f }
         // The corner: when the line is sung, as a player shows it; the app's name when there's no time.
-        val stamp = timeMs?.let { android.text.format.DateUtils.formatElapsedTime(it / 1000) }
-        val brand = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = if (stamp != null) font else semi; color = if (stamp != null) soft(0xCC) else accent; textSize = 36f
-            fontFeatureSettings = "tnum"
-        }
-        val label = stamp ?: "Kairos"
-        val brandW = brand.measureText(label)
-        val maxTextW = card.right - inner - brandW - 32f - tx
-        cv.drawText(ellipsize(title, name, maxTextW), tx, fy + 50f, name)
-        cv.drawText(ellipsize(subtitle, sub, maxTextW), tx, fy + 96f, sub)
-        cv.drawText(label, card.right - inner - brandW, fy + 70f, brand)
+        val label = timeMs?.let { android.text.format.DateUtils.formatElapsedTime(it / 1000) } ?: "Kairos"
+        val stamp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = medium; color = soft(0xA6); textSize = 41f; fontFeatureSettings = "tnum" }
+        val stampW = stamp.measureText(label)
+        val maxTextW = W - inner - stampW - 32f - tx
+        cv.drawText(ellipsize(title, name, maxTextW), tx, fy + 48f, name)
+        cv.drawText(ellipsize(subtitle, sub, maxTextW), tx, fy + 98f, sub)
+        cv.drawText(label, W - inner - stampW, fy + 72f, stamp)
+        return out
     }
 
     private fun drawHeadline(cv: Canvas, font: Typeface, headline: String, pad: Float) {

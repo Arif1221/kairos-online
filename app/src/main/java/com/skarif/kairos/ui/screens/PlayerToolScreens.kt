@@ -1,5 +1,7 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.data.REVERBS
+import com.skarif.kairos.playback.AudioEffects
 import com.skarif.kairos.ui.components.HeroCard
 import androidx.compose.foundation.border
 import com.skarif.kairos.ui.components.liquidGlass
@@ -49,13 +51,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.contentDescription
 import com.skarif.kairos.data.BUILTIN_EQ_PRESETS
 import com.skarif.kairos.data.EQ_BANDS
-import com.skarif.kairos.data.EQ_GAIN_LIMIT
 import com.skarif.kairos.data.EQ_PREAMP_MAX
 import com.skarif.kairos.data.EQ_PREAMP_MIN
 import com.skarif.kairos.data.cleanEqPresetName
 import com.skarif.kairos.data.eqPresetNameError
 import com.skarif.kairos.data.formatDb
-import com.skarif.kairos.data.snapEqGain
 import com.skarif.kairos.data.withEqPreset
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.animation.core.animateFloat
@@ -155,8 +155,6 @@ fun QueuePane(vm: MainViewModel, onBack: () -> Unit, onSaveAsPlaylist: () -> Uni
     val nowState = vm.now.collectAsStateWithLifecycle()
     val now by nowState
     val cur by vm.currentSong.collectAsStateWithLifecycle()
-    val art by vm.artwork.collectAsStateWithLifecycle()
-    val settings by vm.settings.collectAsStateWithLifecycle()
     // Collected, not read once: rows redraw with the real title and cover as soon as the library loads.
     val songMap by vm.songMap.collectAsStateWithLifecycle()
     var menuFor by remember { mutableStateOf<Pair<Int, SongEntity>?>(null) }
@@ -566,7 +564,6 @@ private val BANDS = listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8
 fun EqualizerSheet(vm: MainViewModel, onBack: () -> Unit) {
     val c = P.colors
     val s by vm.settings.collectAsStateWithLifecycle()
-    val art by vm.artwork.collectAsStateWithLifecycle()
     var band by remember { mutableIntStateOf(6) }
     // The curve while a finger is painting it. Settings are written a few times a second, not on every
     // move (each write saves every setting), so the bars follow this and the sound follows the writes.
@@ -730,6 +727,24 @@ fun EqualizerSheet(vm: MainViewModel, onBack: () -> Unit) {
                 }
                 Text("Wider sound works best on headphones. Both work even with the equalizer off.", style = T.small, color = c.muted)
             }
+            Card {
+                val canReverb by AudioEffects.reverbAvailable.collectAsStateWithLifecycle()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Reverb", Modifier.weight(1f), style = T.title, color = c.text)
+                    Text(REVERBS[s.reverb], style = T.num, color = if (s.reverb == 0) c.muted else c.accent)
+                }
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).alpha(if (canReverb && !bypass) 1f else 0.5f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    REVERBS.forEachIndexed { i, name -> Pill(name, { vm.updateSettings { it.copy(reverb = i) } }, selected = i == s.reverb) }
+                }
+                Text(
+                    if (canReverb) "The echo of a place, from a small room to a concert hall. Works even with the equalizer off."
+                    else "This phone has no reverb effect for apps to use.",
+                    style = T.small, color = c.muted,
+                )
+            }
         }
     }
 }
@@ -740,7 +755,6 @@ fun SleepTimerSheet(vm: MainViewModel, onBack: () -> Unit) {
     val c = P.colors
     val sleep by vm.sleep.collectAsStateWithLifecycle()
     val cur by vm.currentSong.collectAsStateWithLifecycle()
-    val art by vm.artwork.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     // Starts from what was used last time.
     var minutes by remember { mutableIntStateOf(settings.sleepMinutes) }
@@ -840,7 +854,6 @@ fun SleepTimerSheet(vm: MainViewModel, onBack: () -> Unit) {
 fun SortSheet(vm: MainViewModel, onBack: () -> Unit) {
     val c = P.colors
     val s by vm.settings.collectAsStateWithLifecycle()
-    val art by vm.artwork.collectAsStateWithLifecycle()
     val songs by vm.songs.collectAsStateWithLifecycle()
     val labels = when (s.songSort) {
         SongSort.DATE_ADDED -> listOf("Newest first", "Oldest first")

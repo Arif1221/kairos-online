@@ -45,11 +45,7 @@ fun PageHeader(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (kicker != null) Text(kicker.uppercase(), style = T.kicker, color = c.muted)
-            Text(
-                title,
-                Modifier,
-                style = T.h1, color = c.text,
-            )
+            DoodleTitle(title)
             if (subtitle != null) Text(subtitle, style = T.small, color = c.muted)
         }
         content()
