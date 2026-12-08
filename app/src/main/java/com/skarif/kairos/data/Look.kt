@@ -232,8 +232,8 @@ data class Look(
     companion object {
         const val MAX_BG_VEIL = 2f
         const val MAX_BG_COLOR = 2f
-        /** A clear, premium Blur: a 120 px soft cover (see Backdrop's blurSide). */
-        const val DEFAULT_BG_BLUR = 0.4f
+        /** A clear, premium Blur: a 94 px soft cover (see Backdrop's blurSide). */
+        const val DEFAULT_BG_BLUR = 0.5f
         const val DEFAULT_SEEK_HEIGHT = 64
         const val DEFAULT_EDGE_DP = 1.5f
         const val MIN_SEEK_HEIGHT = 48

@@ -724,7 +724,7 @@ class CoverTints(val a: Color, val b: Color, val c: Color = b) {
 /**
  * Settings > Background > Blur (0..1) as the Blur look's sample size: fewer pixels, softer. Geometric, so
  * every step of the slider looks like the same amount of change: 0 = 320 px (the cover nearly sharp),
- * 0.4 (the default) = 120 px, 1 = 28 px (soft forms; fewer pixels left only a colour gradient).
+ * 0.5 (the default) = 94 px, 1 = 28 px (soft forms; fewer pixels left only a colour gradient).
  */
 internal fun blurSide(blur: Float): Int = (320.0 * Math.pow(28.0 / 320.0, blur.coerceIn(0f, 1f).toDouble())).toInt().coerceIn(28, 320)
 
