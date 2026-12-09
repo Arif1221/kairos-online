@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.4.24 — 2026-12-09
+
+- Smoother everywhere: scrolling Home drops about half as many frames, and pages, tabs and the side menu open more smoothly
+- Shadows on buttons and cards are drawn once instead of on every frame
+- Home's "For you" card moves only while music plays, and Home rests completely when nothing changes
+- The Library list no longer replays its entrance every time you open it
+- The background is a touch softer and lighter to draw
+- The app asks for your screen's fastest refresh rate
+- Lighter on storage and battery: the queue and library scan write less, and the player's clock sleeps when nothing shows it
+
 ## 0.9.4.23 — 2026-12-09
 
 - Reverb in the equalizer: small, medium and large room, medium and large hall, and plate. Works with the equalizer off

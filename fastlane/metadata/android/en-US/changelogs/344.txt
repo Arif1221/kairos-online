@@ -1,0 +1,4 @@
+• Smoother scrolling, pages, tabs and side menu
+• Home rests when nothing changes, so it's lighter on battery
+• The Library list no longer replays its entrance every visit
+• A softer, lighter background
