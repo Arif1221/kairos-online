@@ -150,9 +150,12 @@ fun SongArt(vm: MainViewModel, song: SongEntity?, size: Dp, modifier: Modifier =
     @Suppress("NAME_SHADOWING")
     val corner = if (P.style.template == com.skarif.kairos.data.AppTemplate.MONO && corner < size / 2) minOf(corner, 3.dp) else corner
     // A cached picture shows on the first frame, so lists and sheets don't flash the placeholder.
-    val first = song?.let { if (large) vm.cachedCover(it) else vm.cachedThumbnail(it) }
-    val bmp by produceState<Bitmap?>(first, song?.id, large) {
-        value = song?.let { if (large) vm.cover(it) else vm.thumbnail(it) }
+    // Large art at the size it is shown: a 150 dp card needs ~410 px, and a 720 px cover there was
+    // 3x the decode and GPU upload, and filled the cover cache so scrolling back loaded them again.
+    val px = if (!large) 160 else if (with(LocalDensity.current) { size.roundToPx() } <= 480) 480 else 720
+    val first = song?.let { vm.cachedArt(it, px) }
+    val bmp by produceState<Bitmap?>(first, song?.id, px) {
+        value = song?.let { vm.art(it, px) }
     }
     // The picture fades in over the placeholder (and between covers) instead of popping in.
     // A cached picture is there on the first frame, so it never animates.
@@ -162,7 +165,7 @@ fun SongArt(vm: MainViewModel, song: SongEntity?, size: Dp, modifier: Modifier =
         animationSpec = tween(220), label = "songArt",
     ) { img ->
         if (img != null) {
-            Image(img.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Image(remember(img) { img.asImageBitmap() }, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         } else {
             Box(Modifier.fillMaxSize().background(c.tint), contentAlignment = Alignment.Center) {
                 Icon(Ic.Music, null, tint = c.muted, modifier = Modifier.size(size / 2.6f))

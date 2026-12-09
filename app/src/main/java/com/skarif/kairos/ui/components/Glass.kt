@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.components
 
+import kotlin.math.ceil
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.scale
 import android.os.Build
@@ -79,15 +80,30 @@ internal fun DrawScope.drawFrost(
 ) {
     if (w < 1f || h < 1f) return
     val shaderLens = lens > 1f && Build.VERSION.SDK_INT >= 33
+    if (lens == 1f) {
+        // Plain frost: blur a copy at 1/FROST_SCALE size and stretch it back. The blur hides the lower
+        // resolution, and the GPU fills 1/16 of the pixels. This runs on every frame that anything under
+        // the glass moves (scrolling, a page sliding in, the sidebar), and at full size it overran 120 Hz frames.
+        val k = FROST_SCALE
+        frost.setBlur(blurPx / k)
+        frost.record(IntSize(ceil(w / k).toInt(), ceil(h / k).toInt())) {
+            scale(1f / k, 1f / k, pivot = Offset.Zero) { translate(-srcLeft, -srcTop) { drawLayer(app) } }
+        }
+        translate(dstLeft, dstTop) { scale(k, k, pivot = Offset.Zero) { drawLayer(frost) } }
+        return
+    }
     // Same settings as last frame: keep the effect (setting a new one makes the layer re-validate).
     if (shaderLens) frost.setLiquidLens(blurPx, w.toInt().toFloat(), h.toInt().toFloat(), radius, density, (lens - 1f) * 3f)
     else frost.setBlur(blurPx)
     frost.record(IntSize(w.toInt(), h.toInt())) {
-        if (lens == 1f || shaderLens) translate(-srcLeft, -srcTop) { drawLayer(app) }
+        if (shaderLens) translate(-srcLeft, -srcTop) { drawLayer(app) }
         else scale(lens, lens, pivot = Offset(w / 2f, h / 2f)) { translate(-srcLeft, -srcTop) { drawLayer(app) } }
     }
     translate(dstLeft, dstTop) { drawLayer(frost) }
 }
+
+/** How much smaller the plain frost is blurred than it is shown (see [drawFrost]). */
+private const val FROST_SCALE = 4f
 
 /**
  * The tint laid over (or, with no blur, instead of) the glass. It follows the cover:

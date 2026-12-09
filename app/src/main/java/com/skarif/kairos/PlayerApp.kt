@@ -16,6 +16,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import androidx.compose.ui.text.font.createFontFamilyResolver
+import com.skarif.kairos.ui.theme.Urbanist
 import android.util.Log
 import com.skarif.kairos.online.Flavor
 import java.io.File
@@ -42,6 +44,8 @@ class PlayerApp : Application() {
         }
         Flavor.online.init(this)
         container = AppContainer(this)
+        // Read the app font's weights off the main thread now, instead of one by one inside the first frames.
+        container.scope.launch(Dispatchers.IO) { runCatching { createFontFamilyResolver(this@PlayerApp).preload(Urbanist) } }
     }
 
     companion object {

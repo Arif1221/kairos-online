@@ -53,6 +53,7 @@ import com.skarif.kairos.data.BackgroundMode
 import com.skarif.kairos.data.DEFAULT_BACKGROUND_GLOW
 import com.skarif.kairos.ui.theme.P
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -197,10 +198,16 @@ private const val PULSE_RELEASE_S = 0.30f
 private const val PULSE_GAIN = 0.5f
 
 /** The backdrop's motion clock steps at most this often (see [rememberBackdrop]). */
-private const val MOTION_STEP_NANOS = 28_000_000L
+private const val MOTION_STEP_NANOS = 40_000_000L
 
 /** The same while nothing is playing: the idle drift is slow enough that half the redraws look identical. */
 private const val IDLE_STEP_NANOS = 60_000_000L
+
+/** How strongly the cover colours show behind the pages (1 = the old, stronger look). */
+private const val COLOUR_STRENGTH = 0.85f
+
+/** Wake this much before a step is due, so the frame that carries it isn't missed. */
+private const val FRAME_SLACK_MS = 8L
 
 /** The motion stays paused this long after the last scroll movement. */
 private const val SCROLL_IDLE_NANOS = 250_000_000L
@@ -260,10 +267,13 @@ fun rememberBackdrop(
         try {
             var last = withFrameNanos { it }
             while (true) {
-                val now = withFrameNanos { it }
                 // Write the clock only every ~30 ms (30 fps on 60/90/120 Hz screens): each write
                 // redraws every visible backdrop. Time still advances by what really elapsed.
-                if (now - last < (if (playing) MOTION_STEP_NANOS else IDLE_STEP_NANOS)) continue
+                // Sleep until then instead of waking on every refresh (up to 120 a second) just to skip it.
+                // While a list scrolls the drift is slowed anyway, so it steps at the idle rate and leaves the frames to the scroll.
+                val busy = System.nanoTime() - state.lastScrollNanos < SCROLL_IDLE_NANOS
+                delay((if (playing && !busy) MOTION_STEP_NANOS else IDLE_STEP_NANOS) / 1_000_000 - FRAME_SLACK_MS)
+                val now = withFrameNanos { it }
                 val dt = (now - last) / 1e9f
                 last = now
                 // Scrolling or paused: the drift coasts to a stop instead of freezing in one frame, and
@@ -472,6 +482,8 @@ fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
             val hasCover = cur != null || state.previous != null
             if (state.enabled && state.mode != BackgroundMode.SOLID && (hasCover || !pure)) {
                 val f = state.fade.value
+                // The colour layers only, a little under full strength; the page colour shows through (no extra veil).
+                val ca = a * COLOUR_STRENGTH
                 val t = state.phase
                 if (hasCover) {
                     when (state.mode) {
@@ -479,31 +491,31 @@ fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
                         // The old look stays at full strength and the new one fades in on top: fading both
                         // at once would let the page colour show through halfway.
                         BackgroundMode.ARTWORK, BackgroundMode.IMAGE -> {
-                            state.older?.let { drawStill(it, a) }
-                            state.previous?.let { drawStill(it, a * state.previousBase) }
-                            cur?.let { drawStill(it, a * f) }
+                            state.older?.let { drawStill(it, ca) }
+                            state.previous?.let { drawStill(it, ca * state.previousBase) }
+                            cur?.let { drawStill(it, ca * f) }
                         }
                         BackgroundMode.GRADIENT -> {
                             // Still: always drawn at the same moment of its old drift.
-                            state.previousTints?.let { drawFrostedGradient(it, a * state.previousBase * (1f - f), 0f, c.dark, state.glow) }
-                            state.tints?.let { drawFrostedGradient(it, a * f, 0f, c.dark, state.glow) }
-                            drawRect(grain, alpha = a * (if (c.dark) 0.55f else 0.4f))
+                            state.previousTints?.let { drawFrostedGradient(it, ca * state.previousBase * (1f - f), 0f, c.dark, state.glow) }
+                            state.tints?.let { drawFrostedGradient(it, ca * f, 0f, c.dark, state.glow) }
+                            drawRect(grain, alpha = ca * (if (c.dark) 0.55f else 0.4f))
                         }
                         BackgroundMode.AURORA -> {
-                            state.previousTints?.let { drawOrbit(it, a * state.previousBase * (1f - f), t, c.dark, state.glow, state.pulse) }
-                            state.tints?.let { drawOrbit(it, a * f, t, c.dark, state.glow, state.pulse) }
+                            state.previousTints?.let { drawOrbit(it, ca * state.previousBase * (1f - f), t, c.dark, state.glow, state.pulse) }
+                            state.tints?.let { drawOrbit(it, ca * f, t, c.dark, state.glow, state.pulse) }
                         }
                         // Solid has nothing to draw over the page colour (and the branch above skips it).
                         BackgroundMode.SOLID -> Unit
                         BackgroundMode.BLUR -> {
                             // Still, no drift: the soft cover spread a little past the screen, as on the share card.
-                            state.older?.let { drawSoftCover(it, a) }
-                            state.previous?.let { drawSoftCover(it, a * state.previousBase) }
-                            cur?.let { drawSoftCover(it, a * f) }
+                            state.older?.let { drawSoftCover(it, ca) }
+                            state.previous?.let { drawSoftCover(it, ca * state.previousBase) }
+                            cur?.let { drawSoftCover(it, ca * f) }
                         }
                     }
                 } else {
-                    drawTints(ambient, a, t, c.dark, state.glow, 0.75f)
+                    drawTints(ambient, ca, t, c.dark, state.glow, 0.75f)
                 }
                 // Each look gets its own share of the veil, so they don't all fade into the same wash:
                 // a picture needs the least, the drifting blur (the busiest) the most.

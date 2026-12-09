@@ -27,7 +27,8 @@ data class AlbumColors(val accent: Int, val onAccent: Int)
 /** [offline]: while true (Offline mode) only covers already on the phone are shown. */
 class ArtworkRepository(private val context: Context, private val offline: () -> Boolean) {
     /** Sized in bytes (32 MB), keyed by song and size, so list thumbnails and full art coexist. */
-    private val bitmaps = object : LruCache<String, Bitmap>(32 * 1024 * 1024) {
+    // An eighth of the app's memory (at least 32 MB): a fixed 32 MB held ~16 big covers, fewer than Home shows.
+    private val bitmaps = object : LruCache<String, Bitmap>(maxOf(32L shl 20, Runtime.getRuntime().maxMemory() / 8).toInt()) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
     private val colors = LruCache<String, AlbumColors>(400)

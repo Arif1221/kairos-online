@@ -677,8 +677,9 @@ fun PlayerSheet(
         val vinylT by animateFloatAsState(
             if (ctrl.vinyl) 1f else 0f, Motion.spatial(), label = "vinylMorph",
         )
-        LaunchedEffect(ctrl.vinyl, now.isPlaying) {
-            if (!ctrl.vinyl) return@LaunchedEffect
+        // The spin is scaled by how open the sheet is, so it is invisible while closed: don't tick every frame then.
+        LaunchedEffect(ctrl.vinyl, now.isPlaying, open) {
+            if (!ctrl.vinyl || !open) return@LaunchedEffect
             var last = withFrameNanos { it }
             while (true) {
                 val t = withFrameNanos { it }

@@ -134,9 +134,12 @@ class MediaScanner(private val context: Context, private val songDao: SongDao) {
     /** Syncs Room with MediaStore. Returns the number of songs kept. */
     suspend fun scan(excludedFolders: Set<String>, minDurationMs: Long): Int = withContext(Dispatchers.IO) {
         val songs = queryAll(minDurationMs).filter { folderKey(it.folder) !in excludedFolders }
-        songDao.upsertAll(songs)
+        val stored = songDao.locals()
+        // Only new or changed rows: rewriting every song each launch re-triggers every observer of the table.
+        val known = stored.toHashSet()
+        songs.filter { it !in known }.let { if (it.isNotEmpty()) songDao.upsertAll(it) }
         val keep = songs.mapTo(HashSet()) { it.id }
-        val gone = songDao.localIds().filter { it !in keep }
+        val gone = stored.map { it.id }.filter { it !in keep }
         gone.chunked(500).forEach { songDao.deleteIds(it) } // SQLite caps bound parameters
         songs.size
     }

@@ -278,6 +278,11 @@ class OnlineFeatures(
     val videoToPhoneIds: StateFlow<Set<Long>> = _videoToPhone.map { ids -> ids.mapTo(HashSet(), ::onlineId) }
         .stateIn(scope, SharingStarted.Eagerly, emptySet())
 
+    /** Everything a download button shows, combined once here, so each song row collects one flow instead of five. */
+    class DownloadMarks(val busy: Map<Long, Float>, val done: Set<Long>, val phone: Set<Long>, val video: Set<Long>, val videoPhone: Set<Long>)
+    val downloadMarks: StateFlow<DownloadMarks> = combine(downloading, downloadedIds, savedToPhoneIds, downloadedVideoIds, videoToPhoneIds, ::DownloadMarks)
+        .stateIn(scope, SharingStarted.Eagerly, DownloadMarks(emptyMap(), emptySet(), emptySet(), emptySet(), emptySet()))
+
     private fun markOnPhone(key: String, ids: MutableStateFlow<Set<String>>, videoId: String, file: Uri) {
         ids.update { it + videoId }
         phonePrefs.edit().putStringSet(key, ids.value).putString("$key:$videoId", file.toString()).apply()

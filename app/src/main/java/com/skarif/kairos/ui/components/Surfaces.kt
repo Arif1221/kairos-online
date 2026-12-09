@@ -1,5 +1,10 @@
 package com.skarif.kairos.ui.components
 
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.asImageBitmap
+import kotlin.math.ceil
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -92,16 +97,33 @@ fun Modifier.depth(shape: Shape, blur: Dp = 12.dp): Modifier {
     if (P.style.template == com.skarif.kairos.data.AppTemplate.MONO) return this
     val color = Color.Black.copy(alpha = if (P.colors.dark) 0.45f else 0.20f).toArgb()
     return drawWithCache {
-        val path = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
-        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = color
-            setShadowLayer(blur.toPx(), 0f, blur.toPx() / 3f, color)
+        // The shadow is baked once per size into a small bitmap and only drawn after that. Drawn live, a
+        // shadow layer under an inverse clip was blurred again on every frame for every button and card on
+        // screen (a dozen on Home), and was most of the render thread's work while scrolling.
+        val r = blur.toPx()
+        val pad = ceil(r * 2f + r / 3f)
+        val w = ceil((size.width + 2f * pad) / DEPTH_SCALE).toInt().coerceAtLeast(1)
+        val h = ceil((size.height + 2f * pad) / DEPTH_SCALE).toInt().coerceAtLeast(1)
+        val path = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }.asAndroidPath()
+        path.transform(android.graphics.Matrix().apply { setTranslate(pad, pad); postScale(1f / DEPTH_SCALE, 1f / DEPTH_SCALE) })
+        val bitmap = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        android.graphics.Canvas(bitmap).run {
+            // Only the shadow outside the shape, as before: the surface itself may be see-through.
+            clipOutPath(path)
+            drawPath(path, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                this.color = color
+                setShadowLayer(r / DEPTH_SCALE, 0f, r / 3f / DEPTH_SCALE, color)
+            })
         }
-        onDrawBehind {
-            clipPath(path, ClipOp.Difference) { drawContext.canvas.nativeCanvas.drawPath(path.asAndroidPath(), paint) }
-        }
+        val image = bitmap.asImageBitmap()
+        val at = IntOffset(-pad.toInt(), -pad.toInt())
+        val shown = IntSize((w * DEPTH_SCALE).toInt(), (h * DEPTH_SCALE).toInt())
+        onDrawBehind { drawImage(image, dstOffset = at, dstSize = shown, filterQuality = FilterQuality.Low) }
     }
 }
+
+/** The baked shadow is this much smaller than shown; it is a blur, so stretching it back loses nothing. */
+private const val DEPTH_SCALE = 4f
 
 /** A hair-thin edge on cover art, so a white (or black) cover keeps its shape on a page of the same colour. */
 @Composable

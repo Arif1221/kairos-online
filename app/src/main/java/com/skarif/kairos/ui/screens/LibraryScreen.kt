@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.skarif.kairos.data.SeekMotion
 import com.skarif.kairos.data.SongSort
 import com.skarif.kairos.ui.components.KairosDialog
 import com.skarif.kairos.ui.components.TabHeader
@@ -139,6 +140,9 @@ private fun letterOf(s: SongEntity, sort: SongSort, ignoreArticles: Boolean = fa
  * Tabs for songs / albums / artists, an A-Z scroller for long lists, and a compact bar that
  * slides in once the big header has scrolled away.
  */
+/** Whether the Library has been shown in this app run. */
+private var libraryEntered = false
+
 @Composable
 fun LibraryScreen(
     vm: MainViewModel,
@@ -157,11 +161,14 @@ fun LibraryScreen(
     val c = P.colors
     val menu = LocalCollectionMenu.current
     val songs by vm.sortedSongs.collectAsStateWithLifecycle()
-    val now by vm.now.collectAsStateWithLifecycle()
+    val nowSongId by vm.nowSongId.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     // Album and genre tiles per row (Settings > Library). Songs and artists stay one per row.
     val cols = settings.look.libraryColumns
     val scan by vm.scan.collectAsStateWithLifecycle()
+    // Rows fade in on the first visit only. Back drops this page, so replaying it on every visit looked like a reload.
+    val motion = remember { if (libraryEntered) SeekMotion.STILL else settings.seekMotion }
+    LaunchedEffect(Unit) { libraryEntered = true }
     // Collected once here, not once per row.
     val favs by vm.favorites.collectAsStateWithLifecycle()
     val sortKeys by vm.sortKeys.collectAsStateWithLifecycle()
@@ -307,7 +314,7 @@ fun LibraryScreen(
                 Column {
                 // The reference layout: grouped tile sections, then Recently played. Inside this
                 // item so the A-Z scroller's item count (HEADER_ITEMS) stays the same.
-                LibrarySections(vm, onOpenCollection, onPlaylists, onDownloads)
+                LibrarySections(vm, onOpenCollection, onPlaylists, onDownloads, motion)
                 if (hasLocal) ActionRow(Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 8.dp)) {
                     Pill("Shuffle", { vm.shuffleAll(shownSongs); onOpenNowPlaying() }, accent = true, icon = Ic.Shuffle)
                     // Each dot shows only the songs whose cover is mostly that colour; tapping it again shows all.
@@ -391,10 +398,10 @@ fun LibraryScreen(
                         }
                         itemsIndexed(run.songs, key = { _, s -> s.id }, span = { _, _ -> GridItemSpan(maxLineSpan) }, contentType = { _, _ -> "song" }) { i, s ->
                             // Rows glide into place when the filter or sort changes, instead of jumping.
-                            Box(Modifier.animateItem().staggerIn(run.start + i, offsetY = 10.dp).padding(end = if (letters.isNotEmpty()) 22.dp else 0.dp)) {
+                            Box(Modifier.animateItem().staggerIn(run.start + i, offsetY = 10.dp, motion = motion).padding(end = if (letters.isNotEmpty()) 22.dp else 0.dp)) {
                                 val toggle = { if (s.id in picked) picked.remove(s.id) else picked.add(s.id); if (picked.isEmpty()) selecting = false }
                                 SongRow(
-                                    s, playing = s.id == now.songId, vm, favourite = s.id in favs,
+                                    s, playing = s.id == nowSongId, vm, favourite = s.id in favs,
                                     onLongClick = { if (selecting) toggle() else actionsFor = s },
                                     selected = if (selecting) s.id in picked else null,
                                 ) {
@@ -409,7 +416,7 @@ fun LibraryScreen(
                 }
                 LibTab.ALBUMS -> {
                     itemsIndexed(albums, key = { _, g -> "al" + g.id }, contentType = { _, _ -> "album" }) { i, g ->
-                        Box(Modifier.animateItem().staggerIn(i / cols, offsetY = 16.dp, startScale = 0.94f).gridGutter(i, cols)) {
+                        Box(Modifier.animateItem().staggerIn(i / cols, offsetY = 16.dp, startScale = 0.94f, motion = motion).gridGutter(i, cols)) {
                             CoverTile(vm, g.songs.first(), key = "album:${g.id}", kicker = g.artist, title = g.title) { onOpenCollection("album:${g.id}") }
                         }
                     }
@@ -419,7 +426,7 @@ fun LibraryScreen(
                         val name = a.name
                         val list = a.songs
                         Row(
-                            Modifier.animateItem().staggerIn(ai, offsetY = 10.dp).fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)
+                            Modifier.animateItem().staggerIn(ai, offsetY = 10.dp, motion = motion).fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)
                                 .cardClick("Open $name", onLongClick = { menu("artist:$name") }) { onOpenCollection("artist:$name") }
                                 .clip(Shapes.item).padding(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -444,7 +451,7 @@ fun LibraryScreen(
                         }
                     }
                     itemsIndexed(genres, key = { _, g -> "ge" + g.name.lowercase() }, contentType = { _, _ -> "genre" }) { i, g ->
-                        Box(Modifier.animateItem().staggerIn(i / cols, offsetY = 16.dp, startScale = 0.94f).gridGutter(i, cols)) {
+                        Box(Modifier.animateItem().staggerIn(i / cols, offsetY = 16.dp, startScale = 0.94f, motion = motion).gridGutter(i, cols)) {
                             CoverTile(vm, g.songs.first(), key = "genre:${g.name}", kicker = countLabel(g.songs.size, "song"), title = g.name) {
                                 onOpenCollection("genre:${g.name}")
                             }
@@ -577,6 +584,7 @@ private fun LibrarySections(
     onOpenCollection: (String) -> Unit,
     onPlaylists: () -> Unit,
     onDownloads: () -> Unit,
+    motion: SeekMotion,
 ) {
     val favs by vm.favorites.collectAsStateWithLifecycle()
     val playlists by vm.playlists.collectAsStateWithLifecycle()
@@ -630,7 +638,7 @@ private fun LibrarySections(
         // Meadow: a photo tile, the list's cover filling it, the name in white on a soft shade and a glass badge.
         if (meadowTiles) {
             Box(
-                modifier.staggerIn(i, offsetY = 14.dp, startScale = 0.94f).height(120.dp)
+                modifier.staggerIn(i, offsetY = 14.dp, startScale = 0.94f, motion = motion).height(120.dp)
                     .cardClick("Open ${t.label}", onClick = t.go).clip(Shapes.medium).background(c.chip),
             ) {
                 if (t.art != null) SongArt(vm, t.art, 240.dp, Modifier.align(Alignment.Center), corner = 0.dp)
@@ -644,7 +652,7 @@ private fun LibrarySections(
             return
         }
         Box(
-            modifier.staggerIn(i, offsetY = 14.dp, startScale = 0.94f)
+            modifier.staggerIn(i, offsetY = 14.dp, startScale = 0.94f, motion = motion)
                 .cardClick("Open ${t.label}", onClick = t.go)
                 .cardSurface(Radius.medium).height(88.dp),
         ) {

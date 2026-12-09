@@ -22,6 +22,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -594,6 +595,8 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
         if (c.isPlaying && ticker?.isActive != true) {
             ticker = appScope.launch(Dispatchers.Main) {
                 while (isActive && controller?.isPlaying == true) {
+                    // Nothing on screen watching (screen off, app in background): sleep instead of 5 wakeups/s.
+                    _position.subscriptionCount.first { it > 0 }
                     _position.value = controller?.currentPosition ?: 0
                     delay(200)
                 }

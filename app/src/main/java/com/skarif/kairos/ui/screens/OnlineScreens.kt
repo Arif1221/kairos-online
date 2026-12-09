@@ -446,7 +446,7 @@ fun ExploreScreen(
     val update by o.update.collectAsStateWithLifecycle()
     val moodIndex by o.moodIndex.collectAsStateWithLifecycle()
     val mood by o.mood.collectAsStateWithLifecycle()
-    val now by vm.now.collectAsStateWithLifecycle()
+    val nowSongId by vm.nowSongId.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     // Re-read when the app comes back, so the greeting can't go stale overnight (same as offline Home).
     var hour by remember { mutableIntStateOf(LocalTime.now().hour) }
@@ -606,7 +606,7 @@ fun ExploreScreen(
                             }
                             itemsIndexed(m.value.songs, key = { _, s -> "ms${s.id}" }) { i, s ->
                                 Box(Modifier.animateItem().staggerIn(i, offsetY = 10.dp, motion = settings.seekMotion)) {
-                                SongRow(s, s.id == now.songId, vm, onLongClick = { actionsFor = s }) { play(m.value.songs, i, m.value.label) }
+                                SongRow(s, s.id == nowSongId, vm, onLongClick = { actionsFor = s }) { play(m.value.songs, i, m.value.label) }
                                 }
                             }
                         }
@@ -627,7 +627,7 @@ fun ExploreScreen(
                             item(key = "shelf:${shelf.key}") {
                                 Box(Modifier.staggerIn(i + 1, offsetY = 22.dp, motion = settings.seekMotion)) {
                                 when (shelf.style) {
-                                    ShelfStyle.PICKS -> PicksShelf(vm, shelf, now.songId, { actionsFor = it }, { onShelf(shelf.key) }) { songs, at -> play(songs, at, shelf.title) }
+                                    ShelfStyle.PICKS -> PicksShelf(vm, shelf, nowSongId, { actionsFor = it }, { onShelf(shelf.key) }) { songs, at -> play(songs, at, shelf.title) }
                                     // A song in a shelf plays the shelf from that song, like "See all" and Quick picks do.
                                     else -> CardShelf(vm, shelf.title, shelf.items, { actionsFor = it }, { onShelf(shelf.key) }) { item ->
                                         if (item is OnlineItem.Track) {
@@ -812,7 +812,7 @@ fun DownloadsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenNowPlaying: () 
     val busy by vm.onlineUi.downloading.collectAsStateWithLifecycle()
     val going by vm.onlineUi.downloadingSongs.collectAsStateWithLifecycle()
     val bytes by vm.onlineUi.downloadBytes.collectAsStateWithLifecycle()
-    val now by vm.now.collectAsStateWithLifecycle()
+    val nowSongId by vm.nowSongId.collectAsStateWithLifecycle()
     val favs by vm.favorites.collectAsStateWithLifecycle()
     var actionsFor by remember { mutableStateOf<SongEntity?>(null) }
     var confirmRemove by remember { mutableStateOf(false) }
@@ -919,7 +919,7 @@ fun DownloadsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenNowPlaying: () 
             }
             itemsIndexed(shown, key = { _, s -> "k$kind-${s.id}" }) { i, s ->
                 Box(Modifier.animateItem().staggerIn(i, offsetY = 10.dp)) {
-                    SongRow(s, s.id == now.songId, vm, favourite = s.id in favs, sayOnline = false, onLongClick = { actionsFor = s }) {
+                    SongRow(s, s.id == nowSongId, vm, favourite = s.id in favs, sayOnline = false, onLongClick = { actionsFor = s }) {
                         vm.play(shown, i, kinds[kind]); onOpenNowPlaying()
                     }
                 }
@@ -973,19 +973,15 @@ fun DownloadButton(
     iconSize: Dp = size * 0.45f,
 ) {
     val o = vm.onlineUi
-    val busyMap = o.downloading.collectAsStateWithLifecycle()
-    val doneSet = o.downloadedIds.collectAsStateWithLifecycle()
-    val phoneSet = o.savedToPhoneIds.collectAsStateWithLifecycle()
-    val videoSet = o.downloadedVideoIds.collectAsStateWithLifecycle()
-    val videoPhoneSet = o.videoToPhoneIds.collectAsStateWithLifecycle()
+    val marks = o.downloadMarks.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
-    val progress by remember(song.id) { derivedStateOf { busyMap.value[song.id] } }
+    val progress by remember(song.id) { derivedStateOf { marks.value.busy[song.id] } }
     val done by remember(song.id, settings.downloadMode, settings.rememberDownloadChoice) { derivedStateOf {
         when (if (settings.rememberDownloadChoice) settings.downloadMode else DownloadMode.AUDIO_ONLY) {
-            DownloadMode.SAVE_TO_PHONE -> song.id in phoneSet.value
-            DownloadMode.SAVE_VIDEO_TO_PHONE -> song.id in videoPhoneSet.value
-            DownloadMode.AUDIO_ONLY -> song.id in doneSet.value || song.id in phoneSet.value
-            DownloadMode.AUDIO_VIDEO -> song.id in doneSet.value && song.id in videoSet.value
+            DownloadMode.SAVE_TO_PHONE -> song.id in marks.value.phone
+            DownloadMode.SAVE_VIDEO_TO_PHONE -> song.id in marks.value.videoPhone
+            DownloadMode.AUDIO_ONLY -> song.id in marks.value.done || song.id in marks.value.phone
+            DownloadMode.AUDIO_VIDEO -> song.id in marks.value.done && song.id in marks.value.video
         }
     } }
     var showChoice by remember(song.id) { mutableStateOf(false) }
@@ -1248,7 +1244,7 @@ fun ShelfScreen(vm: MainViewModel, key: String, onBack: () -> Unit, onOpenNowPla
     val c = P.colors
     val nav = LocalOnlineNav.current
     val state by vm.onlineUi.explore.collectAsStateWithLifecycle()
-    val now by vm.now.collectAsStateWithLifecycle()
+    val nowSongId by vm.nowSongId.collectAsStateWithLifecycle()
     val favs by vm.favorites.collectAsStateWithLifecycle()
     var actionsFor by remember { mutableStateOf<SongEntity?>(null) }
     val shelf = (state as? ExploreState.Ready)?.shelves?.firstOrNull { it.key == key }
@@ -1276,7 +1272,7 @@ fun ShelfScreen(vm: MainViewModel, key: String, onBack: () -> Unit, onOpenNowPla
             shelf?.let { sh ->
                 items(sh.items, key = { it.key }) { item ->
                     when (item) {
-                        is OnlineItem.Track -> SongRow(item.song, item.song.id == now.songId, vm, favourite = item.song.id in favs, onLongClick = { actionsFor = item.song }) {
+                        is OnlineItem.Track -> SongRow(item.song, item.song.id == nowSongId, vm, favourite = item.song.id in favs, onLongClick = { actionsFor = item.song }) {
                             vm.play(songs, songs.indexOf(item.song), sh.title); onOpenNowPlaying()
                         }
                         else -> OnlinePageRow(vm, item) { open(vm, item, onOpenNowPlaying, nav) }

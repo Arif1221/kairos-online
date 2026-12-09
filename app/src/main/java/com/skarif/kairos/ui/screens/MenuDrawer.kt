@@ -17,6 +17,7 @@ import androidx.compose.animation.togetherWith
 import com.skarif.kairos.ui.theme.Shapes
 import com.skarif.kairos.ui.components.cardClick
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.material3.Icon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -163,6 +164,8 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
         // The last block (5) must reach 1 when the drawer is open: 0.2 + 5 * 0.08 + 0.4.
         val p = ((open.value - 0.2f - index * 0.08f) / 0.4f).coerceIn(0f, 1f)
         alpha = p
+        // Fades each draw by itself instead of through an offscreen buffer per block on every frame of the slide.
+        compositingStrategy = CompositingStrategy.ModulateAlpha
         translationX = (1f - p) * -18.dp.toPx()
     }
 
@@ -226,8 +229,7 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
         // The dim follows the drawer, including while it's being dragged.
         Box(
             Modifier.fillMaxSize()
-                .graphicsLayer { alpha = shownFraction() }
-                .background(Color(0x80000000))
+                .drawBehind { drawRect(Color(0x80000000), alpha = shownFraction()) }
                 .clickable(interactionSource = null, indication = null, onClickLabel = "Close menu") { close() },
         )
         // Meadow: a floating pane of liquid glass with a margin round it. Midnight: a black panel with a
@@ -240,8 +242,10 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
                 .fillMaxHeight()
                 .width(drawerW)
                 .graphicsLayer {
-                    translationX = -(widthPx + if (meadow) 20.dp.toPx() else 0f) * (1f - shownFraction())
-                    shadowElevation = (if (midnight) 0.dp else 18.dp).toPx() * shownFraction()
+                    translationX = -(widthPx + if (meadow) 20.dp.toPx() else 40.dp.toPx()) * (1f - shownFraction()) // the extra keeps its shadow off-screen too
+                    // A fixed depth: the shadow slides in with the panel. Scaling it with the slide made the
+                    // phone rebuild the tall panel's shadow on every frame.
+                    shadowElevation = (if (midnight) 0.dp else 18.dp).toPx()
                     shape = panelShape
                     clip = true
                 }

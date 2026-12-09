@@ -116,8 +116,8 @@ interface SongDao {
     @Query("SELECT * FROM songs WHERE id = :id")
     fun observe(id: Long): Flow<SongEntity?>
 
-    @Query("SELECT id FROM songs WHERE volume != '$ONLINE_VOLUME'")
-    suspend fun localIds(): List<Long>
+    @Query("SELECT * FROM songs WHERE volume != '$ONLINE_VOLUME'")
+    suspend fun locals(): List<SongEntity>
 
     @Upsert
     suspend fun upsertAll(songs: List<SongEntity>)

@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -171,6 +172,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        preferFastestRefresh()
         // A first run (or a restore without the music permission) starts on the welcome screen.
         // Load asynchronously so we don't block the main thread on DataStore disk I/O in onCreate.
         setContent {
@@ -199,6 +201,20 @@ class MainActivity : ComponentActivity() {
     override fun onPause() { super.onPause(); PerfLog.setTracking(false) }
 }
 
+/**
+ * HyperOS (Xiaomi) and some other phones keep an app at 60 Hz on a 120 Hz screen unless it asks:
+ * ask for the fastest mode at the current resolution, so scrolling and animations match the rest of the phone.
+ */
+private fun Activity.preferFastestRefresh() {
+    @Suppress("DEPRECATION")
+    val d = (if (Build.VERSION.SDK_INT >= 30) display else windowManager.defaultDisplay) ?: return
+    val now = d.mode
+    val best = d.supportedModes
+        .filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
+        .maxByOrNull { it.refreshRate } ?: return
+    window.attributes = window.attributes.also { it.preferredDisplayModeId = best.modeId }
+}
+
 private val TABS = Motion.TABS
 
 /** Screens whose top edge is dark in every theme. */
@@ -225,6 +241,9 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
     // Settings > Audio > Keep screen on > "While playing": awake while music plays and the app is open.
     // (The lyrics page sets its own flag on its view, so the two never undo each other.)
     SideEffect { Haptics.enabled = settings.look.haptics }
+    // The window's own background only covers the moment before the first frame. After it, every page
+    // paints the whole screen itself, so drop it: otherwise it is one more full-screen fill on every frame.
+    LaunchedEffect(hostWindow) { withFrameNanos { }; hostWindow?.setBackgroundDrawable(null) }
     // Play/pause is watched in an effect, not read here: reading it here recomposed the app's root
     // (and checked everything under it) on every play and pause.
     val keepOn = settings.keepScreenOn == KeepScreenOn.ALWAYS
@@ -425,7 +444,13 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
         ) {
         // Black behind everything: what shows around the app when it sinks back behind the player.
         // nestedScroll(scrollWatch): the living background pauses while any list scrolls.
-        Box(Modifier.fillMaxSize().background(Color.Black).nestedScroll(backdrop.scrollWatch)) {
+        // Only painted while the app has sunk back (it shows round its corners); otherwise every page covers it,
+        // and a full-screen fill nobody sees still cost the GPU a pass on every frame.
+        Box(
+            Modifier.fillMaxSize().nestedScroll(backdrop.scrollWatch).drawBehind {
+                if (player.progress.value > 0f || sheetDepth.value > 0f) drawRect(Color.Black)
+            },
+        ) {
             NavHost(
                 nav, startDestination = start,
                 // iOS sheet depth: as the player (or a sheet) comes up, the app behind sinks back,

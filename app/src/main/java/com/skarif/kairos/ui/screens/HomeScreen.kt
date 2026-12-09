@@ -110,7 +110,6 @@ fun HomeScreen(
     val mixesReady by vm.mixesReady.collectAsStateWithLifecycle()
     val cont by vm.continueAlbum.collectAsStateWithLifecycle()
     val cur by vm.currentSong.collectAsStateWithLifecycle()
-    val now by vm.now.collectAsStateWithLifecycle()
     val songs by vm.songs.collectAsStateWithLifecycle()
     val playlists by vm.playlists.collectAsStateWithLifecycle()
 
@@ -362,7 +361,7 @@ internal fun RightNowCard(
     val c = P.colors
     val menu = LocalCollectionMenu.current
     val settings by vm.settings.collectAsStateWithLifecycle()
-    val now by vm.now.collectAsStateWithLifecycle()
+    val isPlaying by vm.isPlaying.collectAsStateWithLifecycle()
     val sky = when (part) {
         DayPart.MORNING -> Color(0xFFF6A55B)
         DayPart.AFTERNOON -> Color(0xFF3FA7E0)
@@ -392,7 +391,9 @@ internal fun RightNowCard(
     // Nothing to animate while the full player covers Home.
     val ctrl = LocalPlayer.current
     val covered by remember { derivedStateOf { ctrl.progress.value > 0.001f } }
-    val clock = rememberSceneClock(!covered, motion.speed * 0.6f, pauseOnScroll = true)
+    // Moves only while music plays, at ~30 fps: it ran at the full 120 Hz whenever Home was open, so Home never
+    // went idle (every frame also re-blurred the glass bars over it), which heated the phone and slowed everything.
+    val clock = rememberSceneClock(!covered && isPlaying, motion.speed * 0.6f, pauseOnScroll = true, halfRate = true)
     val label = if (m.key == "daylist") "RIGHT NOW · ${part.label.uppercase()}" else "FOR YOU"
     Box(
         modifier.fillMaxWidth().height(188.dp)
@@ -400,7 +401,7 @@ internal fun RightNowCard(
             .clip(Shapes.card),
     ) {
         SceneBackdrop(
-            style, accent, lift, clock, motion, seed = m.key.hashCode().toLong(), playing = now.isPlaying,
+            style, accent, lift, clock, motion, seed = m.key.hashCode().toLong(), playing = isPlaying,
             modifier = Modifier.matchParentSize(),
         )
         // A soft shade on the text side, so the white words stay readable on the brightest scenes too.
@@ -444,9 +445,8 @@ internal fun RightNowCard(
 @Composable
 private fun ResumeButton(vm: MainViewModel, onOpenNowPlaying: () -> Unit) {
     val c = P.colors
-    val now by vm.now.collectAsStateWithLifecycle()
     CircleButton(
-        Ic.Play, "Resume", { if (!now.isPlaying) vm.toggle(); onOpenNowPlaying() },
+        Ic.Play, "Resume", { if (!vm.isPlaying.value) vm.toggle(); onOpenNowPlaying() },
         size = 52.dp, container = c.accent, content = c.onAccent,
     )
 }

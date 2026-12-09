@@ -288,6 +288,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (desc != naturallyDesc) sorted.asReversed() else sorted
     }.flowOn(Dispatchers.Default).distinctUntilChanged().state(emptyList())
 
+    /** Just the playing song, so lists that only mark the playing row don't recompose on every play, pause or queue change. */
+    val nowSongId: StateFlow<Long?> = now.map { it.songId }.distinctUntilChanged().always(null)
+
     /** Just "is music playing", so screens that only need that don't recompose on every queue change. */
     val isPlaying: StateFlow<Boolean> = now.map { it.isPlaying }.distinctUntilChanged().state(false)
 
@@ -939,27 +942,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // Only the cheap values are read here; the (possibly thousands of ids) text is built off the main thread.
         val queue = n.queue
         val index = n.queuePosition
-        val at = position.value
+        val at = ct.player.livePositionMs() // position.value is stale while no screen watches it
         val from = playingFrom.value.orEmpty()
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(queueIo) {
             runCatching {
-                // The ids only change when the queue does, not on every 10 s save.
-                val ids = queueIdsMemo?.takeIf { it.first === queue }?.second
-                    ?: queue.joinToString(",") { it.songId.toString() }.also { queueIdsMemo = queue to it }
-                queueFile.writeText("$index\n$at\n$from\n$ids")
+                // The ids (possibly thousands) are written only when the queue changes; the 10 s saves rewrite a few bytes.
+                if (queueIdsSaved !== queue) {
+                    queueIdsFile.writeText(queue.joinToString(",") { it.songId.toString() })
+                    queueIdsSaved = queue
+                }
+                queueFile.writeText("$index\n$at\n$from\n") // trailing newline keeps a blank "from" as a 3rd line
             }
         }
     }
 
-    @Volatile private var queueIdsMemo: Pair<List<*>, String>? = null
+    private val queueIdsFile = File(app.filesDir, "last-queue-ids.txt")
+    private var queueIdsSaved: List<*>? = null
+    /** One save at a time, so the ids file and the position file never come from different queues. */
+    private val queueIo = Dispatchers.IO.limitedParallelism(1)
 
     private suspend fun restoreQueue() {
         if (!ct.settings.load().resumeQueue) return
         val lines = runCatching { queueFile.readLines() }.getOrNull() ?: return
-        if (lines.size < 4) return
+        if (lines.size < 3) return
         // Every row, not just the library: streamed songs are in the queue too.
         val all = ct.db.songs().observeAll().first().associateBy { it.id }
-        val ids = lines[3].split(',').mapNotNull { it.toLongOrNull() }
+        // Before the ids had their own file they were the 4th line.
+        val idText = lines.getOrNull(3) ?: runCatching { queueIdsFile.readText() }.getOrNull() ?: return
+        val ids = idText.split(',').mapNotNull { it.toLongOrNull() }
         val list = ids.mapNotNull(all::get)
         if (list.isEmpty()) return
         val (start, same) = restoredStart(ids, lines[0].toIntOrNull() ?: 0, all::containsKey)
@@ -2267,6 +2277,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { huesFile.writeText(h.entries.joinToString("\n") { "${it.key}=${it.value ?: "-"}" }) }
     }
     suspend fun cover(song: SongEntity): Bitmap? = ct.artwork.load(song, 720)
+    /** Art at one of the sizes lists use (160, 480 or 720 px), and the same from memory only. */
+    suspend fun art(song: SongEntity, px: Int): Bitmap? = ct.artwork.load(song, px)
+    fun cachedArt(song: SongEntity, px: Int): Bitmap? = ct.artwork.peek(song, px)
     suspend fun remoteArt(url: String, sizePx: Int): Bitmap? = ct.artwork.loadUrl(url, sizePx)
     fun cachedRemoteArt(url: String, sizePx: Int): Bitmap? = ct.artwork.peekUrl(url, sizePx)
     fun cachedCover(song: SongEntity): Bitmap? = ct.artwork.peek(song, 720)

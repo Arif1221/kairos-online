@@ -210,7 +210,7 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
     val results by vm.searchResults.collectAsStateWithLifecycle()
     val hits by vm.searchHits.collectAsStateWithLifecycle()
     val favs by vm.favorites.collectAsStateWithLifecycle()
-    val now by vm.now.collectAsStateWithLifecycle()
+    val nowSongId by vm.nowSongId.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(0) }
     var actionsFor by remember { mutableStateOf<SongEntity?>(null) }
     val albumGroups by vm.albums.collectAsStateWithLifecycle()
@@ -298,7 +298,7 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
                     item(span = { GridItemSpan(2) }, key = "h-songs") { SearchSection("Songs", results.size) }
                     gridItemsIndexed(shown, key = { _, s -> s.id }, span = { _, _ -> GridItemSpan(2) }, contentType = { _, _ -> "song" }) { i, s ->
                         Box(Modifier.animateItem()) {
-                        SongRow(s, s.id == now.songId, vm, favourite = s.id in favs, onLongClick = { actionsFor = s }) {
+                        SongRow(s, s.id == nowSongId, vm, favourite = s.id in favs, onLongClick = { actionsFor = s }) {
                             // A search result stands alone: it starts its radio (the song, then similar ones),
                             // the same as an online result, instead of queueing the other matches.
                             vm.startRadio(s)
@@ -373,7 +373,7 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
             if (showOnline) {
                 // Online: the streaming service only (the switch says which side this is, so no group label).
                 onlineSearchItems(
-                    vm, onlineResults, suggestions, q, now.songId, favs,
+                    vm, onlineResults, suggestions, q, nowSongId, favs,
                     onSuggestion = { vm.setQuery(it) },
                     onSong = { actionsFor = it },
                     onOpen = { item ->
@@ -910,7 +910,7 @@ fun CollectionScreen(
     val songs by vm.songs.collectAsStateWithLifecycle()
     val playlists by vm.playlists.collectAsStateWithLifecycle()
     val mixes by vm.mixes.collectAsStateWithLifecycle()
-    val now by vm.now.collectAsStateWithLifecycle()
+    val nowSongId by vm.nowSongId.collectAsStateWithLifecycle()
     val albumList by vm.albums.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     var attempt by remember { mutableIntStateOf(0) }
@@ -1263,7 +1263,7 @@ fun CollectionScreen(
                         item(key = "pop-h") { PageSection("Popular") }
                         itemsIndexed(popular, key = { i, s -> "pop$i-${s.id}" }, contentType = { _, _ -> "song" }) { i, s ->
                             Box(Modifier.animateItem().staggerIn(i, offsetY = 10.dp)) {
-                                SongRow(s, s.id == now.songId, vm, favourite = s.id in favs, onLongClick = { actionsFor = s }) { vm.play(popular, i, colTitle); onOpenNowPlaying() }
+                                SongRow(s, s.id == nowSongId, vm, favourite = s.id in favs, onLongClick = { actionsFor = s }) { vm.play(popular, i, colTitle); onOpenNowPlaying() }
                             }
                         }
                     }
@@ -1293,7 +1293,7 @@ fun CollectionScreen(
                     Box(Modifier.animateItem().staggerIn(i, offsetY = 10.dp)) {
                         val toggle = { if (i in picked) picked.remove(i) else picked.add(i); if (picked.isEmpty()) selecting = false }
                         SongRow(
-                            s, s.id == now.songId, vm, favourite = s.id in favs,
+                            s, s.id == nowSongId, vm, favourite = s.id in favs,
                             number = if (isAlbum) ((s.track % 1000).takeIf { it > 0 } ?: (i + 1)) else null,
                             onLongClick = { if (selecting) toggle() else { actionIndex = i; actionsFor = s } },
                             selected = if (selecting) i in picked else null,
@@ -1333,7 +1333,7 @@ fun CollectionScreen(
                 if (isArtist) onlineArtistGroup(
                     vm, onlineArtist, onlineId ?: "_", showAllOnline, { showAllOnline = true }, { attempt++ },
                     // Only online: the cover already says so, and one list needs no label.
-                    nowSongId = now.songId, favs = favs, showHeader = !showToggle && !artistOnlyOnline,
+                    nowSongId = nowSongId, favs = favs, showHeader = !showToggle && !artistOnlyOnline,
                     onSongMenu = { actionIndex = -1; actionsFor = it }, onOpenNowPlaying = onOpenNowPlaying,
                     selected = if (selectingOnline) ({ it.id in pickedOnline }) else null, onToggle = toggleOnline,
                 ) else if (isAlbum || isRemote) onlineAlbumGroup(
@@ -1342,7 +1342,7 @@ fun CollectionScreen(
                         onlineAlbumData?.let { a -> Loadable.Ready(OnlineCollection(a.title, a.owner, a.art, a.isAlbum, a.songs.filter { it.title.contains(q, true) || it.artist.contains(q, true) })) }
                     } ?: onlineAlbum,
                     { attempt++ },
-                    nowSongId = now.songId, favs = favs, showHeader = !showToggle && !isRemote,
+                    nowSongId = nowSongId, favs = favs, showHeader = !showToggle && !isRemote,
                     numbered = isAlbum, showDownloads = !isRemote,
                     onSongMenu = { actionIndex = -1; actionsFor = it }, onOpenNowPlaying = onOpenNowPlaying,
                     selected = if (selectingOnline) ({ it.id in pickedOnline }) else null, onToggle = toggleOnline,
