@@ -1,6 +1,7 @@
 package com.skarif.kairos.playback
 
 import android.app.PendingIntent
+import com.skarif.kairos.online.isStream
 import android.content.BroadcastReceiver
 import android.content.IntentFilter
 import android.os.PowerManager
@@ -90,6 +91,7 @@ class PlaybackService : MediaSessionService() {
 
     // Listening time for the current song, for Stats.
     private var currentSongId: Long? = null
+    private var currentIsStream = false
     private var playingSince = 0L
     private var listenedMs = 0L
     private var songStartedAt = 0L
@@ -135,12 +137,13 @@ class PlaybackService : MediaSessionService() {
         // Buffering: the default target is sized for video (about 125 MB of memory), which means heap
         // pressure and GC pauses during playback. A 1080p stream needs ~25 MB for 50 s, so 48 MB loses
         // nothing for songs or video and cuts the memory. Playback also starts after 1.5 s of data
-        // (default 2.5 s) and resumes after a stall at 3.5 s (default 5 s).
+        // (default 2.5 s) and resumes after a stall at 3.5 s (default 5 s); a radio station waits for 10 s (StreamLoadControl).
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(50_000, 50_000, 1_500, 3_500)
             .setTargetBufferBytes(48 * 1024 * 1024)
             .setPrioritizeTimeOverSizeThresholds(false)
             .build()
+            .let(::StreamLoadControl)
         val player = ExoPlayer.Builder(this, renderers)
             .setLoadControl(loadControl)
             .setAudioAttributes(
@@ -445,6 +448,8 @@ class PlaybackService : MediaSessionService() {
             updateWidget()
             recordListening()
             currentSongId = mediaItem?.mediaId?.toLongOrNull()
+            // A station or podcast episode (played from its https address) isn't a song listen: kept out of the play log.
+            currentIsStream = mediaItem?.localConfiguration?.uri?.scheme == "https"
             // Songs that are no longer current or next may pick their quality afresh when they play
             // again (the connection may have got better, or worse, since).
             session?.player?.let { p ->
@@ -648,6 +653,7 @@ class PlaybackService : MediaSessionService() {
         if (count) scrobbled = true
         container.scope.launch(Dispatchers.IO) {
             val song = container.db.songs().observe(songId).first() ?: return@launch
+            if (song.isStream) return@launch // not music listens
             if (announce) container.scrobbler.nowPlaying(song.artist, song.title, song.album, durationMs)
             if (count) container.scrobbler.scrobble(startedAtMs / 1000, song.artist, song.title, song.album, durationMs)
         }
@@ -697,7 +703,7 @@ class PlaybackService : MediaSessionService() {
      * the write), on pause, and when the song changes. If the app is killed, at most two minutes are lost.
      */
     private fun saveListening(tick: Boolean = false) {
-        val id = currentSongId ?: return
+        val id = currentSongId?.takeUnless { currentIsStream } ?: return
         val total = listenedMs + if (playingSince > 0) System.currentTimeMillis() - playingSince else 0
         if (total < 5_000) return
         noteLength()

@@ -1,6 +1,7 @@
 package com.skarif.kairos.ui.screens
 
 import com.skarif.kairos.data.REVERBS
+import com.skarif.kairos.online.isStream
 import com.skarif.kairos.playback.AudioEffects
 import com.skarif.kairos.ui.components.HeroCard
 import androidx.compose.foundation.border
@@ -461,7 +462,7 @@ fun QueuePane(vm: MainViewModel, onBack: () -> Unit, onSaveAsPlaylist: () -> Uni
                                             )
                                         }
                                         Text(formatTime(song?.durationMs ?: 0), style = T.num, color = c.muted)
-                                        if (song != null && song.volume == ONLINE_VOLUME && vm.onlineName != null) {
+                                        if (song != null && song.volume == ONLINE_VOLUME && vm.onlineName != null && !song.isStream) {
                                             DownloadButton(vm, song, 34.dp)
                                         }
                                         if (!now.shuffle) {

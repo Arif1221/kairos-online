@@ -111,6 +111,8 @@ import android.content.ContextWrapper
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.SystemClock
+import android.view.View
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -175,12 +177,41 @@ class MainActivity : ComponentActivity() {
         preferFastestRefresh()
         // A first run (or a restore without the music permission) starts on the welcome screen.
         // Load asynchronously so we don't block the main thread on DataStore disk I/O in onCreate.
+        // A fresh start plays the opening; coming back after rotation or a theme change doesn't.
+        val opening = savedInstanceState == null
+        // Android 12+: the phone's launch screen plays the needle drop (avd_opening) on its own render thread,
+        // so it keeps moving while Kairos starts and builds its first page. It stays until that page is ready
+        // (and has played for a moment), then hands over to the colour bloom drawn over the finished page.
+        val systemOpening = opening && Build.VERSION.SDK_INT >= 31
+        val launchedAt = SystemClock.uptimeMillis()
+        var pageReady = false
+        val handOver = mutableStateOf<Pair<Float, () -> Unit>?>(null)
+        if (systemOpening) {
+            val content = findViewById<View>(android.R.id.content)
+            content.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    if (!pageReady || SystemClock.uptimeMillis() - launchedAt < 900) return false
+                    content.viewTreeObserver.removeOnPreDrawListener(this)
+                    return true
+                }
+            })
+            splashScreen.setOnExitAnimationListener { view ->
+                // Where the launch screen's record had turned to, so the bloom carries on from the same angle.
+                val spun = (System.currentTimeMillis() - view.iconAnimationStart!!.toEpochMilli()).coerceAtLeast(0)
+                handOver.value = (spun % 1600) / 1600f * 360f to { view.remove() }
+            }
+        }
         setContent {
             var start by remember { mutableStateOf<String?>(null) }
+            var openingOn by remember { mutableStateOf(opening && !systemOpening) }
+            // Before Android 12 the app waits under the opening until its colour covers the screen (see OpeningAnimation).
+            var appOn by remember { mutableStateOf(!opening || systemOpening) }
+            var haptics by remember { mutableStateOf(true) }
             LaunchedEffect(Unit) {
                 val saved = withContext(Dispatchers.IO) {
                     (application as PlayerApp).container.settings.load()
                 }
+                haptics = saved.look.haptics
                 val onboarded = saved.onboarded
                 // Settings > Appearance > Navigation: the page Kairos opens on.
                 val home = saved.look.startTab.route
@@ -188,10 +219,28 @@ class MainActivity : ComponentActivity() {
                 start = if (onboarded) home else "onboarding"
             }
             val destination = start
-            if (destination == null) {
-                Box(Modifier.fillMaxSize().background(Color.Black))
-            } else {
-                PlayerRoot(destination)
+            Box(Modifier.fillMaxSize()) {
+                if (destination == null || !appOn) {
+                    Box(Modifier.fillMaxSize().background(Color.Black))
+                } else {
+                    PlayerRoot(destination)
+                    if (systemOpening) LaunchedEffect(Unit) {
+                        // Ready once the page has settled (two frames in a row on time, or 600 ms at most), so the bloom runs smooth.
+                        var last = withFrameNanos { it }
+                        var calm = 0
+                        val until = last + 600_000_000L
+                        while (calm < 2 && last < until) {
+                            val now = withFrameNanos { it }
+                            calm = if (now - last < 20_000_000L) calm + 1 else 0
+                            last = now
+                        }
+                        pageReady = true
+                    }
+                }
+                handOver.value?.let { (angle, removeSplash) ->
+                    com.skarif.kairos.ui.components.OpeningAnimation(ready = true, haptics = haptics, onCovered = {}, fromAngle = angle, onShown = removeSplash) { handOver.value = null }
+                }
+                if (openingOn) com.skarif.kairos.ui.components.OpeningAnimation(ready = destination != null && appOn, haptics = haptics, onCovered = { appOn = true }) { openingOn = false }
             }
         }
         PerfLog.install(window)
@@ -513,7 +562,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                     LibraryScreen(
                         vm, onOpenNowPlaying = openPlayer, onSettings = { nav.push("settings") }, onMenu = openMenu,
                         onFolders = { nav.push("folders") }, onSort = { tool = Tool.SORT }, onOpenAlbum = ::openAlbum, onOpenCollection = ::openCollection,
-                        onPlaylists = { nav.push("playlists") }, onDownloads = { nav.push("downloads") },
+                        onPlaylists = { nav.push("playlists") }, onDownloads = { nav.push("downloads") }, onRadio = { nav.push("radio") }, onPodcasts = { nav.push("podcasts") },
                         onOpenArtists = { nav.push("artists") }, onOpenAlbums = { nav.push("albums") },
                     )
                 }
@@ -535,6 +584,17 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                     else AlbumsScreen(vm, onBack = { nav.back() }, onOpenCollection = ::openCollection, startOnline = true)
                 }
                 screen("downloads") { DownloadsScreen(vm, onBack = { nav.back() }, onOpenNowPlaying = openPlayer) }
+                screen("podcasts") {
+                    com.skarif.kairos.ui.screens.PodcastsScreen(vm, onBack = { nav.back() }, onOpenNowPlaying = openPlayer) { p ->
+                        nav.push("podcast?feed=${Uri.encode(p.feed)}&title=${Uri.encode(p.title)}&author=${Uri.encode(p.author)}&art=${Uri.encode(p.art.orEmpty())}")
+                    }
+                }
+                screen("podcast?feed={feed}&title={title}&author={author}&art={art}") { e ->
+                    fun arg(k: String) = Uri.decode(e.arguments?.getString(k) ?: "")
+                    val p = com.skarif.kairos.online.Podcast(arg("feed"), arg("title"), arg("author"), arg("art").ifBlank { null })
+                    com.skarif.kairos.ui.screens.PodcastScreen(vm, p, onBack = { nav.back() }, onOpenNowPlaying = openPlayer)
+                }
+                screen("radio") { com.skarif.kairos.ui.screens.RadioScreen(vm, onBack = { nav.back() }, onOpenNowPlaying = openPlayer) }
                 screen("online/collection/{id}") { e ->
                     val id = Uri.decode(e.arguments?.getString("id") ?: "")
                     // The same page as a library album or playlist, with the streaming side as its main list.

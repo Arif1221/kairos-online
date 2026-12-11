@@ -155,6 +155,8 @@ fun LibraryScreen(
     onOpenCollection: (String) -> Unit,
     onPlaylists: () -> Unit = {},
     onDownloads: () -> Unit = {},
+    onRadio: () -> Unit = {},
+    onPodcasts: () -> Unit = {},
     onOpenArtists: () -> Unit = {},
     onOpenAlbums: () -> Unit = {},
 ) {
@@ -314,7 +316,7 @@ fun LibraryScreen(
                 Column {
                 // The reference layout: grouped tile sections, then Recently played. Inside this
                 // item so the A-Z scroller's item count (HEADER_ITEMS) stays the same.
-                LibrarySections(vm, onOpenCollection, onPlaylists, onDownloads, motion)
+                LibrarySections(vm, onOpenCollection, onPlaylists, onDownloads, onRadio, onPodcasts, motion)
                 if (hasLocal) ActionRow(Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 8.dp)) {
                     Pill("Shuffle", { vm.shuffleAll(shownSongs); onOpenNowPlaying() }, accent = true, icon = Ic.Shuffle)
                     // Each dot shows only the songs whose cover is mostly that colour; tapping it again shows all.
@@ -584,6 +586,8 @@ private fun LibrarySections(
     onOpenCollection: (String) -> Unit,
     onPlaylists: () -> Unit,
     onDownloads: () -> Unit,
+    onRadio: () -> Unit,
+    onPodcasts: () -> Unit,
     motion: SeekMotion,
 ) {
     val favs by vm.favorites.collectAsStateWithLifecycle()
@@ -596,6 +600,8 @@ private fun LibrarySections(
     val downloadSongs by vm.onlineUi.downloads.collectAsStateWithLifecycle()
     val likedArtists by vm.onlineUi.likedArtists.collectAsStateWithLifecycle()
     val likedAlbums by vm.onlineUi.likedCollections.collectAsStateWithLifecycle()
+    val stations by vm.myStations.collectAsStateWithLifecycle()
+    val episodes by vm.continueEpisodes.collectAsStateWithLifecycle()
     val online = vm.onlineName != null && !settings.offlineMode
     // A cover from each list fades in at the tile's right edge, like the reference.
     val favArt = remember(favs) { vm.collection("favourites")?.songs?.firstOrNull() }
@@ -604,6 +610,9 @@ private fun LibrarySections(
         if (shown(LibraryCard.FAVOURITES)) LibraryTileData(Ic.HeartFilled, "Favourites", countLabel(favs.size, "song"), favArt) { onOpenCollection("favourites") } else null,
         if (shown(LibraryCard.PLAYLISTS)) LibraryTileData(Ic.Queue, "Playlists", countLabel(playlists.size, "playlist"), playlists.firstNotNullOfOrNull { it.songs.firstOrNull() }, onPlaylists) else null,
         if (vm.onlineName != null && downloads.isNotEmpty() && shown(LibraryCard.DOWNLOADS)) LibraryTileData(Ic.DownArrow, "Downloads", countLabel(downloads.size, "song"), downloadSongs.firstOrNull(), onDownloads) else null,
+        // Stations and episodes have their own tiles, apart from the songs in Favourites and Recently played.
+        if (vm.onlineName != null && stations.isNotEmpty()) LibraryTileData(Ic.Radio, "Your stations", countLabel(stations.size, "station"), stations.first(), onRadio) else null,
+        if (vm.onlineName != null && episodes.isNotEmpty()) LibraryTileData(Ic.Mic, "Podcasts", "${countLabel(episodes.size, "episode")} to finish", episodes.first(), onPodcasts) else null,
         if (online && likedAlbums.isNotEmpty()) LibraryTileData(Ic.Disc, "Liked albums", countLabel(likedAlbums.size, "album or playlist", "albums and playlists")) { onOpenCollection("online:albums") } else null,
         if (online && likedArtists.isNotEmpty()) LibraryTileData(Ic.Person, "Liked artists", countLabel(likedArtists.size, "artist")) { onOpenCollection("online:artists") } else null,
         if (recent > 0 && shown(LibraryCard.RECENT)) LibraryTileData(Ic.Clock, "Recently played", countLabel(recent, "song"), recentSongs.firstOrNull()) { onOpenCollection("lastplayed") } else null,

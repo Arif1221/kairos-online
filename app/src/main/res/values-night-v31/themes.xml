@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+: as values-v31, on the dark theme's window colour. -->
+    <style name="Theme.Kairos" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowBackground">#121211</item>
+        <item name="android:windowSplashScreenBackground">#121211</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/avd_opening</item>
+        <item name="android:windowSplashScreenAnimationDuration">1000</item>
+    </style>
+</resources>

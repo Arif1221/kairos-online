@@ -97,7 +97,7 @@ object PhoneSaver {
             ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
         }
         val album = song.album.takeIf { it.isNotBlank() && it != "YouTube" && it != "YouTube Music" } ?: ""
-        val bytes = Mp4Tags.write(m4a.readBytes(), Mp4Tags.Tags(song.title, song.artist, album, jpeg, lyrics))
+        val bytes = Mp4Tags.write(m4a.readBytes(), Mp4Tags.Tags(song.title, song.artist, album, jpeg, lyrics, year = song.year, genre = song.genre, track = song.track % 1000))
         val name = fileName(song)
         if (Build.VERSION.SDK_INT >= 29) {
             val resolver = context.contentResolver

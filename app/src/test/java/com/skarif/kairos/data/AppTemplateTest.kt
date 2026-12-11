@@ -23,6 +23,14 @@ class AppTemplateTest {
         assertTrue(s.colorFromArt)
     }
 
+    @Test fun kairosAsItShipsIsPureBlackWithSoftBlur() {
+        val s = AppTemplate.KAIROS.applyTo(AppTemplate.MEADOW.applyTo(Settings(pureBlack = false)))
+        assertTrue(s.pureBlack)
+        assertEquals(BackgroundMode.BLUR, s.look.background)
+        assertTrue(Settings().pureBlack)
+        assertEquals(BlurEffect.SOFT, Look().blurEffect)
+    }
+
     @Test fun templateSurvivesSaving() {
         val look = Look(template = AppTemplate.MEADOW)
         assertEquals(AppTemplate.MEADOW, Look.fromJson(look.toJson()).template)

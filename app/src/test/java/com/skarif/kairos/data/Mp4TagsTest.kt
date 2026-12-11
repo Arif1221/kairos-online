@@ -2,6 +2,7 @@ package com.skarif.kairos.data
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.ByteBuffer
 
@@ -36,6 +37,18 @@ class Mp4TagsTest {
         // The chunk offset still points at the audio bytes.
         val at = stco(out)
         assertArrayEquals(audio, out.copyOfRange(at, at + audio.size))
+    }
+
+    @Test fun writesYearGenreTrackAndLyrics() {
+        val out = Mp4Tags.write(file().first, Mp4Tags.Tags("Kesariya", "Arijit Singh", "Brahmastra", lyrics = "[00:01.00]Mujhko itna bataaye koi", year = 2022, genre = "Filmi", track = 3))
+        val text = String(out, Charsets.ISO_8859_1)
+        assertTrue("\u00A9day2022" in text.replace(Regex("[\\u0000-\\u001F]"), "").replace("data", ""))
+        assertTrue("Filmi" in text && "Mujhko itna" in text)
+        val trkn = text.indexOf("trkn")
+        assertTrue(trkn > 0)
+        // trkn > data (flags, locale) > reserved, track 3, total, reserved
+        assertEquals(3, java.nio.ByteBuffer.wrap(out, trkn + 4 + 16 + 2, 2).short.toInt())
+        assertEquals("Kesariya", Mp4Tags.readTitle(out))
     }
 
     @Test fun replacesOldTags() {

@@ -1,6 +1,8 @@
 package com.skarif.kairos.ui
 
 import com.skarif.kairos.util.runCatchingCancellable
+import com.skarif.kairos.online.isStream
+import com.skarif.kairos.online.isRadio
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
 import com.skarif.kairos.data.splitArtists
@@ -23,6 +25,7 @@ import com.skarif.kairos.data.similarSongs
 import com.skarif.kairos.data.smartShuffle
 import com.skarif.kairos.data.toM3u
 import com.skarif.kairos.data.yearRecap
+import android.os.SystemClock
 import android.app.Application
 import com.skarif.kairos.data.CoverColour
 import com.skarif.kairos.data.coverHue
@@ -213,6 +216,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val settings: StateFlow<Settings> = ct.settings.settings
     val now: StateFlow<NowPlaying> = ct.player.state
     val position: StateFlow<Long> = ct.player.position
+
+    /** Podcast episodes: where you stopped, bookmarks, played. */
+    val podcast = com.skarif.kairos.data.PodcastProgress(app)
+    private val _heard = MutableStateFlow<Map<Long, List<String>>>(emptyMap())
+    /** What each radio station said it was playing while you listened, newest first (this run of the app). */
+    val heard: StateFlow<Map<Long, List<String>>> = _heard.asStateFlow()
     val sleep: StateFlow<SleepState> = ct.sleep.state
     /** Every song row: the library plus online songs that were played, saved or added (online flavor). */
     private val allSongs: StateFlow<List<SongEntity>> = ct.db.songs().observeAll().always(emptyList())
@@ -246,6 +255,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val lastPlayedAt: StateFlow<Map<Long, Long>> = events.map { e ->
         val m = HashMap<Long, Long>(); for (x in e) if (x.startedAt > (m[x.songId] ?: 0L)) m[x.songId] = x.startedAt; m as Map<Long, Long>
     }.flowOn(Dispatchers.Default).state(emptyMap())
+    /** Podcast episodes started and not finished, last listened first (Library's Podcasts tile, Continue listening). */
+    val continueEpisodes: StateFlow<List<SongEntity>> = combine(podcast.resume, songById) { ids, byId -> ids.mapNotNull { byId[it] } }
+        .always(emptyList())
+    /** Radio stations you hearted (Library's Your stations tile). */
+    val myStations: StateFlow<List<SongEntity>> = combine(favorites, songById) { favs, byId -> favs.mapNotNull { byId[it] }.filter { it.isRadio } }
+        .always(emptyList())
 
     /** Albums merged across MediaStore ids; see [groupAlbums]. */
     // Downloaded online songs have no real album (id 0): they'd all land in one fake album.
@@ -563,7 +578,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             .take(50).mapNotNull { byId[it] }
         val recent = all.sortedByDescending { it.dateAddedSec }.take(50)
         // Online songs you love sit after the library's, newest saved first.
-        val favourites = all.filter { it.id in favs } + byId.values.filter { it.isOnline && it.id in favs }.sortedByDescending { it.dateAddedSec }
+        val favourites = all.filter { it.id in favs } + byId.values.filter { it.isOnline && it.id in favs && !it.isStream }.sortedByDescending { it.dateAddedSec }
         // Loved once (3+ plays) but not played for a month. Empty until that is true.
         val forgotten = counts.filter { (id, n) -> n >= 3 && (lastAt[id] ?: 0L) < monthAgo }
             .keys.sortedByDescending { counts[it] }.take(40).mapNotNull { byId[it] }
@@ -1293,11 +1308,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         .distinctUntilChanged()
         .flatMapLatest { (s, open, _) ->
             val online = activeOnline
-            if (s == null || online == null || !s.isOnline || !open) flowOf<VideoState>(VideoState.None)
+            if (s == null || online == null || !s.isOnline || s.isStream || !open) flowOf<VideoState>(VideoState.None)
             else flow<VideoState> {
                 emit(VideoState.Checking)
                 try {
+                    val t0 = SystemClock.elapsedRealtime()
                     val id = online.videoFor(s)
+                    Log.i("KairosVideo", "timing: match ${SystemClock.elapsedRealtime() - t0} ms (${if (id != null) "found" else "none"})")
                     emit(if (id != null) VideoState.Available(s.id, id) else VideoState.Unavailable)
                 } catch (e: CancellationException) {
                     throw e
@@ -1447,6 +1464,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     when {
                         target && !active -> {
                             val quality = videoPrefetchQuality()
+                            val t0 = SystemClock.elapsedRealtime()
                             try {
                                 val prefetched = withTimeoutOrNull(6_000) {
                                     online.prefetchVideo(getApplication(), song, quality)
@@ -1459,9 +1477,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 Log.w("KairosVideo", "startup prefetch failed; falling back to streaming", e)
                             }
                             // Do not switch if the user turned video off or changed songs while prefetching.
+                            Log.i("KairosVideo", "timing: prefetch ${SystemClock.elapsedRealtime() - t0} ms")
                             if (videoWanted.value && now.value.songId == song.id) {
                                 val ready = videoState.value as? VideoState.Available
-                                if (ready?.songId == song.id) ct.player.swapStream(online.videoUri(ready.videoId))
+                                if (ready?.songId == song.id) {
+                                    val swapAt = SystemClock.elapsedRealtime()
+                                    ct.player.swapStream(online.videoUri(ready.videoId))
+                                    // Diagnostics: from the swap to the first picture.
+                                    viewModelScope.launch {
+                                        withTimeoutOrNull(20_000) { videoFirstFrame.first { it } }
+                                        Log.i("KairosVideo", "timing: swap to first frame ${SystemClock.elapsedRealtime() - swapAt} ms")
+                                    }
+                                }
                             }
                         }
                         !target && active -> ct.player.swapStream(online.mediaUri(song))
@@ -1483,7 +1510,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     val online = activeOnline ?: return@collectLatest
                     val id = nextId ?: return@collectLatest
                     val song = anySong(id) ?: songById.first { it.containsKey(id) }[id] ?: return@collectLatest
-                    if (!song.isOnline) return@collectLatest
+                    if (!song.isOnline || song.isStream) return@collectLatest
                     try {
                         online.prefetchVideoMetadata(song, videoPrefetchQuality())
                     } catch (e: CancellationException) {
@@ -1510,6 +1537,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** "Playing from" label for the player: the album, playlist or screen the queue came from. */
     val playingFrom: StateFlow<String?> = _playingFrom.asStateFlow()
 
+    /** Clears what's playing (the mini player goes away), with Undo. */
+    fun clearPlaying() {
+        val undo = ct.player.clear() ?: return
+        _playingFrom.value = null
+        notify("Cleared what was playing", undo = undo)
+    }
+
     fun play(list: List<SongEntity>, index: Int, from: String? = null) { keepOnline(list); _playingFrom.value = from; ct.player.play(list, index) }
 
     /** Song radio: this song, then similar songs from your library. */
@@ -1518,6 +1552,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * Autoplay keeps it going when those run out.
      */
     fun startRadio(song: SongEntity) {
+        if (song.isStream) return play(listOf(song), 0, from = song.album)
         val alreadyPlaying = now.value.songId == song.id
         if (song.isOnline) {
             if (!alreadyPlaying) {
@@ -1776,6 +1811,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         notify(if (list.size == 1) "Added to queue" else "${list.size} songs added to queue")
     }
     fun toggle() { ct.player.toggle() }
+
+    /** Radio's Stop / Play: playing again joins the station live, not where the old buffer stopped. */
+    fun toggleLive() { if (!now.value.isPlaying) ct.player.seekTo(0); ct.player.toggle() }
     fun next() { ct.player.next() }
     fun previous() { ct.player.previous() }
     /** Always the previous song, never a restart of this one. */
@@ -2301,6 +2339,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         viewModelScope.launch { restoreQueue() }
+        // Radio: keep each song a station announces, for its Heard list.
+        viewModelScope.launch {
+            now.map { it.songId to it.streamTitle }.distinctUntilChanged().collect { (id, t) ->
+                if (id == null || t == null) return@collect
+                val l = _heard.value[id].orEmpty()
+                if (l.firstOrNull() != t) _heard.value = _heard.value + (id to (listOf(t) + l).take(30))
+            }
+        }
+        // Podcasts: start an episode where you stopped it, and keep that place while it plays.
+        viewModelScope.launch {
+            now.map { it.songId }.distinctUntilChanged().collect { id ->
+                val s = id?.let(::anySong) ?: return@collect
+                if (!s.isStream || s.isRadio || id in podcast.played.value) return@collect
+                val at = podcast.position(id)
+                if (at > 5_000) ct.player.seekTo(at)
+            }
+        }
+        viewModelScope.launch {
+            while (true) {
+                delay(5_000)
+                val n = now.value
+                val id = n.songId ?: continue
+                val s = anySong(id)
+                if (!n.isPlaying || s == null || !s.isStream || s.isRadio) continue
+                val pos = position.value
+                // Nearly at the end counts as heard; the outro and adverts are often the last minutes.
+                if (n.durationMs > 0 && pos > n.durationMs * 0.95) podcast.setPlayed(id, true) else podcast.savePosition(id, pos)
+            }
+        }
         // Weekly automatic backup, a little after start so it never competes with the app opening.
         viewModelScope.launch { delay(20_000); runAutoBackup(force = false) }
         // Save the queue when it, the song, or play/pause changes, and every 10 s while playing.
@@ -2322,6 +2389,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val queued = now.value.queue.mapNotNull { songById.value[it.songId] }
                 // After an online song, continue with YouTube's mix for it; after a local one, from the library.
                 val lastSong = queued.lastOrNull()
+                // A station never ends, and after a podcast episode YouTube songs make no sense.
+                if (lastSong?.isStream == true) return@collect
                 if (lastSong != null && lastSong.isOnline) {
                     val inQueue = queued.mapTo(HashSet()) { it.id }
                     val titles = queued.mapTo(HashSet()) { SongMatch.titleKey(it.title) }

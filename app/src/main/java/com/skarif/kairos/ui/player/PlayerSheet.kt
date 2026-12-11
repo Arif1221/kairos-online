@@ -1,6 +1,8 @@
 package com.skarif.kairos.ui.player
 
 import com.skarif.kairos.ui.components.LocalAppLayer
+import com.skarif.kairos.online.isStream
+import com.skarif.kairos.online.isRadio
 import com.skarif.kairos.ui.components.drawFrost
 import com.skarif.kairos.ui.components.frostTint
 import androidx.compose.animation.AnimatedContent
@@ -220,6 +222,8 @@ class PlayerController(private val scope: CoroutineScope) {
     /** True while a finger is moving the player. */
     var dragging by mutableStateOf(false)
         private set
+    /** How far the mini player is pulled down (px): far enough and let go clears what's playing. */
+    var clearPull by mutableFloatStateOf(0f)
 
     /** Where the current drag started, to measure it against the shared swipe rule. */
     private var dragStart: Float? = null
@@ -359,6 +363,7 @@ fun PlayerSheet(
     val squareHero = P.style.template == com.skarif.kairos.data.AppTemplate.MONO
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
+    val clearPx = with(LocalDensity.current) { 56.dp.toPx() }
 
     val songMap by vm.songMap.collectAsStateWithLifecycle()
     val prevSong = now.queue.getOrNull(now.queuePosition - 1)?.let { songMap[it.songId] }
@@ -638,10 +643,21 @@ fun PlayerSheet(
             Modifier
                 .placeAt { sheetRect(ctrl.progress.value) }
                 .draggable(
-                    rememberDraggableState { ctrl.dragBy(it) },
+                    rememberDraggableState { dy ->
+                        // Down from the resting mini player pulls it toward clearing; up opens the player as before.
+                        if (ctrl.progress.value == 0f && !ctrl.progress.isRunning && (dy > 0f || ctrl.clearPull > 0f)) {
+                            ctrl.clearPull = (ctrl.clearPull + dy).coerceAtLeast(0f)
+                        } else ctrl.dragBy(dy)
+                    },
                     Orientation.Vertical,
                     enabled = !ctrl.isOpen || ctrl.progress.isRunning,
-                    onDragStopped = { v -> ctrl.settle(v) },
+                    onDragStopped = { v ->
+                        if (ctrl.clearPull > 0f) {
+                            val clear = ctrl.clearPull > clearPx || v > 1800f
+                            if (clear) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); vm.clearPlaying() }
+                            animate(ctrl.clearPull, 0f, animationSpec = Motion.spatial()) { x, _ -> ctrl.clearPull = x }
+                        } else ctrl.settle(v)
+                    },
                 )
                 .combinedClickable(
                     enabled = !ctrl.isOpen, role = Role.Button, onClickLabel = "Open player",
@@ -664,7 +680,7 @@ fun PlayerSheet(
                     layout(c.maxWidth, c.maxHeight) { pl.place(0, 0) }
                 },
             ) {
-                MiniContent(vm, ctrl, s.id, s.title, s.artist, now.isPlaying, now.durationMs.takeIf { it > 0 } ?: s.durationMs)
+                MiniContent(vm, ctrl, s.id, s.title, (if (s.isRadio) now.streamTitle else null) ?: s.artist, now.isPlaying, now.durationMs.takeIf { it > 0 } ?: s.durationMs)
             }
         }
 
@@ -694,6 +710,7 @@ fun PlayerSheet(
         val pauseScale by animateFloatAsState(
             if (now.isPlaying) 1f else 0.94f, Motion.ios(0.45f, 1f), label = "pauseScale",
         )
+        val streamPage = s?.isStream == true
         @Composable
         fun cover(img: ImageBitmap?, offset: Int, desc: String?) {
             Box(
@@ -740,6 +757,8 @@ fun PlayerSheet(
                             ((p - 0.97f) / 0.03f).coerceIn(0f, 1f)
                         // Orbit: the song in the middle is the big one; the neighbours wait smaller at the
                         // sides and grow as they slide in (and the outgoing one shrinks as it leaves).
+                        // A station or podcast page draws its own logo or cassette: the cover fades out as the player opens.
+                        if (offset == 0 && streamPage && ctrl.page == PlayerPage.MAIN) alpha = 1f - ((p - 0.55f) / 0.35f).coerceIn(0f, 1f)
                         if (orbit && ctrl.page == PlayerPage.MAIN) {
                             val d = (abs(translationX) / ctrl.coverWidth.coerceAtLeast(1f)).coerceIn(0f, 1f)
                             val k = 1f - 0.32f * d
@@ -765,7 +784,7 @@ fun PlayerSheet(
         }
         // Neighbours only once the cover has settled in the hero; during the move between pages
         // they used to show up beside the shrinking cover.
-        val pagerOn = ctrl.page == PlayerPage.MAIN && open && !pageRect.isRunning && !ctrl.vinyl
+        val pagerOn = ctrl.page == PlayerPage.MAIN && open && !pageRect.isRunning && !ctrl.vinyl && !streamPage
         if (pagerOn && prevSong != null) cover(prevImg, -1, null)
         if (pagerOn && nextSong != null) cover(nextImg, 1, null)
         cover(curImg ?: shownCovers[s.id] ?: artImg, 0, "${s.album} cover")
@@ -880,6 +899,7 @@ private fun MiniContent(vm: MainViewModel, ctrl: PlayerController, songId: Long,
     val pos = vm.position.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
+    val clearPx = with(LocalDensity.current) { 56.dp.toPx() }
     var nudge by remember { mutableFloatStateOf(0f) }
     val nudgeAnim = remember { Animatable(0f) }
     // The current synced lyric line replaces the artist while it plays (Settings > Lyrics in the mini player).
@@ -898,8 +918,9 @@ private fun MiniContent(vm: MainViewModel, ctrl: PlayerController, songId: Long,
             .fillMaxWidth()
             .height(76.dp)
             .graphicsLayer {
-                alpha = (1f - ctrl.progress.value * 4f).coerceIn(0f, 1f)
+                alpha = (1f - ctrl.progress.value * 4f).coerceIn(0f, 1f) * (1f - ctrl.clearPull / (clearPx * 1.6f)).coerceIn(0.2f, 1f)
                 translationX = nudgeAnim.value
+                translationY = ctrl.clearPull * 0.35f
             }
             .pointerInput(Unit) {
                 // Swipe the mini player sideways to change song, with the shared swipe rule.
@@ -927,7 +948,7 @@ private fun MiniContent(vm: MainViewModel, ctrl: PlayerController, songId: Long,
             }
             .drawBehind {
                 // Invisible once the player is a quarter open: skip, and stop listening to the position meanwhile.
-                if (ctrl.progress.value >= 0.25f || !miniSettings.look.miniProgress) return@drawBehind
+                if (ctrl.progress.value >= 0.25f || !miniSettings.look.miniProgress || durationMs <= 0) return@drawBehind
                 val p = pos.value.toFloat() / durationMs.coerceAtLeast(1)
                 val y = size.height - 2.dp.toPx()
                 val l = 22.dp.toPx()

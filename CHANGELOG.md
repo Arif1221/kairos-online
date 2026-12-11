@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.4.25 — 2026-12-11
+
+- Live radio: music stations in Hindi, Bengali and English, with genre chips and search. A tuner-dial player shows what's on air, the songs heard earlier, and a "Full song" button to find one. Stations rejoin live after a pause and ride out a weak connection
+- Podcasts in Hindi, Bengali and English, with search. A cassette player with skip back 15 / forward 30, speeds up to 2×, bookmarks, show notes and "stop at episode end". Episodes resume where you left off
+- Library: "Your stations" and "Podcasts" (episodes to finish) tiles. Stations and episodes stay out of Favourites, Recently played, Statistics and mixes
+- A new opening: the record spins up, the tonearm drops and the label's colours bloom into the app, played by the launch screen so it never freezes
+- Clear what's playing: swipe the mini player down, or "Clear playing" in its menu, with Undo
+- Import from Spotify is in the side menu
+- Online songs ride out a weak connection with fewer stutters
+- Four downloads at a time; songs saved to the phone also carry their year, genre and track number
+- Everyone moves to the Kairos theme as it now ships: the Blur background with the Soft finish, and pure black on
+
 ## 0.9.4.24 — 2026-12-09
 
 - Smoother everywhere: scrolling Home drops about half as many frames, and pages, tabs and the side menu open more smoothly

@@ -1,6 +1,7 @@
 package com.skarif.kairos.playback
 
 import android.content.ComponentName
+import com.skarif.kairos.online.isStream
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
@@ -56,6 +57,8 @@ data class NowPlaying(
     val shownSize: Int = 0,
     /** The current song is playing as a video (its Uri is a [VIDEO_SCHEME] one). */
     val videoActive: Boolean = false,
+    /** What a live radio station says it is playing (its ICY stream title); null when it says nothing. */
+    val streamTitle: String? = null,
 )
 
 /** Uri scheme of an online video; the streaming data source plays it with its picture. */
@@ -411,6 +414,18 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
     fun playQueueItem(index: Int) = controller?.run { seekToDefaultPosition(index); play() }
     fun moveQueueItem(from: Int, to: Int) = controller?.moveMediaItem(from, to)
 
+    /** Stops and empties the queue, so the mini player goes away. Returns the way back: the same queue, song and place, paused. */
+    fun clear(): (() -> Unit)? = controller?.run {
+        if (mediaItemCount == 0) return@run null
+        val items = (0 until mediaItemCount).map { getMediaItemAt(it) }
+        val index = currentMediaItemIndex
+        val at = currentPosition
+        stop()
+        clearMediaItems()
+        val undo: () -> Unit = { controller?.run { setMediaItems(items, index, at); prepare() } }
+        undo
+    }
+
     /** What a queue edit took out, and the way back: [restore] puts it where it was, or as close as the queue now allows. */
     class QueueUndo(val count: Int, val title: String, val restore: () -> Unit)
 
@@ -586,6 +601,8 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
             else order.indexOf(c.currentMediaItemIndex).coerceAtLeast(0),
             shownSize = if (_filling.value) fillTotal else c.mediaItemCount,
             videoActive = isVideoItem(c.current()),
+            // The stream's own title replaces the item's in the player's metadata once the station sends one.
+            streamTitle = c.mediaMetadata.title?.toString()?.takeIf { it.isNotBlank() && it != c.current()?.mediaMetadata?.title?.toString() },
         )
         if (next.songId == null && _state.value.songId != null) {
             Log.w("KairosNow", "no current song: items=${c.mediaItemCount} index=${c.currentMediaItemIndex} state=${c.playbackState} err=${c.playerError?.errorCodeName}")
@@ -609,7 +626,9 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
         // Online songs carry their stream Uri across to the service; local ones are resolved there from the id.
         .apply {
             if (isOnline) {
-                setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(Flavor.online.mediaUri(this@toMediaItem)).build())
+                // A radio station's or podcast episode's URL is played as it is.
+                val uri = if (isStream) Uri.parse(fileName) else Flavor.online.mediaUri(this@toMediaItem)
+                setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
             }
         }
         .setMediaMetadata(

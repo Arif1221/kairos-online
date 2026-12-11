@@ -4,7 +4,7 @@ import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 
 /**
- * Writes title, artist, album, cover and lyrics tags into an M4A (MP4) file, the way iTunes does:
+ * Writes title, artist, album, year, genre, track, cover and lyrics tags into an M4A (MP4) file, the way iTunes does:
  * moov > udta > meta > ilst. Files saved from YouTube come with no tags, so without this every
  * music app would show them as "Unknown artist".
  *
@@ -12,7 +12,10 @@ import java.nio.ByteBuffer
  * small enough to edit in memory.
  */
 object Mp4Tags {
-    class Tags(val title: String, val artist: String, val album: String, val coverJpeg: ByteArray? = null, val lyrics: String? = null)
+    class Tags(
+        val title: String, val artist: String, val album: String, val coverJpeg: ByteArray? = null, val lyrics: String? = null,
+        val year: Int = 0, val genre: String = "", val track: Int = 0,
+    )
 
     private class Box(val type: String, val start: Int, val headerSize: Int, val size: Int) {
         val end get() = start + size
@@ -54,6 +57,10 @@ object Mp4Tags {
             add(item("©ART", 1, t.artist.toByteArray()))
             add(item("aART", 1, t.artist.toByteArray()))
             if (t.album.isNotBlank()) add(item("©alb", 1, t.album.toByteArray()))
+            if (t.year > 0) add(item("©day", 1, t.year.toString().toByteArray()))
+            if (t.genre.isNotBlank()) add(item("©gen", 1, t.genre.toByteArray()))
+            // Track number: two reserved bytes, the number, the total (unknown, 0), two more reserved.
+            if (t.track > 0) add(item("trkn", 0, ByteBuffer.allocate(8).putShort(0).putShort(t.track.toShort()).putShort(0).putShort(0).array()))
             t.coverJpeg?.let { add(item("covr", 13, it)) }
             // LRC text when synced: most players read the timestamps from ©lyr, the rest show it as text.
             t.lyrics?.takeIf { it.isNotBlank() }?.let { add(item("©lyr", 1, it.toByteArray())) }

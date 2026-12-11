@@ -1,0 +1,6 @@
+• Live radio and podcasts in Hindi, Bengali and English, with their own players
+• Library tiles for your stations and podcast episodes
+• A new opening animation
+• Swipe the mini player down to clear what's playing
+• Import from Spotify in the side menu; four downloads at a time
+• The Kairos theme with a soft blur and pure black

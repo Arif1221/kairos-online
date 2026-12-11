@@ -1,6 +1,7 @@
 package com.skarif.kairos.ui.screens
 
 import com.skarif.kairos.data.db.isOnline
+import com.skarif.kairos.online.isStream
 import com.skarif.kairos.ui.components.depth
 import androidx.compose.ui.draw.drawBehind
 import com.skarif.kairos.ui.components.cardSurface
@@ -103,7 +104,7 @@ fun shareSong(context: Context, song: SongEntity) {
         // Online songs have no file to send: share a link instead.
         val link = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, "$caption\nhttps://music.youtube.com/watch?v=${song.fileName}")
+            putExtra(Intent.EXTRA_TEXT, "$caption\n" + if (song.isStream) song.fileName else "https://music.youtube.com/watch?v=${song.fileName}")
             putExtra(Intent.EXTRA_SUBJECT, song.title)
         }
         context.startActivity(Intent.createChooser(link, "Share ${song.title}"))
@@ -178,6 +179,7 @@ fun PlayerMenu(
                 SheetAction("Sleep timer", Ic.Clock) { onSleep() },
                 SheetAction("Equalizer", Ic.Sliders) { onEqualizer() },
                 SheetAction("Song info and credits", Ic.Info, keepOpen = true) { info = true },
+                SheetAction("Clear playing", Ic.Close, subtitle = "Stops and empties the queue") { vm.clearPlaying() },
             ),
             onDismiss = onDismiss,
         )

@@ -151,6 +151,9 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
     val music = listOfNotNull(
         DrawerItem("Playlists", "playlists", Ic.Playlist, playlists.size.takeIf { it > 0 }?.toString()),
         vm.onlineName?.let { DrawerItem("Downloads", "downloads", Ic.DownArrow) },
+        vm.onlineName?.let { DrawerItem("Import from Spotify", "online/spotify", Ic.Playlist) },
+        vm.onlineName?.let { DrawerItem("Radio", "radio", Ic.Radio) },
+        vm.onlineName?.let { DrawerItem("Podcasts", "podcasts", Ic.Mic) },
     )
     val listening = listOf(
         DrawerItem("Queue", "queue", Ic.Queue, queueShown.takeIf { it > 0 }?.toString()),

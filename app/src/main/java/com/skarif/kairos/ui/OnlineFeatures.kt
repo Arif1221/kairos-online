@@ -1,6 +1,11 @@
 package com.skarif.kairos.ui
 
 import com.skarif.kairos.util.runCatchingCancellable
+import com.skarif.kairos.online.Podcast
+import com.skarif.kairos.online.Podcasts
+import com.skarif.kairos.online.isStream
+import com.skarif.kairos.online.RadioStations
+import com.skarif.kairos.online.RadioLanguage
 import android.app.Application
 import android.net.ConnectivityManager
 import android.net.Network
@@ -341,7 +346,7 @@ class OnlineFeatures(
 
     private fun enqueue(songs: List<SongEntity>, mode: DownloadMode) {
         val todo = songs.filter { song ->
-            if (!song.isOnline || song.id in _downloading.value) return@filter false
+            if (!song.isOnline || song.isStream || song.id in _downloading.value) return@filter false
             when (mode) {
                 DownloadMode.SAVE_TO_PHONE -> song.fileName !in _savedToPhone.value
                 DownloadMode.SAVE_VIDEO_TO_PHONE -> song.fileName !in _videoToPhone.value
@@ -771,6 +776,35 @@ class OnlineFeatures(
 
     fun retrySearch() = runSearch(query.value, _kind.value)
 
+    // ---- Radio ------------------------------------------------------------------------------
+
+    private val radioCache = java.util.concurrent.ConcurrentHashMap<RadioLanguage, List<SongEntity>>()
+
+    /** Live music stations in [lang], kept for this run of the app once loaded. */
+    suspend fun radioStations(lang: RadioLanguage): Loadable<List<SongEntity>> {
+        radioCache[lang]?.let { return Loadable.Ready(it) }
+        if (!networkUp.value) return Loadable.Failed("Radio needs a connection")
+        return try { Loadable.Ready(RadioStations.load(lang, app.cacheDir).also { seen(it); radioCache[lang] = it }) }
+        catch (e: CancellationException) { throw e } catch (e: Exception) { Loadable.Failed(failMessage(e)) }
+    }
+
+    // ---- Podcasts ---------------------------------------------------------------------------
+
+    private val podcastCache = java.util.concurrent.ConcurrentHashMap<String, List<Any>>()
+
+    /** Loads through [podcastCache] (kept for this run of the app), so going back and forth costs nothing. */
+    @Suppress("UNCHECKED_CAST")
+    private suspend fun <T : Any> cachedPodcasts(key: String, load: suspend () -> List<T>): Loadable<List<T>> {
+        podcastCache[key]?.let { return Loadable.Ready(it as List<T>) }
+        if (!networkUp.value) return Loadable.Failed("Podcasts need a connection")
+        return try { Loadable.Ready(load().also { podcastCache[key] = it }) }
+        catch (e: CancellationException) { throw e } catch (e: Exception) { Loadable.Failed(failMessage(e)) }
+    }
+
+    suspend fun podcastsTop(lang: RadioLanguage) = cachedPodcasts("top:$lang") { Podcasts.top(lang) }
+    suspend fun podcastSearch(term: String) = cachedPodcasts("q:${term.trim().lowercase()}") { Podcasts.search(term.trim()) }
+    suspend fun podcastEpisodes(p: Podcast) = cachedPodcasts("feed:${p.feed}") { Podcasts.episodes(p).also(seen) }
+
     // ---- Pages: album, playlist, artist ----------------------------------------------------
 
     suspend fun collection(id: String): Loadable<OnlineCollection> {
@@ -1132,8 +1166,8 @@ class OnlineFeatures(
                 cacheChanged.value++
             }
         }
-        // Two songs at a time; each also fetches its file in parallel pieces.
-        repeat(2) { scope.launch { runDownloads() } }
+        // Four songs at a time; each also fetches its file in parallel pieces.
+        repeat(4) { scope.launch { runDownloads() } }
         // Downloads that were waiting when the app was closed go first; from then on the list is kept up to date.
         scope.launch {
             ct.settings.load() // Offline mode must be known before anything starts

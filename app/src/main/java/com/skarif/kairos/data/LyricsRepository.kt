@@ -1,6 +1,7 @@
 package com.skarif.kairos.data
 
 import android.content.Context
+import com.skarif.kairos.online.isStream
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
@@ -47,6 +48,7 @@ class LyricsRepository(
     suspend fun load(song: SongEntity, s: Settings): Lyrics? = withContext(Dispatchers.IO) {
         val key = "${song.id}|${s.offlineMode}|${s.readEmbeddedLyrics}|${s.readLrcFiles}|${s.lyricsPreference}|${s.lrcFolderUris.hashCode()}|${s.fetchLyricsOnline}|${s.onlineLyricsType}|${s.lyricsProviders}|${s.wordLyrics}|${s.upgradeToWordLyrics}"
         cache.get(key)?.let { return@withContext it.lyrics }
+        if (song.isStream) return@withContext null // stations and podcast episodes have no lyrics
         val network = networkAllowed(s)
 
         // Your own edit wins over everything: it is the version you fixed by hand.

@@ -1,6 +1,8 @@
 package com.skarif.kairos.ui.screens
 
 import com.skarif.kairos.ui.components.soundDoodle
+import com.skarif.kairos.online.isStream
+import com.skarif.kairos.online.isRadio
 import com.skarif.kairos.ui.player.LocalPlayer
 import com.skarif.kairos.ui.components.frosted
 import com.skarif.kairos.ui.components.CompactTitleBar
@@ -271,6 +273,8 @@ private fun SongRowContent(song: SongEntity, playing: Boolean, vm: MainViewModel
             val tag = when {
                 vm.onlineName == null -> null
                 song.volume != ONLINE_VOLUME -> "Offline"
+                song.isRadio -> "Live"
+                song.isStream -> "Podcast"
                 else -> (if (sayOnline) "Online · " else "") + if (song.album == "YouTube") "Video" else "Audio"
             }
             Text(
@@ -278,8 +282,8 @@ private fun SongRowContent(song: SongEntity, playing: Boolean, vm: MainViewModel
                 style = T.small, color = sub, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
-        Text(formatTime(song.durationMs), style = T.num, color = if (playing) fg else c.muted)
-        if (song.volume == ONLINE_VOLUME && vm.onlineName != null) {
+        if (!song.isRadio) Text(formatTime(song.durationMs), style = T.num, color = if (playing) fg else c.muted)
+        if (song.volume == ONLINE_VOLUME && vm.onlineName != null && !song.isStream) {
             DownloadButton(vm, song, 36.dp, content = if (playing) fg else c.muted)
         }
     }
@@ -319,7 +323,7 @@ fun SongActionsDialog(
     ) { vm.toggleFavorite(song.id) }
     val shareAction = SheetAction("Share", Ic.Share) { shareSong(ctx, song) }
     // Online songs: download to keep on the phone.
-    val online = song.volume == ONLINE_VOLUME && vm.onlineName != null
+    val online = song.volume == ONLINE_VOLUME && vm.onlineName != null && !song.isStream
     // Download progress ticks many times a second; an offline song's menu doesn't need to hear it.
     val downloaded = if (online) vm.onlineUi.downloadedIds.collectAsStateWithLifecycle().value else emptySet<Long>()
     val downloading = if (online) vm.onlineUi.downloading.collectAsStateWithLifecycle().value else emptyMap<Long, Float>()
@@ -499,6 +503,19 @@ fun LiveWaveformSeek(vm: MainViewModel, durationMs: Long, seed: Long, modifier: 
             edgeDp = settings.look.edgeDp,
             sync = settings.look.seekSync,
         )
+    }
+}
+
+/** In place of the seek bar while a radio station plays: a live stream has no length to seek in. */
+@Composable
+fun LiveBadge(color: Color = P.colors.accent) {
+    Row(
+        Modifier.fillMaxWidth().height(40.dp).semantics(mergeDescendants = true) { contentDescription = "Live radio" },
+        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+        Spacer(Modifier.width(8.dp))
+        Text("LIVE", style = T.smallStrong.copy(letterSpacing = 2.sp), color = color)
     }
 }
 

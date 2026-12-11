@@ -170,7 +170,7 @@ data class Look(
     /** Settings > Background > Blur, for the Blur look: 0 = the cover's shapes stay clear, 1 = only colour is left. */
     val bgBlur: Float = DEFAULT_BG_BLUR,
     /** Settings > Blur > Effect, for the Blur look. */
-    val blurEffect: BlurEffect = BlurEffect.FROSTED,
+    val blurEffect: BlurEffect = BlurEffect.SOFT,
     /** Settings > Background > Colour: the background's saturation. 1 = as built, 0 = grey, 2 = twice as vivid. */
     val bgColor: Float = 1f,
     /** Vibration feedback (taps, long presses, drags). Off: none from Kairos; the phone's own setting still applies when on. */

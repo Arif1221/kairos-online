@@ -128,7 +128,7 @@ data class Settings(
     val blurBackground: Boolean = true,
     /** 0 = a heavy veil over the living background, 1 = almost none. [DEFAULT_BACKGROUND_GLOW] is the default look. */
     val backgroundGlow: Float = DEFAULT_BACKGROUND_GLOW,
-    val pureBlack: Boolean = false,
+    val pureBlack: Boolean = true,
     val seekStyle: SeekStyle = SeekStyle.WAVE,
     val seekMotion: SeekMotion = SeekMotion.NORMAL,
     val homeCardStyle: HomeCardStyle = HomeCardStyle.TIME_OF_DAY,
@@ -388,12 +388,24 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
     /**
      * New defaults that should reach existing installs too, applied once per round. Round 1
      * (0.9.4.7): lyrics fetched online, word-by-word sources first (all sources on), word timing
-     * preferred and upgraded to, lyrics centred, Gradient background. Changing any of them
-     * afterwards sticks: a round never runs twice.
+     * preferred and upgraded to, lyrics centred, Gradient background. Round 2 (0.9.4.25): everyone
+     * moves to the Kairos theme as it now ships (Blur background with the Soft finish, pure black on).
+     * Changing any of them afterwards sticks: a round never runs twice.
      */
     private suspend fun applyNewDefaults() {
         ds.edit { p ->
-            if ((p[K.defaultsRound] ?: 0) >= 1) return@edit
+            val round = p[K.defaultsRound] ?: 0
+            if (round < 1) applyRound1(p)
+            if (round < 2) {
+                val s = AppTemplate.KAIROS.applyTo(read(p))
+                val fresh = Look()
+                write(p, s.copy(blurBackground = true, look = s.look.copy(blurEffect = fresh.blurEffect, bgBlur = fresh.bgBlur, bgVeil = fresh.bgVeil, bgColor = fresh.bgColor)))
+                p[K.defaultsRound] = 2
+            }
+        }
+    }
+
+    private fun applyRound1(p: MutablePreferences) {
             val s = read(p)
             write(p, s.copy(
                 blurBackground = true, // the switch that shows the background at all
@@ -405,7 +417,6 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
                 look = s.look.copy(lyricsAlign = LyricsAlign.CENTER, background = BackgroundMode.BLUR),
             ))
             p[K.defaultsRound] = 1
-        }
     }
 
     suspend fun update(change: (Settings) -> Settings) {

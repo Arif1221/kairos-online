@@ -1,6 +1,8 @@
 package com.skarif.kairos.ui.screens
 
 import androidx.compose.ui.graphics.BlendMode
+import com.skarif.kairos.online.isStream
+import com.skarif.kairos.online.isRadio
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.CompositingStrategy
 import com.skarif.kairos.ui.components.liquidGlass
@@ -335,7 +337,9 @@ fun NowPlayingPane(
             if (scrolled && h > 0f) drawRect(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color.Black, endY = h * 1.3f), size = size.copy(height = h * 1.3f), blendMode = BlendMode.DstIn)
         }
     Column(Modifier.fillMaxSize().then(underClock).nestedScroll(pullToClose).verticalScroll(ctrl.mainScroll).navigationBarsPadding()) {
-        if (orbit) {
+        if (s.isStream) {
+            StreamFirstPage(vm, ctrl, s, fit.pageDp, liked, onQueue, onEqualizer, onSleep, onMenu = { menu = true })
+        } else if (orbit) {
             OrbitFirstPage(
                 vm, ctrl, s, fit.pageDp, liked, onSkip, hasPrev, hasNext, onLyrics, onQueue, onEqualizer, onSleep,
                 onMenu = { menu = true },
@@ -554,7 +558,7 @@ fun NowPlayingPane(
                 }
             }
             // Mono: the seek line sits right on the cover's bottom edge.
-            if (mono) MonoSeek(
+            if (mono && !s.isRadio) MonoSeek(
                 vm, now.durationMs.takeIf { it > 0 } ?: s.durationMs,
                 Modifier.padding(top = coverBottom - 12.dp),
             )
@@ -574,10 +578,11 @@ fun NowPlayingPane(
                         modifier = Modifier.liveMarquee(),
                     )
                     Text(
-                        s.artist, color = c.muted, textAlign = TextAlign.Start, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        (if (s.isRadio) now.streamTitle else null) ?: s.artist, color = c.muted, textAlign = TextAlign.Start, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = T.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
                         modifier = Modifier.clip(Shapes.small)
                             .cardClick("Open artist") {
+                                if (s.isStream) return@cardClick
                                 // One artist: straight there. Several ("A, B & C"): pick which one.
                                 val all = splitArtists(s.artist)
                                 if (all.size == 1) onOpenCollection("artist:${all.first()}") else artistPick = all
@@ -620,7 +625,8 @@ fun NowPlayingPane(
                         height = 56.dp * k,
                     )
                 }
-                if (!mono) LiveWaveformSeek(vm, now.durationMs.takeIf { it > 0 } ?: s.durationMs, s.id, barsHeight = 66.dp * k, seekCap = (settings.look.seekHeightDp * k).dp)
+                if (s.isRadio) LiveBadge()
+                else if (!mono) LiveWaveformSeek(vm, now.durationMs.takeIf { it > 0 } ?: s.durationMs, s.id, barsHeight = 66.dp * k, seekCap = (settings.look.seekHeightDp * k).dp)
                 // Spare room is shared evenly: above the controls, and between the volume and the tools bar.
                 // The controls and the volume stay together as one block.
                 Spacer(Modifier.weight(0.5f))
@@ -642,7 +648,7 @@ fun NowPlayingPane(
                     DockItem(Ic.Radio, "Radio", false, k) { vm.startRadio(s) }
                     DockItem(Ic.Clock, "Timer", sleep.active, k, onSleep)
                     // Online songs: Download here (Share is in the ••• menu). Songs on this phone: Share.
-                    if (s.volume == ONLINE_VOLUME && vm.onlineName != null) DockDownload(vm, s, k)
+                    if (s.volume == ONLINE_VOLUME && vm.onlineName != null && !s.isStream) DockDownload(vm, s, k)
                     else DockItem(Ic.Share, "Share", false, k) { shareSong(ctx, s) }
                 }
                 // Track details: plain centred text, no chips. Find video, Smart shuffle and the speed show
@@ -690,7 +696,7 @@ fun NowPlayingPane(
                     PerfLog.state("player cards", null)
                 }
             }
-            if (cardsReady) NowPlayingCards(vm, s, onQueue = onQueue, onLyrics = onLyrics, onOpenCollection = onOpenCollection)
+            if (cardsReady && !s.isStream) NowPlayingCards(vm, s, onQueue = onQueue, onLyrics = onLyrics, onOpenCollection = onOpenCollection)
     }
 }
 
@@ -1144,7 +1150,7 @@ private fun OrbitRing(
             drawCircle(Color.White.copy(alpha = 0.16f), inner + 1.dp.toPx(), style = Stroke(1.dp.toPx()))
             // The progress, along the ring a little in from its edge.
             val arcR = outer - (outer - inner) * 0.32f
-            val f = (shown.toFloat() / duration).coerceIn(0f, 1f)
+            val f = if (s.isRadio) 0f else (shown.toFloat() / duration).coerceIn(0f, 1f)
             drawCircle(Color.White.copy(alpha = 0.07f), arcR, style = Stroke(3.dp.toPx()))
             if (f > 0f) {
                 drawArc(
@@ -1174,7 +1180,7 @@ private fun OrbitRing(
             },
         )
         Text(
-            formatTime(seconds * 1000), style = T.num.copy(fontSize = 13.sp), color = c.text.copy(alpha = 0.9f),
+            if (s.isRadio) "LIVE" else formatTime(seconds * 1000), style = T.num.copy(fontSize = 13.sp), color = c.text.copy(alpha = 0.9f),
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = ((ringDp - coverDp) / 4f - 9f).coerceAtLeast(0f).dp),
         )
     }
@@ -1210,7 +1216,7 @@ private fun OrbitDock(
 
 /** A circular arrow with "20" in it: back or forward 20 seconds. */
 @Composable
-private fun SkipTwenty(forward: Boolean, seconds: Int = 20, tint: Color = P.colors.text, onClick: () -> Unit) {
+internal fun SkipTwenty(forward: Boolean, seconds: Int = 20, tint: Color = P.colors.text, onClick: () -> Unit) {
     val press = remember { MutableInteractionSource() }
     Box(
         Modifier.size(52.dp).then(PressScaleHolder.modifier(press, 0.88f)).clip(CircleShape)
@@ -1300,14 +1306,14 @@ private fun PhotoFirstPage(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(s.title, style = T.h1.copy(fontSize = 34.sp, lineHeight = 38.sp, fontWeight = FontWeight.Normal), color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(s.artist, style = T.body, color = Color.White.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text((if (s.isRadio) now.streamTitle else null) ?: s.artist, style = T.body, color = Color.White.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     OrbitIcon(if (liked) Ic.HeartFilled else Ic.Heart, if (liked) "Remove from favourites" else "Add to favourites", tint = Color.White) { vm.toggleFavorite(s.id) }
                 }
                 Spacer(Modifier.height(18.dp))
                 GlassVolume()
                 Spacer(Modifier.height(12.dp))
-                PhotoProgress(position, duration) { vm.seekTo(it) }
+                if (s.isRadio) LiveBadge(Color.White) else PhotoProgress(position, duration) { vm.seekTo(it) }
                 Spacer(Modifier.height(14.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     OrbitIcon(Ic.Lyrics, "Lyrics", tint = Color.White, onClick = onLyrics)
