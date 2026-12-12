@@ -113,6 +113,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skarif.kairos.data.db.formatLabel
 import kotlinx.coroutines.launch
@@ -229,8 +231,11 @@ fun NowPlayingPane(
     // Buttons sit on the cover in Classic (dark glass, white), and on the page in Card.
     // Mono: a square-cornered cover with nothing over it but the bar and the seek line on its edge.
     val mono = P.style.template == com.skarif.kairos.data.AppTemplate.MONO
+    // Stage: the cover edge to edge with square corners, no caption on it; it meets the page along its foot.
+    val stage = P.style.template == com.skarif.kairos.data.AppTemplate.STAGE
     // Mono: bare ink icons, on a faint paper disc so they still read on a dark cover.
-    val barContainer = if (mono) c.bg.copy(alpha = 0.55f) else if (card) c.card else Color(0x59000000)
+    val barContainer = if (mono) c.bg.copy(alpha = 0.55f) else if (stage) Color(0x33000000) else if (card) c.card else Color(0x59000000)
+    val barRim = if (stage) Modifier.border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape) else Modifier
     val barContent = if (card || mono) c.text else Color.White
     val ctx = LocalContext.current
     var menu by remember { mutableStateOf(false) }
@@ -366,7 +371,7 @@ fun NowPlayingPane(
             )
         } else {
         Box(Modifier.fillMaxWidth().height(coverBottom + 16.dp)) {
-            Box(Modifier.fillMaxWidth().height(coverBottom).then(if (card || mono) Modifier else Modifier.clip(RoundedCornerShape(bottomStart = 46.dp, bottomEnd = 46.dp)))) {
+            Box(Modifier.fillMaxWidth().height(coverBottom).then(if (card || mono || stage) Modifier else Modifier.clip(RoundedCornerShape(bottomStart = 46.dp, bottomEnd = 46.dp)))) {
                 Box(
                     // Card: only the card itself takes the cover's gestures.
                     (if (card) Modifier.align(Alignment.TopCenter).padding(top = statusDp + CoverLayout.CARD_BAR_DP.dp).size(sideDp) else Modifier.fillMaxSize())
@@ -431,7 +436,13 @@ fun NowPlayingPane(
                     Modifier.fillMaxWidth().height(150.dp).align(Alignment.TopCenter)
                         .background(Brush.verticalGradient(listOf(Color(0x99000000), Color.Transparent))),
                 )
-                if (!wantsVideo && !card && !mono) Box(
+                if (stage && !wantsVideo) Box(
+                    Modifier.fillMaxWidth().height(130.dp).align(Alignment.BottomCenter)
+                        // The facts sit on the solid part of the foot, so they read on a pale cover too.
+                        .background(Brush.verticalGradient(0f to Color.Transparent, 0.45f to c.bg.copy(alpha = 0.9f), 1f to c.bg)),
+                )
+                if (stage) StageStats(vm, s, Modifier.align(Alignment.BottomCenter))
+                if (!wantsVideo && !card && !mono && !stage) Box(
                     Modifier.fillMaxWidth().height(200.dp).align(Alignment.BottomCenter)
                         .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x66000000), Color(0xB3000000)))),
                 )
@@ -440,7 +451,7 @@ fun NowPlayingPane(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CircleButton(Ic.Down, "Close player", { ctrl.collapse() }, container = barContainer, content = barContent)
+                    CircleButton(Ic.Down, "Close player", { ctrl.collapse() }, barRim, container = barContainer, content = barContent)
                     if (showToggle) {
                         // Online songs: Song | Video, like YouTube Music. ("Playing from" moves to the cover's caption.)
                         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -456,12 +467,16 @@ fun NowPlayingPane(
                         }
                     } else {
                         // "Playing from": where this queue came from, like Spotify's header.
-                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (stage) Text(
+                            "PLAYING FROM ${from ?: s.album}", Modifier.weight(1f), style = T.kicker.copy(fontSize = 18.sp, textAlign = TextAlign.Center),
+                            color = barContent, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        ) else Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("PLAYING FROM", style = T.kicker, color = barContent.copy(alpha = 0.8f))
                             Text(from ?: s.album, style = T.smallStrong, color = barContent, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    CircleButton(Ic.More, "More options", { menu = true }, container = barContainer, content = barContent)
+                    if (stage) CircleButton(Ic.Share, "Share", { shareSong(ctx, s) }, barRim, container = barContainer, content = barContent)
+                    else CircleButton(Ic.More, "More options", { menu = true }, barRim, container = barContainer, content = barContent)
                 }
                 // Video is on but this song has none (or the lookup failed): the cover keeps the artwork,
                 // and a card on it says so and offers the way out. It stays until the song changes, a video
@@ -526,7 +541,7 @@ fun NowPlayingPane(
                         iconSize = 19.dp,
                     )
                 }
-                if (!wantsVideo && !card && !mono) Column(
+                if (!wantsVideo && !card && !mono && !stage) Column(
                     Modifier.align(Alignment.BottomStart).padding(start = 18.dp, bottom = 34.dp, end = 110.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -574,11 +589,13 @@ fun NowPlayingPane(
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.Start, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     // Title first, then the artist under it (Spotify, Apple Music): the song is what you look for.
                     Text(
-                        s.title, color = c.text, style = T.h2.copy(fontSize = (30f * k.coerceIn(0.82f, 1f)).sp, lineHeight = (34f * k.coerceIn(0.82f, 1f)).sp), textAlign = TextAlign.Start, maxLines = 1,
+                        s.title, color = c.text, style = T.h2.copy(fontSize = ((if (stage) 44f else 30f) * k.coerceIn(0.82f, 1f)).sp, lineHeight = ((if (stage) 44f else 34f) * k.coerceIn(0.82f, 1f)).sp), textAlign = TextAlign.Start, maxLines = 1,
                         modifier = Modifier.liveMarquee(),
                     )
                     Text(
-                        (if (s.isRadio) now.streamTitle else null) ?: s.artist, color = c.muted, textAlign = TextAlign.Start, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        (if (s.isRadio) now.streamTitle else null)
+                            ?: if (stage && s.album.isNotBlank() && s.album != "YouTube" && s.album != "YouTube Music") "${s.artist} · ${s.album}" else s.artist,
+                        color = c.muted, textAlign = TextAlign.Start, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = T.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
                         modifier = Modifier.clip(Shapes.small)
                             .cardClick("Open artist") {
@@ -611,11 +628,12 @@ fun NowPlayingPane(
                     { vm.toggleFavorite(s.id) },
                     // A step smaller than the transport buttons: secondary actions, not the main ones.
                     size = 46.dp * k,
-                    container = if (mono) Color.Transparent else if (liked) c.accent
+                    container = if (mono || stage) Color.Transparent else if (liked) c.accent
                         else if (P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS) c.text.copy(alpha = 0.07f) else c.card,
-                    content = if (mono) (if (liked) c.text else c.muted) else if (liked) c.onAccent else c.text,
-                    iconSize = (if (mono) 20.dp else 22.dp) * k,
+                    content = if (mono) (if (liked) c.text else c.muted) else if (stage) c.text else if (liked) c.onAccent else c.text,
+                    iconSize = (if (mono) 20.dp else if (stage) 26.dp else 22.dp) * k,
                 )
+                if (stage) CircleButton(Ic.More, "More options", { menu = true }, size = 40.dp * k, container = Color.Transparent, content = c.muted, iconSize = 22.dp * k)
                 }
                 // WaveformSeek already renders elapsed and remaining time below the bars.
                 // Keep a single timestamp row to avoid the duplicated labels in the player.
@@ -626,21 +644,30 @@ fun NowPlayingPane(
                     )
                 }
                 if (s.isRadio) LiveBadge()
-                else if (!mono) LiveWaveformSeek(vm, now.durationMs.takeIf { it > 0 } ?: s.durationMs, s.id, barsHeight = 66.dp * k, seekCap = (settings.look.seekHeightDp * k).dp)
+                else if (!mono) LiveWaveformSeek(
+                    vm, now.durationMs.takeIf { it > 0 } ?: s.durationMs, s.id,
+                    if (stage) Modifier.bleed(18.dp) else Modifier, barsHeight = 66.dp * k, seekCap = (settings.look.seekHeightDp * k).dp,
+                )
                 // Spare room is shared evenly: above the controls, and between the volume and the tools bar.
                 // The controls and the volume stay together as one block.
                 Spacer(Modifier.weight(0.5f))
                 val repeatMode = now.repeatMode
                 transport(settings.look.controls)
                 // The phone's volume, right under the controls it belongs with.
-                VolumeSlider(Modifier.padding(horizontal = 6.dp), scale = k)
+                if (!stage) VolumeSlider(Modifier.padding(horizontal = 6.dp), scale = k)
                 // The rest of the spare room, so the tools bar (and the details line under it) always sit at the
                 // bottom of the screen, whatever its height.
                 Spacer(Modifier.weight(0.5f))
+                // Stage: three bare icons, like its reference. Radio, Timer and Share are in the ••• menu and the top bar.
+                if (stage) Row(Modifier.fillMaxWidth().padding(horizontal = 30.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    CircleButton(Ic.Mic, "Lyrics", onLyrics, size = 48.dp, container = Color.Transparent, content = c.muted, iconSize = 22.dp)
+                    CircleButton(Ic.Sliders, "Equalizer", onEqualizer, size = 48.dp, container = Color.Transparent, content = c.muted, iconSize = 22.dp)
+                    CircleButton(Ic.Queue, "Queue", onQueue, size = 48.dp, container = Color.Transparent, content = c.muted, iconSize = 22.dp)
+                } else
                 // The tools, together in one bar where the thumb rests.
                 Row(
                     Modifier.fillMaxWidth()
-                        .then(if (mono) Modifier.clip(Shapes.item).background(c.card) else Modifier.glassBar(Shapes.item))
+                        .then(if (mono) Modifier.clip(Shapes.item).background(c.card) else if (stage) Modifier else Modifier.glassBar(Shapes.item))
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
                     DockItem(Ic.Lyrics, "Lyrics", false, k, onLyrics)
@@ -657,7 +684,8 @@ fun NowPlayingPane(
                     // Audio / Video is the switch on the cover and the length is under the seek bar, so
                     // neither is repeated here. The bit depth and rate are what the phone outputs, and say so.
                     val sourceKind = if (s.volume == ONLINE_VOLUME) "Online" else "On this phone"
-                    Text(
+                    if (stage) Spacer(Modifier.height(maxOf(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), 16.dp) + 10.dp))
+                    else Text(
                         listOfNotNull(
                             sourceKind,
                             s.formatLabel().ifBlank { null },
@@ -1501,4 +1529,38 @@ private fun SimpleVolume() {
         }
         Icon(Ic.VolumeHigh, null, tint = c.text.copy(alpha = 0.7f), modifier = Modifier.size(18.dp))
     }
+}
+
+/**
+ * Stage: a line of facts between the cover and the title (format, length, your plays), with a
+ * hairline under it running edge to edge, like its reference.
+ */
+@Composable
+private fun StageStats(vm: MainViewModel, s: SongEntity, modifier: Modifier = Modifier) {
+    val c = P.colors
+    val plays by vm.playCounts.collectAsStateWithLifecycle()
+    val n = plays[s.id] ?: 0
+    val facts = listOfNotNull(
+        s.formatLabel().ifBlank { null }?.let { Ic.Wave to it },
+        s.durationMs.takeIf { it > 0 }?.let { Ic.Clock to formatTime(it) },
+        Ic.Play to (if (n == 1) "1 play" else "$n plays"),
+    )
+    Column(modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            facts.forEach { (icon, text) ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Icon(icon, null, tint = c.muted, modifier = Modifier.size(15.dp))
+                    Text(text, style = T.small.copy(fontFeatureSettings = "tnum"), color = c.muted, maxLines = 1)
+                }
+            }
+        }
+        Box(Modifier.padding(top = 12.dp).fillMaxWidth().height(1.dp).background(c.line))
+    }
+}
+
+/** Past the page's side margins of [inset], so a piece (the Stage waveform) runs edge to edge. */
+private fun Modifier.bleed(inset: Dp): Modifier = layout { m, k ->
+    val extra = (inset * 2).roundToPx()
+    val p = m.measure(k.copy(minWidth = k.maxWidth + extra, maxWidth = k.maxWidth + extra))
+    layout(k.maxWidth, p.height) { p.place(-extra / 2, 0) }
 }

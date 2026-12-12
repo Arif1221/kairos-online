@@ -190,6 +190,7 @@ internal class KineticPlayer(
             AppTemplate.MEADOW -> Triple(FontWeight.Light, FontWeight.SemiBold, FontWeight.Bold)
             AppTemplate.MIDNIGHT -> Triple(FontWeight.ExtraLight, FontWeight.Normal, FontWeight.Medium)
             AppTemplate.MONO -> Triple(FontWeight.Light, FontWeight.Bold, FontWeight.Black)
+            AppTemplate.STAGE -> Triple(FontWeight.Normal, FontWeight.Normal, FontWeight.Normal) // Bebas: one weight
         }
         val tight = if (tpl == AppTemplate.MIDNIGHT) (-0.2).sp else (-0.8).sp
         val layouts = words.mapIndexed { i, w ->

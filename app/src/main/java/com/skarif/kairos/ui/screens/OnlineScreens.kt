@@ -21,6 +21,11 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -219,6 +224,19 @@ private fun OnlineCard(vm: MainViewModel, item: OnlineItem, onLongClick: (() -> 
                 Column(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
                     Text(item.title(), style = T.rowTitle, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(item.subtitle(), style = T.small, color = Color.White.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            return
+        }
+        // Stage: a tall cover card, the name in condensed capitals and the artist on the picture's foot.
+        com.skarif.kairos.data.AppTemplate.STAGE -> if (!round) {
+            Box(Modifier.width(size).height(size * 1.18f).pressScale(interaction, 0.96f).clip(Shapes.small).background(c.card).then(click)) {
+                ItemArt(vm, item, size * 1.18f, corner = 0.dp)
+                // Only the bottom third darkens, enough for white type on a pale cover.
+                Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Transparent, 0.6f to Color.Transparent, 1f to Color(0x8C000000))))
+                Column(Modifier.align(Alignment.BottomStart).padding(start = 10.dp, end = 10.dp, bottom = 10.dp)) {
+                    Text(item.title(), style = T.cardTitle, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(item.subtitle(), style = T.small, color = Color.White.copy(alpha = 0.9f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             return
@@ -479,6 +497,13 @@ fun ExploreScreen(
                 ?.items?.filterIsInstance<OnlineItem.Track>()?.map { it.song }?.takeIf { it.isNotEmpty() }
                 ?.let { Collection("picks", "Quick picks", "", it) }
     }
+    // Stage: its own top, like its reference (greeting row, TRENDING, ARTISTS, the big mix card).
+    val stage = P.style.template == com.skarif.kairos.data.AppTemplate.STAGE
+    val ready = state as? ExploreState.Ready
+    val trendShelf = if (stage) ready?.shelves?.let { sh ->
+        sh.firstOrNull { it.key == "charts" && it.items.isNotEmpty() } ?: sh.firstOrNull { it.style == ShelfStyle.CARDS && it.items.isNotEmpty() }
+    } else null
+    val artistShelf = if (stage) ready?.shelves?.firstOrNull { it.style == ShelfStyle.ARTISTS && it.items.isNotEmpty() } else null
     ScreenBackground {
         LazyColumn(
             Modifier.fillMaxSize(),
@@ -486,7 +511,29 @@ fun ExploreScreen(
             contentPadding = PaddingValues(bottom = 230.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
-            item(key = "header") {
+            if (stage) item(key = "header") {
+                val part = remember(hour) { when (hour) { in 5..11 -> "morning"; in 12..16 -> "afternoon"; in 17..21 -> "evening"; else -> "night" } }
+                StageHomeTop(
+                    vm, part, trendShelf, artistShelf, if (moodIndex < 0) heroMix else null, onMenu, onSearch, onOpenNowPlaying,
+                    onItem = { shelf, item ->
+                        if (item is OnlineItem.Track) {
+                            val tracks = shelf.items.filterIsInstance<OnlineItem.Track>().map { it.song }
+                            play(tracks, tracks.indexOf(item.song).coerceAtLeast(0), shelf.title)
+                        } else openItem(item)
+                    },
+                    onSeeAll = { onShelf(it) },
+                    onMix = { m -> if (m.key == "picks") onShelf("picks") else onOpenCollection(m.key) },
+                    onPlayMix = { m -> play(m.songs, 0, m.title) },
+                ) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PillGroup(
+                            listOf(-1) + EXPLORE_MOODS.indices, moodIndex.coerceAtLeast(-1),
+                            { if (it < 0) "For you" else EXPLORE_MOODS[it].first },
+                            { i -> if (i < 0) { if (moodIndex >= 0) o.selectMood(moodIndex) } else o.selectMood(i) },
+                        )
+                    }
+                }
+            } else item(key = "header") {
                 TabHeader(
                     "Home",
                     left = { chip -> CircleButton(Ic.Menu, "Menu", onMenu, container = chip, content = c.text) },
@@ -520,7 +567,7 @@ fun ExploreScreen(
                     }
                 }
             }
-            if (moodIndex < 0 && heroMix != null) item(key = "hero") {
+            if (!stage && moodIndex < 0 && heroMix != null) item(key = "hero") {
                 RightNowCard(
                     vm, heroMix, heroPart, Modifier.staggerIn(0, offsetY = 20.dp, startScale = 0.96f, motion = settings.seekMotion).padding(horizontal = 18.dp),
                     onOpen = { if (heroMix.key == "picks") onShelf("picks") else onOpenCollection(heroMix.key) },
@@ -624,6 +671,8 @@ fun ExploreScreen(
                     }
                     is ExploreState.Ready -> {
                         st.shelves.forEachIndexed { i, shelf ->
+                            // Stage shows these two in its top already.
+                            if (shelf === trendShelf || shelf === artistShelf) { if (i == 0) { yours(); hint() }; return@forEachIndexed }
                             item(key = "shelf:${shelf.key}") {
                                 Box(Modifier.staggerIn(i + 1, offsetY = 22.dp, motion = settings.seekMotion)) {
                                 when (shelf.style) {
@@ -1412,5 +1461,87 @@ fun PlaylistImportScreen(vm: MainViewModel, onBack: () -> Unit, onOpenPlaylist: 
             }
         }
         CompactTitleBar("Import", list)
+    }
+}
+
+/**
+ * Stage's top of Home, after its reference: your cover and the greeting with glass Search and Menu,
+ * TRENDING in huge condensed capitals over cover cards, round ARTISTS, then the big mix card with
+ * three covers fanned out. Hairlines run edge to edge between the parts.
+ */
+@Composable
+private fun StageHomeTop(
+    vm: MainViewModel, part: String, trend: Shelf?, artists: Shelf?, mix: Collection?,
+    onMenu: () -> Unit, onSearch: () -> Unit, onOpenNowPlaying: () -> Unit,
+    onItem: (Shelf, OnlineItem) -> Unit, onSeeAll: (String) -> Unit, onMix: (Collection) -> Unit, onPlayMix: (Collection) -> Unit,
+    chips: @Composable () -> Unit,
+) {
+    val c = P.colors
+    val cur by vm.currentSong.collectAsStateWithLifecycle()
+    val songs by vm.songs.collectAsStateWithLifecycle()
+    @Composable fun rule() = Box(Modifier.padding(vertical = 16.dp).fillMaxWidth().height(1.dp).background(c.line))
+    Column(Modifier.fillMaxWidth().statusBarsPadding()) {
+        // Stage header spec, the same on every page: 52 dp buttons, 12 dp under the status bar, 18 dp from the sides, 8 dp apart.
+        Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(44.dp).clip(CircleShape).background(c.card)
+                    .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Now playing", onClick = onOpenNowPlaying),
+            ) { cur?.let { SongArt(vm, it, 44.dp, corner = 22.dp) } }
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text("GOOD ${part.uppercase()}!", style = T.kicker.copy(fontSize = 19.sp, lineHeight = 20.sp), color = c.text)
+                Text(if (songs.isNotEmpty()) "Your music, ${countLabel(songs.size, "song")}" else "Your music", style = T.small, color = c.muted)
+            }
+            CircleButton(Ic.Search, "Search", onSearch)
+            Spacer(Modifier.width(8.dp))
+            CircleButton(Ic.Menu, "Menu", onMenu)
+        }
+        if (trend != null) {
+            Text("TRENDING", Modifier.padding(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 12.dp).semantics { heading() }, style = T.big.copy(fontSize = 92.sp, lineHeight = 80.sp), color = c.text)
+            LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(trend.items.take(12), key = { it.title() + it.subtitle() }) { item ->
+                    OnlineCard(vm, item, null, size = 132.dp) { onItem(trend, item) }
+                }
+            }
+        }
+        if (artists != null) {
+            rule()
+            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("ARTISTS", Modifier.weight(1f).semantics { heading() }, style = T.h2.copy(fontSize = 38.sp, lineHeight = 38.sp), color = c.text)
+                // The back arrow turned round: an arrow pointing right, as in the reference.
+                CircleButton(Ic.Back, "See all artists", { onSeeAll(artists.key) }, Modifier.graphicsLayer { rotationZ = 180f }, size = 48.dp, container = Color.Transparent)
+            }
+            LazyRow(Modifier.padding(top = 6.dp), contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                items(artists.items.take(15), key = { it.title() }) { item ->
+                    Column(
+                        Modifier.width(64.dp).clip(Shapes.small).clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Open ${item.title()}") { onItem(artists, item) },
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        ItemArt(vm, item, 64.dp, corner = 32.dp)
+                        Text(item.title().uppercase(), style = T.kicker.copy(fontSize = 14.sp, lineHeight = 15.sp, textAlign = TextAlign.Center), color = c.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+        if (mix != null) {
+            rule()
+            val covers = mix.songs.take(3)
+            Box(
+                Modifier.padding(horizontal = 18.dp).fillMaxWidth().height(200.dp).clip(Shapes.medium)
+                    .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xFF3A3D42), Color(0xFF26282C))))
+                    .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Open ${mix.title}") { onMix(mix) },
+            ) {
+                Text(
+                    mix.title.uppercase(), Modifier.align(Alignment.TopCenter).padding(top = 14.dp, start = 16.dp, end = 16.dp),
+                    style = T.h2.copy(fontSize = 40.sp, lineHeight = 40.sp, textAlign = TextAlign.Center), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                // Three covers fanned out, the middle one in front, their feet cut by the card's edge.
+                covers.getOrNull(1)?.let { SongArt(vm, it, 104.dp, corner = 12.dp, modifier = Modifier.align(Alignment.BottomStart).offset(x = 26.dp, y = 22.dp).graphicsLayer { rotationZ = -8f }) }
+                covers.getOrNull(2)?.let { SongArt(vm, it, 104.dp, corner = 12.dp, modifier = Modifier.align(Alignment.BottomEnd).offset(x = (-26).dp, y = 22.dp).graphicsLayer { rotationZ = 8f }) }
+                covers.getOrNull(0)?.let { SongArt(vm, it, 140.dp, corner = 14.dp, modifier = Modifier.align(Alignment.BottomCenter).offset(y = 40.dp)) }
+                CircleButton(Ic.Play, "Play ${mix.title}", { onPlayMix(mix) }, Modifier.align(Alignment.TopEnd).padding(top = 64.dp, end = 12.dp), size = 48.dp, container = c.ink, content = c.inkFg)
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        chips()
     }
 }

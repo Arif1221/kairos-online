@@ -25,6 +25,10 @@ import androidx.compose.foundation.background
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.Icon
+import com.skarif.kairos.ui.theme.T
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -824,6 +828,45 @@ private fun NavHostController.tab(route: String) = navigate(route) {
     restoreState = true
 }
 
+/**
+ * Stage's dock: a wide charcoal bar, each tab an icon over its name in condensed capitals (white when
+ * on, grey when not), and the white play button in the middle.
+ */
+@Composable
+private fun StageDock(route: String?, tabs: List<AppTab>, onTab: (String) -> Unit, onNow: () -> Unit, modifier: Modifier) {
+    val c = P.colors
+    val shape = RoundedCornerShape(22.dp)
+    Row(
+        modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(shape).background(Color(0xFF1C1C1E))
+            .border(1.dp, Color.White.copy(alpha = 0.06f), shape).padding(horizontal = 6.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        @Composable
+        fun tab(r: String, icon: ImageVector, label: String) {
+            val on = route == r
+            // The open page: full white on a clear glass pill; the others step well back, so it reads at a glance.
+            val tint by androidx.compose.animation.animateColorAsState(if (on) c.text else c.text.copy(alpha = 0.4f), label = "stageTab")
+            val pill by androidx.compose.animation.animateColorAsState(if (on) Color.White.copy(alpha = 0.10f) else Color.Transparent, label = "stageTabBg")
+            Column(
+                Modifier.weight(1f).heightIn(min = 60.dp).clip(RoundedCornerShape(14.dp)) // 60: the same height as the round dock, so the mini player sits where it always does
+                    .background(pill)
+                    .selectable(selected = on, role = androidx.compose.ui.semantics.Role.Tab) { onTab(r) },
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+            ) {
+                Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
+                Text(label.uppercase(), style = T.kicker.copy(fontSize = 13.sp, lineHeight = 14.sp), color = tint, maxLines = 1)
+            }
+        }
+        tab("home", Ic.Home, "Home")
+        if (AppTab.LIBRARY in tabs) tab("library", Ic.Library, "Library")
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            CircleButton(Ic.Play, "Now playing", onNow, size = 54.dp, container = Color.White, content = Color(0xFF111111), iconSize = 22.dp)
+        }
+        if (AppTab.STATS in tabs) tab("stats", Ic.Stats, "Stats")
+        if (AppTab.SEARCH in tabs) tab("search", Ic.Search, "Search")
+    }
+}
+
 /** Design reference: the frosted circle dock with the coloured centre button. */
 @Composable
 private fun Dock(
@@ -834,6 +877,7 @@ private fun Dock(
 ) {
     val c = P.colors
     val template = P.style.template
+    if (template == com.skarif.kairos.data.AppTemplate.STAGE) { StageDock(route, tabs, onTab, onNow, modifier); return }
     val idle = if (c.dark) Color(0x1FFFFFFF) else Color(0xB3FFFFFF)
     // Each template's own dock: Kairos' grey frosted pill, Meadow's milky glass, Midnight's dark
     // glass.
@@ -841,6 +885,7 @@ private fun Dock(
         com.skarif.kairos.data.AppTemplate.MEADOW -> Color(0xFFF2F4EE)
         com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color(0xFF16131C)
         com.skarif.kairos.data.AppTemplate.MONO -> c.card
+        com.skarif.kairos.data.AppTemplate.STAGE -> Color(0xFF1C1C1E)
         com.skarif.kairos.data.AppTemplate.KAIROS -> if (c.dark) Color(0xFF3C3C3A) else Color(0xFFC4C7BE)
     }
     val mono = template == com.skarif.kairos.data.AppTemplate.MONO
@@ -883,9 +928,9 @@ private fun Dock(
         ) { orb() }
         else CircleButton(
             Ic.Play, "Now playing", onNow, size = 60.dp,
-            // Meadow: a white button; Kairos and Midnight: the album colour.
-            container = when (template) { com.skarif.kairos.data.AppTemplate.MEADOW -> Color.White; else -> c.accent },
-            content = when (template) { com.skarif.kairos.data.AppTemplate.MEADOW -> Color(0xFF161915); else -> c.onAccent },
+            // Meadow and Stage: a white button; Kairos and Midnight: the album colour.
+            container = when (template) { com.skarif.kairos.data.AppTemplate.MEADOW, com.skarif.kairos.data.AppTemplate.STAGE -> Color.White; else -> c.accent },
+            content = when (template) { com.skarif.kairos.data.AppTemplate.MEADOW -> Color(0xFF161915); com.skarif.kairos.data.AppTemplate.STAGE -> Color(0xFF111111); else -> c.onAccent },
             iconSize = 22.dp,
         )
         if (AppTab.STATS in tabs) tab("stats", Ic.Stats, "Statistics")

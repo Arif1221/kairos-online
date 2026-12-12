@@ -240,7 +240,10 @@ fun CircleButton(
                 if (needsBorder && st.template == com.skarif.kairos.data.AppTemplate.MEADOW) Modifier.liquidGlass(shape)
                 // Mono: the app's own round buttons are bare thin icons, like the reference's.
                 else if (needsBorder && st.template == com.skarif.kairos.data.AppTemplate.MONO) Modifier.clip(shape)
-                else Modifier.clip(shape).background(bg).then(if (needsBorder) Modifier.border(c.hairlineWidth, if (st.glass) c.line else c.hairlineSoft, shape) else Modifier),
+                else Modifier.clip(shape).background(bg).then(
+                    if (needsBorder && st.template == com.skarif.kairos.data.AppTemplate.STAGE) Modifier.border(1.dp, Color.White.copy(alpha = 0.16f), shape)
+                    else if (needsBorder) Modifier.border(c.hairlineWidth, if (st.glass) c.line else c.hairlineSoft, shape) else Modifier,
+                ),
             )
             .clickable(interactionSource = interaction, indication = ripple(), role = Role.Button) {
                 view.tick()
@@ -293,7 +296,7 @@ fun Pill(
         accent && template == com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.White
         accent -> c.accent
         selected -> c.ink
-        template == com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.Transparent
+        template == com.skarif.kairos.data.AppTemplate.MIDNIGHT || template == com.skarif.kairos.data.AppTemplate.STAGE -> Color.Transparent
         template == com.skarif.kairos.data.AppTemplate.MEADOW -> Color.White.copy(alpha = 0.45f)
         else -> LocalPillContainer.current ?: if (c.dark) c.chip else c.card
     }
@@ -333,7 +336,7 @@ fun Pill(
             .then(
                 if (!accent && !selected && !liquid) Modifier.border(
                     if (template == com.skarif.kairos.data.AppTemplate.KAIROS) c.hairlineWidth else 1.dp,
-                    when (template) { com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.White.copy(alpha = 0.3f); com.skarif.kairos.data.AppTemplate.MEADOW -> c.line; else -> c.hairlineSoft },
+                    when (template) { com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.White.copy(alpha = 0.3f); com.skarif.kairos.data.AppTemplate.STAGE -> Color.White.copy(alpha = 0.18f); com.skarif.kairos.data.AppTemplate.MEADOW -> c.line; else -> c.hairlineSoft },
                     pillShape,
                 ) else Modifier,
             )
@@ -345,7 +348,11 @@ fun Pill(
         if (icon != null) Icon(icon, null, tint = fgA, modifier = Modifier.size(if (small) 16.dp else 18.dp))
         // A label that changes ("Scan again" to "Scanning…", "Update now" to "Try again") fades across.
         Crossfade(text, animationSpec = tween(160), label = "pillLabel") { label ->
-            Text(label, color = fgA, style = if (big) T.cardTitle else T.label, maxLines = 1)
+            Text(
+                label, color = fgA, maxLines = 1,
+                style = if (template == com.skarif.kairos.data.AppTemplate.STAGE) T.kicker.copy(fontSize = if (big) 22.sp else if (small) 16.sp else 18.sp, lineHeight = 20.sp)
+                    else if (big) T.cardTitle else T.label,
+            )
         }
     }
 }
@@ -520,6 +527,9 @@ fun WaveformSeek(
     playing: Boolean = false,
 ) {
     val c = P.colors
+    // Stage: many thin bars standing on one line, white where played and grey ahead, on the bare page.
+    val stage = P.style.template == com.skarif.kairos.data.AppTemplate.STAGE
+    val bars = if (stage) 64 else bars
     val heights = remember(seed, bars) { val r = Random(seed); List(bars) { 0.25f + r.nextFloat() * 0.75f } }
     // New song: the bars grow up from the baseline one after another, left to right.
     val appear = remember { Animatable(0f) }
@@ -545,10 +555,13 @@ fun WaveformSeek(
     Column(
         modifier
             .fillMaxWidth()
-            .clip(Shapes.card)
-            .background(c.card.copy(alpha = if (c.dark) 0.72f else 0.88f))
-            .border(c.hairlineWidth, c.hairline, Shapes.card)
-            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
+            .then(
+                if (stage) Modifier.padding(top = 6.dp)
+                else Modifier.clip(Shapes.card)
+                    .background(c.card.copy(alpha = if (c.dark) 0.72f else 0.88f))
+                    .border(c.hairlineWidth, c.hairline, Shapes.card)
+                    .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
+            ),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(
@@ -571,13 +584,13 @@ fun WaveformSeek(
                 },
         ) {
             Canvas(Modifier.fillMaxSize()) {
-                val gap = 3.dp.toPx()
+                val gap = (if (stage) 2 else 3).dp.toPx()
                 val w = (size.width - gap * (bars - 1)) / bars
                 val playX = frac() * size.width
                 val t = clock.value
-                val radius = CornerRadius(minOf(w / 2, 6.dp.toPx()))
-                val unplayedColor = c.muted.copy(alpha = if (c.dark) 0.28f else 0.24f)
-                val playedColor = c.accent
+                val radius = CornerRadius(if (stage) 1.dp.toPx() else minOf(w / 2, 6.dp.toPx()))
+                val unplayedColor = if (stage) c.text.copy(alpha = 0.25f) else c.muted.copy(alpha = if (c.dark) 0.28f else 0.24f)
+                val playedColor = if (stage) c.text else c.accent
                 val a = appear.value
                 val rects = heights.mapIndexed { i, h ->
                     val left = i * (w + gap)
@@ -591,13 +604,14 @@ fun WaveformSeek(
                     val scale = 1f + motion * (wave + near * near * (beat * 0.28f - 0.06f)) + lensK * 0.35f
                     val bh = (size.height * h * scale * grow).coerceIn(w, size.height)
                     // Center-aligned bars look cleaner and more modern than bottom-aligned bars.
-                    val top = (size.height - bh) / 2f
+                    val top = if (stage) size.height - bh else (size.height - bh) / 2f // Stage: bars stand on the baseline
                     RoundRect(left, top, left + w, top + bh, radius)
                 }
                 rects.forEach { r -> drawPath(Path().apply { addRoundRect(r) }, unplayedColor) }
                 clipRect(right = playX) {
                     rects.forEach { r -> drawPath(Path().apply { addRoundRect(r) }, playedColor) }
                 }
+                if (stage) return@Canvas // no playhead: the white bars show where you are
                 val ph = 3.dp.toPx()
                 val halo = (5.dp.toPx() + motion * 3.dp.toPx() * (0.5f + 0.5f * sin(t * 3f))) * (1f + lens)
                 drawRoundRect(
@@ -613,7 +627,7 @@ fun WaveformSeek(
                 Text(
                     formatTime(shownSec * 1000),
                     style = T.num,
-                    color = c.onAccent,
+                    color = if (stage) c.inkFg else c.onAccent,
                     modifier = Modifier
                         .onSizeChanged { tipW = it.width }
                         .offset {
@@ -622,15 +636,18 @@ fun WaveformSeek(
                         }
                         .graphicsLayer { scaleX = tipScale; scaleY = tipScale; alpha = tipScale.coerceIn(0f, 1f); transformOrigin = TransformOrigin(0.5f, 1f) }
                         .clip(RoundedCornerShape(50))
-                        .background(c.accent)
+                        .background(if (stage) c.ink else c.accent)
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                 )
             }
         }
         // Aligned by baseline: the minus sign comes from a fallback font, which sat the remaining time lower.
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = if (stage) 18.dp else 0.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(formatTime(shownSec * 1000), Modifier.alignByBaseline(), style = T.num, color = c.text)
-            Text("−" + formatTime((durationMs - shownSec * 1000).coerceAtLeast(0)), Modifier.alignByBaseline(), style = T.num, color = c.muted)
+            Text(
+                if (stage) formatTime(durationMs) else "−" + formatTime((durationMs - shownSec * 1000).coerceAtLeast(0)),
+                Modifier.alignByBaseline(), style = T.num, color = c.muted,
+            )
         }
     }
 }
@@ -846,7 +863,7 @@ fun <T> PillGroup(
                 horizontalArrangement = Arrangement.spacedBy(if (small) 6.dp else 8.dp, Alignment.CenterHorizontally),
             ) {
                 if (ic != null) Icon(ic, null, tint = fg, modifier = Modifier.size(if (small) 16.dp else 18.dp))
-                Text(label(o), color = fg, style = T.label, maxLines = 1)
+                Text(label(o), color = fg, style = if (P.style.template == com.skarif.kairos.data.AppTemplate.STAGE) T.kicker.copy(fontSize = 18.sp, lineHeight = 20.sp) else T.label, maxLines = 1)
             }
         }
     }
@@ -1374,6 +1391,23 @@ fun TabHeader(
     val template = P.style.template
     // Midnight's top bars are plain icons on black; the others keep their (glass or tile) buttons.
     val chip = if (template == com.skarif.kairos.data.AppTemplate.MIDNIGHT || template == com.skarif.kairos.data.AppTemplate.MONO) Color.Transparent else c.chip
+    // Stage: the page name huge on the left, every button together on the right, like its reference.
+    if (template == com.skarif.kairos.data.AppTemplate.STAGE && center == null) {
+        Column(
+            modifier.fillMaxWidth().statusBarsPadding().padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // Buttons at the top of the row, so they sit where every other Stage page has them.
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(title, Modifier.weight(1f).semantics { heading() }, style = T.big, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // The page's own buttons first, then the menu (the left slot) always at the far right, as on Home.
+                right(chip)
+                left(chip)
+            }
+            CompositionLocalProvider(LocalPillContainer provides chip) { content(chip) }
+        }
+        return
+    }
     Column(
         // Kairos: the frosted header slab. Templates: no slab, the page runs to the top like their references.
         if (template == com.skarif.kairos.data.AppTemplate.KAIROS) modifier.headerPanel(pull)
@@ -1386,7 +1420,7 @@ fun TabHeader(
                 Box { left(chip) }
                 Box {
                     if (center != null) center()
-                    else Text(title, Modifier.semantics { heading() }, color = c.text, style = T.title, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    else Text(title, Modifier.semantics { heading() }, color = c.text, style = if (template == com.skarif.kairos.data.AppTemplate.STAGE) T.kicker.copy(fontSize = 19.sp) else T.title, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Box { right(chip) }
             },

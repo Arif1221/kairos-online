@@ -166,6 +166,14 @@ internal fun templatePalette(t: AppTemplate, dark: Boolean, accent: Color, onAcc
         panel = Color(0xFF111111), chip = Color(0xFF2A2A2A), mini = Color(0xFF1E1E1E),
         dots = Color.Transparent, accent = accent, onAccent = onAccent, dark = true,
     )
+    // Stage: charcoal page, white type and white pill actions, clear glass round buttons.
+    t == AppTemplate.STAGE -> PlayerColors(
+        bg = Color(0xFF111112), card = Color(0xFF1F1F21), text = Color(0xFFF2F2F0), muted = Color(0xB8F2F2F0),
+        ink = Color(0xFFF2F2F0), inkFg = Color(0xFF111111), veil = Color(0xB3111112),
+        line = Color(0x29FFFFFF), sheet = Color(0xFF1A1A1C),
+        panel = Color(0xF2111112), chip = Color.White.copy(alpha = 0.07f), mini = Color(0xFF232325),
+        dots = Color.Transparent, accent = accent, onAccent = onAccent, dark = true,
+    )
     else -> null
 }
 
@@ -192,6 +200,8 @@ private val outfit by lazy { variable(R.font.outfit) }
 private val manrope by lazy { variable(R.font.manrope) }
 private val rubik by lazy { variable(R.font.rubik) }
 private val jakarta by lazy { variable(R.font.plus_jakarta) }
+/** Stage's headings: Bebas Neue, condensed capitals in one weight (lower case draws as capitals too). */
+private val bebas by lazy { FontFamily(Font(R.font.bebas_neue, FontWeight.Normal)) }
 
 /**
  * The font file the user picked (Settings > Text and effects). A static font has one weight, so it is
@@ -238,28 +248,39 @@ object T {
      */
     private class Styles(f: FontFamily, tone: AppTemplate) {
         private fun w(kairos: Int, meadow: Int, midnight: Int, mono: Int) = FontWeight(
-            when (tone) { AppTemplate.KAIROS -> kairos; AppTemplate.MEADOW -> meadow; AppTemplate.MIDNIGHT -> midnight; AppTemplate.MONO -> mono },
+            when (tone) { AppTemplate.KAIROS -> kairos; AppTemplate.MEADOW -> meadow; AppTemplate.MIDNIGHT -> midnight; AppTemplate.MONO -> mono; AppTemplate.STAGE -> meadow },
         )
         val base = TextStyle(fontFamily = f)
-        val h1 = base.copy(
+        var h1 = base.copy(
             fontSize = if (tone == AppTemplate.MIDNIGHT) 36.sp else 38.sp,
             lineHeight = 41.sp,
             letterSpacing = if (tone == AppTemplate.KAIROS) (-0.8).sp else (-0.4).sp, fontWeight = w(400, 400, 300, 500),
         )
-        val h2 = base.copy(fontSize = 22.sp, lineHeight = 26.sp, letterSpacing = (-0.3).sp, fontWeight = w(700, 500, 400, 600))
-        val big = base.copy(fontSize = 46.sp, lineHeight = 48.sp, letterSpacing = (-1.2).sp, fontWeight = w(700, 500, 300, 600))
+        var h2 = base.copy(fontSize = 22.sp, lineHeight = 26.sp, letterSpacing = (-0.3).sp, fontWeight = w(700, 500, 400, 600))
+        var big = base.copy(fontSize = 46.sp, lineHeight = 48.sp, letterSpacing = (-1.2).sp, fontWeight = w(700, 500, 300, 600))
         val title = base.copy(fontSize = 16.sp, lineHeight = 20.sp, fontWeight = w(700, 500, 500, 600))
         val body = base.copy(fontSize = 15.sp, lineHeight = 21.sp, fontWeight = w(500, 400, 400, 500))
         val small = base.copy(fontSize = 13.sp, lineHeight = 17.sp, fontWeight = w(500, 400, 400, 500))
         val label = base.copy(fontSize = 15.sp, lineHeight = 18.sp, fontWeight = w(600, 500, 500, 600))
-        val kicker = base.copy(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = w(700, 500, 500, 600), letterSpacing = 1.sp)
+        var kicker = base.copy(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = w(700, 500, 500, 600), letterSpacing = 1.sp)
         val num = small.copy(fontFeatureSettings = "tnum", fontWeight = w(600, 500, 400, 600))
-        val hero = big.copy(fontSize = 38.sp, lineHeight = 40.sp)
-        val cardTitle = title.copy(fontSize = 17.sp)
+        var hero = big.copy(fontSize = 38.sp, lineHeight = 40.sp)
+        var cardTitle = title.copy(fontSize = 17.sp)
         val rowTitle = title.copy(fontSize = 15.sp)
         val bodyLarge = body.copy(fontSize = 16.sp)
         val smallStrong = small.copy(fontWeight = w(600, 500, 500, 600))
         val smallBold = small.copy(fontWeight = w(700, 600, 500, 700))
+    }
+
+    /** Stage keeps the body font but sets headings in Bebas Neue, bigger because it is condensed. */
+    private fun stage(st: Styles): Styles = st.also {
+        val d = TextStyle(fontFamily = bebas, fontWeight = FontWeight.Normal, letterSpacing = 0.4.sp)
+        it.h1 = d.copy(fontSize = 54.sp, lineHeight = 50.sp)
+        it.h2 = d.copy(fontSize = 30.sp, lineHeight = 30.sp)
+        it.big = d.copy(fontSize = 64.sp, lineHeight = 58.sp)
+        it.hero = d.copy(fontSize = 56.sp, lineHeight = 52.sp)
+        it.cardTitle = d.copy(fontSize = 21.sp, lineHeight = 21.sp)
+        it.kicker = d.copy(fontSize = 15.sp, lineHeight = 16.sp, letterSpacing = 1.sp)
     }
 
     /** The active template's type voice (see [Styles]); set by [PlayerTheme]. */
@@ -271,7 +292,7 @@ object T {
             val f = family
             val t = tone
             cached?.let { if (it.first === f && it.second == t) return it.third }
-            return Styles(f, t).also { cached = Triple(f, t, it) }
+            return Styles(f, t).let { if (t == AppTemplate.STAGE) stage(it) else it }.also { cached = Triple(f, t, it) }
         }
 
     val h1: TextStyle get() = styles.h1
@@ -371,8 +392,10 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
     // already crossfades between songs, so the switch doesn't look abrupt.
     // Mono has no colour at all: the accent is the ink itself.
     val mono = look.template == AppTemplate.MONO
-    val accent = if (mono) (if (dark) Color(0xFFF2F2F2) else Color(0xFF111111)) else Color(tuned)
-    val onAccent = if (mono) (if (dark) Color(0xFF111111) else Color.White) else Color(ArtworkRepository.onColorFor(tuned))
+    // Stage (in the dark mode it is made for) is white on charcoal: colour comes only from the pictures.
+    val stage = look.template == AppTemplate.STAGE && dark
+    val accent = if (mono) (if (dark) Color(0xFFF2F2F2) else Color(0xFF111111)) else if (stage) Color(0xFFF2F2F0) else Color(tuned)
+    val onAccent = if (mono) (if (dark) Color(0xFF111111) else Color.White) else if (stage) Color(0xFF111111) else Color(ArtworkRepository.onColorFor(tuned))
 
     val template = look.template
     val templated = templatePalette(template, dark, accent, onAccent)
@@ -381,11 +404,12 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
         AppTemplate.MEADOW -> FontWeight.SemiBold
         AppTemplate.MIDNIGHT -> FontWeight.Medium
         AppTemplate.MONO -> FontWeight.Bold
+        AppTemplate.STAGE -> FontWeight.Normal // Bebas has one weight: no synthetic bold
         AppTemplate.KAIROS -> FontWeight.ExtraBold
     }
     if (T.strong != strong) T.strong = strong
     if (T.tone != activeTemplate) T.tone = activeTemplate
-    val corner = when (activeTemplate) { AppTemplate.MEADOW -> 1.2f; AppTemplate.MIDNIGHT -> 0.8f; AppTemplate.MONO -> 0.4f; else -> 1f }
+    val corner = when (activeTemplate) { AppTemplate.MEADOW -> 1.2f; AppTemplate.MIDNIGHT -> 0.8f; AppTemplate.MONO -> 0.4f; AppTemplate.STAGE -> 0.55f; else -> 1f }
     if (Radius.scale != corner) Radius.scale = corner
     val style = when (activeTemplate) {
         AppTemplate.MEADOW -> TemplateStyle(
@@ -408,6 +432,13 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
                 scrim = Color(0x59000000), sheet = c0(dark, Color.White, Color(0xFF1E1E1E)), rim = Color.Transparent,
                 group = c0(dark, Color(0xFFF4F4F4), Color(0xFF2A2A2A)), toast = c0(dark, Color(0xFF111111), Color(0xFFF2F2F2)),
                 toastFg = c0(dark, Color.White, Color(0xFF111111)), pillToast = false,
+            ),
+        )
+        AppTemplate.STAGE -> TemplateStyle(
+            activeTemplate, glass = true,
+            surfaces = TemplateSurfaces(
+                scrim = Color(0xA6000000), sheet = Color(0xFA1A1A1C), rim = Color.White.copy(alpha = 0.12f),
+                group = Color.White.copy(alpha = 0.05f), toast = Color(0xFFF2F2F0), toastFg = Color(0xFF111111), pillToast = true,
             ),
         )
         AppTemplate.KAIROS -> TemplateStyle()

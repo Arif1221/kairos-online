@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<title>Stage template mockup</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600&display=swap">
+<style>
+body{margin:0;background:#2a2622;font-family:Inter,system-ui,sans-serif;padding:28px}
+.wrap{display:grid;grid-template-columns:repeat(3,340px);gap:34px 30px;justify-content:center}
+.lab{font-size:14px;color:#cfc8bf;margin:0 0 8px 6px;font-weight:600}
+.ph{position:relative;width:340px;height:740px;border-radius:38px;overflow:hidden;color:#f2f2f0;background:linear-gradient(180deg,#1d1d1f 0%,#111112 55%,#0b0b0c 100%)}
+.in{position:relative;padding:18px 18px 0;display:flex;flex-direction:column;height:100%;box-sizing:border-box;overflow:hidden}
+.d{font-family:'Bebas Neue',sans-serif;letter-spacing:.5px;line-height:.9;font-weight:400}
+.mut{color:rgba(242,242,240,.72)}
+.row{display:flex;align-items:center;justify-content:space-between}
+.status{font-size:12px;font-weight:600;padding:2px 8px 10px}
+/* clear glass: thin light edge, no milky fill */
+.gb{flex:none;width:38px;height:38px;border-radius:50%;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);display:flex;align-items:center;justify-content:center;font-size:18px;box-sizing:border-box}
+.wp{width:46px;height:46px;border-radius:50%;background:#f2f2f0;color:#111;display:flex;align-items:center;justify-content:center;font-size:22px;flex:none}
+.pill{background:#f2f2f0;color:#111;border-radius:99px;font-family:'Bebas Neue';font-size:18px;letter-spacing:1px;padding:11px 20px 9px;display:inline-flex;gap:6px;align-items:center}
+.chips{display:flex;gap:8px;margin:2px -18px 0 0}
+.chip{font-family:'Bebas Neue';font-size:15px;letter-spacing:.8px;padding:8px 14px 6px;border-radius:99px;border:1px solid rgba(255,255,255,.16);white-space:nowrap}
+.chip.on{background:#f2f2f0;color:#111;border-color:#f2f2f0}
+.h2{font-family:'Bebas Neue';font-size:30px;letter-spacing:.5px;line-height:1}
+.rule{height:1px;background:rgba(255,255,255,.08);margin:14px -18px;flex:none}
+/* covers: a gradient plus one shape, any size */
+.cv{flex:none;border-radius:10px;position:relative;overflow:hidden}
+.c1{background:radial-gradient(circle at 52% 46%,#7a2d10 32%,transparent 33%),linear-gradient(150deg,#f0a83a,#d0581e)}
+.c2{background:linear-gradient(transparent 22%,#5b86b099 22% 64%,transparent 64%) 18% 0/64% 100% no-repeat,linear-gradient(160deg,#1e3a5c,#0e1d33)}
+.c3{background:radial-gradient(ellipse 26% 40% at 40% 50%,#5e4630b0 98%,transparent),linear-gradient(150deg,#d9c8ae,#a68b6a)}
+.c4{background:radial-gradient(circle at 30% 70%,#f2a3d8 22%,transparent 23%),linear-gradient(150deg,#6a46c8,#2a1a66)}
+.c5{background:radial-gradient(circle at 70% 35%,#e8f4ee 18%,transparent 19%),linear-gradient(160deg,#3f9a86,#174a40)}
+.c6{background:linear-gradient(135deg,transparent 45%,#3a3214 45% 55%,transparent 55%),linear-gradient(150deg,#f2df7a,#b39a2c)}
+.card{width:112px;height:132px;border-radius:12px}
+.card .t{position:absolute;left:9px;bottom:22px;font-family:'Bebas Neue';font-size:17px;letter-spacing:.4px}
+.card .a{position:absolute;left:9px;bottom:8px;font-size:11px}
+.av{width:50px;height:50px;border-radius:50%;margin:0 auto 6px}
+.avn{font-family:'Bebas Neue';font-size:13px;letter-spacing:.5px;text-align:center;color:rgba(242,242,240,.75)}
+.song{display:flex;align-items:center;gap:12px;padding:7px 0}
+.song .cv{width:44px;height:44px;border-radius:8px}
+.song .tt{font-size:14px;font-weight:500}
+.song .ar{font-size:12px;color:rgba(242,242,240,.65);margin-top:2px}
+.song .grow{flex:1;min-width:0}
+.song .du{font-size:12px;color:rgba(242,242,240,.65)}
+.num{width:18px;font-family:'Bebas Neue';font-size:20px;color:rgba(242,242,240,.55);text-align:center}
+.tile{border-radius:14px;padding:12px;box-sizing:border-box;height:84px;display:flex;flex-direction:column;justify-content:space-between;background:#1f1f21;border:1px solid rgba(255,255,255,.06)}
+.tile i{font-size:20px}
+.tile b{font-family:'Bebas Neue';font-weight:400;font-size:19px;letter-spacing:.5px;line-height:1}
+.tile span{font-size:11px;color:rgba(242,242,240,.65)}
+.mood{height:74px;border-radius:12px;position:relative;overflow:hidden}
+.mood b{position:absolute;left:12px;bottom:9px;font-family:'Bebas Neue';font-weight:400;font-size:24px;letter-spacing:.5px}
+.eq{display:inline-flex;gap:2px;align-items:flex-end;height:14px}
+.eq i{width:3px;background:#f2f2f0;border-radius:1px;display:block}
+/* mini player + dock, filled in by the script */
+.mini{position:absolute;left:10px;right:10px;bottom:78px;height:52px;border-radius:14px;background:#232325;display:flex;align-items:center;gap:10px;padding:0 10px;box-sizing:border-box}
+.dock{position:absolute;left:0;right:0;bottom:0;height:70px;background:#161617;border-top:1px solid rgba(255,255,255,.06);display:flex;justify-content:space-around;align-items:center;padding-bottom:6px;box-sizing:border-box}
+.dock div{text-align:center;font-family:'Bebas Neue';font-size:12px;letter-spacing:.6px;color:rgba(242,242,240,.5)}
+.dock i{font-size:20px;display:block;margin-bottom:2px}
+.dock .on{color:#f2f2f0}
+.hero{position:absolute;left:0;right:0;top:0;overflow:hidden}
+.hero .foot{position:absolute;left:0;right:0;bottom:0;height:70px;background:linear-gradient(180deg,rgba(17,17,18,0),#111112)}
+.note{max-width:1080px;margin:28px auto 0;color:#cfc8bf;font-size:13px;line-height:1.6}
+.note b{color:#f2f2f0}
+</style></head><body>
+<div class="wrap">
+
+<!-- Home -->
+<div><p class="lab">Home</p>
+<div class="ph" data-tab="HOME">
+  <div class="in">
+    <div class="row status"><span>9:41</span><span><i class="ti ti-wifi"></i> <i class="ti ti-battery-3"></i></span></div>
+    <div class="row">
+      <div style="display:flex;gap:10px;align-items:center">
+        <div style="width:38px;height:38px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#8b6cf0,#3b2a8c)"></div>
+        <div><div class="d" style="font-size:16px;letter-spacing:.8px">GOOD EVENING!</div><div class="mut" style="font-size:11px">Your music, 412 songs</div></div>
+      </div>
+      <div style="display:flex;gap:8px"><div class="gb"><i class="ti ti-search"></i></div><div class="gb"><i class="ti ti-menu-2"></i></div></div>
+    </div>
+    <div class="d" style="font-size:78px;margin:16px 0 10px">TRENDING</div>
+    <div style="display:flex;gap:10px;margin-right:-18px">
+      <div class="cv card c1"><div class="t">SLOW TIDE</div><div class="a">Ana Moreno</div></div>
+      <div class="cv card c2"><div class="t">BLUE HOURS</div><div class="a">The Lanterns</div></div>
+      <div class="cv card c3" style="color:#1b150f"><div class="t">PAPER SUNS</div><div class="a">Rae</div></div>
+    </div>
+    <div class="rule"></div>
+    <div class="row"><div class="h2" style="font-size:34px">ARTISTS</div><i class="ti ti-arrow-right" style="font-size:20px"></i></div>
+    <div style="display:flex;gap:14px;margin:10px -18px 0 0">
+      <div><div class="av" style="background:radial-gradient(circle at 40% 35%,#f3b28a,#a2502e)"></div><div class="avn">ANA MORENO</div></div>
+      <div><div class="av" style="background:radial-gradient(circle at 40% 35%,#9fd3c7,#2f6f62)"></div><div class="avn">THE LANTERNS</div></div>
+      <div><div class="av" style="background:radial-gradient(circle at 40% 35%,#e0d7c6,#6e5f4a)"></div><div class="avn">RAE</div></div>
+      <div><div class="av" style="background:radial-gradient(circle at 40% 35%,#c9a6f2,#4a2d8a)"></div><div class="avn">NOVA KID</div></div>
+      <div><div class="av" style="background:radial-gradient(circle at 40% 35%,#f2e28a,#8a7a2d)"></div><div class="avn">JUNO</div></div>
+    </div>
+    <div class="rule"></div>
+    <div style="position:relative;height:150px;border-radius:16px;overflow:hidden;background:linear-gradient(180deg,#3a3d42,#26282c);flex:none">
+      <div class="d" style="font-size:32px;text-align:center;margin-top:12px">YOUR TOP SONGS OF 2026</div>
+      <div class="cv c1" style="position:absolute;left:50%;transform:translateX(-50%);top:56px;width:120px;height:110px"></div>
+      <div class="cv c2" style="position:absolute;left:26px;top:84px;width:80px;height:70px;transform:rotate(-8deg)"></div>
+      <div class="cv c3" style="position:absolute;right:26px;top:84px;width:80px;height:70px;transform:rotate(8deg)"></div>
+    </div>
+  </div>
+</div></div>
+
+<!-- Library -->
+<div><p class="lab">Library</p>
+<div class="ph" data-tab="LIBRARY">
+  <div class="in">
+    <div class="row status"><span>9:41</span><span><i class="ti ti-wifi"></i> <i class="ti ti-battery-3"></i></span></div>
+    <div class="row"><div class="d" style="font-size:78px">LIBRARY</div><div style="display:flex;gap:8px"><div class="gb"><i class="ti ti-search"></i></div><div class="gb"><i class="ti ti-arrows-sort"></i></div></div></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px">
+      <div class="tile"><i class="ti ti-heart-filled"></i><div><b>FAVOURITES</b><br><span>128 songs</span></div></div>
+      <div class="tile"><i class="ti ti-playlist"></i><div><b>PLAYLISTS</b><br><span>9 playlists</span></div></div>
+      <div class="tile"><i class="ti ti-download"></i><div><b>DOWNLOADS</b><br><span>64 songs</span></div></div>
+      <div class="tile"><i class="ti ti-microphone-2"></i><div><b>PODCASTS</b><br><span>5 shows</span></div></div>
+    </div>
+    <div class="chips" style="margin-top:16px"><div class="chip on">SONGS</div><div class="chip">ALBUMS</div><div class="chip">ARTISTS</div><div class="chip">GENRES</div></div>
+    <div class="row" style="margin:14px 0 4px"><div class="h2">412 SONGS</div><div class="pill" style="font-size:15px;padding:8px 14px 6px"><i class="ti ti-arrows-shuffle" style="font-size:15px"></i>SHUFFLE</div></div>
+    <div class="song"><div class="cv c4"></div><div class="grow"><div class="tt">After Hours Drive</div><div class="ar">Nova Kid</div></div><div class="du">3:41</div><i class="ti ti-dots-vertical mut"></i></div>
+    <div class="song"><div class="cv c2"></div><div class="grow"><div class="tt">Blue Hours</div><div class="ar">The Lanterns</div></div><div class="du">4:12</div><i class="ti ti-dots-vertical mut"></i></div>
+    <div class="song"><div class="cv c6"></div><div class="grow"><div class="tt">Golden Static</div><div class="ar">Juno</div></div><div class="du">2:58</div><i class="ti ti-dots-vertical mut"></i></div>
+    <div class="song"><div class="cv c5"></div><div class="grow"><div class="tt">Low Tide Lights</div><div class="ar">The Lanterns</div></div><div class="du">3:20</div><i class="ti ti-dots-vertical mut"></i></div>
+  </div>
+</div></div>
+
+<!-- Explore -->
+<div><p class="lab">Explore · search, moods, radio, podcasts</p>
+<div class="ph" data-tab="EXPLORE">
+  <div class="in">
+    <div class="row status"><span>9:41</span><span><i class="ti ti-wifi"></i> <i class="ti ti-battery-3"></i></span></div>
+    <div class="d" style="font-size:78px">EXPLORE</div>
+    <div style="margin-top:12px;height:46px;border-radius:99px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.05);display:flex;align-items:center;gap:10px;padding:0 16px;flex:none" class="mut"><i class="ti ti-search" style="font-size:18px"></i><span style="font-size:14px">Songs, artists, stations, podcasts</span></div>
+    <div class="h2" style="margin:18px 0 10px">MOODS</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <div class="mood c5"><b>CHILL</b></div><div class="mood c2"><b>FOCUS</b></div>
+      <div class="mood c1"><b>WORKOUT</b></div><div class="mood" style="background:linear-gradient(150deg,#6a46c8,#2a1a66)"><b>LATE NIGHT</b></div>
+    </div>
+    <div class="row" style="margin:18px 0 10px"><div class="h2">LIVE RADIO</div><i class="ti ti-arrow-right" style="font-size:20px"></i></div>
+    <div style="display:flex;gap:14px;margin-right:-18px">
+      <div><div class="av" style="background:#f2f2f0;color:#c8341f;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px">FM 98</div><div class="avn">CITY FM</div></div>
+      <div><div class="av" style="background:#e04848;color:#fff;display:flex;align-items:center;justify-content:center;font-family:'Bebas Neue';font-size:18px">JAZZ</div><div class="avn">JAZZ 24</div></div>
+      <div><div class="av" style="background:#2c5fd4;color:#fff;display:flex;align-items:center;justify-content:center;font-family:'Bebas Neue';font-size:18px">LO-FI</div><div class="avn">LO-FI CAFE</div></div>
+      <div><div class="av" style="background:#1fa86a;color:#fff;display:flex;align-items:center;justify-content:center;font-family:'Bebas Neue';font-size:18px">INDIE</div><div class="avn">INDIE MIX</div></div>
+      <div><div class="av" style="background:#f0a83a;color:#111;display:flex;align-items:center;justify-content:center;font-family:'Bebas Neue';font-size:18px">POP</div><div class="avn">HITS</div></div>
+    </div>
+    <div class="row" style="margin:16px 0 10px"><div class="h2">PODCASTS</div><i class="ti ti-arrow-right" style="font-size:20px"></i></div>
+    <div style="display:flex;gap:10px;margin-right:-18px">
+      <div class="cv c4" style="width:84px;height:84px"></div><div class="cv c3" style="width:84px;height:84px"></div><div class="cv c5" style="width:84px;height:84px"></div><div class="cv c2" style="width:84px;height:84px"></div>
+    </div>
+  </div>
+</div></div>
+
+<!-- Artist -->
+<div><p class="lab">Artist</p>
+<div class="ph" data-tab="LIBRARY" style="background:#111112">
+  <div class="hero" style="height:300px;background:radial-gradient(circle at 50% 42%,#f3b28a 0 24%,#a2502e 25% 36%,transparent 37%),linear-gradient(160deg,#5a2a18,#24120c)"><div class="foot"></div></div>
+  <div class="in">
+    <div class="row status"><span>9:41</span><span><i class="ti ti-wifi"></i> <i class="ti ti-battery-3"></i></span></div>
+    <div class="row"><div class="gb"><i class="ti ti-arrow-left"></i></div><div class="gb"><i class="ti ti-dots"></i></div></div>
+    <div class="d" style="font-size:66px;margin-top:150px">ANA MORENO</div>
+    <div class="row mut" style="font-size:12px;margin-top:8px;justify-content:flex-start;gap:16px"><span><i class="ti ti-music"></i> 86 songs</span><span><i class="ti ti-disc"></i> 7 albums</span><span><i class="ti ti-headphones"></i> 1,204 plays</span></div>
+    <div class="row" style="margin-top:14px;justify-content:flex-start;gap:10px"><div class="pill"><i class="ti ti-player-play-filled" style="font-size:16px"></i>PLAY</div><div class="gb" style="width:42px;height:42px"><i class="ti ti-arrows-shuffle"></i></div><div class="gb" style="width:42px;height:42px"><i class="ti ti-heart"></i></div></div>
+    <div class="h2" style="margin:16px 0 2px">POPULAR</div>
+    <div class="song"><div class="num">1</div><div class="cv c1"></div><div class="grow"><div class="tt">Slow Tide</div><div class="ar">86 plays</div></div><span class="eq"><i style="height:8px"></i><i style="height:14px"></i><i style="height:5px"></i></span></div>
+    <div class="song"><div class="num">2</div><div class="cv c3"></div><div class="grow"><div class="tt">Salt &amp; Honey</div><div class="ar">61 plays</div></div><div class="du">3:05</div></div>
+    <div class="song"><div class="num">3</div><div class="cv c6"></div><div class="grow"><div class="tt">Corners</div><div class="ar">40 plays</div></div><div class="du">4:30</div></div>
+  </div>
+</div></div>
+
+<!-- Playlist / album -->
+<div><p class="lab">Playlist · same page for albums and genres</p>
+<div class="ph" data-tab="LIBRARY" style="background:#111112">
+  <div class="hero cv c4" style="height:310px;border-radius:0;position:absolute"><div class="foot"></div></div>
+  <div class="in">
+    <div class="row status"><span>9:41</span><span><i class="ti ti-wifi"></i> <i class="ti ti-battery-3"></i></span></div>
+    <div class="row"><div class="gb"><i class="ti ti-arrow-left"></i></div><div class="d" style="font-size:17px;letter-spacing:1px">PLAYLIST</div><div class="gb"><i class="ti ti-share-2"></i></div></div>
+    <div class="row mut" style="margin-top:218px;font-size:12px"><span><i class="ti ti-music"></i> 24 songs</span><span><i class="ti ti-clock"></i> 1h 32m</span><span><i class="ti ti-calendar"></i> Made in June</span></div>
+    <div class="rule" style="margin:12px -18px"></div>
+    <div class="row"><div><div class="d" style="font-size:44px">SUMMER RUNS</div><div class="mut" style="font-size:13px;margin-top:3px">Your playlist · 9 artists</div></div><div class="wp" style="width:54px;height:54px;font-size:24px"><i class="ti ti-player-play-filled"></i></div></div>
+    <div class="row" style="margin:12px 0 4px;justify-content:flex-start;gap:8px"><div class="chip"><i class="ti ti-arrows-shuffle"></i> SHUFFLE</div><div class="chip"><i class="ti ti-download"></i> DOWNLOAD</div><div class="chip"><i class="ti ti-pencil-minus"></i> EDIT</div></div>
+    <div class="song"><div class="cv c1"></div><div class="grow"><div class="tt">Slow Tide</div><div class="ar">Ana Moreno</div></div><span class="eq"><i style="height:8px"></i><i style="height:14px"></i><i style="height:5px"></i></span></div>
+    <div class="song"><div class="cv c6"></div><div class="grow"><div class="tt">Golden Static</div><div class="ar">Juno</div></div><div class="du">2:58</div></div>
+  </div>
+</div></div>
+
+<!-- Player -->
+<div><p class="lab">Player</p>
+<div class="ph" style="background:#111112">
+  <!-- cover edge to edge; its foot meets the page colour with no veil over the picture -->
+  <div class="hero cv c1" style="height:380px;border-radius:0;position:absolute"><div class="foot"></div></div>
+  <div class="in">
+    <div class="row status"><span>9:41</span><span><i class="ti ti-wifi"></i> <i class="ti ti-battery-3"></i></span></div>
+    <div class="row"><div class="gb"><i class="ti ti-chevron-down"></i></div><div class="d" style="font-size:17px;letter-spacing:1px">PLAYING FROM SUMMER RUNS</div><div class="gb"><i class="ti ti-share-2"></i></div></div>
+    <div style="margin-top:268px" class="row mut">
+      <span style="font-size:12px"><i class="ti ti-wave-sine"></i> FLAC 24-bit</span>
+      <span style="font-size:12px"><i class="ti ti-clock"></i> 3:58</span>
+      <span style="font-size:12px"><i class="ti ti-headphones"></i> 86 plays</span>
+    </div>
+    <div class="rule" style="margin:12px -18px"></div>
+    <div class="row">
+      <div><div class="d" style="font-size:42px">SLOW TIDE</div><div class="mut" style="font-size:13px;margin-top:3px">Ana Moreno · Summer Runs</div></div>
+      <div style="display:flex;gap:14px;font-size:22px"><i class="ti ti-heart-filled"></i><i class="ti ti-dots-vertical mut"></i></div>
+    </div>
+    <!-- waveform seek: played bars white, the rest grey -->
+    <div id="wave" style="display:flex;align-items:flex-end;gap:2px;height:70px;margin:20px -18px 6px;flex:none"></div>
+    <div class="row mut" style="font-size:12px"><span>1:31</span><span>3:58</span></div>
+    <div class="row" style="margin-top:20px;padding:0 4px">
+      <i class="ti ti-arrows-shuffle mut" style="font-size:22px"></i>
+      <div class="gb" style="width:48px;height:48px;font-size:20px"><i class="ti ti-player-skip-back-filled"></i></div>
+      <div class="wp" style="width:72px;height:72px;font-size:30px;box-shadow:0 6px 18px rgba(0,0,0,.35)"><i class="ti ti-player-pause-filled"></i></div>
+      <div class="gb" style="width:48px;height:48px;font-size:20px"><i class="ti ti-player-skip-forward-filled"></i></div>
+      <i class="ti ti-repeat mut" style="font-size:22px"></i>
+    </div>
+    <div class="row mut" style="margin-top:22px;font-size:20px;padding:0 30px"><i class="ti ti-microphone-2"></i><i class="ti ti-adjustments-horizontal"></i><i class="ti ti-list"></i></div>
+  </div>
+</div></div>
+
+</div>
+
+<div class="note">
+<b>Stage</b>: a fifth template. Charcoal to black, flat white type, huge condensed headings (Bebas Neue, which the app would ship), clear glass round buttons, white pills and play button.<br>
+<b>Pages:</b> big one-word page titles (Trending, Library, Explore); artist and playlist pages open on their picture edge to edge with the name in big capitals over its foot, a stats row, then a white Play. Albums and genres use the playlist page. Playing rows show white bars instead of the duration. Selected chips turn white.<br>
+<b>Left out on purpose:</b> the metallic gradient text and the mirrored reflection in the reference (they read as a text effect), real artist photos (your covers and artist pictures go here).
+</div>
+
+<script>
+// fixed pseudo-random bars so the picture is the same each load
+const w=document.getElementById('wave');let s=7;
+for(let i=0;i<76;i++){s=(s*9301+49297)%233280;const h=14+Math.round((s/233280)*56*(0.55+0.45*Math.sin(i/6)**2));
+const b=document.createElement('div');b.style.cssText=`flex:1;height:${h}px;border-radius:1px;background:${i<29?'#f2f2f0':'rgba(242,242,240,.25)'}`;w.appendChild(b)}
+// the same mini player and dock on every page that has a tab
+const tabs=[['HOME','home'],['EXPLORE','compass'],['LIBRARY','playlist'],['RADIO','radio']];
+document.querySelectorAll('[data-tab]').forEach(p=>{
+  p.insertAdjacentHTML('beforeend',`<div class="mini"><div class="cv c1" style="width:36px;height:36px;border-radius:8px"></div><div style="flex:1"><div class="d" style="font-size:16px">SLOW TIDE</div><div class="mut" style="font-size:11px">Ana Moreno</div></div><i class="ti ti-player-pause-filled" style="font-size:22px"></i><i class="ti ti-player-skip-forward-filled mut" style="font-size:18px"></i><div style="position:absolute;left:10px;right:10px;bottom:0;height:2px;background:rgba(255,255,255,.1)"><div style="width:38%;height:100%;background:#f2f2f0"></div></div></div>
+  <div class="dock">${tabs.map(([n,ic])=>`<div class="${n==p.dataset.tab?'on':''}"><i class="ti ti-${ic}${n==p.dataset.tab&&n=='HOME'?'-filled':''}"></i>${n}</div>`).join('')}</div>`)});
+</script>
+</body></html>

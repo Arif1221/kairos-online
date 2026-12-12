@@ -108,10 +108,15 @@ fun LazyListScope.onlineArtistGroup(
             if (a.songs.isNotEmpty()) {
                 // Downloads live in the round-button row under the cover now, not here.
                 val shown = if (showAll) a.songs else a.songs.take(8)
+                item(key = "online-popular-h") {
+                    // Stage: a POPULAR heading over a numbered list, like its reference.
+                    if (P.style.template == com.skarif.kairos.data.AppTemplate.STAGE) SectionTitle("Popular", Modifier.padding(top = 18.dp, bottom = 8.dp))
+                }
                 itemsIndexed(shown, key = { _, song -> "oa${song.id}" }, contentType = { _, _ -> "song" }) { i, song ->
                     Box(Modifier.animateItem().staggerIn(i, offsetY = 10.dp)) {
                         SongRow(
                             song, song.id == nowSongId, vm, favourite = song.id in favs, sayOnline = false,
+                            number = if (P.style.template == com.skarif.kairos.data.AppTemplate.STAGE) i + 1 else null,
                             onLongClick = { if (selected != null) onToggle(song) else onSongMenu(song) },
                             selected = selected?.invoke(song),
                         ) {

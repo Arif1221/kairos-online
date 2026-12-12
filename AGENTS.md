@@ -15,7 +15,7 @@ Notes for coding agents and new contributors. [README.md](README.md) says what t
 - Raise `versionName` and `versionCode` together in `app/build.gradle.kts`, and add the version to `CHANGELOG.md` and `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`.
 
 ## Design
-- Four templates (Kairos, Meadow, Midnight, Mono), light and dark. Look at a visual change in all of them.
+- Five templates (Kairos, Meadow, Midnight, Mono, Stage), light and dark. Look at a visual change in all of them.
 - Use the tokens (`P.colors`, `P.style`, `T`, `Shapes`) and the shared parts in `ui/components` (`cardSurface`, `frosted`, `glassBar`, `depth`, `EmptyState`) before writing new ones.
 - Glass is clear: the cover's colours and shapes show through. No milky or muddy veils, and no shadow or glow on text. The light theme stays light with dark text.
 - Touch targets are at least 48 dp, and icons have a screen-reader label.

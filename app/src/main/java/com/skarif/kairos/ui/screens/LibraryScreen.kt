@@ -77,6 +77,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skarif.kairos.data.SeekMotion
 import com.skarif.kairos.data.SongSort
@@ -176,6 +177,8 @@ fun LibraryScreen(
     val sortKeys by vm.sortKeys.collectAsStateWithLifecycle()
     // No tab row any more: the Library lists songs; albums and artists have their own pages.
     val tab = LibTab.SONGS
+    val stage = P.style.template == com.skarif.kairos.data.AppTemplate.STAGE
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
     var actionsFor by remember { mutableStateOf<SongEntity?>(null) }
     var creating by remember { mutableStateOf(false) }
     val grid = rememberLazyGridState()
@@ -284,7 +287,18 @@ fun LibraryScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(if (tab == LibTab.ALBUMS || tab == LibTab.GENRES) 10.dp else 0.dp),
         ) {
-            item(span = { GridItemSpan(maxLineSpan) }, key = "header") {
+            if (stage) item(span = { GridItemSpan(maxLineSpan) }, key = "header") {
+                // Stage: LIBRARY in huge condensed capitals with glass Search and Sort beside it, like its reference.
+                Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 18.dp, end = 18.dp, top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    // Buttons at the top of the row, so they sit where every other Stage page has them.
+                    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("LIBRARY", Modifier.weight(1f).semantics { heading() }, style = T.big.copy(fontSize = 92.sp, lineHeight = 84.sp), color = c.text, maxLines = 1)
+                        CircleButton(Ic.Search, if (searchOpen) "Close search" else "Search your library", { searchOpen = !searchOpen; if (!searchOpen) filter = "" })
+                        CircleButton(Ic.Sort, "Sort", onSort)
+                    }
+                    if (searchOpen || filter.isNotBlank()) SearchField(filter, { filter = it }, "Search your library", Modifier.fillMaxWidth(), height = 48.dp)
+                }
+            } else item(span = { GridItemSpan(maxLineSpan) }, key = "header") {
                 TabHeader(
                     "Your library",
                     // Menu on the left, like every other tab (Settings is in the menu).
@@ -317,7 +331,19 @@ fun LibraryScreen(
                 // The reference layout: grouped tile sections, then Recently played. Inside this
                 // item so the A-Z scroller's item count (HEADER_ITEMS) stays the same.
                 LibrarySections(vm, onOpenCollection, onPlaylists, onDownloads, onRadio, onPodcasts, motion)
-                if (hasLocal) ActionRow(Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 8.dp)) {
+                if (stage) {
+                    // Stage: the kinds as chips (Songs is this page), then the count and a white Shuffle pill.
+                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 18.dp, end = 18.dp, top = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Pill("Songs", {}, selected = true, small = true)
+                        Pill("Albums", onOpenAlbums, small = true)
+                        Pill("Artists", onOpenArtists, small = true)
+                        Pill("Playlists", onPlaylists, small = true)
+                    }
+                    if (hasLocal) Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("${fmt.format(count)} ${noun.uppercase()}", Modifier.weight(1f), style = T.h2.copy(fontSize = 34.sp, lineHeight = 34.sp), color = c.text)
+                        Pill("Shuffle", { vm.shuffleAll(shownSongs); onOpenNowPlaying() }, accent = true, small = true, icon = Ic.Shuffle)
+                    }
+                } else if (hasLocal) ActionRow(Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 8.dp)) {
                     Pill("Shuffle", { vm.shuffleAll(shownSongs); onOpenNowPlaying() }, accent = true, icon = Ic.Shuffle)
                     // Each dot shows only the songs whose cover is mostly that colour; tapping it again shows all.
                     CoverColour.entries.forEach { col ->
@@ -645,6 +671,22 @@ private fun LibrarySections(
     @Composable
     fun Tile(i: Int, t: LibraryTileData, modifier: Modifier) {
         // Meadow: a photo tile, the list's cover filling it, the name in white on a soft shade and a glass badge.
+        // Stage: a plain dark tile with a thin edge, the icon on top, the name in condensed capitals and the count.
+        if (P.style.template == com.skarif.kairos.data.AppTemplate.STAGE) {
+            Column(
+                modifier.staggerIn(i, offsetY = 14.dp, startScale = 0.94f, motion = motion).height(96.dp).clip(Shapes.small)
+                    .background(c.card).border(1.dp, Color.White.copy(alpha = 0.06f), Shapes.small)
+                    .cardClick("Open ${t.label}", onClick = t.go).padding(14.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Icon(t.icon, null, tint = c.text, modifier = Modifier.size(22.dp))
+                Column {
+                    Text(t.label.uppercase(), style = T.kicker.copy(fontSize = 21.sp, lineHeight = 21.sp), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(t.count, style = T.small.copy(fontFeatureSettings = "tnum"), color = c.muted, maxLines = 1)
+                }
+            }
+            return
+        }
         if (meadowTiles) {
             Box(
                 modifier.staggerIn(i, offsetY = 14.dp, startScale = 0.94f, motion = motion).height(120.dp)

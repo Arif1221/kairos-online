@@ -231,8 +231,10 @@ private fun SongRowContent(song: SongEntity, playing: Boolean, vm: MainViewModel
     val template = P.style.template
     // Mono: the reference's "Up next" rows: a small square cover, a bold title, a grey artist, the length; the playing one is a light grey band.
     val mono = template == com.skarif.kairos.data.AppTemplate.MONO
-    val playFg = when (template) { com.skarif.kairos.data.AppTemplate.MIDNIGHT -> c.accent; com.skarif.kairos.data.AppTemplate.MEADOW, com.skarif.kairos.data.AppTemplate.MONO -> c.text; else -> c.onAccent }
-    val playBg = when (template) { com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.Transparent; com.skarif.kairos.data.AppTemplate.MEADOW -> Color.White.copy(alpha = 0.7f); com.skarif.kairos.data.AppTemplate.MONO -> c.chip; else -> c.accent }
+    // Stage: no band; the playing row keeps its colours and shows three small white bars for its length.
+    val stage = template == com.skarif.kairos.data.AppTemplate.STAGE
+    val playFg = when (template) { com.skarif.kairos.data.AppTemplate.MIDNIGHT -> c.accent; com.skarif.kairos.data.AppTemplate.MEADOW, com.skarif.kairos.data.AppTemplate.MONO, com.skarif.kairos.data.AppTemplate.STAGE -> c.text; else -> c.onAccent }
+    val playBg = when (template) { com.skarif.kairos.data.AppTemplate.MIDNIGHT, com.skarif.kairos.data.AppTemplate.STAGE -> Color.Transparent; com.skarif.kairos.data.AppTemplate.MEADOW -> Color.White.copy(alpha = 0.7f); com.skarif.kairos.data.AppTemplate.MONO -> c.chip; else -> c.accent }
     val fg by animateColorAsState(if (playing) playFg else c.text, tween(260), label = "rowFg")
     val sub by animateColorAsState(if (playing) playFg.copy(alpha = 0.8f) else c.muted, tween(260), label = "rowSub")
     val rowBg by animateColorAsState(if (playing) playBg else playBg.copy(alpha = 0f), tween(260), label = "rowBg")
@@ -263,7 +265,11 @@ private fun SongRowContent(song: SongEntity, playing: Boolean, vm: MainViewModel
                 contentAlignment = Alignment.Center,
             ) { if (selected) Icon(Ic.Check, "Selected", tint = c.onAccent, modifier = Modifier.size(15.dp)) }
         }
-        if (number != null) {
+        if (number != null && stage) {
+            // Stage: the rank in condensed type, then the cover, like its reference's Popular list.
+            Text("$number", Modifier.width(20.dp), style = T.kicker.copy(fontSize = 22.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center), color = c.muted, maxLines = 1)
+            SongArt(vm, song, 52.dp)
+        } else if (number != null) {
             Text("$number", Modifier.width(26.dp).padding(start = 6.dp), style = T.small.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"), color = fg, maxLines = 1)
         } else {
             if (mono) SongArt(vm, song, 44.dp, corner = 2.dp) else SongArt(vm, song, 52.dp)
@@ -282,7 +288,9 @@ private fun SongRowContent(song: SongEntity, playing: Boolean, vm: MainViewModel
                 style = T.small, color = sub, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
-        if (!song.isRadio) Text(formatTime(song.durationMs), style = T.num, color = if (playing) fg else c.muted)
+        if (stage && playing) Row(Modifier.height(16.dp).semantics { contentDescription = "Playing" }, horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.Bottom) {
+            listOf(9.dp, 16.dp, 6.dp).forEach { h -> Box(Modifier.width(3.dp).height(h).clip(androidx.compose.foundation.shape.RoundedCornerShape(1.dp)).background(c.text)) }
+        } else if (!song.isRadio) Text(formatTime(song.durationMs), style = T.num, color = if (playing) fg else c.muted)
         if (song.volume == ONLINE_VOLUME && vm.onlineName != null && !song.isStream) {
             DownloadButton(vm, song, 36.dp, content = if (playing) fg else c.muted)
         }

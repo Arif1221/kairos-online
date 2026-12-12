@@ -83,7 +83,7 @@ internal fun TemplateHomeTop(
         AppTemplate.MEADOW -> MeadowTop(vm, mixes, recent, onMenu, onSearch, onOpenCollection, onOpenNowPlaying)
         AppTemplate.MIDNIGHT -> MidnightTop(vm, part, recent, onMenu, onSearch, onOpenNowPlaying, onSongMenu)
         AppTemplate.MONO -> MonoTop(vm, part, recent, onMenu, onSearch, onOpenNowPlaying, onSongMenu)
-        AppTemplate.KAIROS -> Unit
+        AppTemplate.KAIROS, AppTemplate.STAGE -> Unit // Stage's top is the shared one, set in its type
     }
 }
 

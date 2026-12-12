@@ -1567,6 +1567,11 @@ internal fun IconBadge(icon: ImageVector) {
         com.skarif.kairos.data.AppTemplate.MONO -> Box(Modifier.size(40.dp).clip(Shapes.small).background(c.chip), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = c.text, modifier = Modifier.size(20.dp))
         }
+        // Stage: a clear glass circle with a thin rim, white icon.
+        com.skarif.kairos.data.AppTemplate.STAGE -> Box(
+            Modifier.size(40.dp).clip(CircleShape).background(c.chip).border(1.dp, c.hairline, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { Icon(icon, null, tint = c.text, modifier = Modifier.size(20.dp)) }
         com.skarif.kairos.data.AppTemplate.KAIROS -> Box(Modifier.size(40.dp).clip(CircleShape).background(c.tint), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = c.accent, modifier = Modifier.size(22.dp))
         }

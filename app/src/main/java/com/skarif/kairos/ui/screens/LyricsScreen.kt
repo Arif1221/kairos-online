@@ -624,6 +624,7 @@ private fun LyricsList(
                             com.skarif.kairos.data.AppTemplate.MIDNIGHT -> if (bg) FontWeight.Light else FontWeight.Normal
                             com.skarif.kairos.data.AppTemplate.KAIROS -> if (bg) FontWeight.Bold else FontWeight.ExtraBold
                             com.skarif.kairos.data.AppTemplate.MONO -> if (bg) FontWeight.Medium else FontWeight.Bold
+                            com.skarif.kairos.data.AppTemplate.STAGE -> FontWeight.Normal // Bebas has one weight
                         },
                         letterSpacing = if (P.style.template == com.skarif.kairos.data.AppTemplate.MIDNIGHT) (-0.2).sp else (-0.6).sp,
                         textAlign = align,

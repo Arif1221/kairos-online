@@ -25,6 +25,11 @@ enum class AppTemplate(val label: String, val blurb: String, val dark: Boolean?)
         "Mono",
         "Black, white and grey only: a square cover edge to edge, a thin line to seek, flat panels and thin icons",
         null,
+    ),
+    STAGE(
+        "Stage",
+        "Charcoal and white: huge condensed headings, pictures edge to edge, a bar waveform to seek, white pill actions",
+        true,
     );
     /** The settings this template sets. The user's other choices (lyrics, dock buttons, quality…) stay. */
     fun applyTo(s: Settings): Settings {
@@ -61,6 +66,14 @@ enum class AppTemplate(val label: String, val blurb: String, val dark: Boolean?)
                     knob = KnobStyle.DOT, lyricsAlign = LyricsAlign.LEFT, visualizer = VisualizerStyle.OFF,
                 ),
                 themeMode = ThemeMode.SYSTEM, pureBlack = false, colorFromArt = false, seekStyle = SeekStyle.BARS,
+            )
+            STAGE -> s.copy(
+                look = l.copy(
+                    background = BackgroundMode.SOLID, layout = PlayerLayout.CLASSIC, coverShape = CoverShape.ROUNDED,
+                    controls = ControlStyle.CIRCLE, font = AppFont.INTER, colorStyle = ColorStyle.NATURAL, frostedGlass = true,
+                    knob = KnobStyle.DOT, lyricsAlign = LyricsAlign.LEFT, visualizer = VisualizerStyle.OFF,
+                ),
+                themeMode = ThemeMode.DARK, pureBlack = false, colorFromArt = true, seekStyle = SeekStyle.BARS,
             )
         }
     }

@@ -121,5 +121,20 @@ internal fun DrawScope.drawPreview(t: AppTemplate, accent: Color, w: Float = siz
                 line(w * 0.27f, h * (0.845f + k * 0.09f), w * 0.25f, Color(0xFF8A8A8A), 5f)
             }
         }
+        AppTemplate.STAGE -> {
+            // Charcoal; the cover edge to edge on top, a big condensed title, a bar waveform, a white play button.
+            drawRect(Color(0xFF111112))
+            drawRect(accent, Offset.Zero, Size(w, h * 0.46f))
+            drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color(0xFF111112)), h * 0.36f, h * 0.46f), Offset(0f, h * 0.36f), Size(w, h * 0.1f))
+            drawRoundRect(Color(0xFFF2F2F0), Offset(w * 0.08f, h * 0.5f), Size(w * 0.62f, h * 0.06f), CornerRadius(3f))
+            line(w * 0.08f, h * 0.59f, w * 0.34f, Color(0xFF8C8C8C), 6f)
+            for (k in 0 until 22) {
+                val bh = h * (0.03f + 0.05f * (((k * 37) % 11) / 10f))
+                drawRect(if (k < 8) Color(0xFFF2F2F0) else Color(0x40F2F2F0), Offset(w * (0.06f + k * 0.04f), h * 0.73f - bh), Size(w * 0.025f, bh))
+            }
+            drawCircle(Color(0xFFF2F2F0), w * 0.09f, Offset(w * 0.5f, h * 0.86f))
+            drawCircle(Color(0x29FFFFFF), w * 0.06f, Offset(w * 0.27f, h * 0.86f), style = Stroke(1.5f))
+            drawCircle(Color(0x29FFFFFF), w * 0.06f, Offset(w * 0.73f, h * 0.86f), style = Stroke(1.5f))
+        }
     }
 }

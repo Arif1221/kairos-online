@@ -96,6 +96,7 @@ fun CollectionHero(
         com.skarif.kairos.data.AppTemplate.MONO -> { MonoHero(title, subtitle, onBack, modifier, onMore, moreLabel, kicker, topCenter, art); return }
         com.skarif.kairos.data.AppTemplate.MEADOW -> { MeadowHero(title, subtitle, onBack, modifier, onMore, moreLabel, kicker, topCenter, art); return }
         com.skarif.kairos.data.AppTemplate.MIDNIGHT -> { MidnightHero(title, subtitle, onBack, modifier, onMore, moreLabel, kicker, topCenter, art); return }
+        com.skarif.kairos.data.AppTemplate.STAGE -> { StageHero(title, subtitle, onBack, modifier, onMore, moreLabel, kicker, topCenter, art); return }
         else -> Unit
     }
     Box(Modifier.fillMaxWidth().height(HERO_HEIGHT + HERO_SLACK)) {
@@ -262,6 +263,38 @@ private fun MonoHero(
     }
 }
 
+/**
+ * Stage's collection header, like its player: the picture edge to edge with square corners, meeting
+ * the charcoal page only along its foot (no veil over the picture), clear glass buttons on it, then
+ * the name in big condensed capitals on the page, where white type always reads.
+ */
+@Composable
+private fun StageHero(
+    title: String, subtitle: String, onBack: () -> Unit, modifier: Modifier, onMore: (() -> Unit)?, moreLabel: String,
+    kicker: @Composable ColumnScope.() -> Unit, topCenter: @Composable () -> Unit, art: @Composable BoxScope.() -> Unit,
+) {
+    val c = P.colors
+    val glass = Color(0x33000000) // a light dark disc, so the white icon reads on a pale cover
+    Column(Modifier.fillMaxWidth()) {
+        Box(modifier.fillMaxWidth().height(380.dp).background(c.card)) {
+            art()
+            // The picture melts into the page at its foot, where the name sits: solid enough there to read on a pale picture.
+            Box(Modifier.fillMaxWidth().height(170.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(0f to Color.Transparent, 0.55f to c.bg.copy(alpha = 0.88f), 1f to c.bg)))
+            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                // The same rimmed glass buttons as the player's top bar.
+                val rim = Modifier.border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape)
+                CircleButton(Ic.Back, "Back", onBack, rim, container = glass, content = Color.White)
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { topCenter() }
+                if (onMore != null) CircleButton(Ic.More, moreLabel, onMore, rim, container = glass, content = Color.White) else Spacer(Modifier.size(52.dp))
+            }
+            Column(Modifier.align(Alignment.BottomStart).padding(start = 18.dp, end = 18.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                kicker()
+                Text(title, Modifier.semantics { heading() }, style = T.hero.copy(fontSize = 64.sp, lineHeight = 58.sp), color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (subtitle.isNotEmpty()) Text(subtitle, style = T.small, color = c.muted)
+            }
+        }
+    }
+}
 
 /** Placeholders breathe softly while their content loads (the same pulse everywhere). */
 @Composable

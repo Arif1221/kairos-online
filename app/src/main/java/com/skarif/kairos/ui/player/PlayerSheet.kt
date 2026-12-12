@@ -360,7 +360,7 @@ fun PlayerSheet(
     val orbit = playerSettings.look.layout == PlayerLayout.ORBIT
     val photo = playerSettings.look.layout == PlayerLayout.PHOTO
     // Mono: the hero cover has square corners.
-    val squareHero = P.style.template == com.skarif.kairos.data.AppTemplate.MONO
+    val squareHero = P.style.template == com.skarif.kairos.data.AppTemplate.MONO || P.style.template == com.skarif.kairos.data.AppTemplate.STAGE
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val clearPx = with(LocalDensity.current) { 56.dp.toPx() }
@@ -894,6 +894,8 @@ fun PlayerSheet(
 @Composable
 private fun MiniContent(vm: MainViewModel, ctrl: PlayerController, songId: Long, title: String, artist: String, playing: Boolean, durationMs: Long) {
     val c = P.colors
+    // Stage: the title in condensed capitals and a bare play icon, like its reference's slim mini player.
+    val stage = P.style.template == com.skarif.kairos.data.AppTemplate.STAGE
     val favs by vm.favorites.collectAsStateWithLifecycle()
     val liked = songId in favs
     val pos = vm.position.collectAsStateWithLifecycle()
@@ -963,7 +965,7 @@ private fun MiniContent(vm: MainViewModel, ctrl: PlayerController, songId: Long,
         ) {
             Spacer(Modifier.width(60.dp)) // the cover is drawn here by the cover layer
             Column(Modifier.weight(1f)) {
-                Text(title, style = T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, style = if (stage) T.kicker.copy(fontSize = 20.sp, lineHeight = 21.sp) else T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // A new lyric line rolls up into place instead of swapping in hard.
                 AnimatedContent(
                     subtitle,
@@ -976,13 +978,13 @@ private fun MiniContent(vm: MainViewModel, ctrl: PlayerController, songId: Long,
                     Text(line, style = T.small.copy(fontSize = 13.sp), color = if (line == artist) c.muted else lerp(c.accent, c.text, 0.45f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            if (miniSettings.look.miniLike) CircleButton(
+            if (miniSettings.look.miniLike && !stage) CircleButton(
                 if (liked) Ic.HeartFilled else Ic.Heart,
                 if (liked) "Remove from favourites" else "Add to favourites",
                 { vm.toggleFavorite(songId) },
                 size = 48.dp, container = Color.Transparent, content = if (liked) c.accent else c.text,
             )
-            CircleButton(if (playing) Ic.Pause else Ic.Play, if (playing) "Pause" else "Play", vm::toggle, size = 48.dp, container = c.ink, content = c.inkFg)
+            CircleButton(if (playing) Ic.Pause else Ic.Play, if (playing) "Pause" else "Play", vm::toggle, size = 48.dp, container = if (stage) Color.Transparent else c.ink, content = if (stage) c.text else c.inkFg, iconSize = if (stage) 24.dp else 20.dp)
             if (miniSettings.look.miniNext) CircleButton(Ic.Next, "Next song", vm::next, size = 48.dp, container = Color.Transparent)
         }
     }

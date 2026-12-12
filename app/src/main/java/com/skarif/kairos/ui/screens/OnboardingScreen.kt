@@ -581,6 +581,7 @@ private fun StyleOption(t: AppTemplate, on: Boolean, onClick: () -> Unit) {
                     AppTemplate.MEADOW -> "Bright and airy: the cover fills the page, liquid glass buttons."
                     AppTemplate.MIDNIGHT -> "Black and calm: a round cover in a ring, thin type, a glow."
                     AppTemplate.MONO -> "Black, white and grey: a square cover, a thin line, flat and quiet."
+                    AppTemplate.STAGE -> "Charcoal and white: huge condensed headings, pictures edge to edge."
                 },
                 style = T.small, color = c.muted,
             )

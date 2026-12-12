@@ -28,6 +28,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.skarif.kairos.data.AppTemplate
 import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.T
@@ -58,6 +59,8 @@ private fun DrawScope.drawNote(at: Offset, s: Float, color: Color, alpha: Float)
 fun DoodleTitle(text: AnnotatedString, modifier: Modifier = Modifier) {
     val c = P.colors
     val bold = text.spanStyles.lastOrNull()
+    // Stage: the page name is the big title in its header, so this line is a small condensed one under it.
+    if (P.style.template == AppTemplate.STAGE) { Text(text, modifier, style = T.kicker.copy(fontSize = 20.sp, lineHeight = 22.sp), color = c.muted); return }
     if (bold == null || P.style.template != AppTemplate.KAIROS) { Text(text, modifier, style = T.h1, color = c.text); return }
     var played by rememberSaveable { mutableStateOf(false) }
     val pluck = remember { Animatable(if (played) 1f else 0f) }

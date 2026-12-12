@@ -328,7 +328,13 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
                 TabHeader(
                     "Search",
                     left = { chip -> CircleButton(Ic.Menu, "Menu", onMenu, container = chip, content = c.text) },
-                    right = { chip -> Box(Modifier.size(52.dp)) },
+                    right = { chip ->
+                        // Stage lines its buttons up on the right, so a blank keeper there read as a gap: Shuffle all fills it.
+                        if (P.style.template == com.skarif.kairos.data.AppTemplate.STAGE) {
+                            val all by vm.sortedSongs.collectAsStateWithLifecycle()
+                            if (all.isNotEmpty()) CircleButton(Ic.Shuffle, "Shuffle all songs", { vm.shuffleAll(all); onOpenNowPlaying() }, container = chip, content = c.text)
+                        } else Box(Modifier.size(52.dp))
+                    },
                     pull = { 0f },
                     // Once you type, the Offline / Online switch takes the title's place (like the artist pages).
                     center = if (view.available && q.isNotEmpty()) ({ SourceToggle(view.online, view.set) }) else null,
@@ -1188,8 +1194,7 @@ fun CollectionScreen(
                 val likedArtists by vm.onlineUi.likedArtists.collectAsStateWithLifecycle()
                 val all = pageSongs
                 val totalMin = all.sumOf { it.durationMs } / 60_000
-                Text(
-                    listOfNotNull(
+                val facts = listOfNotNull(
                         // What kind of page, where the title doesn't already say it (not on Favourites or mixes).
                         when {
                             remoteData != null -> null // the cover says it
@@ -1199,9 +1204,14 @@ fun CollectionScreen(
                         },
                         countLabel(all.size, "song"),
                         (if (totalMin >= 60) "${totalMin / 60}h ${totalMin % 60}m" else "${totalMin}m").takeIf { totalMin > 0 },
-                    ).joinToString(" • "),
-                    Modifier.padding(start = 18.dp, end = 18.dp, top = 4.dp), style = T.body, color = c.muted,
-                )
+                    )
+                if (P.style.template == com.skarif.kairos.data.AppTemplate.STAGE) {
+                    // Stage: the facts spread in a row with a rule under them, like its reference.
+                    Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        facts.forEach { Text(it.uppercase(), style = T.kicker.copy(fontSize = 20.sp), color = c.muted, maxLines = 1) }
+                    }
+                    androidx.compose.material3.HorizontalDivider(thickness = 1.dp, color = c.line)
+                } else Text(facts.joinToString(" • "), Modifier.padding(start = 18.dp, end = 18.dp, top = 4.dp), style = T.body, color = c.muted)
                 val artistId = if ((onlineId ?: "_") == "_") "_:${onlineArtistData?.name}" else onlineId!!
                 val artist = onlineArtistData?.takeIf { isArtist && it.songs.isNotEmpty() }
                 CollectionActions(
@@ -1252,7 +1262,8 @@ fun CollectionScreen(
             }
             // The controls end here: a line, then the songs (the genre tabs draw their own).
             if (pageSongs.isNotEmpty() && (isArtist || genreChoices.size < 2)) item(key = "list-divider") {
-                ListDivider(Modifier.padding(top = 6.dp, bottom = 6.dp))
+                // Stage already drew its rule under the facts.
+                if (P.style.template != com.skarif.kairos.data.AppTemplate.STAGE) ListDivider(Modifier.padding(top = 6.dp, bottom = 6.dp))
             }
             val list = shown
             if (!showOnline) {
@@ -1263,7 +1274,7 @@ fun CollectionScreen(
                         item(key = "pop-h") { PageSection("Popular") }
                         itemsIndexed(popular, key = { i, s -> "pop$i-${s.id}" }, contentType = { _, _ -> "song" }) { i, s ->
                             Box(Modifier.animateItem().staggerIn(i, offsetY = 10.dp)) {
-                                SongRow(s, s.id == nowSongId, vm, favourite = s.id in favs, onLongClick = { actionsFor = s }) { vm.play(popular, i, colTitle); onOpenNowPlaying() }
+                                SongRow(s, s.id == nowSongId, vm, favourite = s.id in favs, number = if (P.style.template == com.skarif.kairos.data.AppTemplate.STAGE) i + 1 else null, onLongClick = { actionsFor = s }) { vm.play(popular, i, colTitle); onOpenNowPlaying() }
                             }
                         }
                     }
