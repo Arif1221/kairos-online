@@ -13,7 +13,7 @@ Kairos Music plays the songs on your phone and streams from YouTube Music and Yo
 
 <b>Sound</b>
 • Hi-res 32-bit output, and bit-perfect USB output on Android 14+
-• 10-band equalizer, bass boost, wider sound and reverb
+• Its own sound engine: 10-band equalizer, bass and treble, 26 presets, bass enhancer, loudness, stereo width, crossfeed and reverb
 • ReplayGain and gapless playback
 • Sleep timer that fades out or stops after the current song
 

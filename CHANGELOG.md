@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.9.4.26 — 2026-12-12
+
+- A new sound engine inside Kairos: the equalizer, tone and effects now sound the same on every phone, and no phone sound feature can take them over
+- Equalizer: what you hear matches the curve you draw, boosts are heard as boosts, and a smooth limiter keeps loud songs from crackling. Bass and treble controls, −/+ buttons to nudge a band, and a separate EQ for the speaker, headphones, Bluetooth and USB
+- 26 presets in groups (genres, sound, gear), shown as cards with their curves, and the equalizer split into EQ, Effects and Space tabs
+- New effects: bass enhancer (bass you hear even on earbuds), loudness, stereo width from mono to extra wide, balance, and headphone crossfeed
+- Reverb rebuilt: rooms and halls now sound clearly different, with an Amount slider
+- Sliders everywhere follow your finger without lag
+- Kinetic lyrics: four new reel-style looks with live previews, tap to pause and swipe between lines; long lines stay centred
+- Lines and Focus lyrics: no glow, steadier fill and scrolling, no overlapping or frozen lines
+- The Lyrics widget follows timing changes at once; the mini player's lyric rolls into place
+- More radio stations and podcasts, plus podcasts from YouTube
+- Radio and podcast players redrawn to keep their proportions on any phone
+- Fixed a crash when opening the app from a widget
+
 ## 0.9.4.25 — 2026-12-11
 
 - Live radio: music stations in Hindi, Bengali and English, with genre chips and search. A tuner-dial player shows what's on air, the songs heard earlier, and a "Full song" button to find one. Stations rejoin live after a pause and ride out a weak connection

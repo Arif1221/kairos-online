@@ -13,7 +13,7 @@
 | Download | `DownloadPlanTest` | File size from the URL, pieces that cover the file exactly once, quality never below the setting |
 | Play (queue) | `QueueOpsTest` | Removing several queue rows, stable keys |
 | Widgets | `WidgetLayoutTest` | Widget layouts use only views Android allows; anything else shows "Can't load widget" |
-| Equalizer | `EqPresetsTest` | Saved curves, headroom, and reverb names at Android's own preset numbers |
+| Equalizer | `EqPresetsTest`, `KairosDspTest`, `EffectsTest` | Saved curves and per-output EQ; the played curve matches the drawn one, boosts never clip, flat is exact; reverb rooms, bass enhancer, loudness, crossfeed, width and balance |
 
 Playback itself (the media service, ExoPlayer, the notification) is not covered: it needs a real device or an emulator.
 

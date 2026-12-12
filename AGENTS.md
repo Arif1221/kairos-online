@@ -25,5 +25,5 @@ Notes for coding agents and new contributors. [README.md](README.md) says what t
 - A widget's seek bar moves by partial updates, and those are ignored when a widget was sent several layouts at once. Send one layout per widget.
 - A widget's receiver can't bind to the player with its own context: use `applicationContext`.
 - A new setting goes in `Settings`, in both the read and the write in `SettingsStore`, and in both directions in `Backup`. Look options are the exception: one field in `Look`.
-- `REVERBS` is in the order of Android's `PresetReverb` presets; the saved number is sent as it is.
+- Sound runs in Kairos's own engine (`KairosDsp`, through `DspAudioSink` in front of the audio sink), not Android's audio effects: ExoPlayer skips its own audio processors for Hi-Res output. `REVERBS` indexes the rooms in `Reverb.kt`.
 - Sound effects are bypassed in bit-perfect mode.

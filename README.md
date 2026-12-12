@@ -50,7 +50,7 @@ Kairos Music plays the music already on your phone (MP3, FLAC, M4A/AAC, OGG, Opu
 
 **Sound**
 - Hi-res output (32-bit float) and bit-perfect USB output on Android 14+
-- 10-band equalizer with presets, bass boost, wider sound and reverb (small room to large hall, and plate)
+- Its own sound engine: 10-band equalizer that matches the curve you draw, bass and treble, 26 presets, a separate EQ per output, bass enhancer, loudness, stereo width, balance, crossfeed and room reverb
 - ReplayGain (track and album), gapless playback
 - Sleep timer that can fade out or stop at the end of the song
 
@@ -163,7 +163,7 @@ Release builds are signed in CI with a key stored in GitHub secrets. Local relea
 | Library | MediaStore scan into Room; settings in DataStore |
 | Lyrics | A tag reader and LRC parser in plain Java, with no Android imports, so they run in unit tests |
 | Colour | Palette API: the accent is the colour that covers the most of the cover |
-| Audio | `DynamicsProcessing` EQ, `PresetReverb`, float output, `AudioManager` mixer attributes for bit-perfect USB |
+| Audio | Kairos's own DSP engine (EQ, effects, reverb, look-ahead limiter) in front of the audio sink, float output, `AudioManager` mixer attributes for bit-perfect USB |
 | Online | NewPipeExtractor for YouTube, OkHttp, a 1 GB audio and 128 MB video cache on Media3 `CacheDataSource` |
 | Performance | Baseline profile, JankStats-based on-device performance log, cover cache on disk |
 

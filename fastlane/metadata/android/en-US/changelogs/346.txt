@@ -1,0 +1,6 @@
+• A new sound engine: the equalizer and effects sound the same on every phone
+• Bass and treble, 26 presets with curves, a separate EQ for each output
+• New effects: bass enhancer, loudness, stereo width, balance, crossfeed
+• Reverb rooms that sound clearly different; lag-free sliders
+• New kinetic lyrics looks, smoother lyric lines
+• More radio stations and podcasts; a widget crash fixed
