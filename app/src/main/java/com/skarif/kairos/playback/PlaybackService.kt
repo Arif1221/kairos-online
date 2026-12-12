@@ -126,10 +126,11 @@ class PlaybackService : MediaSessionService() {
         // Renderers: decoder fallback (a phone whose first VP9/AV1 decoder fails to start tries the next one
         // instead of dropping to audio) and asynchronous codec queueing, which keeps frames flowing when
         // the playback thread is busy (fewer dropped video frames).
-        // The audio sink is wrapped so the Reactive seek bar and the visualizer can hear the music (see TapAudioSink).
+        // The audio sink is wrapped: Kairos's own EQ and reverb (DspAudioSink), then the tap the Reactive seek bar
+        // and the visualizer listen to (TapAudioSink), so they see the music as it is played.
         val renderers = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink? =
-                super.buildAudioSink(context, enableFloatOutput, enableAudioOutputPlaybackParams)?.let { TapAudioSink(it) }
+                super.buildAudioSink(context, enableFloatOutput, enableAudioOutputPlaybackParams)?.let { DspAudioSink(TapAudioSink(it)) }
         }
             .setEnableAudioFloatOutput(builtWithFloat)
             .setEnableDecoderFallback(true)
@@ -200,6 +201,7 @@ class PlaybackService : MediaSessionService() {
         scope.launch {
             container.settings.settings.collect { st ->
                 effects.attach(player.audioSessionId, st)
+                if (st.eqPerOutput) syncEqOutput(st)
                 if (st.outputMode != OutputMode.BIT_PERFECT) BitPerfect.clear(this@PlaybackService)
                 applyReplayGain(st)
                 // Bit-perfect must not touch the audio: no silence cutting there.
@@ -682,7 +684,10 @@ class PlaybackService : MediaSessionService() {
     }
 
     private val deviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = syncEqOutput(container.settings.settings.value)
+
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+            syncEqOutput(container.settings.settings.value)
             if (addedDevices.none { it.isSink && isPersonalOutput(it.type) }) return
             val p = session?.player ?: return
             val on = container.settings.settings.value.resumeOnReconnect
@@ -691,6 +696,25 @@ class PlaybackService : MediaSessionService() {
                 if (p.playbackState == Player.STATE_IDLE) p.prepare()
                 p.play()
             }
+        }
+    }
+
+    /** Puts the equalizer saved for the output now playing in place, when each output keeps its own. */
+    private fun syncEqOutput(st: com.skarif.kairos.data.Settings) {
+        if (!st.eqPerOutput) return
+        val route = currentEqOutput()
+        if (route != st.eqOutput) scope.launch { container.settings.update { com.skarif.kairos.data.switchEqOutput(it, route) } }
+    }
+
+    /** Where music goes now, as a key of EQ_OUTPUTS. Android sends it to the newest personal output, so the first one found wins. */
+    private fun currentEqOutput(): String {
+        val types = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type }.toSet()
+        val ble = if (Build.VERSION.SDK_INT >= 31) setOf(AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER) else emptySet()
+        return when {
+            types.any { it == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it in ble } -> "bluetooth"
+            types.any { it == AudioDeviceInfo.TYPE_USB_HEADSET || it == AudioDeviceInfo.TYPE_USB_DEVICE } -> "usb"
+            types.any { it == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || it == AudioDeviceInfo.TYPE_WIRED_HEADSET } -> "wired"
+            else -> "speaker"
         }
     }
 

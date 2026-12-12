@@ -118,7 +118,10 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
             .put("blur", s.blurBackground).put("pureBlack", s.pureBlack).put("autoplay", s.autoplay).put("smartShuffle", s.smartShuffle)
             .put("replayGain", s.replayGain.name).put("songSort", s.songSort.name).put("sortDescending", s.sortDescending)
             .put("eqEnabled", s.eqEnabled).put("eqGains", JSONArray(s.eqGains.map { it.toDouble() })).put("bassBoost", s.bassBoost)
-            .put("virtualizer", s.virtualizer).put("reverb", s.reverb).put("eqPreamp", s.eqPreamp.toDouble()).put("eqPresets", eqPresetsToJson(s.eqPresets)).put("resumeQueue", s.resumeQueue).put("keepScreenOn", s.keepScreenOn.name)
+            .put("virtualizer", s.virtualizer).put("reverb", s.reverb).put("eqPreamp", s.eqPreamp.toDouble()).put("eqPresets", eqPresetsToJson(s.eqPresets))
+            .put("eqBass", s.eqBass.toDouble()).put("eqTreble", s.eqTreble.toDouble()).put("reverbAmount", s.reverbAmount)
+            .put("loudness", s.loudness).put("crossfeed", s.crossfeed).put("stereoWidth", s.stereoWidth).put("balance", s.balance)
+            .put("eqPerOutput", s.eqPerOutput).put("eqOutput", s.eqOutput).put("eqByOutput", encodeEqByOutput(s.eqByOutput)).put("resumeQueue", s.resumeQueue).put("keepScreenOn", s.keepScreenOn.name)
             .put("ignoreArticles", s.ignoreArticles).put("playlistsOrder", s.playlistsOrder.name)
             .put("minSongSeconds", s.minSongSeconds)
             .put("readEmbeddedLyrics", s.readEmbeddedLyrics).put("readLrcFiles", s.readLrcFiles)
@@ -346,6 +349,16 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
                     reverb = p.optInt("reverb", n.reverb).coerceIn(REVERBS.indices),
                     eqPreamp = p.optDouble("eqPreamp", n.eqPreamp.toDouble()).toFloat().coerceIn(EQ_PREAMP_MIN, EQ_PREAMP_MAX),
                     eqPresets = eqPresetsFromJson(p.optJSONArray("eqPresets")) ?: n.eqPresets,
+                    eqBass = p.optDouble("eqBass", n.eqBass.toDouble()).toFloat().coerceIn(-EQ_TONE_LIMIT, EQ_TONE_LIMIT),
+                    eqTreble = p.optDouble("eqTreble", n.eqTreble.toDouble()).toFloat().coerceIn(-EQ_TONE_LIMIT, EQ_TONE_LIMIT),
+                    reverbAmount = p.optInt("reverbAmount", n.reverbAmount).coerceIn(1, 10),
+                    loudness = p.optInt("loudness", n.loudness).coerceIn(0, 10),
+                    crossfeed = p.optInt("crossfeed", n.crossfeed).coerceIn(0, 3),
+                    stereoWidth = p.optInt("stereoWidth", n.stereoWidth).coerceIn(0, 20),
+                    balance = p.optInt("balance", n.balance).coerceIn(-10, 10),
+                    eqPerOutput = p.optBoolean("eqPerOutput", n.eqPerOutput),
+                    eqOutput = p.optString("eqOutput", n.eqOutput),
+                    eqByOutput = if (p.has("eqByOutput")) decodeEqByOutput(p.optString("eqByOutput")) else n.eqByOutput,
                     resumeQueue = p.optBoolean("resumeQueue", n.resumeQueue),
                     // Older backups hold the on/off switch instead of the three choices.
                     keepScreenOn = if (p.has("keepScreenOn") || p.has("keepScreenOnLyrics"))

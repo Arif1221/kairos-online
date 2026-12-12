@@ -10,7 +10,13 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -187,6 +193,25 @@ data class Settings(
     val eqPreamp: Float = 0f,
     /** Curves the listener saved; the built-in ones are in [BUILTIN_EQ_PRESETS]. */
     val eqPresets: List<EqPreset> = emptyList(),
+    /** Bass and treble tone in dB, [EQ_TONE_LIMIT] either way, added on top of the bands. */
+    val eqBass: Float = 0f,
+    val eqTreble: Float = 0f,
+    /** How strong the reverb is, 1 to 10. */
+    val reverbAmount: Int = 6,
+    /** Loudness compressor, 0 (off) to 10. */
+    val loudness: Int = 0,
+    /** Headphone crossfeed: 0 off, 1 light, 2 medium, 3 strong. */
+    val crossfeed: Int = 0,
+    /** Stereo width 0 (mono) to 20; 10 is as recorded. */
+    val stereoWidth: Int = 10,
+    /** Balance -10 (left) to 10 (right). */
+    val balance: Int = 0,
+    /** Each output (speaker, headphones, Bluetooth, USB) keeps its own equalizer. */
+    val eqPerOutput: Boolean = false,
+    /** The output the equalizer above belongs to, a key of [EQ_OUTPUTS]; "" before it is known. */
+    val eqOutput: String = "",
+    /** The equalizers of the other outputs, as [eqSnapshot] lines. */
+    val eqByOutput: Map<String, String> = emptyMap(),
     val onboarded: Boolean = false,
     val songSort: SongSort = SongSort.TITLE,
     val sortDescending: Boolean = false,
@@ -334,6 +359,16 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         val reverb = intPreferencesKey("reverb")
         val eqPreamp = floatPreferencesKey("eq_preamp")
         val eqPresets = stringPreferencesKey("eq_presets")
+        val eqBass = floatPreferencesKey("eq_bass")
+        val eqTreble = floatPreferencesKey("eq_treble")
+        val reverbAmount = intPreferencesKey("reverb_amount")
+        val loudness = intPreferencesKey("loudness")
+        val crossfeed = intPreferencesKey("crossfeed")
+        val stereoWidth = intPreferencesKey("stereo_width")
+        val balance = intPreferencesKey("balance")
+        val eqPerOutput = booleanPreferencesKey("eq_per_output")
+        val eqOutput = stringPreferencesKey("eq_output")
+        val eqByOutput = stringPreferencesKey("eq_by_output")
         val onboarded = booleanPreferencesKey("onboarded")
         val sort = stringPreferencesKey("song_sort")
         val sortDesc = booleanPreferencesKey("sort_desc")
@@ -374,9 +409,22 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         val hiddenCards = stringSetPreferencesKey("hidden_library_cards")
     }
 
-    val settings: StateFlow<Settings> = ds.data
+    private val stored: StateFlow<Settings> = ds.data
         .map(::read)
         .stateIn(scope, SharingStarted.Eagerly, Settings())
+
+    /** A change shown at once, before the disk has it; null once the disk has caught up. */
+    private val shown = MutableStateFlow<Settings?>(null)
+
+    /**
+     * What the app sees: a change the moment it is made, so a slider follows the finger and the sound
+     * follows the slider, while the saving catches up behind.
+     */
+    val settings: StateFlow<Settings> = combine(stored, shown) { s, o -> o ?: s }
+        .stateIn(scope, SharingStarted.Eagerly, Settings())
+
+    private val queued = mutableListOf<Pair<(Settings) -> Settings, CompletableDeferred<Unit>>>()
+    private val writer = Mutex()
 
     /** Reads the stored settings directly, for decisions that must not see the defaults. */
     suspend fun load(): Settings = read(ds.data.first())
@@ -419,8 +467,34 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             p[K.defaultsRound] = 1
     }
 
+    /**
+     * Changes the settings. Shown at once; saved together with whatever else came in while the last
+     * save was running, so a drag (dozens of changes a second) is a few writes, not a queue of them.
+     * Returns once this change is on disk.
+     */
     suspend fun update(change: (Settings) -> Settings) {
-        ds.edit { p -> write(p, change(read(p))) }
+        val done = CompletableDeferred<Unit>()
+        synchronized(queued) {
+            queued += change to done
+            shown.value = change(shown.value ?: stored.value)
+        }
+        writer.withLock {
+            val batch = synchronized(queued) { queued.toList().also { queued.clear() } }
+            if (batch.isNotEmpty()) {
+                try {
+                    val prefs = ds.edit { p -> write(p, batch.fold(read(p)) { st, (c, _) -> c(st) }) }
+                    // Hand back to the stored settings once they hold this save, so nothing flickers back.
+                    val landed = read(prefs)
+                    withTimeoutOrNull(1000) { stored.first { it == landed } }
+                    batch.forEach { it.second.complete(Unit) }
+                } catch (e: Throwable) {
+                    batch.forEach { it.second.completeExceptionally(e) }
+                } finally {
+                    synchronized(queued) { if (queued.isEmpty()) shown.value = null }
+                }
+            }
+        }
+        done.await()
     }
 
     private fun read(p: Preferences): Settings {
@@ -466,6 +540,17 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             reverb = (p[K.reverb] ?: d.reverb).coerceIn(REVERBS.indices),
             eqPreamp = (p[K.eqPreamp] ?: d.eqPreamp).coerceIn(EQ_PREAMP_MIN, EQ_PREAMP_MAX),
             eqPresets = decodeEqPresets(p[K.eqPresets]),
+            eqBass = (p[K.eqBass] ?: d.eqBass).coerceIn(-EQ_TONE_LIMIT, EQ_TONE_LIMIT),
+            eqTreble = (p[K.eqTreble] ?: d.eqTreble).coerceIn(-EQ_TONE_LIMIT, EQ_TONE_LIMIT),
+            reverbAmount = (p[K.reverbAmount] ?: d.reverbAmount).coerceIn(1, 10),
+            loudness = (p[K.loudness] ?: d.loudness).coerceIn(0, 10),
+            crossfeed = (p[K.crossfeed] ?: d.crossfeed).coerceIn(0, 3),
+            // Before it existed, the phone's "Wider sound" (0..10) did this: carry it over.
+            stereoWidth = (p[K.stereoWidth] ?: (d.stereoWidth + (p[K.virt] ?: 0))).coerceIn(0, 20),
+            balance = (p[K.balance] ?: d.balance).coerceIn(-10, 10),
+            eqPerOutput = p[K.eqPerOutput] ?: d.eqPerOutput,
+            eqOutput = p[K.eqOutput] ?: d.eqOutput,
+            eqByOutput = decodeEqByOutput(p[K.eqByOutput]),
             onboarded = p[K.onboarded] ?: d.onboarded,
             songSort = enumOr(p[K.sort], d.songSort),
             sortDescending = p[K.sortDesc] ?: d.sortDescending,
@@ -547,6 +632,16 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         p[K.reverb] = s.reverb
         p[K.eqPreamp] = s.eqPreamp.coerceIn(EQ_PREAMP_MIN, EQ_PREAMP_MAX)
         p[K.eqPresets] = encodeEqPresets(s.eqPresets)
+        p[K.eqBass] = s.eqBass.coerceIn(-EQ_TONE_LIMIT, EQ_TONE_LIMIT)
+        p[K.eqTreble] = s.eqTreble.coerceIn(-EQ_TONE_LIMIT, EQ_TONE_LIMIT)
+        p[K.reverbAmount] = s.reverbAmount.coerceIn(1, 10)
+        p[K.loudness] = s.loudness.coerceIn(0, 10)
+        p[K.crossfeed] = s.crossfeed.coerceIn(0, 3)
+        p[K.stereoWidth] = s.stereoWidth.coerceIn(0, 20)
+        p[K.balance] = s.balance.coerceIn(-10, 10)
+        p[K.eqPerOutput] = s.eqPerOutput
+        p[K.eqOutput] = s.eqOutput
+        p[K.eqByOutput] = encodeEqByOutput(s.eqByOutput)
         p[K.onboarded] = s.onboarded
         p[K.sort] = s.songSort.name
         p[K.sortDesc] = s.sortDescending

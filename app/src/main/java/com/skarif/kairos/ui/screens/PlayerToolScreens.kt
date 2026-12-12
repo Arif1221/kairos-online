@@ -2,12 +2,12 @@ package com.skarif.kairos.ui.screens
 
 import com.skarif.kairos.data.REVERBS
 import com.skarif.kairos.online.isStream
-import com.skarif.kairos.playback.AudioEffects
 import com.skarif.kairos.ui.components.HeroCard
 import androidx.compose.foundation.border
 import com.skarif.kairos.ui.components.liquidGlass
 import androidx.compose.animation.togetherWith
 import com.skarif.kairos.ui.theme.Shapes
+import androidx.compose.foundation.clickable
 import com.skarif.kairos.ui.components.cardClick
 
 import androidx.compose.ui.layout.onSizeChanged
@@ -52,6 +52,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.contentDescription
 import com.skarif.kairos.data.BUILTIN_EQ_PRESETS
 import com.skarif.kairos.data.EQ_BANDS
+import com.skarif.kairos.data.EQ_PRESET_GROUPS
+import com.skarif.kairos.data.EqPreset
+import com.skarif.kairos.data.EQ_GAIN_LIMIT
+import com.skarif.kairos.data.EQ_OUTPUTS
+import com.skarif.kairos.data.EQ_TONE_LIMIT
 import com.skarif.kairos.data.EQ_PREAMP_MAX
 import com.skarif.kairos.data.EQ_PREAMP_MIN
 import com.skarif.kairos.data.cleanEqPresetName
@@ -558,6 +563,11 @@ private fun LiveProgressLine(vm: MainViewModel, durationMs: Long, color: Color, 
     }
 }
 
+/** The presets on the strip; the rest are behind "All presets". */
+private val QUICK_PRESETS = listOf("Flat", "Bass", "Deep bass", "Vocal", "Rock", "Pop", "Electronic", "Hip-hop", "Treble", "Loudness")
+
+private val CROSSFEEDS = listOf("Off", "Light", "Medium", "Strong")
+
 private val BANDS = listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k")
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -570,6 +580,8 @@ fun EqualizerSheet(vm: MainViewModel, onBack: () -> Unit) {
     // move (each write saves every setting), so the bars follow this and the sound follows the writes.
     var live by remember { mutableStateOf<List<Float>?>(null) }
     var saving by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(false) }
+    var tab by remember { mutableIntStateOf(0) }
     val gains = live ?: s.eqGains
     val bypass = s.outputMode == OutputMode.BIT_PERFECT
     val active = s.eqEnabled && !bypass
@@ -647,6 +659,8 @@ fun EqualizerSheet(vm: MainViewModel, onBack: () -> Unit) {
         )
     }
 
+    if (picking) EqPresetPicker(gains, s.eqPresets, activeName, onPick = { push(it) }, onDismiss = { picking = false })
+
     KairosSheet(onBack) { close ->
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()
@@ -675,78 +689,230 @@ fun EqualizerSheet(vm: MainViewModel, onBack: () -> Unit) {
             if (bypass) {
                 Text("Switch to Hi-res in Settings > Audio to use the equalizer.", style = T.small, color = c.muted)
             }
-            // Dimmed while off: still editable (touching it turns the equalizer on), but clearly not sounding.
-            Column(Modifier.alpha(if (active) 1f else 0.5f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Card {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("${BANDS[band]} Hz", style = T.title, color = c.text)
-                        Text("  ${formatDb(gains[band])}", style = T.num, color = c.accent, modifier = Modifier.weight(1f))
-                        Pill("Reset", { live = flat; vm.updateSettings { it.copy(eqEnabled = true, eqGains = flat, eqPreamp = 0f) } }, icon = Ic.Close)
+            Segmented(listOf("EQ", "Effects", "Space"), tab, { tab = it })
+            when (tab) {
+                0 -> {
+                    // Dimmed while off: still editable (touching it turns the equalizer on), but clearly not sounding.
+                    Column(Modifier.alpha(if (active) 1f else 0.5f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        // Presets first, where they are seen: a strip of cards, the whole list one tap away.
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            PresetCard("All presets", null, false, Modifier.width(96.dp)) { picking = true }
+                            val quick = listOfNotNull(activeName) + QUICK_PRESETS + s.eqPresets.map { it.name }
+                            quick.distinct().forEach { name ->
+                                val g = BUILTIN_EQ_PRESETS[name] ?: s.eqPresets.firstOrNull { it.name == name }?.gains ?: return@forEach
+                                PresetCard(name, g, name == activeName, Modifier.width(96.dp)) { push(g) }
+                            }
+                        }
+                        if (activeName == null || customMatch != null) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (activeName == null) Pill("Save this curve", { saving = true }, icon = Ic.Plus, accent = true)
+                                if (customMatch != null) Pill("Delete ${customMatch.name}", {
+                                    vm.updateSettings { st -> st.copy(eqPresets = st.eqPresets.filterNot { it.name == customMatch.name }) }
+                                }, icon = Ic.Close)
+                            }
+                        }
+                        Card {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("${BANDS[band]} Hz", style = T.title, color = c.text)
+                                Text("  ${formatDb(gains[band])}", style = T.num, color = c.accent, modifier = Modifier.weight(1f))
+                                // Half-dB nudges for the selected band, for what a finger can't place exactly.
+                                fun nudge(by: Float) = push(gains.toMutableList().also { it[band] = (it[band] + by).coerceIn(-EQ_GAIN_LIMIT, EQ_GAIN_LIMIT) })
+                                CircleButton(Ic.Minus, "Lower ${BANDS[band]} Hz", { nudge(-0.5f) })
+                                Spacer(Modifier.width(8.dp))
+                                CircleButton(Ic.Plus, "Raise ${BANDS[band]} Hz", { nudge(0.5f) })
+                            }
+                            EqCurve(
+                                gains = gains, labels = BANDS, selected = band,
+                                onSelect = { band = it },
+                                onPaint = { i, g ->
+                                    val base = live ?: s.eqGains
+                                    if (base[i] != g) live = base.toMutableList().also { it[i] = g }
+                                },
+                                onPaintEnd = { live?.let { push(it) } },
+                                onFlatten = { i -> push(gains.toMutableList().also { it[i] = 0f }) },
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Drag across the curve to shape it. Double-tap a band to flatten it.", Modifier.weight(1f), style = T.small, color = c.muted)
+                                Pill("Reset", {
+                                    live = flat
+                                    vm.updateSettings { it.copy(eqEnabled = true, eqGains = flat, eqPreamp = 0f, eqBass = 0f, eqTreble = 0f) }
+                                }, icon = Ic.Close)
+                            }
+                        }
+                        Card {
+                            fun tone(v: Float) = (Math.round(v * 2f) / 2f).coerceIn(-EQ_TONE_LIMIT, EQ_TONE_LIMIT)
+                            LookSlider("Bass", formatDb(s.eqBass), s.eqBass, -EQ_TONE_LIMIT..EQ_TONE_LIMIT, format = { formatDb(tone(it)) }) { v -> vm.updateSettings { it.copy(eqEnabled = true, eqBass = tone(v)) } }
+                            LookSlider("Treble", formatDb(s.eqTreble), s.eqTreble, -EQ_TONE_LIMIT..EQ_TONE_LIMIT, format = { formatDb(tone(it)) }) { v -> vm.updateSettings { it.copy(eqEnabled = true, eqTreble = tone(v)) } }
+                            Text("Tone works on top of the curve: bass below about 120 Hz, treble above about 6 kHz.", style = T.small, color = c.muted)
+                        }
+                        Card {
+                            val headroom = (gains.maxOrNull() ?: 0f).coerceAtLeast(0f)
+                            LookSlider("Preamp", formatDb(s.eqPreamp), s.eqPreamp, EQ_PREAMP_MIN..EQ_PREAMP_MAX, format = { formatDb(Math.round(it * 2f) / 2f) }) { v -> setPreamp(Math.round(v * 2f) / 2f) }
+                            Text(
+                                if (headroom > 0f) "Your boosts are already balanced so they don't distort; this adds or takes level on top."
+                                else "Raise it for a quiet recording, lower it if the sound distorts.",
+                                style = T.small, color = c.muted,
+                            )
+                        }
+                        Card {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Separate EQ per output", style = T.title, color = c.text)
+                                    Text(
+                                        if (s.eqPerOutput) "Editing ${EQ_OUTPUTS[s.eqOutput] ?: "this output"}. Switches by itself when you plug in or connect."
+                                        else "Speaker, headphones, Bluetooth and USB each remember their own settings.",
+                                        style = T.small, color = c.muted,
+                                    )
+                                }
+                                androidx.compose.material3.Switch(
+                                    checked = s.eqPerOutput, onCheckedChange = { v -> vm.updateSettings { it.copy(eqPerOutput = v) } },
+                                    colors = androidx.compose.material3.SwitchDefaults.colors(
+                                        checkedTrackColor = c.accent, checkedThumbColor = Color.White, checkedBorderColor = Color.Transparent,
+                                        uncheckedTrackColor = c.chip, uncheckedThumbColor = c.muted, uncheckedBorderColor = c.line,
+                                    ),
+                                    modifier = Modifier.semantics { contentDescription = "Separate EQ per output" },
+                                )
+                            }
+                        }
                     }
-                    EqCurve(
-                        gains = gains, labels = BANDS, selected = band,
-                        onSelect = { band = it },
-                        onPaint = { i, g ->
-                            val base = live ?: s.eqGains
-                            if (base[i] != g) live = base.toMutableList().also { it[i] = g }
-                        },
-                        onPaintEnd = { live?.let { push(it) } },
-                        onFlatten = { i -> push(gains.toMutableList().also { it[i] = 0f }) },
-                    )
-                    Text("Drag across the curve to shape it. Double-tap a band to flatten it.", style = T.small, color = c.muted)
                 }
-                // Presets: one row that scrolls sideways, saving at its end.
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    (BUILTIN_EQ_PRESETS.keys + s.eqPresets.map { it.name }).forEach { name ->
-                        val g = BUILTIN_EQ_PRESETS[name] ?: s.eqPresets.firstOrNull { it.name == name }?.gains ?: return@forEach
-                        Pill(name, { push(g) }, selected = name == activeName)
+                1 -> {
+                    Card {
+                        fun pct(v: Int) = if (v == 0) "Off" else "${v * 10}%"
+                        LookSlider("Bass enhancer", pct(s.bassBoost), s.bassBoost.toFloat(), 0f..10f, steps = 9, format = { pct(Math.round(it)) }) { v ->
+                            vm.updateSettings { it.copy(bassBoost = Math.round(v)) }
+                        }
+                        Text("Adds the overtones of deep bass, so it is heard even on earbuds and small speakers.", style = T.small, color = c.muted)
+                        LookSlider("Loudness", pct(s.loudness), s.loudness.toFloat(), 0f..10f, steps = 9, format = { pct(Math.round(it)) }) { v ->
+                            vm.updateSettings { it.copy(loudness = Math.round(v)) }
+                        }
+                        Text("Brings quiet parts up and keeps loud ones in check. Good for noisy places and phone speakers.", style = T.small, color = c.muted)
                     }
-                    if (activeName == null) Pill("Save", { saving = true }, icon = Ic.Plus, accent = true)
-                    if (customMatch != null) Pill("Delete ${customMatch.name}", {
-                        vm.updateSettings { st -> st.copy(eqPresets = st.eqPresets.filterNot { it.name == customMatch.name }) }
-                    }, icon = Ic.Close)
                 }
-                Card {
-                    val headroom = (gains.maxOrNull() ?: 0f).coerceAtLeast(0f)
-                    LookSlider("Preamp", formatDb(s.eqPreamp), s.eqPreamp, EQ_PREAMP_MIN..EQ_PREAMP_MAX) { v -> setPreamp(Math.round(v * 2f) / 2f) }
-                    Text(
-                        if (headroom > 0f) "Your boosts are already balanced so they don't distort; this adds or takes level on top."
-                        else "Raise it for a quiet recording, lower it if the sound distorts.",
-                        style = T.small, color = c.muted,
-                    )
+                else -> {
+                    Card {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Reverb", Modifier.weight(1f), style = T.title, color = c.text)
+                            Text(REVERBS[s.reverb], style = T.num, color = if (s.reverb == 0) c.muted else c.accent)
+                        }
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).alpha(if (!bypass) 1f else 0.5f),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            REVERBS.forEachIndexed { i, name -> Pill(name, { vm.updateSettings { it.copy(reverb = i) } }, selected = i == s.reverb) }
+                        }
+                        if (s.reverb > 0) {
+                            LookSlider("Amount", "${s.reverbAmount * 10}%", s.reverbAmount.toFloat(), 1f..10f, steps = 8, format = { "${Math.round(it) * 10}%" }) { v ->
+                                vm.updateSettings { it.copy(reverbAmount = Math.round(v).coerceIn(1, 10)) }
+                            }
+                        }
+                        Text(
+                            "The echo of a place, from a small room to a concert hall. Works even with the equalizer off.",
+                            style = T.small, color = c.muted,
+                        )
+                    }
+                    Card {
+                        fun widthText(w: Int) = when (w) { 0 -> "Mono"; 10 -> "As recorded"; else -> "${w * 10}%" }
+                        fun balanceText(b: Int) = when { b < 0 -> "Left ${-b * 10}%"; b > 0 -> "Right ${b * 10}%"; else -> "Centre" }
+                        LookSlider("Stereo width", widthText(s.stereoWidth), s.stereoWidth.toFloat(), 0f..20f, steps = 19, format = { widthText(Math.round(it)) }) { v ->
+                            vm.updateSettings { it.copy(stereoWidth = Math.round(v)) }
+                        }
+                        LookSlider("Balance", balanceText(s.balance), s.balance.toFloat(), -10f..10f, steps = 19, format = { balanceText(Math.round(it)) }) { v ->
+                            vm.updateSettings { it.copy(balance = Math.round(v)) }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Crossfeed", Modifier.weight(1f), style = T.title, color = c.text)
+                            Text(CROSSFEEDS[s.crossfeed], style = T.num, color = if (s.crossfeed == 0) c.muted else c.accent)
+                        }
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CROSSFEEDS.forEachIndexed { i, name -> Pill(name, { vm.updateSettings { it.copy(crossfeed = i) } }, selected = i == s.crossfeed) }
+                        }
+                        Text("Crossfeed lets each ear hear a little of the other side, like speakers in a room. For headphones. All of these work even with the equalizer off.", style = T.small, color = c.muted)
+                    }
                 }
-            }
-            Card {
-                LookSlider("Bass boost", if (s.bassBoost == 0) "Off" else "${s.bassBoost * 10}%", s.bassBoost.toFloat(), 0f..10f, steps = 9) { v ->
-                    vm.updateSettings { it.copy(bassBoost = Math.round(v)) }
-                }
-                LookSlider("Wider sound", if (s.virtualizer == 0) "Off" else "${s.virtualizer * 10}%", s.virtualizer.toFloat(), 0f..10f, steps = 9) { v ->
-                    vm.updateSettings { it.copy(virtualizer = Math.round(v)) }
-                }
-                Text("Wider sound works best on headphones. Both work even with the equalizer off.", style = T.small, color = c.muted)
-            }
-            Card {
-                val canReverb by AudioEffects.reverbAvailable.collectAsStateWithLifecycle()
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Reverb", Modifier.weight(1f), style = T.title, color = c.text)
-                    Text(REVERBS[s.reverb], style = T.num, color = if (s.reverb == 0) c.muted else c.accent)
-                }
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).alpha(if (canReverb && !bypass) 1f else 0.5f),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    REVERBS.forEachIndexed { i, name -> Pill(name, { vm.updateSettings { it.copy(reverb = i) } }, selected = i == s.reverb) }
-                }
-                Text(
-                    if (canReverb) "The echo of a place, from a small room to a concert hall. Works even with the equalizer off."
-                    else "This phone has no reverb effect for apps to use.",
-                    style = T.small, color = c.muted,
-                )
             }
         }
+    }
+}
+
+/** Every preset as a card with its curve, in groups, then the listener's own. */
+@Composable
+private fun EqPresetPicker(current: List<Float>, saved: List<EqPreset>, activeName: String?, onPick: (List<Float>) -> Unit, onDismiss: () -> Unit) {
+    val c = P.colors
+    KairosSheet(onDismiss) { close ->
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()
+                .padding(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Presets", Modifier.weight(1f), style = T.h1.copy(fontSize = 32.sp), color = c.text)
+                CircleButton(Ic.Close, "Close", close)
+            }
+            val groups = EQ_PRESET_GROUPS.map { (g, names) -> g to names.map { it to BUILTIN_EQ_PRESETS.getValue(it) } } +
+                listOfNotNull(saved.takeIf { it.isNotEmpty() }?.let { list -> "Your presets" to list.map { it.name to it.gains } })
+            groups.forEach { (group, items) ->
+                Text(group, style = T.title, color = c.muted, modifier = Modifier.padding(top = 6.dp))
+                items.chunked(3).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { (name, g) ->
+                            PresetCard(name, g, name == activeName && g == current, Modifier.weight(1f)) { onPick(g); close() }
+                        }
+                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A preset as a card: its curve over its name. With no gains it is the "All presets" card, drawn as a grid. */
+@Composable
+private fun PresetCard(name: String, gains: List<Float>?, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val c = P.colors
+    Column(
+        modifier.clip(Shapes.item)
+            .background(if (on) c.accent.copy(alpha = 0.18f) else c.card)
+            .then(if (on) Modifier.border(1.5.dp, c.accent, Shapes.item) else Modifier)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = if (gains == null) name else "$name preset" }
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (gains != null) MiniEqCurve(gains, if (on) c.accent else c.text.copy(alpha = 0.75f), c.line, Modifier.fillMaxWidth().height(34.dp))
+        else Canvas(Modifier.fillMaxWidth().height(34.dp)) {
+            // Nine little squares: "everything".
+            val cell = minOf(size.width, size.height) / 3.4f
+            val left = (size.width - cell * 3.4f) / 2
+            for (r in 0 until 3) for (k in 0 until 3) drawRoundRect(
+                c.accent, androidx.compose.ui.geometry.Offset(left + k * cell * 1.2f, r * cell * 1.2f),
+                androidx.compose.ui.geometry.Size(cell, cell), androidx.compose.ui.geometry.CornerRadius(cell / 4),
+            )
+        }
+        Text(name, style = T.smallStrong, color = if (on || gains == null) c.accent else c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** A preset's ten gains as a small smooth line over a 0 dB guide. */
+@Composable
+private fun MiniEqCurve(gains: List<Float>, color: Color, guide: Color, modifier: Modifier) {
+    Canvas(modifier) {
+        val mid = size.height / 2
+        drawLine(guide, androidx.compose.ui.geometry.Offset(0f, mid), androidx.compose.ui.geometry.Offset(size.width, mid), strokeWidth = 1.dp.toPx())
+        val pts = gains.mapIndexed { i, g ->
+            androidx.compose.ui.geometry.Offset(size.width * i / (gains.size - 1), mid - (g / EQ_GAIN_LIMIT) * (mid - 2.dp.toPx()))
+        }
+        val path = androidx.compose.ui.graphics.Path().apply {
+            moveTo(pts[0].x, pts[0].y)
+            for (i in 1 until pts.size) {
+                val a = pts[i - 1]; val b = pts[i]; val cx = (a.x + b.x) / 2
+                cubicTo(cx, a.y, cx, b.y, b.x, b.y)
+            }
+        }
+        drawPath(path, color, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
     }
 }
 

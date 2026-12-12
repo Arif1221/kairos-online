@@ -26,9 +26,9 @@ class EqPresetsTest {
         assertEquals(listOf("Night"), decodeEqPresets(raw).map { it.name })
     }
 
-    @Test fun decodeDropsBuiltInNamesAndDuplicates() {
+    @Test fun decodeRenamesBuiltInNamesAndDropsDuplicates() {
         val g = curve.joinToString(",")
-        assertEquals(listOf("Mine"), decodeEqPresets("bass|$g\nMine|$g\nmine|$g").map { it.name })
+        assertEquals(listOf("bass (mine)", "Mine"), decodeEqPresets("bass|$g\nMine|$g\nmine|$g").map { it.name })
     }
 
     @Test fun namesAreCleanedAndValidated() {
@@ -36,7 +36,7 @@ class EqPresetsTest {
         assertEquals(24, cleanEqPresetName("x".repeat(60)).length)
         assertNotNull(eqPresetNameError(emptyList(), "   "))
         assertNotNull(eqPresetNameError(emptyList(), "Bass"))
-        assertNull(eqPresetNameError(emptyList(), "Late night"))
+        assertNull(eqPresetNameError(emptyList(), "Sunday morning"))
     }
 
     @Test fun theLimitStopsNewNamesButNotReplacingOne() {
@@ -50,26 +50,6 @@ class EqPresetsTest {
         val second = withEqPreset(first, "night", List(10) { 1f })
         assertEquals(1, second.size)
         assertEquals(List(10) { 1f }, second[0].gains)
-    }
-
-    @Test fun inputGainTakesOffHalfTheBiggestBoostAndAddsThePreamp() {
-        // The limiter catches the rest, so only half the boost comes off.
-        assertEquals(-3f, eqInputGain(curve, 0f, true), 0.001f)
-        assertEquals(-1f, eqInputGain(curve, 2f, true), 0.001f)
-        assertEquals(0f, eqInputGain(List(10) { -3f }, 0f, true), 0.001f)
-        assertEquals(0f, eqInputGain(curve, 5f, false), 0.001f)
-    }
-
-    @Test fun gainBetweenBandsIsReadOnALogScale() {
-        val g = listOf(0f, 0f, 0f, 0f, 0f, 6f, 0f, 0f, 0f, 0f)
-        assertEquals(6f, eqGainAt(g, 1000f), 0.001f)
-        assertEquals(3f, eqGainAt(g, 1414.2f), 0.01f) // halfway, in octaves, from 1k to 2k
-        assertEquals(0f, eqGainAt(g, 20f), 0.001f) // below the lowest band: its gain
-    }
-
-        @Test fun preampIsKeptInItsRange() {
-        assertEquals(-12f, eqInputGain(List(10) { 0f }, -40f, true), 0.001f)
-        assertEquals(EQ_PREAMP_MAX, eqInputGain(List(10) { 0f }, 40f, true), 0.001f)
     }
 
     @Test fun fingerHeightSnapsToHalfDecibels() {
@@ -93,5 +73,29 @@ class EqPresetsTest {
         assertEquals("Small room", REVERBS[android.media.audiofx.PresetReverb.PRESET_SMALLROOM.toInt()])
         assertEquals("Large hall", REVERBS[android.media.audiofx.PresetReverb.PRESET_LARGEHALL.toInt()])
         assertEquals("Plate", REVERBS[android.media.audiofx.PresetReverb.PRESET_PLATE.toInt()])
+    }
+
+    @Test fun eachOutputKeepsItsOwnEqualizer() {
+        val speaker = Settings(eqPerOutput = true, eqOutput = "speaker", eqEnabled = true, eqGains = curve, eqBass = 3f)
+        // First time on headphones: nothing saved there yet, so the curve carries over.
+        val phones = switchEqOutput(speaker, "wired")
+        assertEquals(curve, phones.eqGains)
+        // Tuned flat for headphones, then back to the speaker: the speaker's curve returns.
+        val back = switchEqOutput(phones.copy(eqGains = List(10) { 0f }, eqBass = 0f), "speaker")
+        assertEquals(curve, back.eqGains)
+        assertEquals(3f, back.eqBass, 0.001f)
+        assertEquals(List(10) { 0f }, switchEqOutput(back, "wired").eqGains)
+        // The saved map survives being stored.
+        assertEquals(back.eqByOutput, decodeEqByOutput(encodeEqByOutput(back.eqByOutput)))
+    }
+
+    @Test fun everyBuiltInIsInExactlyOneGroup() {
+        val grouped = EQ_PRESET_GROUPS.flatMap { it.second }
+        assertEquals(BUILTIN_EQ_PRESETS.keys.sorted(), grouped.sorted())
+    }
+
+    @Test fun aSavedPresetNamedLikeANewBuiltInIsRenamedNotLost() {
+        val saved = decodeEqPresets("jazz|" + List(10) { "1.0" }.joinToString(","))
+        assertEquals(listOf("jazz (mine)"), saved.map { it.name })
     }
 }

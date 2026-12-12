@@ -118,6 +118,7 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -1481,20 +1482,46 @@ internal fun KairosSlider(
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
     steps: Int = 0,
     colors: SliderColors = SliderDefaults.colors(),
+    onValueChangeFinished: (() -> Unit)? = null,
 ) = Slider(
     value = value, onValueChange = onValueChange, valueRange = valueRange, steps = steps, colors = colors,
+    onValueChangeFinished = onValueChangeFinished,
 )
 
-/** A label with its value on the right and a slider under it, in the accent colour (Lyrics page, and the like). */
+/**
+ * A label with its value on the right and a slider under it, in the accent colour (Lyrics page, and the like).
+ *
+ * While a finger is on it the slider follows the finger by itself, and [onChange] is called about ten times
+ * a second and once on letting go: each change rebuilds every screen that reads the settings, which at
+ * the 60 a second a drag makes was what made sliders lag. [format] shows the value under the finger.
+ */
 @Composable
-internal fun LookSlider(label: String, valueText: String, value: Float, range: ClosedFloatingPointRange<Float>, steps: Int = 0, onChange: (Float) -> Unit) {
+internal fun LookSlider(
+    label: String, valueText: String, value: Float, range: ClosedFloatingPointRange<Float>, steps: Int = 0,
+    format: ((Float) -> String)? = null, onChange: (Float) -> Unit,
+) {
     val c = P.colors
+    var drag by remember { mutableStateOf<Float?>(null) }
+    var letGo by remember { mutableIntStateOf(0) }
+    val change by rememberUpdatedState(onChange)
+    LaunchedEffect(Unit) {
+        var sent: Float? = null
+        while (true) {
+            kotlinx.coroutines.delay(100)
+            val d = drag
+            if (d != null && d != sent) { sent = d; change(d) }
+        }
+    }
+    // After letting go, keep showing the finger's value until the setting has had time to arrive.
+    LaunchedEffect(letGo) { if (letGo > 0) { kotlinx.coroutines.delay(300); drag = null } }
+    val shown = drag ?: value
     Row(Modifier.settingAnchor(label).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = T.title, color = c.text)
-        Text(valueText, style = T.num, color = c.accent)
+        Text(drag?.let { format?.invoke(it) } ?: valueText, style = T.num, color = c.accent)
     }
     KairosSlider(
-        value = value, onValueChange = onChange, valueRange = range, steps = steps,
+        value = shown, onValueChange = { drag = it }, valueRange = range, steps = steps,
+        onValueChangeFinished = { drag?.let { change(it) }; letGo++ },
         colors = SliderDefaults.colors(
             thumbColor = c.accent, activeTrackColor = c.accent, inactiveTrackColor = c.muted.copy(alpha = 0.25f),
         ),
