@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skarif.kairos.data.db.SongEntity
+import com.skarif.kairos.online.OnlineItem
 import com.skarif.kairos.online.Podcast
 import com.skarif.kairos.online.RadioLanguage
 import com.skarif.kairos.ui.Loadable
@@ -43,7 +44,7 @@ import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.T
 import com.skarif.kairos.ui.theme.mixedHeadline
 
-/** Shows in Hindi, Bengali and English (Apple's directory), and search across all of them. */
+/** Shows in Hindi, Bengali and English (Apple's directory, plus YouTube's podcast playlists), and search across all of them. */
 @Composable
 fun PodcastsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenNowPlaying: () -> Unit = {}, onOpen: (Podcast) -> Unit) {
     val langs = RadioLanguage.entries
@@ -58,6 +59,12 @@ fun PodcastsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenNowPlaying: () -
         value = Loadable.Loading
         value = if (term.isNotBlank()) vm.onlineUi.podcastSearch(term) else vm.onlineUi.podcastsTop(lang)
     }
+    // YouTube's podcast playlists for the same tab or search; the row hides when it finds none.
+    val youtube by produceState<List<OnlineItem>>(emptyList(), lang, term) {
+        value = emptyList()
+        value = (vm.onlineUi.youtubePodcasts(term.ifBlank { if (lang == RadioLanguage.ENGLISH) "top" else lang.label }) as? Loadable.Ready)?.value.orEmpty()
+    }
+    val nav = LocalOnlineNav.current
     val resume by vm.continueEpisodes.collectAsStateWithLifecycle()
     val list = rememberLazyListState()
     ScreenBackground {
@@ -78,6 +85,9 @@ fun PodcastsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenNowPlaying: () -
                 items(resume, key = { "r${it.id}" }) { s ->
                     SongRow(s, false, vm, sayOnline = false) { vm.play(listOf(s), 0, from = s.album); onOpenNowPlaying() }
                 }
+            }
+            if (youtube.isNotEmpty()) item(key = "yt") {
+                CardShelf(vm, "On YouTube", youtube, onSong = {}) { (it as? OnlineItem.Collection)?.let { c -> nav.collection(c.id) } }
             }
             item(key = "list-h") { SectionTitle(if (term.isNotBlank()) "Results for \"$term\"" else "${lang.label} podcasts") }
             when (val l = loaded) {

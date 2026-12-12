@@ -19,12 +19,14 @@ class RadioStationsTest {
             station("Bollywood Hits", "https://a.example/s", "bollywood,hindi"),
             station("Aaj Tak News", "https://b.example/s", "news"),
             station("Bhakti Bhajan", "https://c.example/s", "devotional"),
+            station("Radio Udaan", "https://f.example/s", "bollywood,hindi,music,talk"),
+            station("News Radio Hindi", "https://g.example/s", "hindi news,music"),
             station("Old Stream", "http://d.example/s", "retro"),
             station("HLS Stream", "https://e.example/s.m3u8", "pop", hls = 1),
         ).joinToString(",") + "]"
         val got = RadioStations.parse(json, RadioLanguage.HINDI)
-        assertEquals(listOf("Bollywood Hits"), got.map { it.title })
-        val s = got.single()
+        assertEquals(listOf("Bollywood Hits", "Radio Udaan"), got.map { it.title })
+        val s = got.first()
         assertTrue(s.isRadio)
         assertEquals("https://a.example/s", s.fileName)
         assertTrue(s.id < 0)

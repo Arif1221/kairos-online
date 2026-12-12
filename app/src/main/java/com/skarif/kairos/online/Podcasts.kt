@@ -33,12 +33,13 @@ object Podcasts {
         }
     }
 
+    // 200 is Apple's most; at 50 a Hindi search showed 48 shows, at 200 it shows 95.
     suspend fun search(term: String, country: String = "IN"): List<Podcast> = withContext(Dispatchers.IO) {
-        parseDirectory(httpGet("https://itunes.apple.com/search?media=podcast&limit=50&country=$country&term=" + URLEncoder.encode(term, "UTF-8")))
+        parseDirectory(httpGet("https://itunes.apple.com/search?media=podcast&limit=200&country=$country&term=" + URLEncoder.encode(term, "UTF-8")))
     }
 
     private fun chart(country: String): List<Podcast> {
-        val entries = JSONObject(httpGet("https://itunes.apple.com/$country/rss/toppodcasts/limit=50/json"))
+        val entries = JSONObject(httpGet("https://itunes.apple.com/$country/rss/toppodcasts/limit=200/json"))
             .getJSONObject("feed").optJSONArray("entry") ?: return emptyList()
         val ids = (0 until entries.length()).mapNotNull {
             entries.getJSONObject(it).optJSONObject("id")?.optJSONObject("attributes")?.optString("im:id")?.takeIf(String::isNotBlank)

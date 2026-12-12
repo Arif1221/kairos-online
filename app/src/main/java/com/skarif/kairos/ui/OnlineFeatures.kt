@@ -803,6 +803,10 @@ class OnlineFeatures(
 
     suspend fun podcastsTop(lang: RadioLanguage) = cachedPodcasts("top:$lang") { Podcasts.top(lang) }
     suspend fun podcastSearch(term: String) = cachedPodcasts("q:${term.trim().lowercase()}") { Podcasts.search(term.trim()) }
+    /** Podcast playlists on YouTube for [term]; albums are left out, since a "podcast" search turns up music ones too. */
+    suspend fun youtubePodcasts(term: String) = cachedPodcasts("yt:${term.trim().lowercase()}") {
+        source.search("${term.trim()} podcast", OnlineKind.PLAYLISTS).items.filterIsInstance<OnlineItem.Collection>().filterNot { it.isAlbum }
+    }
     suspend fun podcastEpisodes(p: Podcast) = cachedPodcasts("feed:${p.feed}") { Podcasts.episodes(p).also(seen) }
 
     // ---- Pages: album, playlist, artist ----------------------------------------------------

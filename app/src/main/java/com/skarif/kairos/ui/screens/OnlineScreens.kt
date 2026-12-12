@@ -394,7 +394,7 @@ private fun Modifier.combinedClickableCompat(interaction: MutableInteractionSour
     )
 
 @Composable
-private fun CardShelf(
+internal fun CardShelf(
     vm: MainViewModel, title: String, items: List<OnlineItem>,
     onSong: (SongEntity) -> Unit, onSeeAll: (() -> Unit)? = null, onOpen: (OnlineItem) -> Unit,
 ) {

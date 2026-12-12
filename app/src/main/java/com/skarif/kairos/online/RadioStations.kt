@@ -25,7 +25,8 @@ val SongEntity.isStream: Boolean get() = volume == ONLINE_VOLUME && fileName.sta
 
 /** A language tab of the Radio page: the Radio Browser searches that fill it, and its genre chips. */
 enum class RadioLanguage(val label: String, val queries: List<String>, val genres: List<String>) {
-    HINDI("Hindi", listOf("language=hindi"), listOf("Bollywood", "Retro", "Romantic", "Ghazal", "Remix", "Lofi")),
+    // Many Bollywood stations carry no language tag, so the Hindi tab also searches the tag.
+    HINDI("Hindi", listOf("language=hindi", "tag=bollywood"), listOf("Bollywood", "Retro", "Romantic", "Ghazal", "Remix", "Lofi")),
     BENGALI(
         "Bengali",
         listOf("language=bengali", "language=bangla", "tag=bangla", "tag=bengali", "countrycode=BD", "name=bengali"),
@@ -42,12 +43,21 @@ enum class RadioLanguage(val label: String, val queries: List<String>, val genre
 object RadioStations {
     // Radio Browser is run by volunteers on several servers; "all" picks one, and when that one is down the next is tried.
     private val HOSTS = listOf("all", "de1", "de2", "fi1")
+    // English has 11,000+ https stations; 300 cut genre chips like Jazz to a handful. 1000 keeps the cached reply near 1 MB.
+    private const val LIMIT = 1000
     private val NOT_MUSIC = listOf(
         "news", "talk", "sport", "cricket", "relig", "spiritual", "devotion", "christian", "church", "islam",
         "quran", "bhajan", "gospel", "bible", "kirtan", "gurbani", "politic", "world service", "podcast", "comedy", "recit", "qari", "sheikh", "minshawi", "sudais",
     )
 
-    fun isMusic(name: String, tags: String): Boolean = "$name $tags".lowercase().let { t -> NOT_MUSIC.none { it in t } }
+    private val MUSIC_TAGS = listOf("music", "bollywood", "songs", "hits")
+
+    /** A word in the name drops a station; in the tags only when they don't also say music ("hindi,music,talk" FM stays). */
+    fun isMusic(name: String, tags: String): Boolean {
+        val n = name.lowercase()
+        val t = tags.lowercase()
+        return NOT_MUSIC.none { it in n } && (NOT_MUSIC.none { it in t } || MUSIC_TAGS.any { it in t })
+    }
 
     /** Stations in [lang], most listened first. Blocking network: call off the main thread; throws on failure. */
     suspend fun load(lang: RadioLanguage, cacheDir: File): List<SongEntity> = withContext(Dispatchers.IO) {
@@ -55,7 +65,7 @@ object RadioStations {
         val all = lang.queries.map { q ->
             async {
                 // One failed search of several (Bengali) still shows the rest; only all failing is an error.
-                runCatching { parse(cached(File(cacheDir, "radio/$q.json")) { search("$q&hidebroken=true&is_https=true&order=clickcount&reverse=true&limit=300") }, lang) }
+                runCatching { parse(cached(File(cacheDir, "radio/$q-$LIMIT.json")) { search("$q&hidebroken=true&is_https=true&order=clickcount&reverse=true&limit=$LIMIT") }, lang) }
                     .getOrElse { e -> if (lang.queries.size == 1) throw e else emptyList() }
             }
         }.awaitAll().flatten()
