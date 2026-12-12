@@ -95,6 +95,14 @@ class WordTimingTest {
         assertEquals(l.text.length.toFloat(), WordFill.charAt(l, 11_300, 11_300)!!, 0.5f)
     }
 
+    @Test fun evenSweepLastsAboutAsLongAsSingingTheLine() {
+        // 18 letters before a 30 s instrumental: full after 1.62 s, not 30 s.
+        assertEquals(11_620L, WordFill.evenEndMs("twenty letters right", 10_000, 40_000))
+        // A short line still gets the shortest sweep, and never runs past the next line.
+        assertEquals(10_000L + WordFill.MIN_SWEEP_MS, WordFill.evenEndMs("oh", 10_000, 40_000))
+        assertEquals(10_900L, WordFill.evenEndMs("twenty letters right", 10_000, 10_900))
+    }
+
     @Test fun noWordsMeansNull() {
         assertNull(WordFill.charAt(line("[00:10.00]plain"), 10_500, 12_000))
         assertNotNull(WordFill.charAt(sung, 10_500, 12_000))

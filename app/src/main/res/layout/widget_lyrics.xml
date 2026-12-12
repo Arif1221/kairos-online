@@ -40,15 +40,13 @@
             android:textColor="#80FFFFFF"
             android:textSize="40sp" />
 
-        <!-- Two faces: a new line is set on the hidden one and flipped in, so lines slide rather than blink. -->
+        <!-- Two faces, no animation: Android replays the stored widget update on every seek-bar tick, and a flip animation replayed each time made the line blink. -->
         <ViewFlipper
             android:id="@+id/widget_lyric_flip"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:inAnimation="@anim/widget_line_in"
-            android:measureAllChildren="true"
-            android:outAnimation="@anim/widget_line_out">
+            android:measureAllChildren="true">
 
             <TextView
                 android:id="@+id/widget_lyric"

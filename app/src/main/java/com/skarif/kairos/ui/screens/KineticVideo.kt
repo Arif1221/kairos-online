@@ -144,10 +144,7 @@ object KineticVideo {
             val density = Density(w / 392f)
             val measurer = TextMeasurer(createFontFamilyResolver(context), density, LayoutDirection.Ltr)
             val accent = Color(input.accent)
-            val ink = Ink(
-                Color.White, Color.White, Color.Black, accent,
-                underline = input.template == AppTemplate.MIDNIGHT, square = input.template == AppTemplate.MONO,
-            )
+            val ink = Ink(Color.White, accent)
             val pad = 28 * density.density
             val maxW = w - 2 * pad
             val player = KineticPlayer(

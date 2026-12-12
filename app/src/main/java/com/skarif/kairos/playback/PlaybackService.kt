@@ -47,6 +47,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -374,14 +375,17 @@ class PlaybackService : MediaSessionService() {
             val l = lyricsLoaded
             if (l == null || l.isEmpty) return@launch KairosWidget.pushLyrics(this@PlaybackService, "No lyrics for this song", null)
             if (!l.synced) return@launch KairosWidget.pushLyrics(this@PlaybackService, l.lines.firstOrNull { it.text.isNotBlank() }?.text, "Lyrics aren't timed for this song")
-            val offset = container.lyrics.observeOffset(id).first()
-            while (true) {
-                val pos = p.currentPosition - offset
-                val i = l.indexAt(pos)
-                KairosWidget.pushLyrics(this@PlaybackService, l.lines.getOrNull(i)?.text?.ifBlank { null }, l.lines.getOrNull(i + 1)?.text)
-                if (!p.isPlaying) return@launch
-                val due = l.lines.getOrNull(i + 1)?.timeMs ?: return@launch
-                delay(((due - pos) / p.playbackParameters.speed).toLong().coerceAtLeast(50))
+            // Follows the timing offset: nudging the lyrics earlier or later moves the widget at once
+            // (it used to be read once, so the widget stayed off until the next song or play/pause).
+            container.lyrics.observeOffset(id).distinctUntilChanged().collectLatest { offset ->
+                while (true) {
+                    val pos = p.currentPosition - offset
+                    val i = l.indexAt(pos)
+                    KairosWidget.pushLyrics(this@PlaybackService, l.lines.getOrNull(i)?.text?.ifBlank { null }, l.lines.getOrNull(i + 1)?.text)
+                    if (!p.isPlaying) return@collectLatest
+                    val due = l.lines.getOrNull(i + 1)?.timeMs ?: return@collectLatest
+                    delay(((due - pos) / p.playbackParameters.speed).toLong().coerceAtLeast(50))
+                }
             }
         }
     }

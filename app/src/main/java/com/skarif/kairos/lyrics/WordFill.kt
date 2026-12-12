@@ -8,6 +8,20 @@ object WordFill {
     /** A last word with no end time is given this long, or until the line ends if that comes first. */
     const val LAST_WORD_MS = 900L
 
+    /** Rough singing pace for a line with no word times, and the shortest sweep. */
+    const val MS_PER_CHAR = 90L
+    const val MIN_SWEEP_MS = 1500L
+
+    /**
+     * When the even sweep of a line without word times should be full: about as long as singing its
+     * letters takes, never past the next line. Sweeping all the way to the next line made a line before
+     * a long instrumental crawl and finish late.
+     */
+    fun evenEndMs(text: String, startMs: Long, nextMs: Long): Long {
+        val letters = text.count { !it.isWhitespace() }
+        return minOf(nextMs, startMs + maxOf(MIN_SWEEP_MS, letters * MS_PER_CHAR))
+    }
+
     /**
      * A position in [LyricLine.text] (fractional): 0 before the first word, text length after the
      * last, and in between it moves through the current word in step with the music.

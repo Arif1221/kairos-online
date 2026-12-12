@@ -71,27 +71,6 @@ object KineticType {
 
     enum class Align { START, CENTER, END }
 
-    /** How a line leaves: rising away, punching through the screen, or swiped aside. */
-    enum class Exit { RISE, PUNCH, SWIPE }
-
-    /** A line's framing: where its rows sit, how it leaves, and how much its key word is tilted (degrees). */
-    class Scene(val align: Align, val exit: Exit, val tilt: Float)
-
-    /**
-     * Each line gets its own framing, cycling so two lines in a row never look the same, like cuts in
-     * an edit. Centred lyrics swing between centre, start and end; left-aligned ones stay at the start.
-     * A duet's second voice always sits at the end.
-     */
-    fun scene(lineIndex: Int, centered: Boolean, secondVoice: Boolean): Scene {
-        val k = Math.floorMod(lineIndex, 3)
-        val align = when {
-            secondVoice -> Align.END
-            !centered -> Align.START
-            else -> arrayOf(Align.CENTER, Align.START, Align.END)[k]
-        }
-        return Scene(align, Exit.entries[k], floatArrayOf(0f, -3f, 2.5f)[k])
-    }
-
     /** Where the words sit: [xs]/[ys] are each word's top-left, [rows] the row each word is on. */
     class Placement(val xs: FloatArray, val ys: FloatArray, val rows: IntArray, val width: Float, val height: Float)
 
@@ -149,6 +128,17 @@ object KineticType {
         val c = 1.7f
         val u = t - 1f
         return 1f + (c + 1f) * u * u * u + c * u * u
+    }
+
+    /**
+     * Where a sideways swipe takes the song: forward, the next sung line; back, the start of this line when
+     * more than 1.5 s of it has played, otherwise the sung line before. Null when there is nowhere to go.
+     */
+    fun jumpTarget(lines: List<LyricLine>, current: Int, positionMs: Long, dir: Int): Long? {
+        fun sung(i: Int) = lines[i].text.isNotBlank()
+        if (dir > 0) return (current + 1 until lines.size).firstOrNull(::sung)?.let { lines[it].timeMs }
+        if (current in lines.indices && sung(current) && positionMs - lines[current].timeMs > 1500) return lines[current].timeMs
+        return (minOf(current, lines.size) - 1 downTo 0).firstOrNull(::sung)?.let { lines[it].timeMs }
     }
 
     /** 1 while the old line is still there, falling to 0 as it leaves; [motion] off cuts at once. */

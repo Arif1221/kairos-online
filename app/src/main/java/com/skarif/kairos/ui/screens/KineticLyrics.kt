@@ -1,71 +1,93 @@
 package com.skarif.kairos.ui.screens
 
 import android.provider.Settings as SystemSettings
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.TextMeasurer
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skarif.kairos.data.AppTemplate
 import com.skarif.kairos.data.KineticStyle
-import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.translate
 import com.skarif.kairos.data.LyricsAlign
 import com.skarif.kairos.data.SeekMotion
 import com.skarif.kairos.lyrics.KineticType
+import com.skarif.kairos.lyrics.LyricLine
 import com.skarif.kairos.lyrics.Lyrics
 import com.skarif.kairos.ui.MainViewModel
 import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.T
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** One line set as kinetic type: each word measured, placed, and timed. */
 internal class Block(
@@ -73,20 +95,22 @@ internal class Block(
     val words: List<KineticType.Word>,
     val layouts: List<TextLayoutResult>,
     val place: KineticType.Placement,
+    /** The line's stand-out word (album colour; in Stack also biggest, on a row of its own), or -1. */
     val key: Int,
     val rtl: Boolean,
     /** Shrinks a block taller than the space, so a long line still fits. */
     val fit: Float,
-    val scene: KineticType.Scene,
     /** Backing vocals: set smaller and softer. */
     val soft: Boolean,
     val style: KineticStyle,
+    /** When this line starts to leave: just before the next line, so the two never overlap. */
+    val exitAt: Long,
 )
 
 /**
  * Kinetic lyrics for one screen size and look: builds each line's block on first use and draws the
- * frame for a song position. Plain Kotlin over a DrawScope, so the lyrics page and the shared video
- * ([KineticVideo]) draw exactly the same frames.
+ * frame for a song position. Plain Kotlin over a DrawScope, so the lyrics page, the style picker's live
+ * tiles and the shared video ([KineticVideo]) draw exactly the same frames.
  */
 internal class KineticPlayer(
     private val lyrics: Lyrics,
@@ -111,6 +135,10 @@ internal class KineticPlayer(
     // The block on screen and the one before it, still leaving.
     private var cur: Block? = null
     private var prev: Block? = null
+    // When the leaving line started to go: its own exit time, or the moment it was left (a seek back).
+    private var leftAt = 0L
+    // The line shown faintly during the break before it: it fades out under its words as they come in.
+    private var waiting: Block? = null
 
     fun blockAt(index: Int): Block? = if (blocks.containsKey(index)) blocks[index] else build(index).also { blocks[index] = it }
 
@@ -120,36 +148,31 @@ internal class KineticPlayer(
         val current = if (only == null) raw else raw.coerceIn(only.first - 1, only.last + 1)
         val block = if (only != null && current !in only) null else blockAt(current)
         // Remember the line that is leaving, so it can go out under the new one.
-        if (block !== cur && (block != null || cur != null)) { prev = cur; cur = block }
-        // Typewriter: the lines already typed stay above, fading up the page like a terminal.
-        if (st == KineticStyle.TYPEWRITER) {
-            var dy = 0f
-            var k = 0
-            var idx = current - 1
-            val floor = only?.first ?: 0
-            while (k < 3 && idx >= floor) {
-                val h = blockAt(idx)
-                if (h != null) {
-                    dy -= h.place.height * h.fit + 18.dp.toPx()
-                    drawBlock(h, LATER, pad, maxW, ink, motion, 1f, floatArrayOf(0.5f, 0.28f, 0.14f)[k], dy)
-                    k++
-                }
-                idx--
-            }
-            prev = null
-        }
+        if (block !== cur && (block != null || cur != null)) { prev = cur; cur = block; leftAt = prev?.exitAt?.coerceAtMost(pos) ?: pos }
         val leaving = prev
         if (leaving != null) {
-            // Out from when this line (or break) starts.
-            val since = lyrics.lines.getOrNull(current)?.timeMs ?: pos
-            val out = KineticType.exit(pos - since, motion)
-            if (out > 0f) drawBlock(leaving, LATER, pad, maxW, ink, motion, out, 1f) else prev = null
+            // Drawn at the real time, so whatever was still moving (a zoom, a shake, a landing word) carries
+            // on as it fades. Drawing it "after everything" snapped all of that to rest in one frame.
+            val out = KineticType.exit(pos - leftAt, motion)
+            if (out > 0f) drawBlock(leaving, pos, pad, maxW, ink, motion, out, 1f) else prev = null
         }
-        if (block != null) drawBlock(block, pos, pad, maxW, ink, motion, 1f, 1f)
-        else if (prev == null) {
+        // The line on screen starts leaving a moment before the next one comes, so the old words are
+        // gone by the time the new ones land.
+        val out = if (block == null) 1f else KineticType.exit(pos - block.exitAt, motion)
+        if (block != null) {
+            if (out > 0f) drawBlock(block, pos, pad, maxW, ink, motion, out, 1f)
+            // The faint copy it waited as fades out under the words coming in, instead of vanishing at once.
+            val since = pos - block.startMs
+            if (block === waiting && motion && since in 0 until HANDOVER_MS) drawBlock(block, LATER, pad, maxW, ink, false, 1f, WAIT_ALPHA * (1f - since.toFloat() / HANDOVER_MS))
+            else if (since !in 0 until HANDOVER_MS) waiting = null
+        } else if (prev == null) {
             // A break or the intro: the next line waits, faint and still, so the screen is never empty.
+            // It fades in once the last line has gone, rather than popping up.
             val next = (current + 1 until (only?.let { it.last + 1 } ?: lyrics.lines.size)).firstOrNull { lyrics.lines[it].text.isNotBlank() }
-            next?.let(::blockAt)?.let { drawBlock(it, LATER, pad, maxW, ink, false, 1f, 0.22f) }
+            val shown = next?.let(::blockAt)
+            waiting = shown
+            val fadeIn = if (motion) ((pos - leftAt - KineticType.EXIT_MS) / HANDOVER_MS.toFloat()).coerceIn(0f, 1f) else 1f
+            shown?.let { drawBlock(it, LATER, pad, maxW, ink, false, 1f, WAIT_ALPHA * fadeIn) }
         }
     }
 
@@ -158,83 +181,77 @@ internal class KineticPlayer(
         val end = lyrics.lines.getOrNull(index + 1)?.timeMs ?: (line.timeMs + 4000)
         val words = KineticType.words(line, end)
         if (words.isEmpty()) return null
-        // Glow and Typewriter read as one even sentence: no key word.
-        val key = if (st == KineticStyle.GLOW || st == KineticStyle.TYPEWRITER) -1 else KineticType.keyWord(words.map { it.text })
+        val key = KineticType.keyWord(words.map { it.text })
         val soft = line.isBackground()
         val size = if (soft) 0.72f else 1f
-        // Each template's voice, as on the normal lyrics page: (filler, word, key word).
+        // Each template's voice, as on the normal lyrics page: (light, word, key word).
         val (light, normal, heavy) = when (tpl) {
-            AppTemplate.KAIROS -> Triple(FontWeight.SemiBold, FontWeight.ExtraBold, FontWeight.Black)
-            AppTemplate.MEADOW -> Triple(FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold)
-            AppTemplate.MIDNIGHT -> Triple(FontWeight.ExtraLight, FontWeight.Light, FontWeight.Normal)
-            AppTemplate.MONO -> Triple(FontWeight.Normal, FontWeight.Bold, FontWeight.Black)
+            AppTemplate.KAIROS -> Triple(FontWeight.Light, FontWeight.ExtraBold, FontWeight.Black)
+            AppTemplate.MEADOW -> Triple(FontWeight.Light, FontWeight.SemiBold, FontWeight.Bold)
+            AppTemplate.MIDNIGHT -> Triple(FontWeight.ExtraLight, FontWeight.Normal, FontWeight.Medium)
+            AppTemplate.MONO -> Triple(FontWeight.Light, FontWeight.Bold, FontWeight.Black)
         }
+        val tight = if (tpl == AppTemplate.MIDNIGHT) (-0.2).sp else (-0.8).sp
         val layouts = words.mapIndexed { i, w ->
-            // Each style has its own voice: Poster the template's weights, Drop playful lower-case,
-            // Glow a wide-tracked neon sign, Spotlight one shouted word, Typewriter a monospace page.
-            val (mul, weight) = when {
-                st == KineticStyle.SPOTLIGHT -> 2.4f to heavy
-                st == KineticStyle.GLOW -> 0.82f to FontWeight.Light
-                st == KineticStyle.TYPEWRITER -> 0.62f to FontWeight.Normal
-                i == key -> (if (st == KineticStyle.DROP) 1.45f else 1.5f) to heavy
-                KineticType.isSmall(w.text) -> 0.62f to light
-                else -> 1f to normal
+            // Stack mixes type like an edit: small words in a serif italic, the key word huge and upper-case.
+            // Punch shouts every word; Blur rise is thin and quiet; Letter drop is the plain bold line.
+            val small = st == KineticStyle.STACK && i != key && KineticType.isSmall(w.text)
+            val (mul, weight) = when (st) {
+                KineticStyle.STACK -> when { i == key -> 1.6f to heavy; small -> 0.6f to FontWeight.SemiBold; else -> 1f to normal }
+                KineticStyle.PUNCH -> 2.4f to heavy
+                KineticStyle.BLUR_RISE -> 0.85f to light
+                KineticStyle.LETTER_DROP -> 1f to normal
             }
-            val text = when (st) {
-                KineticStyle.POSTER -> if (i == key && tpl != AppTemplate.MIDNIGHT) w.text.uppercase() else w.text // Midnight stays quiet
-                KineticStyle.DROP -> w.text.lowercase()
-                KineticStyle.GLOW, KineticStyle.SPOTLIGHT -> w.text.uppercase()
-                KineticStyle.TYPEWRITER -> w.text
+            val text = when {
+                st == KineticStyle.PUNCH || (st == KineticStyle.STACK && i == key) -> w.text.uppercase()
+                st == KineticStyle.BLUR_RISE -> w.text.lowercase()
+                else -> w.text
             }
             fun style(m: Float) = TextStyle(
-                fontFamily = if (st == KineticStyle.TYPEWRITER) FontFamily.Monospace else family,
+                fontFamily = if (small) FontFamily.Serif else family,
+                fontStyle = if (small) FontStyle.Italic else FontStyle.Normal,
                 fontWeight = weight, fontSize = base * m * size, lineHeight = base * m * size * 1.02f,
-                letterSpacing = when {
-                    st == KineticStyle.GLOW -> 3.sp
-                    st == KineticStyle.TYPEWRITER -> 0.sp
-                    tpl == AppTemplate.MIDNIGHT -> (-0.2).sp
-                    else -> (-0.8).sp
-                },
+                letterSpacing = if (st == KineticStyle.BLUR_RISE) 0.5.sp else tight,
             )
             val first = measurer.measure(text, style(mul), softWrap = false, maxLines = 1, constraints = Constraints(), density = density)
-            // A word wider than the screen (less the key word's ink block) is set smaller until it fits.
+            // A word wider than the screen is set smaller until it fits.
             val room = maxW * 0.9f
             if (first.size.width <= room) first
             else measurer.measure(text, style(mul * room / first.size.width), softWrap = false, maxLines = 1, constraints = Constraints(), density = density)
         }
-        val rtl = layouts.first().getParagraphDirection(0).let { it == ResolvedTextDirection.Rtl }
-        val scene = KineticType.scene(index, centered, lyrics.duet && line.voice == 2).let {
-            // Glow and Typewriter keep one steady framing, like reading a page.
-            when (st) {
-                KineticStyle.GLOW -> KineticType.Scene(if (centered) KineticType.Align.CENTER else KineticType.Align.START, KineticType.Exit.RISE, 0f)
-                KineticStyle.TYPEWRITER -> KineticType.Scene(KineticType.Align.START, KineticType.Exit.RISE, 0f) // a page is set flush left
-                else -> it
-            }
+        val rtl = layouts.first().getParagraphDirection(0) == ResolvedTextDirection.Rtl
+        val align = when {
+            lyrics.duet && line.voice == 2 -> KineticType.Align.END // the second singer on the other side
+            centered || st == KineticStyle.PUNCH -> KineticType.Align.CENTER
+            else -> KineticType.Align.START
         }
         val place = KineticType.place(
             FloatArray(layouts.size) { layouts[it].size.width.toFloat() },
             FloatArray(layouts.size) { layouts[it].size.height.toFloat() },
-            key, maxW, gap = with(density) { (base * 0.26f).toPx() }, align = scene.align, rtl = rtl,
+            if (st == KineticStyle.STACK) key else -1, maxW, gap = with(density) { (base * 0.26f).toPx() }, align = align, rtl = rtl,
         )
-        return Block(line.timeMs, words, layouts, place, key, rtl, if (place.height > maxH) maxH / place.height else 1f, scene, soft, st)
+        // Leave just before the next line, but only once the last word has landed; lines back to back
+        // still hand over at the next line's start. The song's last line has nothing to make room for.
+        val exitAt = if (index + 1 >= lyrics.lines.size) LATER
+        else (end - KineticType.EXIT_MS).coerceAtLeast(words.last().startMs + KineticType.ENTER_MS).coerceAtMost(maxOf(end, line.timeMs))
+        return Block(line.timeMs, words, layouts, place, key, rtl, if (place.height > maxH) maxH / place.height else 1f, soft, st, exitAt)
     }
 }
 
+/** Android's "remove animations" switch. */
+private fun systemStill(context: android.content.Context) =
+    runCatching { SystemSettings.Global.getFloat(context.contentResolver, SystemSettings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false)
+
 /** Kinetic type follows the phone: off when line animations are, the seek motion is Still, or Android's "remove animations" is on. */
-internal fun kineticMotion(context: android.content.Context, look: com.skarif.kairos.data.Look, seekMotion: SeekMotion): Boolean {
-    val systemStill = runCatching { SystemSettings.Global.getFloat(context.contentResolver, SystemSettings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false)
-    return look.lyricsAnimations && seekMotion != SeekMotion.STILL && !systemStill
-}
+internal fun kineticMotion(context: android.content.Context, look: com.skarif.kairos.data.Look, seekMotion: SeekMotion): Boolean =
+    look.lyricsAnimations && seekMotion != SeekMotion.STILL && !systemStill(context)
 
 /**
- * Lyrics as a lyric video: only the line being sung, set big, each word popping in on its own beat
- * (word times when the file has them, otherwise spread evenly over the line). The longest word is the
- * key word: set biggest and heaviest on a block of the theme's ink, which wipes in under it, a little
- * tilted. Filler words are small. Every line gets its own framing and exit (see [KineticType.scene]),
- * the block slowly pushes in while it is sung, and in a break the next line waits faintly.
+ * Lyrics as a reel edit: only the line being sung, set big, each word hitting on its own beat (word times
+ * when the file has them, otherwise spread evenly over the line), in one of four looks ([KineticStyle]).
  *
- * The position is read only while drawing, so the page recomposes once per line (for the screen
- * reader's text), not every frame.
+ * Tap to play or pause. Swipe sideways for the next line, or back to the start of this one (or the one
+ * before). The position is read only while drawing, so the page recomposes once per line, not every frame.
  */
 @Composable
 internal fun KineticLyrics(vm: MainViewModel, lyrics: Lyrics, offsetMs: Long, position: State<Long>) {
@@ -245,328 +262,279 @@ internal fun KineticLyrics(vm: MainViewModel, lyrics: Lyrics, offsetMs: Long, po
     val current by remember(lyrics, offsetMs) { derivedStateOf { lyrics.indexAt(position.value - offsetMs) } }
     val tpl = P.style.template
     val c = P.colors
-    val ink = Ink(c.text, c.ink, c.inkFg, c.accent, underline = tpl == AppTemplate.MIDNIGHT, square = tpl == AppTemplate.MONO)
+    val ink = Ink(c.text, c.accent)
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val layoutRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val family = T.family
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val drag = remember { Animatable(0f) }
+    fun jump(dir: Int): Boolean {
+        val pos = position.value - offsetMs
+        val to = KineticType.jumpTarget(lyrics.lines, lyrics.indexAt(pos), pos, dir) ?: return false
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        vm.seekTo(to + offsetMs)
+        return true
+    }
+    // How to use it, shown for a moment each time the page opens.
+    var hint by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) { delay(3500); hint = false }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val pad = with(density) { 28.dp.toPx() }
         val maxW = (constraints.maxWidth - 2 * pad).coerceAtLeast(1f)
         val maxH = constraints.maxHeight * 0.66f
         val base = 40.sp * look.lyricsScale
-        val player = remember(lyrics, maxW, maxH, base, tpl, family, look.lyricsAlign, layoutRtl, look.kineticStyle, ink.text, ink.box, ink.accent, motion) {
+        val player = remember(lyrics, maxW, maxH, base, tpl, family, look.lyricsAlign, layoutRtl, look.kineticStyle, ink.text, ink.accent, motion) {
             KineticPlayer(lyrics, measurer, density, tpl, look.kineticStyle, family, base, look.lyricsAlign == LyricsAlign.CENTER, ink, motion, pad, maxW, maxH)
         }
         val text = lyrics.lines.getOrNull(current)?.text.orEmpty()
         Spacer(
             Modifier.fillMaxSize()
-                .semantics { contentDescription = text }
+                .pointerInput(lyrics, offsetMs) {
+                    val far = 64.dp.toPx()
+                    detectHorizontalDragGestures(
+                        onDragEnd = {
+                            val d = drag.value
+                            if (abs(d) > far * 0.35f) jump(if (d < 0) 1 else -1)
+                            scope.launch { drag.animateTo(0f, spring()) }
+                        },
+                        onDragCancel = { scope.launch { drag.animateTo(0f, spring()) } },
+                    ) { change, amount ->
+                        change.consume()
+                        // The words follow the finger a little, so the swipe is felt before it lands.
+                        scope.launch { drag.snapTo((drag.value + amount * 0.35f).coerceIn(-far, far)) }
+                    }
+                }
+                .pointerInput(Unit) { detectTapGestures(onTap = { vm.toggle() }) }
+                .semantics {
+                    contentDescription = text
+                    onClick("Play or pause") { vm.toggle(); true }
+                    customActions = listOf(
+                        CustomAccessibilityAction("Next line") { jump(1) },
+                        CustomAccessibilityAction("Previous line") { jump(-1) },
+                    )
+                }
+                .graphicsLayer { translationX = drag.value }
                 .drawBehind { with(player) { frame(position.value - offsetMs) } },
         )
+        AnimatedVisibility(hint, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp), enter = fadeIn(), exit = fadeOut()) {
+            Text("Swipe for the next line · tap to pause", style = T.small, color = c.text.copy(alpha = 0.6f))
+        }
     }
 }
 
 /** A time long after any line: every word landed and settled. */
 private const val LATER = Long.MAX_VALUE / 4
 
-/**
- * The colours: [text] for words, [box]/[onBox] for the key word's ink block, [accent] (the album colour) for
- * Drop's key word, Glow's light and the Typewriter caret; Midnight underlines, Mono keeps corners square.
- */
-internal class Ink(val text: Color, val box: Color, val onBox: Color, val accent: Color, val underline: Boolean, val square: Boolean)
+/** How faint the waiting line is, and how long it takes to fade in or hand over to the real words. */
+private const val WAIT_ALPHA = 0.22f
+private const val HANDOVER_MS = 300L
 
-private fun DrawScope.drawBlock(b: Block, pos: Long, pad: Float, maxW: Float, ink: Ink, motion: Boolean, out: Float, fade: Float, dy: Float = 0f) {
-    if (b.style == KineticStyle.SPOTLIGHT) return drawSpotlight(b, pos, ink, motion, out, fade)
+/** The colours: [text] for words, [accent] (the album colour) for the key word and Punch's flash. */
+internal class Ink(val text: Color, val accent: Color)
+
+private fun DrawScope.drawBlock(b: Block, pos: Long, pad: Float, maxW: Float, ink: Ink, motion: Boolean, out: Float, fade: Float) {
+    if (b.style == KineticStyle.PUNCH) return drawPunch(b, pos, ink, motion, out, fade)
     val p = b.place
-    // Re-flow: the block is centred on the rows that have arrived, so it grows downward and settles.
-    val rowCount = p.rows.last() + 1
-    var visible = 0f
-    var rowStart = 0
-    for (r in 0 until rowCount) {
-        var top = Float.MAX_VALUE
-        var bottom = 0f
-        var first = -1
-        for (i in rowStart until p.rows.size) {
-            if (p.rows[i] != r) break
-            if (first < 0) first = i
-            top = minOf(top, p.ys[i]); bottom = maxOf(bottom, p.ys[i] + b.layouts[i].size.height)
-            rowStart = i + 1
+    // Every word appears in its final place, so nothing already on screen moves when a new row lands.
+    // The block is scaled around its own centre (below), so it stays centred by itself.
+    val top = size.height * 0.46f - p.height / 2f
+    // Stack: a camera punch on every new word. It rises over a few frames and eases back; one that
+    // jumped to full in a single frame read as a glitch.
+    var hit = 0f
+    if (b.style == KineticStyle.STACK && motion && pos < LATER) {
+        val k = b.words.indexOfLast { pos >= it.startMs }
+        if (k >= 0) {
+            val t = (pos - b.words[k].startMs).toFloat()
+            hit = (1f - exp(-t / 25f)) * exp(-t / 110f)
         }
-        if (first < 0) continue
-        visible += (bottom - top) * KineticType.enter(pos - b.words[first].startMs, motion).coerceIn(0f, 1f)
     }
-    // Glow shows the whole line from the start, so nothing re-flows.
-    if (b.style == KineticStyle.GLOW) visible = p.height
-    val h = p.height * b.fit
-    val left = pad + (maxW - maxW * b.fit) / 2f
-    // Typewriter: a fixed top (new rows type in below), so the lines above can stack over it.
-    val top = if (b.style == KineticStyle.TYPEWRITER) size.height * 0.44f + dy
-    else size.height * 0.46f - h / 2f + (p.height - visible) * b.fit / 2f + dy
-    // A slow push-in over the line, like a camera move.
-    val lineEnd = b.words.last().endMs
-    val push = if (motion && pos < LATER && b.style != KineticStyle.TYPEWRITER) 1f + 0.04f * ((pos - b.startMs).toFloat() / (lineEnd - b.startMs).coerceAtLeast(1)).coerceIn(0f, 1f) else 1f
-    // Leaving, in this line's own way.
-    val gone = 1f - out
-    var exitX = 0f
-    var exitY = 0f
-    var exitS = 1f
-    if (b.style == KineticStyle.DROP) exitY = gone * gone * size.height * 0.5f // the line falls away under gravity
-    else if (b.style == KineticStyle.GLOW) exitS = 1f + 0.06f * gone // a neon sign just switches off, blooming a little
-    else when (b.scene.exit) {
-        KineticType.Exit.RISE -> { exitY = -gone * size.height * 0.12f; exitS = 1f - 0.08f * gone }
-        KineticType.Exit.PUNCH -> exitS = 1f + 0.35f * gone
-        KineticType.Exit.SWIPE -> exitX = gone * maxW * 0.4f * (if (b.rtl) 1f else -1f)
-    }
-    val corner = if (ink.square) 0f else 6.dp.toPx()
+    // Leaving: the line zooms through the screen as it fades.
+    val s = b.fit * (1f + 0.025f * hit) * (1f + 0.15f * (1f - out))
+    val alpha = out * fade * (if (b.soft) 0.75f else 1f)
     withTransform({
-        translate(left + exitX, top + exitY)
-        val s = b.fit * push * exitS
+        translate(pad, top)
         scale(s, s, Offset(maxW / 2f, p.height / 2f))
     }) {
-        for (i in b.words.indices) {
-            val w = b.words[i]
-            when (b.style) {
-                KineticStyle.GLOW -> { glowWord(b, i, pos, ink, motion, out * fade); continue }
-                KineticStyle.TYPEWRITER -> { typeWord(b, i, pos, ink, motion, out * fade); continue }
-                else -> {}
-            }
-            if (b.style == KineticStyle.DROP) { dropWord(b, i, pos, ink, motion, out * fade); continue }
-            val e = KineticType.enter(pos - w.startMs, motion)
-            if (e <= 0f) continue
-            val l = b.layouts[i]
-            val ww = l.size.width.toFloat()
-            val wh = l.size.height.toFloat()
-            val rest = 1f - e
-            var dx = 0f
-            var wy = 0f
-            var s = 1f
-            when {
-                i == b.key -> s = 1f + 0.9f * rest // slams in from big
-                i % 3 == 0 -> wy = rest * wh * 0.7f // rises
-                i % 3 == 1 -> s = 0.5f + 0.5f * e // grows
-                else -> dx = rest * wh * (if (b.rtl) 0.9f else -0.9f) // slides in from the reading side
-            }
-            // The word being sung swells a touch.
-            if (motion && pos in w.startMs until w.endMs) {
-                val k = (pos - w.startMs).toFloat() / (w.endMs - w.startMs)
-                s *= 1f + 0.05f * kotlin.math.sin(Math.PI.toFloat() * k)
-            }
-            val fadeIn = if (motion) ((pos - w.startMs) / 120f).coerceIn(0f, 1f) else 1f
-            // Sung words step back a little, so the one being sung reads first.
-            val settle = if (motion) ((pos - w.endMs) / 300f).coerceIn(0f, 1f) else if (pos >= w.endMs) 1f else 0f
-            val alpha = fadeIn * (1f - 0.22f * settle) * out * fade * (if (b.soft) 0.75f else 1f)
-            val isKey = i == b.key && b.style == KineticStyle.POSTER
-            withTransform({
-                translate(p.xs[i] + dx, p.ys[i] + wy)
-                scale(s, s, Offset(ww / 2f, wh / 2f))
-                if (isKey && b.scene.tilt != 0f && motion) rotate(b.scene.tilt, Offset(ww / 2f, wh / 2f))
-            }) {
-                if (isKey) {
-                    // The ink block (or Midnight's underline) wipes in from the reading side as the word lands.
-                    val wipe = if (motion) ((pos - w.startMs) / 220f).coerceIn(0f, 1f).let { 1f - (1f - it) * (1f - it) } else 1f
-                    val padX = wh * 0.12f
-                    val bw = (ww + 2 * padX) * wipe
-                    val bx = if (b.rtl) ww + padX - bw else -padX
-                    if (ink.underline) drawRect(ink.text, Offset(bx, wh * 0.94f), Size(bw, 2.dp.toPx()), alpha = alpha)
-                    else drawRoundRect(ink.box, Offset(bx, wh * 0.06f), Size(bw, wh * 0.92f), CornerRadius(corner), alpha = alpha)
-                    drawText(l, color = if (ink.underline) ink.text else ink.onBox, alpha = alpha)
-                } else drawText(l, color = if (i == b.key) ink.accent else ink.text, alpha = alpha)
-            }
+        for (i in b.words.indices) when (b.style) {
+            KineticStyle.STACK -> stackWord(b, i, pos, ink, motion, alpha)
+            KineticStyle.BLUR_RISE -> riseWord(b, i, pos, ink, motion, alpha)
+            else -> dropLetters(b, i, pos, ink, motion, alpha)
         }
     }
 }
 
-/** A bounce like a dropped ball: 0 at the start, 1 once it has settled (three shrinking hops). */
-private fun bounce(t: Float): Float {
-    val n = 7.5625f
-    val d = 2.75f
-    return when {
-        t >= 1f -> 1f
-        t < 1f / d -> n * t * t
-        t < 2f / d -> { val u = t - 1.5f / d; n * u * u + 0.75f }
-        t < 2.5f / d -> { val u = t - 2.25f / d; n * u * u + 0.9375f }
-        else -> { val u = t - 2.625f / d; n * u * u + 0.984375f }
-    }
+/** Sung words step back a little, so the one being sung reads first. */
+private fun settle(w: KineticType.Word, pos: Long, motion: Boolean): Float {
+    val t = if (motion) ((pos - w.endMs) / 300f).coerceIn(0f, 1f) else if (pos >= w.endMs) 1f else 0f
+    return 1f - 0.22f * t
 }
 
-/**
- * Drop: each word falls in from above the screen under gravity, bounces as it lands, and keeps a
- * slight tilt of its own, so the line looks scattered by hand. The key word lands in the album colour.
- */
-private fun DrawScope.dropWord(b: Block, i: Int, pos: Long, ink: Ink, motion: Boolean, alpha: Float) {
+private fun Block.color(i: Int, ink: Ink) = if (i == key) ink.accent else ink.text
+
+/** Stack: each word settles in from a little bigger with a soft trail, and the stack builds down the screen. */
+private fun DrawScope.stackWord(b: Block, i: Int, pos: Long, ink: Ink, motion: Boolean, alpha: Float) {
     val w = b.words[i]
     if (pos < w.startMs) return
     val l = b.layouts[i]
-    val ww = l.size.width.toFloat()
-    val wh = l.size.height.toFloat()
-    val t = if (motion) ((pos - w.startMs) / 650f).coerceIn(0f, 1f) else 1f
-    val fall = 1f - bounce(t)
-    val tilt = ((i * 37 + b.key * 11) % 13 - 6).toFloat() // -6..6 degrees, fixed per word
-    val angle = tilt * (0.35f + 0.65f * fall)
-    // Squash on landing: wider and flatter for a moment, then back.
-    val squash = if (motion && t in 0.33f..0.5f) 1f - 0.12f * kotlin.math.sin(((t - 0.33f) / 0.17f) * Math.PI.toFloat()) else 1f
-    withTransform({
-        translate(b.place.xs[i], b.place.ys[i] - fall * (size.height * 0.5f))
-        rotate(angle, Offset(ww / 2f, wh))
-        scale(2f - squash, squash, Offset(ww / 2f, wh))
-    }) {
-        drawText(l, color = if (i == b.key) ink.accent else ink.text, alpha = alpha * (if (b.soft) 0.75f else 1f))
-    }
-}
-
-/**
- * Glow: a neon sign. Every word is there from the start as an unlit tube (a thin outline); as it is
- * sung it flickers on and burns with a double glow in the album colour, then calms to a steady light.
- */
-private fun DrawScope.glowWord(b: Block, i: Int, pos: Long, ink: Ink, motion: Boolean, alpha: Float) {
-    val w = b.words[i]
-    val l = b.layouts[i]
-    val wh = l.size.height.toFloat()
-    val since = pos - w.startMs
-    // Neon catching: on, off, on in the first 200 ms.
-    val lit = when {
-        since < 0 -> 0f
-        !motion -> 1f
-        since < 200 -> if ((since / 50) % 2 == 0L) 1f else 0.25f
-        else -> 1f
-    }
-    val singing = if (pos in w.startMs until w.endMs) 1f else 0.45f
-    val neon = lerp(ink.accent, Color.White, 0.6f)
-    val soft = if (b.soft) 0.75f else 1f
+    val centre = Offset(l.size.width / 2f, l.size.height / 2f)
+    // A smooth ease-out with no overshoot: the springy slam from 1.7x read as jumpy.
+    val t = if (motion) ((pos - w.startMs) / 320f).coerceIn(0f, 1f) else 1f
+    val rest = (1f - t) * (1f - t) * (1f - t)
+    val a = alpha * (1f - rest) * settle(w, pos, motion)
     translate(b.place.xs[i], b.place.ys[i]) {
-        // The unlit tube.
-        drawText(l, color = ink.text, alpha = alpha * 0.32f * soft * (1f - lit), drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(1.2f * density))
-        if (lit > 0f) {
-            // Wide halo, then a tight core glow, then the bright tube itself.
-            drawText(l, color = neon, alpha = alpha * lit * soft, shadow = Shadow(ink.accent.copy(alpha = singing), blurRadius = wh * 0.9f))
-            drawText(l, color = neon, alpha = alpha * lit * soft, shadow = Shadow(ink.accent, blurRadius = wh * 0.18f))
+        // The trail: two faint, slightly bigger copies the word shrinks out of, gone as it lands.
+        if (rest > 0.02f) for (g in 2 downTo 1) {
+            val gs = 1f + 0.25f * rest + 0.08f * g * rest
+            withTransform({ scale(gs, gs, centre) }) { drawText(l, color = b.color(i, ink), alpha = a * 0.15f) }
         }
+        val sc = 1f + 0.25f * rest
+        withTransform({ scale(sc, sc, centre) }) { drawText(l, color = b.color(i, ink), alpha = a) }
     }
 }
 
-/**
- * Typewriter: a monospace page. Each word is typed out letter by letter from its beat, behind a
- * block caret in the album colour that blinks once it has caught up.
- */
-private fun DrawScope.typeWord(b: Block, i: Int, pos: Long, ink: Ink, motion: Boolean, alpha: Float) {
+/** Blur rise: each word drifts up into place out of a soft vertical trail, slow and cinematic. */
+private fun DrawScope.riseWord(b: Block, i: Int, pos: Long, ink: Ink, motion: Boolean, alpha: Float) {
     val w = b.words[i]
     if (pos < w.startMs) return
     val l = b.layouts[i]
-    val ww = l.size.width.toFloat()
     val wh = l.size.height.toFloat()
-    // About 45 ms a letter, never slower than the word itself; letters appear whole (monospace: equal steps).
-    val letters = w.text.length.coerceAtLeast(1)
-    val typeMs = minOf((w.endMs - w.startMs).coerceAtLeast(1), 45L * letters)
-    val typed = if (motion) (((pos - w.startMs) * letters / typeMs).toInt() + 1).coerceIn(0, letters) else letters
-    val reveal = ww * typed / letters
-    val x = b.place.xs[i]
-    val y = b.place.ys[i]
-    clipRect(if (b.rtl) x + ww - reveal else x, y, if (b.rtl) x + ww else x + reveal, y + wh) {
-        translate(x, y) { drawText(l, color = ink.text, alpha = alpha * (if (b.soft) 0.75f else 1f)) }
-    }
-    val newest = b.words.indexOfLast { pos >= it.startMs } == i
-    val blinkOn = typed < letters || !motion || (pos / 500) % 2 == 0L
-    if (newest && blinkOn && pos < b.words.last().endMs + 1500) {
-        val cw = ww / letters * 0.9f
-        val cx = if (b.rtl) x + ww - reveal - cw - 2f else x + reveal + 2f
-        drawRect(ink.accent, Offset(cx, y + wh * 0.12f), Size(cw, wh * 0.78f), alpha = alpha * 0.85f)
+    val t = if (motion) ((pos - w.startMs) / 450f).coerceIn(0f, 1f) else 1f
+    val o = 1f - (1f - t) * (1f - t) * (1f - t)
+    val a = alpha * o * settle(w, pos, motion)
+    val dy = (1f - o) * wh * 0.6f
+    translate(b.place.xs[i], b.place.ys[i] + dy) {
+        // The trail below the word while it moves reads as motion blur (no blur filter, so the video draws it too).
+        if (o < 0.98f) for (g in 1..4) translate(0f, g * wh * 0.09f * (1f - o)) { drawText(l, color = b.color(i, ink), alpha = a * 0.22f * (1f - g / 5f)) }
+        drawText(l, color = b.color(i, ink), alpha = a)
     }
 }
 
-/**
- * Spotlight: only the word being sung, huge, under a soft pool of light in the album colour that
- * pulses on each new word; the word before shrinks away upward, and the next one waits faintly below.
- */
-private fun DrawScope.drawSpotlight(b: Block, pos: Long, ink: Ink, motion: Boolean, out: Float, fade: Float) {
-    // The faint preview in a break (fade < 1) shows the line's first word, not its last.
-    val k = if (fade < 1f) 0 else b.words.indexOfLast { pos >= it.startMs }.coerceAtLeast(0)
-    val cy = size.height * 0.46f
-    fun word(i: Int, scale: Float, dy: Float, alpha: Float) {
-        val l = b.layouts[i]
-        val ww = l.size.width.toFloat()
-        val wh = l.size.height.toFloat()
-        val left = (size.width - ww) / 2f
-        val top = cy - wh / 2f + dy
-        withTransform({ translate(left, top); scale(scale, scale, Offset(ww / 2f, wh / 2f)) }) {
-            drawText(l, color = if (i == b.key) ink.accent else ink.text, alpha = alpha.coerceIn(0f, 1f) * (if (b.soft) 0.75f else 1f))
+/** Letter drop: the word's letters fall in one after another with a spin and a small bounce. */
+private fun DrawScope.dropLetters(b: Block, i: Int, pos: Long, ink: Ink, motion: Boolean, alpha: Float) {
+    val w = b.words[i]
+    if (pos < w.startMs) return
+    val l = b.layouts[i]
+    val wh = l.size.height.toFloat()
+    val text = l.layoutInput.text.text
+    val a0 = alpha * settle(w, pos, motion)
+    // Joined scripts (right to left, combining marks, emoji) can't be cut into letters: the word drops as one.
+    val whole = b.rtl || text.any { it.isSurrogate() || Character.getType(it).let { t -> t == Character.NON_SPACING_MARK.toInt() || t == Character.COMBINING_SPACING_MARK.toInt() } }
+    val n = if (whole) 1 else text.length
+    // All the letters land within the word's own time, never more than 35 ms apart.
+    val stagger = if (n > 1) minOf(35f, (w.endMs - w.startMs) * 0.6f / (n - 1)) else 0f
+    translate(b.place.xs[i], b.place.ys[i]) {
+        for (j in 0 until n) {
+            if (!whole && text[j].isWhitespace()) continue
+            val t = pos - w.startMs - (j * stagger).toLong()
+            if (t < 0) continue
+            val e = KineticType.enter(t, motion)
+            val a = a0 * (if (motion) (t / 70f).coerceIn(0f, 1f) else 1f)
+            val box = if (whole) androidx.compose.ui.geometry.Rect(0f, 0f, l.size.width.toFloat(), wh) else l.getBoundingBox(j)
+            val angle = (1f - e) * (if (j % 2 == 0) -28f else 28f)
+            withTransform({
+                translate(0f, -(1f - e) * wh * 0.9f)
+                rotate(angle, box.center)
+            }) {
+                clipRect(box.left - 1f, -wh * 0.2f, box.right + 1f, wh * 1.2f) { drawText(l, color = b.color(i, ink), alpha = a) }
+            }
         }
     }
-    val since = pos - b.words[k].startMs
-    val e = if (pos < b.words[k].startMs) 1f else KineticType.enter(since, motion)
-    // The pool of light: swells on the beat, then breathes back.
-    if (fade >= 1f) {
-        val pulse = if (motion && since in 0 until 400) 1f + 0.35f * (1f - since / 400f) else 1f
-        val r = maxOf(b.layouts[k].size.width, b.layouts[k].size.height) * 0.75f * pulse
-        drawCircle(
-            Brush.radialGradient(listOf(ink.accent.copy(alpha = 0.42f * out), Color.Transparent), Offset(size.width / 2f, cy), r),
-            r, Offset(size.width / 2f, cy),
-        )
-    }
-    if (motion && k > 0 && since in 0 until 220) {
-        val t = since / 220f
-        word(k - 1, 1f - 0.4f * t, -t * 90.dp.toPx(), (1f - t) * out * fade)
-    }
-    val fadeIn = if (motion && pos >= b.words[k].startMs) (since / 120f).coerceIn(0f, 1f) else 1f
-    word(k, 1f + 0.6f * (1f - e), 0f, fadeIn * out * fade)
-    // The next word, small and faint below: where the line is going.
-    if (k + 1 < b.words.size && fade >= 1f) {
-        val nl = b.layouts[k + 1]
-        word(k + 1, 0.32f, b.layouts[k].size.height * 0.5f + nl.size.height * 0.2f, 0.28f * out)
-    }
 }
 
 /**
- * The kinetic style picker: a row of tiles, each a small still of its style, the chosen one ringed in
- * the album colour. Used under the lyrics mode switch and in Settings > Lyrics.
+ * Punch: one word at a time, as big as fits, cut on each beat with a soft zoom; the key word lands in the
+ * album colour with a faint flash. In a break the line's first word waits faintly.
+ */
+private fun DrawScope.drawPunch(b: Block, pos: Long, ink: Ink, motion: Boolean, out: Float, fade: Float) {
+    val k = if (fade < 1f) 0 else b.words.indexOfLast { pos >= it.startMs }.coerceAtLeast(0)
+    val l = b.layouts[k]
+    val ww = l.size.width.toFloat()
+    val wh = l.size.height.toFloat()
+    val since = pos - b.words[k].startMs
+    val live = motion && fade >= 1f && since >= 0 && pos < LATER
+    // A short, soft zoom on each beat that eases back over about 0.3 s. No shake: with a big zoom it read as jumpy.
+    val punch = if (live) exp(-since / 110f) else 0f
+    val fadeIn = if (live) (since / 60f).coerceIn(0f, 1f) else 1f
+    val sc = (1f + 0.12f * punch) * (1f + 0.15f * (1f - out))
+    val cx = size.width / 2f
+    val cy = size.height * 0.46f
+    withTransform({
+        translate(cx - ww / 2f, cy - wh / 2f)
+        scale(sc, sc, Offset(ww / 2f, wh / 2f))
+    }) {
+        drawText(l, color = b.color(k, ink), alpha = fadeIn * out * fade * (if (b.soft) 0.75f else 1f))
+    }
+    if (live && k == b.key && since < 160) drawRect(ink.accent, alpha = 0.12f * (1f - since / 160f) * out)
+}
+
+/** The picker's tiles all play this, so each style is seen moving before it is chosen. */
+private val DEMO = Lyrics(
+    true,
+    listOf(
+        LyricLine(0, "we were young and wild"),
+        LyricLine(2600, "running through the city lights"),
+        LyricLine(5200, "never coming down"),
+        LyricLine(7800, ""),
+    ),
+    "demo",
+)
+private const val DEMO_LOOP = 8200L
+
+/**
+ * The kinetic style picker: a row of live tiles, each playing a short demo line in its style, the chosen
+ * one ringed in the album colour. Used under the lyrics mode switch and in Settings > Lyrics.
  */
 @Composable
 internal fun KineticStylePicker(selected: KineticStyle, onPick: (KineticStyle) -> Unit, modifier: Modifier = Modifier) {
     val c = P.colors
-    androidx.compose.foundation.layout.Row(
-        modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()),
-        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
-    ) {
+    val ctx = LocalContext.current
+    val still = remember { systemStill(ctx) }
+    // One clock for every tile; read only while drawing.
+    val clock = remember { mutableLongStateOf(1500L) }
+    LaunchedEffect(still) {
+        if (still) return@LaunchedEffect
+        val t0 = withFrameMillis { it }
+        while (true) withFrameMillis { clock.longValue = (it - t0) % DEMO_LOOP }
+    }
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         KineticStyle.entries.forEach { k ->
             val sel = k == selected
             val shape = com.skarif.kairos.ui.theme.Shapes.medium
-            androidx.compose.foundation.layout.Column(
-                Modifier.width(92.dp).clip(shape)
+            Column(
+                Modifier.weight(1f).clip(shape)
                     .background(c.text.copy(alpha = if (sel) 0.14f else 0.06f))
                     .border(2.dp, if (sel) c.accent else Color.Transparent, shape)
                     .selectable(sel, role = Role.RadioButton) { onPick(k) }
                     .semantics { contentDescription = "${k.label}: ${k.description}" }
-                    .padding(vertical = 10.dp),
+                    .padding(6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Box(Modifier.height(40.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { KineticSample(k) }
+                KineticTile(k, clock, !still, Modifier.fillMaxWidth().aspectRatio(0.72f).clip(RoundedCornerShape(10.dp)))
                 Spacer(Modifier.height(6.dp))
-                Text(k.label, style = T.smallBold, color = c.text.copy(alpha = if (sel) 1f else 0.7f))
+                Text(k.label, style = T.smallBold, color = c.text.copy(alpha = if (sel) 1f else 0.7f), maxLines = 1)
             }
         }
     }
 }
 
-/** The tile's still: one or two words set the way the style sets them. */
+/** One live tile: the demo lyrics drawn by the real [KineticPlayer], small. */
 @Composable
-private fun KineticSample(k: KineticStyle) {
+private fun KineticTile(style: KineticStyle, clock: State<Long>, motion: Boolean, modifier: Modifier) {
     val c = P.colors
-    val heavy = TextStyle(fontFamily = T.family, fontWeight = FontWeight.Black, fontSize = 18.sp)
-    when (k) {
-        KineticStyle.POSTER -> Text("LOVE", Modifier.clip(RoundedCornerShape(4.dp)).background(c.ink).padding(horizontal = 5.dp), style = heavy, color = c.inkFg)
-        KineticStyle.DROP -> androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.Bottom) {
-            Text("the ", style = heavy.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold), color = c.text)
-            Text("rain", Modifier.offset(y = (-6).dp), style = heavy.copy(fontSize = 20.sp), color = c.accent)
+    val tpl = P.style.template
+    val family = T.family
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    BoxWithConstraints(modifier) {
+        val pad = with(density) { 6.dp.toPx() }
+        val maxW = (constraints.maxWidth - 2 * pad).coerceAtLeast(1f)
+        val maxH = constraints.maxHeight * 0.8f
+        val player = remember(style, maxW, maxH, tpl, family, c.text, c.accent, motion) {
+            KineticPlayer(DEMO, measurer, density, tpl, style, family, 13.sp, true, Ink(c.text, c.accent), motion, pad, maxW, maxH)
         }
-        KineticStyle.GLOW -> androidx.compose.foundation.layout.Row {
-            Text("glow ", style = heavy.copy(fontWeight = FontWeight.SemiBold, shadow = Shadow(c.accent, blurRadius = 18f)), color = c.text)
-            Text("on", style = heavy.copy(fontWeight = FontWeight.SemiBold), color = c.text.copy(alpha = 0.3f))
-        }
-        KineticStyle.SPOTLIGHT -> Text("ME", style = heavy.copy(fontSize = 30.sp, lineHeight = 30.sp), color = c.text)
-        KineticStyle.TYPEWRITER -> androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("typ", style = heavy.copy(fontWeight = FontWeight.Light), color = c.text)
-            Box(Modifier.padding(start = 1.dp).width(2.dp).height(18.dp).background(c.accent))
-        }
+        Box(Modifier.fillMaxSize().drawBehind { with(player) { frame(clock.value) } })
     }
 }

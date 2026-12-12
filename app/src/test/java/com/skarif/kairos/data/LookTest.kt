@@ -14,10 +14,17 @@ class LookTest {
             miniLike = false, miniNext = false, miniProgress = false,
             lyricsScale = 1.2f, lyricsSpacing = 1.25f, lyricsAlign = LyricsAlign.CENTER, blockScreenshots = true,
             lyricsBlur = false, lyricsAnimations = false, lyricsAutoScroll = false, haptics = false, libraryColumns = 3,
-            lyricsKinetic = true, kineticStyle = com.skarif.kairos.data.KineticStyle.TYPEWRITER,
+            lyricsKinetic = true, kineticStyle = com.skarif.kairos.data.KineticStyle.LETTER_DROP,
             bgVeil = 0.4f, bgBlur = 0.9f, bgColor = 1.5f,
         )
         assertEquals(look, Look.fromJson(look.toJson()))
+    }
+
+    @Test fun anOldKineticStyleBecomesTheNearestNewOne() {
+        assertEquals(KineticStyle.STACK, KineticStyle.parse("POSTER"))
+        assertEquals(KineticStyle.LETTER_DROP, KineticStyle.parse("TYPEWRITER"))
+        assertEquals(KineticStyle.PUNCH, KineticStyle.parse("PUNCH"))
+        assertEquals(null, KineticStyle.parse("NOPE"))
     }
 
     @Test fun theNewSwitchesStartOnAndAnOlderValueKeepsThem() {

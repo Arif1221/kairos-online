@@ -10,6 +10,7 @@ import androidx.compose.foundation.combinedClickable
 import com.skarif.kairos.ui.theme.Shapes
 import androidx.compose.ui.graphics.toArgb
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collectLatest
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -60,12 +61,10 @@ import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -113,7 +112,6 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.graphics.BlurEffect
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -321,19 +319,41 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
  */
 @Stable
 private class Cascade {
-    var distance by mutableFloatStateOf(0f)
-    var startNanos by mutableLongStateOf(0L)
-    var nowNanos by mutableLongStateOf(0L)
-    var anchor by mutableIntStateOf(0)
+    /** One move of the list: how far it jumped, the line it moved to, and when (-1 = not drawn yet, time 0). */
+    class Wave(val distance: Float, val anchor: Int, var startNanos: Long = -1L)
 
-    /** Critically damped spring (no overshoot), response 0.6 s, delayed per line below [anchor]. */
-    fun offsetFor(index: Int): Float {
-        if (distance == 0f) return 0f
-        val delayMs = ((index - anchor).coerceIn(0, 10)) * 45L
-        val t = ((nowNanos - startNanos) / 1_000_000L - delayMs).coerceAtLeast(0L) / 1000f
-        val w = (2 * Math.PI / 0.6).toFloat()
-        return distance * (1 + w * t) * exp(-w * t)
+    // Waves add up: a new line while the last wave still moves starts a second wave on top, so every line
+    // carries on from where it is on screen. (Taking the leftover from one line made all the others snap.)
+    var waves by mutableStateOf(emptyList<Wave>())
+    var nowNanos by mutableLongStateOf(0L)
+
+    fun add(distance: Float, anchor: Int) { if (distance != 0f) waves = waves + Wave(distance, anchor) }
+
+    /** Moves the clock on; a new wave starts now, a finished one is dropped. */
+    fun tick(frameNanos: Long) {
+        nowNanos = frameNanos
+        waves.forEach { if (it.startNanos < 0) it.startNanos = frameNanos }
+        if (waves.any { frameNanos - it.startNanos > DONE_NANOS }) waves = waves.filter { frameNanos - it.startNanos <= DONE_NANOS }
     }
+
+    /** Critically damped spring (no overshoot), response 0.6 s, delayed per line behind each wave's anchor. */
+    fun offsetFor(index: Int): Float {
+        var sum = 0f
+        for (wave in waves) {
+            // The lines the list moves away from go first and the rest follow, so gaps open and never close up:
+            // moving up, lines below the anchor wait; moving down (a seek back), lines above it wait.
+            // Delaying the lines below on a move down made them drift up into the lines above.
+            val behind = if (wave.distance > 0) index - wave.anchor else wave.anchor - index
+            val delayMs = behind.coerceIn(0, 10) * 45L
+            val elapsed = if (wave.startNanos < 0) 0L else (nowNanos - wave.startNanos) / 1_000_000L
+            val t = (elapsed - delayMs).coerceAtLeast(0L) / 1000f
+            val w = (2 * Math.PI / 0.6).toFloat()
+            sum += wave.distance * (1 + w * t) * exp(-w * t)
+        }
+        return sum
+    }
+
+    private companion object { const val DONE_NANOS = 1_400_000_000L }
 }
 
 /**
@@ -441,7 +461,8 @@ private fun LyricsList(
         val target = current + header
         val info = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == target }
         if (info == null) {
-            list.scrollToItem(target, -(viewport / 3))
+            // Off screen (back from reading ahead, or a seek): glide there, unless animations are off.
+            if (lyricsLook.lyricsAnimations) list.animateScrollToItem(target, -(viewport / 3)) else list.scrollToItem(target, -(viewport / 3))
             return@LaunchedEffect
         }
         val d = (info.offset - viewport / 3).toFloat()
@@ -451,25 +472,21 @@ private fun LyricsList(
             list.scrollBy(d)
             return@LaunchedEffect
         }
-        // A new line while the last wave is still moving: start from where things are on screen
-        // now, not from where they were meant to end, or the lines snap.
-        val leftover = cascade.offsetFor(target)
-        // Set the wave to its start (time 0 = full offset) *before* scrolling, so the frame that
-        // shows the scrolled list also shows the offset. Doing it after waited a frame, and that
-        // one frame showed the lines jump up, then back down, then glide.
-        cascade.startNanos = 0L
-        cascade.nowNanos = 0L
         // Use how far the list really moved: at the top of the song it can't scroll up, and
         // offsetting by the full distance made the first lines jump up, then slide back.
+        // scrollBy doesn't wait for a frame, so the frame that shows the scrolled list already
+        // has the new wave at time 0 (full offset): no one-frame jump.
         val moved = list.scrollBy(d)
-        cascade.anchor = target
-        cascade.distance = moved + leftover
-        val t0 = withFrameNanos { it }
-        cascade.startNanos = t0
-        cascade.nowNanos = t0
-        val until = cascade.startNanos + 1_400_000_000L
-        while (cascade.nowNanos < until) withFrameNanos { cascade.nowNanos = it }
-        cascade.distance = 0f
+        cascade.add(moved, target)
+    }
+    // The wave's clock runs on its own, so a wave always finishes: when it ran inside the effect
+    // above, starting to read ahead cancelled it and left the lines stuck halfway.
+    // Restarted whenever waves appear, cancelled when they are gone. (Keyed on a value read in composition, a
+    // wave added in the same frame the last one ended found the clock stopped, and froze lines mid-move.)
+    LaunchedEffect(cascade) {
+        androidx.compose.runtime.snapshotFlow { cascade.waves.isNotEmpty() }.collectLatest { active ->
+            if (active) while (true) withFrameNanos(cascade::tick)
+        }
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -537,23 +554,18 @@ private fun LyricsList(
             val itemIndex = i + header
             val lineMod = Modifier
                 .fillMaxWidth()
-                // Two layers on purpose. The outer one moves with the scroll cascade every frame
-                // (translation, scale, alpha: cheap). The blur lives on its own layer and only changes
-                // when the blur does, so a moving line never rebuilds its blur effect (which re-blurred
-                // every visible line on every frame of the cascade before).
+                // One layer for the move, size, brightness and blur together. The blur used to sit on a second,
+                // inner layer; when its radius stepped up (a line moving two above the one being sung) that
+                // line was drawn out of step with the wave and slid into the line above it.
                 .graphicsLayer {
                     translationY = cascade.offsetFor(itemIndex)
                     scaleX = scale; scaleY = scale
                     transformOrigin = TransformOrigin(if (right) 1f else if (lyricsLook.lyricsAlign == LyricsAlign.CENTER) 0.5f else 0f, 0.5f)
                     this.alpha = alpha * (if (bg) 0.75f else 1f)
+                    // Whole pixels, each effect made once and shared (see blurEffect), so moving costs no new effect.
+                    val r = if (Build.VERSION.SDK_INT >= 31 && lyricsLook.lyricsBlur) kotlin.math.round(blur.value.dp.toPx()) else 0f
+                    renderEffect = if (r >= 1f) blurEffect(r) else null
                 }
-                .then(
-                    if (Build.VERSION.SDK_INT >= 31 && lyricsLook.lyricsBlur) Modifier.graphicsLayer {
-                        // Whole pixels: the animation passes through fewer distinct radii, and each is a new effect.
-                        val r = kotlin.math.round(blur.value.dp.toPx())
-                        renderEffect = if (r >= 1f) blurEffect(r) else null
-                    } else Modifier,
-                )
                 .clip(Shapes.art)
                 .background(if (i !in picked) Color.Transparent else if (P.style.template == com.skarif.kairos.data.AppTemplate.MONO) accent.copy(alpha = 0.12f) else Glass)
                 .combinedClickable(
@@ -595,19 +607,17 @@ private fun LyricsList(
                     mainText,
                     Modifier.fillMaxWidth()
                         .graphicsLayer { if (isCur) compositingStrategy = CompositingStrategy.Offscreen }
-                        .then(if (isCur) Modifier.karaoke(position, start, end, fillLine, offsetMs, glow = P.colors.dark, motion = lyricsLook.lyricsAnimations) { layout } else Modifier)
-                        // The text (with its glow) is recorded once into its own layer and replayed: the
-                        // sweep above redraws every frame, but the glyphs and the blurred shadow aren't redrawn.
+                        .then(if (isCur) Modifier.karaoke(position, start, end, fillLine, offsetMs, motion = lyricsLook.lyricsAnimations) { layout } else Modifier)
+                        // The text is recorded once into its own layer and replayed: the sweep above
+                        // redraws every frame, but the glyphs aren't laid out or redrawn.
                         .graphicsLayer(),
                     // One weight for every line: switching weight re-wraps the text and makes it jump.
-                    // The sung words light up, in dark themes only: a small soft white glow, like Apple
-                    // Music. Small on purpose: each line is clipped to its own box (for the tap ripple and
-                    // the karaoke sweep), and a wide glow got cut into a hard-edged band. In light themes
-                    // dark words on a light page are already crisp, and a coloured glow only smudged them.
-                    // A shadow changes drawing, not layout, so the line doesn't re-wrap when it lights up.
+                    // No glow or shadow on the sung line: the karaoke dim alone makes it read first.
                     style = T.h1.copy(
                         fontSize = (if (big) 46.sp else 34.sp) * (if (bg) 0.72f else 1f) * lyricsLook.lyricsScale,
-                        lineHeight = (if (big) 52.sp else 40.sp) * (if (bg) 0.72f else 1f) * lyricsLook.lyricsScale,
+                        // Rows about 1.24 times the type: tighter rows (52 / 40 sp) were shorter than the heavy font's
+                        // own height, so a wrapped line's rows ran into each other.
+                        lineHeight = (if (big) 57.sp else 42.sp) * (if (bg) 0.72f else 1f) * lyricsLook.lyricsScale,
                         // Each template's voice: Kairos heavy, Meadow semi-bold, Midnight light and airy, Lavender bold.
                         fontWeight = when (P.style.template) {
                             com.skarif.kairos.data.AppTemplate.MEADOW -> if (bg) FontWeight.Medium else FontWeight.SemiBold
@@ -617,7 +627,6 @@ private fun LyricsList(
                         },
                         letterSpacing = if (P.style.template == com.skarif.kairos.data.AppTemplate.MIDNIGHT) (-0.2).sp else (-0.6).sp,
                         textAlign = align,
-                        shadow = if (isCur && P.colors.dark) Shadow(Color.White.copy(alpha = 0.55f), blurRadius = 10f) else null,
                     ),
                     color = Fg,
                     onTextLayout = { layout = it },
@@ -728,11 +737,11 @@ private fun BreathingDots(position: State<Long>, startMs: Long, endMs: Long, mod
 private fun Modifier.karaoke(
     position: State<Long>, startMs: Long, endMs: Long,
     line: LyricLine, offsetMs: Long,
-    glow: Boolean, motion: Boolean,
+    motion: Boolean,
     layout: () -> TextLayoutResult?,
 ): Modifier = drawWithContent {
     val lw = layout()
-    if (lw == null || !motion || !line.hasWords() || !drawWords(lw, line, position.value - offsetMs, endMs - offsetMs, glow)) drawContent()
+    if (lw == null || !motion || !line.hasWords() || !drawWords(lw, line, position.value - offsetMs, endMs - offsetMs)) drawContent()
     val l = layout() ?: return@drawWithContent
     val feather = 36.dp.toPx()
     fun dim(x: Float, top: Float, h: Float, feathered: Boolean) {
@@ -764,8 +773,9 @@ private fun Modifier.karaoke(
         return@drawWithContent
     }
 
-    // Fill the wrapped lines one after another, start to finish, like reading.
-    val span = (endMs - startMs).coerceAtLeast(1).toFloat()
+    // Fill the wrapped lines one after another, start to finish, like reading, over about the time
+    // the line takes to sing (not the whole gap to the next line).
+    val span = (WordFill.evenEndMs(line.text, startMs, endMs) - startMs).coerceAtLeast(1).toFloat()
     val p = ((position.value - startMs) / span).coerceIn(0f, 1f)
     val widths = FloatArray(l.lineCount) { l.getLineRight(it) - l.getLineLeft(it) }
     var fill = widths.sum() * p
@@ -780,18 +790,16 @@ private fun Modifier.karaoke(
     }
 }
 
-private val bloomPaint = Paint().apply { blendMode = BlendMode.Plus }
-
 /**
  * Word-by-word motion for a line with word times, like Apple Music: each word rises a little while
- * it is sung and settles back once it's done, and in dark themes the word being sung blooms.
+ * it is sung and settles back once it's done. No glow: sung words read crisp (no text shadows).
  *
  * The line is still one Text recorded once into a layer; each word is that layer replayed through a
  * clip around the word, moved up by the word's own lift. A replay is a display-list draw, not a new
  * layout, so this costs a handful of draw calls per frame for the one current line.
  * Returns false (draw the plain line) for right-to-left text, where the clip order would be wrong.
  */
-private fun ContentDrawScope.drawWords(l: TextLayoutResult, line: LyricLine, pos: Long, lineEnd: Long, glow: Boolean): Boolean {
+private fun ContentDrawScope.drawWords(l: TextLayoutResult, line: LyricLine, pos: Long, lineEnd: Long): Boolean {
     val text = line.text
     val starts = line.wordStarts
     val chars = line.wordChars
@@ -828,17 +836,7 @@ private fun ContentDrawScope.drawWords(l: TextLayoutResult, line: LyricLine, pos
         val top = rowTop(row)
         val bottom = rowBottom(row)
         clipRect(left, top, right, bottom) {
-            translate(0f, dy) {
-                this@drawWords.drawContent()
-                // The word being sung glows brighter: the same glyphs and their soft shadow added on top.
-                val bloom = if (glow && pos in t0..t1) 0.55f * kotlin.math.sin(Math.PI.toFloat() * pw) else 0f
-                if (bloom > 0.02f) {
-                    bloomPaint.alpha = bloom
-                    drawContext.canvas.saveLayer(Rect(left, top - liftMax, right, bottom), bloomPaint)
-                    this@drawWords.drawContent()
-                    drawContext.canvas.restore()
-                }
-            }
+            translate(0f, dy) { this@drawWords.drawContent() }
         }
     }
     // Rows where no word starts (leading text before the first timed word): drawn as they are.
@@ -848,7 +846,7 @@ private fun ContentDrawScope.drawWords(l: TextLayoutResult, line: LyricLine, pos
 
 /** How the lyrics are shown: the scrolling lines, lyrics-first (big, controls tucked away), or kinetic type. */
 private enum class LyricsMode(val label: String, val description: String) {
-    LINES("Lines", "Scrolling lines"), FOCUS("Focus", "Big lines, fewer controls"), KINETIC("Kinetic", "Word by word, like a lyric video"),
+    LINES("Lines", "Scrolling lines"), FOCUS("Focus", "Big lines, fewer controls"), KINETIC("Kinetic", "Word by word, like a reel edit"),
 }
 
 /** The mode pill: "Aa" and the mode it is in, filled with the album's colour unless it is the plain lines. Tap to choose. */
@@ -882,7 +880,10 @@ private fun ModePicker(
     val c = P.colors
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
     AnimatedVisibility(mode == LyricsMode.KINETIC, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-        KineticStylePicker(style, onStyle)
+        Column(Modifier.panelGlass().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            KineticStylePicker(style, onStyle)
+            Text(style.description, Modifier.padding(horizontal = 4.dp), style = T.small, color = Dim)
+        }
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.weight(1f).height(48.dp).clip(Shapes.pill).background(Glass).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {

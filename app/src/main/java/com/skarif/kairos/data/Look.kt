@@ -83,11 +83,21 @@ enum class LyricsAlign(val label: String) { LEFT("Left"), CENTER("Centre") }
 
 /** How kinetic lyrics move. Each is drawn in KineticLyrics; the pickers list every entry. */
 enum class KineticStyle(val label: String, val description: String) {
-    POSTER("Poster", "Stacked type, the key word slammed onto a block"),
-    DROP("Drop", "Words fall in and bounce, the key word in the album colour"),
-    GLOW("Glow", "The whole line waits dim; each word lights up as it is sung"),
-    SPOTLIGHT("Spotlight", "One word at a time, huge, in the middle"),
-    TYPEWRITER("Typewriter", "Typed out letter by letter behind a caret"),
+    STACK("Stack", "Words stack up in mixed sizes, the key word huge, each settling softly into place"),
+    PUNCH("Punch", "One word at a time, full width, a soft zoom on every beat"),
+    BLUR_RISE("Blur rise", "The line rises in word by word out of a blur"),
+    LETTER_DROP("Letter drop", "Letters fall in one by one with a little spin and bounce");
+
+    companion object {
+        /** A saved name, older styles mapped to the nearest one now (they were replaced by these four). */
+        fun parse(name: String?): KineticStyle? = entries.firstOrNull { it.name == name } ?: when (name) {
+            "POSTER" -> STACK
+            "SPOTLIGHT" -> PUNCH
+            "GLOW" -> BLUR_RISE
+            "DROP", "TYPEWRITER" -> LETTER_DROP
+            else -> null
+        }
+    }
 }
 
 /** The finish of the Blur background. Each is baked into the background picture once (see BlurEffects). */
@@ -164,7 +174,7 @@ data class Look(
     /** Kinetic type: only the line being sung, set big, its words popping in on the beat like a lyric video. */
     val lyricsKinetic: Boolean = false,
     /** Which kinetic look: see [KineticStyle]. */
-    val kineticStyle: KineticStyle = KineticStyle.POSTER,
+    val kineticStyle: KineticStyle = KineticStyle.STACK,
     /** Settings > Background > Veil: how much of the theme's wash covers the background. 1 = the built-in amount, 0 = none. */
     val bgVeil: Float = 1f,
     /** Settings > Background > Blur, for the Blur look: 0 = the cover's shapes stay clear, 1 = only colour is left. */
@@ -297,7 +307,7 @@ data class Look(
                 lyricsAnimations = o.optBoolean("lyricsAnimations", d.lyricsAnimations),
                 lyricsAutoScroll = o.optBoolean("lyricsAutoScroll", d.lyricsAutoScroll),
                 lyricsKinetic = o.optBoolean("lyricsKinetic", d.lyricsKinetic),
-                kineticStyle = KineticStyle.entries.firstOrNull { it.name == o.optString("kineticStyle") } ?: d.kineticStyle,
+                kineticStyle = KineticStyle.parse(o.optString("kineticStyle")) ?: d.kineticStyle,
                 bgVeil = o.optDouble("bgVeil", d.bgVeil.toDouble()).toFloat().coerceIn(0f, MAX_BG_VEIL),
                 bgBlur = o.optDouble("bgBlur", d.bgBlur.toDouble()).toFloat().coerceIn(0f, 1f),
                 blurEffect = BlurEffect.entries.firstOrNull { it.name == o.optString("blurEffect") } ?: d.blurEffect,

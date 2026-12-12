@@ -55,14 +55,16 @@ class KineticTypeTest {
         assertEquals(listOf(40f, 0f), e.xs.toList())
     }
 
-    @Test fun scenesCycleAndRespectTheChosenAlignment() {
-        val a = (0..2).map { KineticType.scene(it, centered = true, secondVoice = false) }
-        assertEquals(3, a.map { it.align }.toSet().size)
-        assertEquals(3, a.map { it.exit }.toSet().size)
-        assertEquals(KineticType.Align.START, KineticType.scene(1, centered = false, secondVoice = false).align)
-        assertEquals(KineticType.Align.END, KineticType.scene(0, centered = true, secondVoice = true).align)
-        // Negative indices (the intro) don't crash.
-        KineticType.scene(-1, centered = true, secondVoice = false)
+    @Test fun swipeJumpsBetweenSungLines() {
+        val lines = listOf(LyricLine(0, "one"), LyricLine(2000, ""), LyricLine(4000, "two"), LyricLine(6000, "three"))
+        // Forward skips the break.
+        assertEquals(4000L, KineticType.jumpTarget(lines, 0, 500, 1))
+        assertEquals(null, KineticType.jumpTarget(lines, 3, 6500, 1))
+        // Back: early in a line goes to the line before (past the break), late in it restarts it.
+        assertEquals(0L, KineticType.jumpTarget(lines, 2, 4500, -1))
+        assertEquals(4000L, KineticType.jumpTarget(lines, 2, 5800, -1))
+        // In the intro there is nothing before.
+        assertEquals(null, KineticType.jumpTarget(lines, -1, 0, -1))
     }
 
     @Test fun enterOvershootsThenLandsAndStillSkipsIt() {

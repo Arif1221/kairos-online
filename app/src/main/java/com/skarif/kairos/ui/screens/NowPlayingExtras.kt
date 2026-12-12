@@ -352,7 +352,7 @@ fun NowPlayingCards(
                         val dir = if (forward) 1 else -1
                         (slideInVertically(tween(420, easing = FastOutSlowInEasing)) { dir * (it / 3) } + fadeIn(tween(320, delayMillis = 60)))
                             .togetherWith(slideOutVertically(tween(320, easing = FastOutSlowInEasing)) { -dir * (it / 3) } + fadeOut(tween(200)))
-                            .using(SizeTransform(clip = false))
+                            .using(SizeTransform(clip = true)) // clipped: the outgoing lines slid up over the card's heading
                     },
                     label = "lyricsPreview",
                 ) { idx ->
