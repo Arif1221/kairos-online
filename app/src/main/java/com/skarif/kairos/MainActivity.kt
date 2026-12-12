@@ -197,7 +197,8 @@ class MainActivity : ComponentActivity() {
             })
             splashScreen.setOnExitAnimationListener { view ->
                 // Where the launch screen's record had turned to, so the bloom carries on from the same angle.
-                val spun = (System.currentTimeMillis() - view.iconAnimationStart!!.toEpochMilli()).coerceAtLeast(0)
+                // No start time when the launch screen had no animated icon (opened from a widget, for one): start at 0.
+                val spun = view.iconAnimationStart?.let { (System.currentTimeMillis() - it.toEpochMilli()).coerceAtLeast(0) } ?: 0L
                 handOver.value = (spun % 1600) / 1600f * 360f to { view.remove() }
             }
         }
