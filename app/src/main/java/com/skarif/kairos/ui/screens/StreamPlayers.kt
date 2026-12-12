@@ -41,6 +41,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -61,6 +64,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -69,7 +73,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -108,13 +114,26 @@ internal fun StreamFirstPage(
     val density = LocalDensity.current
     val statusDp = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
     val navDp = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
-    Column(Modifier.fillMaxWidth().height(pageDp.dp).padding(horizontal = 20.dp)) {
-        Spacer(Modifier.height(statusDp))
-        if (s.isRadio) RadioPage(vm, ctrl, s, liked, onQueue, onEqualizer, onSleep, onMenu)
-        else PodcastPage(vm, ctrl, s, onQueue, onMenu)
-        Spacer(Modifier.height(16.dp + navDp))
+    // The mockups are drawn on a 340 x 740 phone: every size on these pages is a mockup size times k, so the page keeps their proportions on any screen.
+    val wDp = LocalConfiguration.current.screenWidthDp
+    val k = minOf(wDp / 340f, (pageDp - statusDp.value - navDp.value) / 740f).coerceIn(0.8f, 1.3f)
+    CompositionLocalProvider(LocalScale provides k) {
+        Column(Modifier.fillMaxWidth().height(pageDp.dp).padding(horizontal = 20.u)) {
+            Spacer(Modifier.height(statusDp))
+            if (s.isRadio) RadioPage(vm, ctrl, s, liked, onQueue, onEqualizer, onSleep, onMenu)
+            else PodcastPage(vm, ctrl, s, onQueue, onMenu)
+            Spacer(Modifier.height(16.dp + navDp))
+        }
     }
 }
+
+private val LocalScale = staticCompositionLocalOf { 1f }
+
+/** A mockup size in dp, times the page's scale. */
+private val Number.u: Dp @Composable @ReadOnlyComposable get() = (toFloat() * LocalScale.current).dp
+
+/** A mockup text size, times the page's scale. */
+private val Number.su: TextUnit @Composable @ReadOnlyComposable get() = (toFloat() * LocalScale.current).sp
 
 // ---------------------------------------------------------------- radio
 
@@ -134,33 +153,34 @@ private fun ColumnScope.RadioPage(
     val find = { q: String -> onlineNav.search(q, OnlineKind.SONGS) }
 
     TopBar(ctrl, onMenu) { LivePill(vm, now.isPlaying) }
-    Spacer(Modifier.height(4.dp))
+    // The bar is 44 dp to tap, taller than the mockup's pill row, so less gap under it.
+    Spacer(Modifier.height(6.u))
     StationLogo(vm, s, now.isPlaying, Modifier.align(Alignment.CenterHorizontally))
-    Spacer(Modifier.height(10.dp))
-    Text(s.title, Modifier.fillMaxWidth(), style = T.h2.copy(fontSize = 26.sp, lineHeight = 30.sp), color = c.text, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Spacer(Modifier.height(8.u))
+    Text(s.title, Modifier.fillMaxWidth(), style = T.h2.copy(fontSize = 24.su, lineHeight = 29.su), color = c.text, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
     Text(
         listOfNotNull(s.artist, s.genre.split(',').firstOrNull()?.trim()?.replaceFirstChar { it.uppercase() }?.ifBlank { null }, s.bitrate.takeIf { it > 0 }?.let { "$it kbps" })
             .joinToString(" · "),
-        Modifier.fillMaxWidth().padding(top = 2.dp), style = T.small, color = c.muted, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        Modifier.fillMaxWidth().padding(top = 2.u), style = T.small.copy(fontSize = 13.su, lineHeight = 17.su), color = c.muted, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
     )
-    Spacer(Modifier.height(14.dp))
+    Spacer(Modifier.height(14.u))
     OnAirCard(now.streamTitle, heard.drop(1), find)
     if (now.queue.size > 1) {
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(14.u))
         TunerDial(vm, now.queue.map { it.title to it.index }, now.queuePosition)
     }
     Spacer(Modifier.weight(1f))
-    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 10.u), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         GlassButton(if (liked) Ic.HeartFilled else Ic.Heart, if (liked) "Remove from favourites" else "Add to favourites", tint = if (liked) c.accent else c.text) { vm.toggleFavorite(s.id) }
         GlassButton(Ic.Prev, "Previous station") { now.queue.getOrNull(now.queuePosition - 1)?.let { vm.playQueueItem(it.index) } }
         BigButton(if (now.isPlaying) "Stop" else "Play", onClick = vm::toggleLive) { tint ->
-            if (now.isPlaying) Box(Modifier.size(24.dp).clip(RoundedCornerShape(5.dp)).background(tint))
-            else Icon(Ic.Play, null, tint = tint, modifier = Modifier.size(32.dp))
+            if (now.isPlaying) Box(Modifier.size(22.u).clip(RoundedCornerShape(4.u)).background(tint))
+            else Icon(Ic.Play, null, tint = tint, modifier = Modifier.size(32.u))
         }
         GlassButton(Ic.Next, "Next station") { vm.next() }
         GlassButton(Ic.Share, "Share station") { shareSong(ctx, s) }
     }
-    Spacer(Modifier.height(16.dp))
+    Spacer(Modifier.height(14.u))
     Dock {
         DockButton(Ic.Queue, "Stations", onClick = onQueue)
         DockButton(Ic.Moon, "Sleep", active = sleep.active, onClick = onSleep)
@@ -183,13 +203,13 @@ private fun LivePill(vm: MainViewModel, playing: Boolean) {
     val c = P.colors
     val position by vm.position.collectAsStateWithLifecycle()
     Row(
-        Modifier.glassBar(CircleShape).padding(horizontal = 14.dp, vertical = 7.dp)
+        Modifier.glassBar(CircleShape).padding(horizontal = 12.u, vertical = 5.u)
             .semantics(mergeDescendants = true) { contentDescription = "Live, listening for ${formatTime(position)}" },
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.u),
     ) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(if (playing) LIVE_RED else c.muted))
-        Text("LIVE", style = T.smallBold.copy(letterSpacing = 2.sp), color = c.text)
-        Text(formatTime(position), style = T.small.copy(fontFeatureSettings = "tnum"), color = c.muted)
+        Box(Modifier.size(7.u).clip(CircleShape).background(if (playing) LIVE_RED else c.muted))
+        Text("LIVE", style = T.smallBold.copy(fontSize = 12.su, letterSpacing = 2.sp), color = c.text)
+        Text(formatTime(position), style = T.small.copy(fontSize = 13.su, fontFeatureSettings = "tnum"), color = c.text)
     }
 }
 
@@ -199,25 +219,27 @@ private fun StationLogo(vm: MainViewModel, s: SongEntity, playing: Boolean, modi
     val c = P.colors
     val pulse = rememberInfiniteTransition(label = "waves")
     val t by pulse.animateFloat(0f, 1f, infiniteRepeatable(tween(1600, easing = LinearEasing), RepeatMode.Restart), label = "wave")
-    Box(modifier.size(260.dp, 176.dp), contentAlignment = Alignment.Center) {
+    val disc = 75.u
+    val near = 83.u
+    val reach = 24.u
+    Box(modifier.size(250.u, 180.u), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
-            val disc = 78.dp.toPx()
-            for (i in 0..2) {
-                // Each arc drifts outward and fades; standing still while paused.
-                val k = if (playing) (i + t) / 3f else i / 3f
-                val r = disc + 14.dp.toPx() + k * 34.dp.toPx()
-                val a = (1f - k) * 0.55f
+            for (i in 0..1) {
+                // Two arcs each side; each drifts outward and fades, standing still while paused.
+                val k = if (playing) (i + t) / 2f else i / 2f
+                val r = near.toPx() + k * reach.toPx()
+                val a = (1f - k) * 0.6f
                 val tl = Offset(center.x - r, center.y - r)
-                drawArc(c.text.copy(alpha = a), 145f, 70f, false, tl, Size(r * 2, r * 2), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
-                drawArc(c.text.copy(alpha = a), -35f, 70f, false, tl, Size(r * 2, r * 2), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+                drawArc(c.text.copy(alpha = a), 140f, 80f, false, tl, Size(r * 2, r * 2), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+                drawArc(c.text.copy(alpha = a), -40f, 80f, false, tl, Size(r * 2, r * 2), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
             }
         }
         Box(
-            Modifier.size(156.dp).clip(CircleShape).background(Color.White).border(4.dp, Color.White.copy(alpha = 0.35f), CircleShape),
+            Modifier.size(disc * 2).clip(CircleShape).background(Color.White).border(5.u, Color.White.copy(alpha = 0.35f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            if (s.artUrl != null) RemoteArt(vm, s.artUrl, 118.dp, corner = 0.dp)
-            else Icon(Ic.Radio, null, tint = c.accent, modifier = Modifier.size(64.dp))
+            if (s.artUrl != null) RemoteArt(vm, s.artUrl, 104.u, corner = 0.dp)
+            else Icon(Ic.Radio, null, tint = c.accent, modifier = Modifier.size(64.u))
         }
     }
 }
@@ -230,10 +252,10 @@ private fun OnAirCard(title: String?, earlier: List<String>, find: (String) -> U
     val parts = title?.split(" - ", limit = 2)?.map { it.trim() }
     val song = parts?.getOrNull(1) ?: title
     val artist = parts?.getOrNull(0)?.takeIf { parts.size == 2 }
-    Column(Modifier.fillMaxWidth().glassBar(RoundedCornerShape(22.dp)).padding(14.dp)) {
+    Column(Modifier.fillMaxWidth().glassBar(RoundedCornerShape(20.u)).padding(horizontal = 14.u, vertical = 12.u)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("NOW ON AIR", Modifier.weight(1f), style = T.smallBold.copy(fontSize = 11.sp, letterSpacing = 1.5.sp), color = c.accent)
-            Canvas(Modifier.size(44.dp, 12.dp)) {
+            Text("NOW ON AIR", Modifier.weight(1f), style = T.smallBold.copy(fontSize = 11.su, letterSpacing = 1.5.sp), color = c.accent)
+            Canvas(Modifier.size(46.u, 14.u)) {
                 val p = Path()
                 for (x in 0..size.width.toInt()) {
                     val y = size.height / 2 + sin(x / size.width * 4 * PI).toFloat() * size.height * 0.4f
@@ -242,29 +264,29 @@ private fun OnAirCard(title: String?, earlier: List<String>, find: (String) -> U
                 drawPath(p, c.accent, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
             }
         }
-        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(top = 4.u), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(song ?: "Live radio", style = T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(artist ?: if (title == null) "This station doesn't say what's playing" else "", style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(song ?: "Live radio", style = T.title.copy(fontSize = 16.su, lineHeight = 21.su), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(artist ?: if (title == null) "This station doesn't say what's playing" else "", style = T.small.copy(fontSize = 13.su, lineHeight = 17.su), color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (title != null) Row(
-                Modifier.padding(start = 8.dp).glassBar(RoundedCornerShape(14.dp)).clickable(role = Role.Button) { find(title) }.padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                Modifier.padding(start = 8.u).glassBar(RoundedCornerShape(12.u)).clickable(role = Role.Button) { find(title) }.padding(horizontal = 10.u, vertical = 7.u),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.u),
             ) {
-                Icon(Ic.Play, null, tint = c.text, modifier = Modifier.size(14.dp))
-                Text("Full song", style = T.smallStrong, color = c.text)
+                Icon(Ic.Play, null, tint = c.text, modifier = Modifier.size(14.u))
+                Text("Full song", style = T.smallStrong.copy(fontSize = 12.su), color = c.text)
             }
         }
         if (earlier.isNotEmpty()) Row(
-            Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Modifier.padding(top = 10.u).horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.u),
         ) {
-            Text("Earlier", style = T.small, color = c.muted)
+            Text("Earlier", style = T.small.copy(fontSize = 11.su), color = c.muted)
             earlier.take(8).forEach { t ->
                 Text(
-                    t.substringAfter(" - "), Modifier.clip(RoundedCornerShape(12.dp)).background(c.text.copy(alpha = 0.08f))
-                        .clickable(role = Role.Button, onClickLabel = "Find $t") { find(t) }.padding(horizontal = 10.dp, vertical = 6.dp),
-                    style = T.small, color = c.text, maxLines = 1,
+                    t.substringAfter(" - "), Modifier.clip(RoundedCornerShape(12.u)).background(c.text.copy(alpha = 0.10f))
+                        .clickable(role = Role.Button, onClickLabel = "Find $t") { find(t) }.padding(horizontal = 10.u, vertical = 6.u),
+                    style = T.small.copy(fontSize = 12.su), color = c.text, maxLines = 1,
                 )
             }
         }
@@ -279,14 +301,16 @@ private fun OnAirCard(title: String?, earlier: List<String>, find: (String) -> U
 private fun TunerDial(vm: MainViewModel, stations: List<Pair<String, Int>>, pos: Int) {
     val c = P.colors
     val density = LocalDensity.current
-    val spacing = with(density) { 96.dp.toPx() }
+    val gap = 70.u
+    val labelDp = 66.u
+    val spacing = with(density) { gap.toPx() }
     var drag by remember { mutableFloatStateOf(0f) }
     val settle = remember { Animatable(0f) }
     LaunchedEffect(pos) { drag = 0f; settle.snapTo(0f) }
     val shift = drag + settle.value
     val under = (pos + (-shift / spacing).roundToInt()).coerceIn(0, stations.lastIndex)
     Column(
-        Modifier.fillMaxWidth().glassBar(RoundedCornerShape(22.dp))
+        Modifier.fillMaxWidth().glassBar(RoundedCornerShape(20.u))
             .semantics { contentDescription = "Tuner dial, ${stations[pos].first}. Drag sideways to change station" }
             .pointerInput(pos, stations.size) {
                 detectHorizontalDragGestures(
@@ -297,37 +321,47 @@ private fun TunerDial(vm: MainViewModel, stations: List<Pair<String, Int>>, pos:
                     onDragCancel = { drag = 0f },
                 ) { ch, dx -> ch.consume(); drag = (drag + dx).coerceIn(-(stations.lastIndex - pos) * spacing, pos * spacing) }
             }
-            .padding(vertical = 10.dp),
+            .padding(top = 10.u, bottom = 8.u),
     ) {
-        BoxWithConstraints(Modifier.fillMaxWidth().height(48.dp)) {
+        val labelTop = 7.u
+        val tickEnd = 4.u
+        val majorH = 12.u
+        val minorH = 8.u
+        val needleH = 22.u
+        BoxWithConstraints(Modifier.fillMaxWidth().height(46.u)) {
             val w = constraints.maxWidth.toFloat()
-            val labelW = with(density) { 88.dp.toPx() }
+            val labelW = with(density) { labelDp.toPx() }
+            val labelY = with(density) { labelTop.roundToPx() }
             for (i in (pos - 3).coerceAtLeast(0)..(pos + 3).coerceAtMost(stations.lastIndex)) {
                 val x = w / 2 + (i - pos) * spacing + shift
+                val far = kotlin.math.abs(i - under)
                 Text(
-                    stations[i].first, Modifier.width(88.dp).offset { IntOffset((x - labelW / 2).roundToInt(), 0) },
-                    style = if (i == under) T.smallBold.copy(fontSize = 13.sp) else T.small,
-                    color = if (i == under) c.text else c.muted, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    stations[i].first, Modifier.width(labelDp).offset { IntOffset((x - labelW / 2).roundToInt(), labelY) },
+                    style = if (i == under) T.smallBold.copy(fontSize = 12.su) else T.small.copy(fontSize = 11.su),
+                    color = c.text.copy(alpha = if (far == 0) 1f else if (far == 1) 0.7f else 0.5f),
+                    textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
             Canvas(Modifier.fillMaxSize()) {
-                val step = spacing / 4
+                // Six ticks per station, a long one every half station, so a long tick sits under each name.
+                val step = spacing / 6
+                val bottom = size.height - tickEnd.toPx()
                 val first = floor((-w / 2 - shift) / step).toInt() - 1
                 var k = first
                 while (true) {
                     val x = w / 2 + shift + k * step
                     if (x > w + step) break
-                    val major = Math.floorMod(k, 4) == 0
-                    val top = if (major) size.height - 16.dp.toPx() else size.height - 10.dp.toPx()
-                    drawLine(c.text.copy(alpha = if (major) 0.55f else 0.3f), Offset(x, top), Offset(x, size.height), 1.dp.toPx())
+                    val major = Math.floorMod(k, 3) == 0
+                    val top = bottom - (if (major) majorH else minorH).toPx()
+                    drawLine(c.text.copy(alpha = if (major) 0.5f else 0.35f), Offset(x, top), Offset(x, bottom), 1.dp.toPx())
                     k++
                 }
-                drawRoundRect(LIVE_RED, Offset(w / 2 - 1.5.dp.toPx(), size.height - 24.dp.toPx()), Size(3.dp.toPx(), 24.dp.toPx()), CornerRadius(2.dp.toPx()))
+                drawRoundRect(LIVE_RED, Offset(w / 2 - 1.5.dp.toPx(), size.height - needleH.toPx()), Size(3.dp.toPx(), needleH.toPx()), CornerRadius(1.5.dp.toPx()))
             }
         }
         Text(
-            "Slide to tune · ${stations.size} stations", Modifier.fillMaxWidth().padding(top = 4.dp),
-            style = T.small.copy(fontSize = 11.sp), color = c.muted, textAlign = TextAlign.Center,
+            "↔  Slide to tune · ${stations.size} stations", Modifier.fillMaxWidth().padding(top = 2.u),
+            style = T.small.copy(fontSize = 11.su), color = c.muted, textAlign = TextAlign.Center,
         )
     }
 }
@@ -348,66 +382,81 @@ private fun ColumnScope.PodcastPage(vm: MainViewModel, ctrl: PlayerController, s
     var notesOpen by remember { mutableStateOf(false) }
     var marksOpen by remember { mutableStateOf(false) }
 
-    TopBar(ctrl, onMenu) { Text(s.album, style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-    Cassette(s, now.isPlaying, { position.value }, duration, Modifier.align(Alignment.CenterHorizontally).widthIn(max = 330.dp).fillMaxWidth())
-    Spacer(Modifier.height(14.dp))
-    Text(s.title, style = T.h2, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-    Row(Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+    TopBar(ctrl, onMenu) { Text(s.album, style = T.small.copy(fontSize = 13.su), color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    Spacer(Modifier.height(14.u))
+    // Full width as in the mockup, but no wider than its 300: on a short phone the full width would push the dock off the page.
+    Cassette(s, now.isPlaying, { position.value }, duration, Modifier.align(Alignment.CenterHorizontally).widthIn(max = 300.u).fillMaxWidth())
+    Spacer(Modifier.height(14.u))
+    Text(s.title, style = T.h2.copy(fontSize = 21.su, lineHeight = 26.su), color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Row(Modifier.padding(top = 3.u), verticalAlignment = Alignment.CenterVertically) {
         val date = remember(s.dateAddedSec) { SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(s.dateAddedSec * 1000)) }
-        Text("$date · ", style = T.small, color = c.muted)
+        val by = s.artist.takeIf { it.isNotBlank() && it != s.album }
+        Text(listOfNotNull(by, date).joinToString(" · ") + " · ", Modifier.weight(1f, fill = false), style = T.small.copy(fontSize = 13.su), color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         HeardShare(vm, duration, s.id in played)
     }
-    Spacer(Modifier.height(8.dp))
-    LiveWaveformSeek(vm, duration, s.id, barsHeight = 52.dp)
-    if (marks.isNotEmpty()) Row(
-        Modifier.clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { marksOpen = true }.padding(vertical = 4.dp, horizontal = 2.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        Icon(Ic.Bookmark, null, tint = c.accent, modifier = Modifier.size(14.dp))
-        Text(if (marks.size == 1) "1 bookmark" else "${marks.size} bookmarks", style = T.smallStrong, color = c.accent)
-    }
-    Spacer(Modifier.height(6.dp))
-    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        SkipTwenty(forward = false, seconds = 15) { vm.seekTo((vm.position.value - 15_000).coerceAtLeast(0)) }
-        BigButton(if (now.isPlaying) "Pause" else "Play", onClick = vm::toggle) { tint ->
-            Icon(if (now.isPlaying) Ic.Pause else Ic.Play, null, tint = tint, modifier = Modifier.size(32.dp))
+    Spacer(Modifier.height(14.u))
+    Box(Modifier.fillMaxWidth()) {
+        LiveWaveformSeek(vm, duration, s.id, barsHeight = 46.u)
+        // In the middle of the times row, between elapsed and remaining.
+        if (marks.isNotEmpty()) Row(
+            Modifier.align(Alignment.BottomCenter).clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { marksOpen = true }.padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.u),
+        ) {
+            Icon(Ic.Bookmark, null, tint = c.accent, modifier = Modifier.size(13.u))
+            Text(if (marks.size == 1) "1 bookmark" else "${marks.size} bookmarks", style = T.smallStrong.copy(fontSize = 12.su), color = c.accent)
         }
-        SkipTwenty(forward = true, seconds = 30) { vm.seekTo((vm.position.value + 30_000).coerceAtMost((duration - 1_000).coerceAtLeast(0))) }
     }
-    Spacer(Modifier.height(12.dp))
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Spacer(Modifier.height(14.u))
+    Row(Modifier.fillMaxWidth().padding(horizontal = 6.u), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(48.u).glassBar(CircleShape), contentAlignment = Alignment.Center) {
+            SkipTwenty(forward = false, seconds = 15) { vm.seekTo((vm.position.value - 15_000).coerceAtLeast(0)) }
+        }
+        BigButton(if (now.isPlaying) "Pause" else "Play", onClick = vm::toggle) { tint ->
+            Icon(if (now.isPlaying) Ic.Pause else Ic.Play, null, tint = tint, modifier = Modifier.size(32.u))
+        }
+        Box(Modifier.size(48.u).glassBar(CircleShape), contentAlignment = Alignment.Center) {
+            SkipTwenty(forward = true, seconds = 30) { vm.seekTo((vm.position.value + 30_000).coerceAtMost((duration - 1_000).coerceAtLeast(0))) }
+        }
+    }
+    Spacer(Modifier.height(14.u))
+    // Speeds and "stop at episode end" share one glass bar, the latter after a thin divider.
+    Row(Modifier.fillMaxWidth().glassBar(RoundedCornerShape(16.u)), verticalAlignment = Alignment.CenterVertically) {
         val speeds = listOf(1f, 1.25f, 1.5f, 2f)
         val i = speeds.indexOfFirst { kotlin.math.abs(it - now.speed) < 0.01f }.coerceAtLeast(0)
-        Segmented(speeds.map { if (it == 1f) "1×" else "${it}×".replace(".0×", "×") }, i, { vm.setSpeed(speeds[it]) }, Modifier.weight(1f))
+        Segmented(speeds.map { if (it == 1f) "1×" else "${it}×".replace(".0×", "×") }, i, { vm.setSpeed(speeds[it]) }, Modifier.weight(4f), track = Color.Transparent)
+        Box(Modifier.width(1.dp).height(28.u).background(c.text.copy(alpha = 0.25f)))
         val epEnd = sleep.active && sleep.bySongs && sleep.songsLeft == 1
         Row(
-            Modifier.clip(RoundedCornerShape(16.dp)).then(if (epEnd) Modifier.background(c.accent) else Modifier.glassBar(RoundedCornerShape(16.dp)))
+            Modifier.weight(1.4f).padding(4.dp).height(42.dp).clip(CircleShape).then(if (epEnd) Modifier.background(c.accent) else Modifier)
                 .clickable(role = Role.Button, onClickLabel = if (epEnd) "Cancel sleep timer" else "Stop at the end of this episode") {
                     if (epEnd) vm.cancelSleep() else vm.startSleepSongs(1, fade = true)
-                }.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
+                },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
         ) {
             val tint = if (epEnd) c.onAccent else c.text
-            Icon(Ic.Moon, null, tint = tint, modifier = Modifier.size(16.dp))
-            Text("Ep end", style = T.smallStrong, color = tint)
+            Icon(Ic.Moon, null, tint = tint, modifier = Modifier.size(15.u))
+            Text("Ep end", style = T.label.copy(fontSize = 14.sp), color = tint, maxLines = 1)
+        }
+    }
+    now.queue.getOrNull(now.queuePosition + 1)?.let { next ->
+        Spacer(Modifier.height(14.u))
+        val nextSong = vm.anySong(next.songId)
+        Row(
+            Modifier.fillMaxWidth().glassBar(RoundedCornerShape(18.u)).clickable(role = Role.Button, onClickLabel = "Play next episode") { vm.next() }
+                .padding(horizontal = 12.u, vertical = 10.u),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.u),
+        ) {
+            SongArt(vm, nextSong, 44.u, corner = 10.u)
+            Column(Modifier.weight(1f)) {
+                Text("UP NEXT", style = T.smallBold.copy(fontSize = 11.su, letterSpacing = 1.5.sp), color = c.accent)
+                Text(next.title, style = T.body.copy(fontSize = 14.su, lineHeight = 18.su), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                nextSong?.durationMs?.takeIf { it > 0 }?.let { Text("${it / 60_000} min", style = T.small.copy(fontSize = 12.su, lineHeight = 15.su), color = c.muted) }
+            }
+            Icon(Ic.Play, null, tint = c.text, modifier = Modifier.size(20.u))
         }
     }
     Spacer(Modifier.weight(1f))
-    now.queue.getOrNull(now.queuePosition + 1)?.let { next ->
-        Row(
-            Modifier.fillMaxWidth().glassBar(RoundedCornerShape(20.dp)).clickable(role = Role.Button, onClickLabel = "Play next episode") { vm.next() }
-                .padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            SongArt(vm, vm.anySong(next.songId), 44.dp, corner = 10.dp)
-            Column(Modifier.weight(1f)) {
-                Text("UP NEXT", style = T.smallBold.copy(fontSize = 11.sp, letterSpacing = 1.5.sp), color = c.accent)
-                Text(next.title, style = T.body, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Icon(Ic.Play, null, tint = c.text, modifier = Modifier.size(20.dp))
-        }
-        Spacer(Modifier.height(12.dp))
-    }
+    Spacer(Modifier.height(14.u))
     Dock {
         DockButton(Ic.Queue, "Episodes", onClick = onQueue)
         DockButton(Ic.Book, "Notes", onClick = { notesOpen = true })
@@ -498,21 +547,24 @@ private fun Cassette(s: SongEntity, playing: Boolean, position: () -> Long, dura
             drawPath(ridge, Color.White.copy(alpha = 0.10f))
             drawPath(ridge, Color.White.copy(alpha = 0.35f), style = Stroke(1 * u))
             listOf(104f, 196f).forEach { drawCircle(Color.White.copy(alpha = 0.4f), 5 * u, Offset(it * u, 166 * u)) }
+            drawCircle(Color.White.copy(alpha = 0.3f), 3 * u, Offset(150 * u, 170 * u))
         }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val u = maxWidth / 300f
+            // Label text grows with the cassette (and ignores the font-size setting), so it always fits its label.
+            val fs = with(LocalDensity.current) { { px: Float -> (u * px).toSp() } }
             Text(
-                s.album.uppercase(), Modifier.offset(u * 30, u * 21).width(u * 220),
-                style = T.smallBold.copy(fontSize = 11.sp, letterSpacing = 1.4.sp), color = c.onAccent, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                s.album.uppercase(), Modifier.offset(u * 30, u * 20).width(u * 220),
+                style = T.smallBold.copy(fontSize = fs(12f), lineHeight = fs(16f), letterSpacing = 1.5.sp), color = c.onAccent, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            Text("A", Modifier.offset(u * 262, u * 21), style = T.smallBold.copy(fontSize = 11.sp), color = c.onAccent)
+            Text("A", Modifier.offset(u * 260, u * 20), style = T.smallBold.copy(fontSize = fs(12f), lineHeight = fs(16f)), color = c.onAccent)
             Text(
-                s.title, Modifier.offset(u * 30, u * 47).width(u * 190),
-                style = T.smallBold.copy(fontSize = 13.sp), color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                s.title, Modifier.offset(u * 30, u * 45).width(u * 190),
+                style = T.smallBold.copy(fontSize = fs(14f), lineHeight = fs(18f)), color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             if (s.durationMs > 0) Text(
-                "${s.durationMs / 60_000} min", Modifier.offset(u * 226, u * 48).width(u * 44),
-                style = T.small.copy(fontSize = 11.sp), color = ink.copy(alpha = 0.7f), textAlign = TextAlign.End, maxLines = 1,
+                "${s.durationMs / 60_000} min", Modifier.offset(u * 222, u * 47).width(u * 48),
+                style = T.small.copy(fontSize = fs(11f), lineHeight = fs(15f)), color = ink.copy(alpha = 0.7f), textAlign = TextAlign.End, maxLines = 1,
             )
         }
     }
@@ -533,10 +585,11 @@ private val LIVE_RED = Color(0xFFE5484D)
 
 @Composable
 private fun TopBar(ctrl: PlayerController, onMenu: () -> Unit, center: @Composable () -> Unit) {
-    Box(Modifier.fillMaxWidth().height(56.dp)) {
-        PlainIcon(Ic.Down, "Close player", Modifier.align(Alignment.CenterStart)) { ctrl.collapse() }
-        Box(Modifier.align(Alignment.Center).padding(horizontal = 56.dp)) { center() }
-        PlainIcon(Ic.More, "More options", Modifier.align(Alignment.CenterEnd), onClick = onMenu)
+    // 44 dp to tap; the icons sit on the page's edge as in the mockup, their touch area reaching past it.
+    Box(Modifier.fillMaxWidth().height(44.dp)) {
+        PlainIcon(Ic.Down, "Close player", Modifier.align(Alignment.CenterStart).offset(x = (-10).dp)) { ctrl.collapse() }
+        Box(Modifier.align(Alignment.Center).padding(horizontal = 44.dp)) { center() }
+        PlainIcon(Ic.More, "More options", Modifier.align(Alignment.CenterEnd).offset(x = 10.dp), onClick = onMenu)
     }
 }
 
@@ -551,16 +604,16 @@ private fun PlainIcon(icon: ImageVector, description: String, modifier: Modifier
 @Composable
 private fun GlassButton(icon: ImageVector, description: String, tint: Color = P.colors.text, onClick: () -> Unit) {
     Box(
-        Modifier.size(50.dp).glassBar(CircleShape).clickable(role = Role.Button, onClickLabel = description, onClick = onClick),
+        Modifier.size(48.u).glassBar(CircleShape).clickable(role = Role.Button, onClickLabel = description, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, description, tint = tint, modifier = Modifier.size(22.dp)) }
+    ) { Icon(icon, description, tint = tint, modifier = Modifier.size(21.u)) }
 }
 
 @Composable
 private fun BigButton(description: String, onClick: () -> Unit, content: @Composable (Color) -> Unit) {
     val c = P.colors
     Box(
-        Modifier.size(76.dp).clip(CircleShape).background(c.text).clickable(role = Role.Button, onClickLabel = description, onClick = onClick)
+        Modifier.size(74.u).clip(CircleShape).background(c.text).clickable(role = Role.Button, onClickLabel = description, onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) { content(c.bg) }
@@ -569,20 +622,21 @@ private fun BigButton(description: String, onClick: () -> Unit, content: @Compos
 @Composable
 private fun Dock(content: @Composable RowScope.() -> Unit) {
     Row(
-        Modifier.fillMaxWidth().height(66.dp).glassBar(RoundedCornerShape(26.dp)).padding(horizontal = 6.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly, content = content,
+        Modifier.fillMaxWidth().glassBar(RoundedCornerShape(20.u)).padding(horizontal = 8.u, vertical = 6.u),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, content = content,
     )
 }
 
 @Composable
-private fun RowScope.DockButton(icon: ImageVector, label: String, active: Boolean = false, onClick: () -> Unit) {
+private fun DockButton(icon: ImageVector, label: String, active: Boolean = false, onClick: () -> Unit) {
     val c = P.colors
     val tint = if (active) c.accent else c.text
+    // Spread edge to edge as in the mockup (space-between), each with its own padded touch area.
     Column(
-        Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).clickable(role = Role.Button, onClick = onClick).padding(vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp),
+        Modifier.widthIn(min = 56.dp).clip(RoundedCornerShape(14.u)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 8.u, vertical = 4.u),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.u),
     ) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(21.dp))
-        Text(label, style = T.small.copy(fontSize = 12.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal), color = tint, maxLines = 1)
+        Icon(icon, null, tint = tint, modifier = Modifier.size(20.u))
+        Text(label, style = T.small.copy(fontSize = 12.su, lineHeight = 16.su, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal), color = tint, maxLines = 1)
     }
 }

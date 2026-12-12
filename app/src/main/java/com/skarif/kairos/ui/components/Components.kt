@@ -699,7 +699,7 @@ fun ToggleRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit, subt
 }
 
 @Composable
-fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, track: Color? = null) {
     val c = P.colors
     val n = options.size.coerceAtLeast(1)
     // One highlight that slides to the chosen option on a spring, stretching a little toward where
@@ -711,7 +711,7 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
         modifier
             .fillMaxWidth()
             .clip(Shapes.item)
-            .background(if (c.dark) c.chip else c.line)
+            .background(track ?: if (c.dark) c.chip else c.line)
             .padding(4.dp)
             .drawBehind {
                 val gap = 4.dp.toPx()
