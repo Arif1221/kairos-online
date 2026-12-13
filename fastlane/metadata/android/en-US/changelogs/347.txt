@@ -1,0 +1,6 @@
+• Make a video from your lyrics: live preview, sizes, word styles, your own photo, GIF or video as background
+• 720p/1080p, 30/60 fps, save to gallery, much faster making
+• New Kairos Home sections and a new theme, Stage
+• Mini header buttons, bigger like button, times inside the seek bar
+• Lyrics widget controls; lyrics open on the current line
+• Smoother scrolling and side menu

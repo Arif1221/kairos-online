@@ -13,8 +13,8 @@ android {
         minSdk = 28 // DynamicsProcessing (10-band EQ) needs Android 9
         targetSdk = 37
         // Online: main's version + a 4th online number; versionCode = main's * 10 + that number.
-        versionCode = 346
-        versionName = "0.9.4.26"
+        versionCode = 347
+        versionName = "0.9.4.27"
     }
 
     // Release signing comes from the environment (GitHub secrets in CI), never from the repo.

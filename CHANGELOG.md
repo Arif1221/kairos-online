@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.9.4.27 — 2026-12-13
+
+- Make a video from your lyrics: a full-screen maker with a live preview. Pick Story, Post or Square, a word style, and a background: blurred cover, cover, album colour, or your own photo, GIF or video
+- Choose 720p or 1080p and 30 or 60 fps, hide the song name, progress line or app name, and save straight to your gallery. Videos are made several times faster and stay in sync with the song
+- A new look for the lower half of Home in the Kairos theme: big Jump back in cards, a panel for each artist, ringed artist photos, stacked playlists, tall new releases and a numbered chart
+- A new app theme, Stage, with its own blur and a light mode. Its blur no longer carries over when you switch to another theme
+- The small header that shows while scrolling now has Menu, Search and Back buttons, on Search too
+- Kairos player: the seek bar sits closer to the controls with the times inside it, and a bigger like button
+- Simpler seek bars to choose from
+- The Lyrics widget has play, previous and next buttons
+- The lyrics page opens straight on the current line
+- Library no longer flashes "Choose folders" before your songs load
+- Smoother scrolling: the glass header is much lighter to draw, and list animations play the same way every time
+- The side menu opens more smoothly
+
 ## 0.9.4.26 — 2026-12-12
 
 - A new sound engine inside Kairos: the equalizer, tone and effects now sound the same on every phone, and no phone sound feature can take them over
