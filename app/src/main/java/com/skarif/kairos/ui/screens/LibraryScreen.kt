@@ -141,9 +141,6 @@ private fun letterOf(s: SongEntity, sort: SongSort, ignoreArticles: Boolean = fa
  * Tabs for songs / albums / artists, an A-Z scroller for long lists, and a compact bar that
  * slides in once the big header has scrolled away.
  */
-/** Whether the Library has been shown in this app run. */
-private var libraryEntered = false
-
 @Composable
 fun LibraryScreen(
     vm: MainViewModel,
@@ -169,9 +166,13 @@ fun LibraryScreen(
     // Album and genre tiles per row (Settings > Library). Songs and artists stay one per row.
     val cols = settings.look.libraryColumns
     val scan by vm.scan.collectAsStateWithLifecycle()
-    // Rows fade in on the first visit only. Back drops this page, so replaying it on every visit looked like a reload.
-    val motion = remember { if (libraryEntered) SeekMotion.STILL else settings.seekMotion }
-    LaunchedEffect(Unit) { libraryEntered = true }
+    // No fade-in for the rows: it replayed every time the app was reopened (Android often closes it in the
+    // background, so each reopen is a fresh start) and looked like the whole page reloading.
+    val motion = SeekMotion.STILL
+    // The saved songs take a moment to load on a fresh start: hold the "no songs" card back meanwhile,
+    // so it doesn't flash up before the list.
+    var settled by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(700); settled = true }
     // Collected once here, not once per row.
     val favs by vm.favorites.collectAsStateWithLifecycle()
     val sortKeys by vm.sortKeys.collectAsStateWithLifecycle()
@@ -378,7 +379,7 @@ fun LibraryScreen(
                         item(span = { GridItemSpan(maxLineSpan) }) {
                             EmptyState(Ic.Disc, "No ${colour?.label.orEmpty().lowercase()} covers", "Try another colour, or tap it again to show all songs.")
                         }
-                    } else if (shownSongs.isEmpty()) {
+                    } else if (shownSongs.isEmpty() && settled) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
                             Column(
                                 Modifier.padding(horizontal = 18.dp, vertical = 14.dp)
@@ -675,7 +676,7 @@ private fun LibrarySections(
         if (P.style.template == com.skarif.kairos.data.AppTemplate.STAGE) {
             Column(
                 modifier.staggerIn(i, offsetY = 14.dp, startScale = 0.94f, motion = motion).height(96.dp).clip(Shapes.small)
-                    .background(c.card).border(1.dp, Color.White.copy(alpha = 0.06f), Shapes.small)
+                    .background(c.card).border(1.dp, c.text.copy(alpha = 0.06f), Shapes.small)
                     .cardClick("Open ${t.label}", onClick = t.go).padding(14.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {

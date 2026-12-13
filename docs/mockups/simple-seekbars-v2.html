@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Seek bars with character</title>
+<style>
+  :root { --ink:#18171c; --muted:#6d6a75; --paper:#ffffff; --page:#eceaf0; --soft:rgba(24,23,28,.14); }
+  * { box-sizing:border-box; margin:0; }
+  body { background:var(--page); font-family:"Segoe UI", system-ui, sans-serif; color:var(--ink); padding:40px; width:1180px; }
+  h1 { font-size:30px; letter-spacing:-.5px; }
+  .lede { color:var(--muted); font-size:15px; margin:6px 0 28px; max-width:660px; line-height:1.45; }
+  .grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:22px; }
+  .card { background:var(--paper); border-radius:26px; padding:22px 22px 18px; }
+  .card.dark { background:#17151d; color:#fff; --muted:rgba(255,255,255,.62); --soft:rgba(255,255,255,.2); }
+  .name { font-size:17px; font-weight:700; }
+  .what { color:var(--muted); font-size:13px; line-height:1.4; margin:3px 0 16px; min-height:54px; }
+  svg { display:block; width:100%; height:64px; overflow:visible; }
+  .times { display:flex; justify-content:space-between; color:var(--muted); font-size:12px; margin-top:6px; font-variant-numeric:tabular-nums; }
+  .tag { display:inline-block; font-size:11px; font-weight:600; color:var(--muted); border:1px solid var(--soft); border-radius:99px; padding:2px 8px; margin-left:6px; vertical-align:2px; }
+</style>
+</head>
+<body>
+<h1>Seek bars with character</h1>
+<p class="lede">A step up from plain lines, still short of a full scene. Each is one musical object drawn in the album's colour, with one small motion while the song plays. Shown at 1:24 of 3:49.</p>
+<div class="grid" id="grid"></div>
+<script>
+const W = 316, H = 64, M = H / 2, X = Math.round(W * 0.367);
+const sin = Math.sin, PI = Math.PI;
+const knob = (x, y, c, r = 8) => `<circle cx="${x}" cy="${y}" r="${r + 3}" fill="#fff"/><circle cx="${x}" cy="${y}" r="${r}" fill="${c}"/>`;
+
+const opts = [
+  { name: "Glass tube", what: "A clear glass tube filling with the album's colour. The front of the liquid sways and a few bubbles rise while it plays.",
+    svg: (c, s, id, dark) => {
+      const top = M - 13, h = 26;
+      let edge = `M0 ${top}`; // liquid with a curved, swaying front
+      edge += ` L${X - 6} ${top} C${X + 6} ${top + 6} ${X - 4} ${top + h - 8} ${X + 4} ${top + h} L0 ${top + h} Z`;
+      const bubbles = [[18, 7, 2.6], [41, 15, 1.8], [63, 9, 2.2], [88, 17, 1.6], [101, 8, 2]].map(([x, y, r]) =>
+        `<circle cx="${x}" cy="${top + y}" r="${r}" fill="none" stroke="rgba(255,255,255,.75)" stroke-width="1.2"/>`).join("");
+      return `<defs><clipPath id="t${id}"><rect x="0" y="${top}" width="${W}" height="${h}" rx="13"/></clipPath>
+        <linearGradient id="l${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c}" stop-opacity=".75"/><stop offset="1" stop-color="${c}"/></linearGradient></defs>
+        <rect x="0" y="${top}" width="${W}" height="${h}" rx="13" fill="${dark ? "rgba(255,255,255,.06)" : "rgba(24,23,28,.04)"}"/>
+        <g clip-path="url(#t${id})"><path d="${edge}" fill="url(#l${id})"/>${bubbles}</g>
+        <rect x="0.5" y="${top + .5}" width="${W - 1}" height="${h - 1}" rx="12.5" fill="none" stroke="${s}" stroke-width="1"/>
+        <line x1="14" y1="${top + 5}" x2="${W - 14}" y2="${top + 5}" stroke="rgba(255,255,255,.7)" stroke-width="2" stroke-linecap="round"/>`;
+    } },
+  { name: "Piano", what: "A strip of small piano keys. The keys you've heard light up in the album's colour, and the current key is pressed down.",
+    svg: (c, s, id, dark) => {
+      const n = 26, kw = W / n, top = M - 22, kh = 44; let o = "";
+      const cur = Math.floor(X / kw);
+      for (let i = 0; i < n; i++) {
+        const x = i * kw, on = i < cur, now = i === cur, dy = now ? 3 : 0;
+        o += `<rect x="${x + .5}" y="${top + dy}" width="${kw - 1}" height="${kh}" rx="2.5" fill="${now ? c : on ? c : (dark ? "rgba(255,255,255,.08)" : "#fff")}" fill-opacity="${on ? .55 : 1}" stroke="${s}" stroke-width="1"/>`;
+      }
+      const pat = [1, 1, 0, 1, 1, 1, 0]; // black keys after C D, F G A
+      for (let i = 0; i < n - 1; i++) if (pat[i % 7]) {
+        const x = (i + 1) * kw - kw * 0.3, on = i < cur;
+        o += `<rect x="${x}" y="${top}" width="${kw * 0.6}" height="${kh * 0.58}" rx="1.5" fill="${on ? c : (dark ? "#3a3744" : "#2a2830")}"/>`;
+      }
+      return o;
+    } },
+  { name: "Ribbon", what: "Two strands that twist around each other like a ribbon. The played part is filled in; ahead of it only the outline waits.",
+    svg: (c, s, id) => {
+      const a = 11, wl = 62, y1 = x => M + sin(x / wl * 2 * PI) * a, y2 = x => M - sin(x / wl * 2 * PI) * a;
+      let p1 = "", p2 = "", fill = `M0 ${M}`, back = "", r1 = "", r2 = "";
+      for (let x = 0; x <= X; x += 2) { p1 += `${x ? "L" : "M"}${x} ${y1(x)} `; p2 += `${x ? "L" : "M"}${x} ${y2(x)} `; fill += ` L${x} ${y1(x)}`; }
+      for (let x = X; x >= 0; x -= 2) fill += ` L${x} ${y2(x)}`;
+      for (let x = X; x <= W; x += 2) { r1 += `${x === X ? "M" : "L"}${x} ${y1(x)} `; r2 += `${x === X ? "M" : "L"}${x} ${y2(x)} `; }
+      return `<defs><linearGradient id="g${id}" x1="0" x2="1"><stop offset="0" stop-color="${c}" stop-opacity=".25"/><stop offset="1" stop-color="${c}" stop-opacity=".7"/></linearGradient></defs>
+        <path d="${r1}" fill="none" stroke="${s}" stroke-width="1.6"/><path d="${r2}" fill="none" stroke="${s}" stroke-width="1.6"/>
+        <path d="${fill} Z" fill="url(#g${id})"/>
+        <path d="${p1}" fill="none" stroke="${c}" stroke-width="2.6" stroke-linecap="round"/><path d="${p2}" fill="none" stroke="${c}" stroke-width="2.6" stroke-linecap="round"/>
+        ${knob(X, y1(X), c, 7)}`;
+    } },
+  { name: "Strings", what: "Three guitar strings of different thickness with a pick as the knob. The part you've heard hums gently while it plays.",
+    svg: (c, s, id, dark) => {
+      let o = "";
+      for (let k = 0; k < 6; k++) { const x = 24 + k * 54; o += `<circle cx="${x}" cy="${M}" r="2.4" fill="${s}"/>`; } // inlay dots
+      [[-12, 1.2, 0], [0, 2, 1.7], [12, 3, 3.1]].forEach(([dy, w, ph]) => {
+        let d = ""; for (let x = 0; x <= X; x += 2) d += `${x ? "L" : "M"}${x} ${M + dy + sin(x / 9 + ph) * 1.8 * (x / X)} `;
+        o += `<line x1="${X}" y1="${M + dy}" x2="${W}" y2="${M + dy}" stroke="${s}" stroke-width="${w}"/>`;
+        o += `<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round"/>`;
+      });
+      const pick = `M${X} ${M + 15} C${X - 13} ${M + 2} ${X - 13} ${M - 15} ${X} ${M - 15} C${X + 13} ${M - 15} ${X + 13} ${M + 2} ${X} ${M + 15} Z`;
+      return o + `<path d="${pick}" fill="${c}" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>`;
+    } },
+  { name: "Melody", what: "A short tune on a staff. Notes you've heard are coloured, the current one is bigger, and the next few wait in grey.",
+    svg: (c, s, id) => {
+      let o = ""; for (let k = -2; k <= 2; k++) o += `<line x1="0" y1="${M + k * 7}" x2="${W}" y2="${M + k * 7}" stroke="${s}" stroke-width="1"/>`;
+      const steps = [0, 2, 4, 2, 5, 4, 2, 1, 3, 5, 6, 4, 3, 1, 0, 2, 4, 3];
+      const n = steps.length, gap = (W - 20) / (n - 1);
+      const pts = steps.map((v, i) => [10 + i * gap, M + 14 - v * 3.5]);
+      const cur = pts.findIndex(p => p[0] >= X);
+      pts.forEach(([x, y], i) => {
+        const col = i <= cur ? c : s, big = i === cur, r = big ? 1.35 : 1;
+        o += `<ellipse cx="${x}" cy="${y}" rx="${5 * r}" ry="${3.8 * r}" transform="rotate(-20 ${x} ${y})" fill="${col}"/>`;
+        const j = i - (i % 2), beam = Math.min(pts[j][1], (pts[j + 1] || pts[j])[1]) - 20; // the pair shares one beam
+        o += `<line x1="${x + 4.6 * r}" y1="${y - 1}" x2="${x + 4.6 * r}" y2="${beam}" stroke="${col}" stroke-width="${big ? 2 : 1.5}" stroke-linecap="round"/>`;
+        if (i % 2 === 0 && i + 1 < n) { const [x2] = pts[i + 1]; const col2 = i + 1 <= cur ? c : s;
+          o += `<line x1="${x + 4.6}" y1="${beam}" x2="${x2 + 4.6}" y2="${beam}" stroke="${col2}" stroke-width="3" stroke-linecap="round"/>`; }
+      });
+      return o;
+    } },
+  { name: "Pulse", what: "The played part beats like a heart monitor, a small spike on each beat. Ahead of it the line lies flat and quiet.",
+    svg: (c, s, id) => {
+      let d = `M0 ${M}`, x = 0;
+      while (x < X - 34) { d += ` L${x + 14} ${M} L${x + 18} ${M - 6} L${x + 22} ${M + 4} L${x + 26} ${M - 20} L${x + 30} ${M + 12} L${x + 34} ${M}`; x += 38; }
+      d += ` L${X} ${M}`;
+      return `<line x1="${X}" y1="${M}" x2="${W}" y2="${M}" stroke="${s}" stroke-width="2" stroke-dasharray="1 6" stroke-linecap="round"/>
+        <path d="${d}" fill="none" stroke="${c}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+        <circle cx="${X}" cy="${M}" r="14" fill="${c}" fill-opacity=".16"/>${knob(X, M, c, 6)}`;
+    } },
+];
+const grid = document.getElementById("grid");
+let id = 0;
+for (const dark of [false, true]) for (const o of opts) {
+  const c = dark ? "#b49cff" : "#6c4ad8", s = dark ? "rgba(255,255,255,.22)" : "rgba(24,23,28,.16)";
+  grid.insertAdjacentHTML("beforeend", `<div class="card${dark ? " dark" : ""}">
+    <div class="name">${o.name}<span class="tag">${dark ? "Dark" : "Light"}</span></div>
+    <div class="what">${o.what}</div>
+    <svg viewBox="0 0 ${W} ${H}">${o.svg(c, s, id++, dark)}</svg>
+    <div class="times"><span>1:24</span><span>3:49</span></div></div>`);
+}
+</script>
+</body>
+</html>

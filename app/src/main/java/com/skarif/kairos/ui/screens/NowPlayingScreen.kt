@@ -438,8 +438,8 @@ fun NowPlayingPane(
                 )
                 if (stage && !wantsVideo) Box(
                     Modifier.fillMaxWidth().height(130.dp).align(Alignment.BottomCenter)
-                        // The facts sit on the solid part of the foot, so they read on a pale cover too.
-                        .background(Brush.verticalGradient(0f to Color.Transparent, 0.45f to c.bg.copy(alpha = 0.9f), 1f to c.bg)),
+                        // A see-through shade at the foot, so the facts read on a pale cover and the blur carries on below.
+                        .background(Brush.verticalGradient(0f to Color.Transparent, 0.5f to (if (c.dark) Color.Black else Color.White).copy(alpha = 0.32f), 1f to (if (c.dark) Color.Black else Color.White).copy(alpha = 0.5f))),
                 )
                 if (stage) StageStats(vm, s, Modifier.align(Alignment.BottomCenter))
                 if (!wantsVideo && !card && !mono && !stage) Box(
@@ -451,7 +451,7 @@ fun NowPlayingPane(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CircleButton(Ic.Down, "Close player", { ctrl.collapse() }, barRim, container = barContainer, content = barContent)
+                    CircleButton(Ic.Down, "Close player", { ctrl.collapse() }, barRim, size = if (stage) 42.dp else 52.dp, container = barContainer, content = barContent, iconSize = if (stage) 18.dp else 20.dp)
                     if (showToggle) {
                         // Online songs: Song | Video, like YouTube Music. ("Playing from" moves to the cover's caption.)
                         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -475,7 +475,7 @@ fun NowPlayingPane(
                             Text(from ?: s.album, style = T.smallStrong, color = barContent, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    if (stage) CircleButton(Ic.Share, "Share", { shareSong(ctx, s) }, barRim, container = barContainer, content = barContent)
+                    if (stage) CircleButton(Ic.Share, "Share", { shareSong(ctx, s) }, barRim, size = 42.dp, container = barContainer, content = barContent, iconSize = 18.dp)
                     else CircleButton(Ic.More, "More options", { menu = true }, barRim, container = barContainer, content = barContent)
                 }
                 // Video is on but this song has none (or the lookup failed): the cover keeps the artwork,
@@ -646,7 +646,7 @@ fun NowPlayingPane(
                 if (s.isRadio) LiveBadge()
                 else if (!mono) LiveWaveformSeek(
                     vm, now.durationMs.takeIf { it > 0 } ?: s.durationMs, s.id,
-                    if (stage) Modifier.bleed(18.dp) else Modifier, barsHeight = 66.dp * k, seekCap = (settings.look.seekHeightDp * k).dp,
+                    if (stage) Modifier.bleed(18.dp) else Modifier, barsHeight = (if (stage) 80 else 66).dp * k, seekCap = (settings.look.seekHeightDp * k).dp,
                 )
                 // Spare room is shared evenly: above the controls, and between the volume and the tools bar.
                 // The controls and the volume stay together as one block.

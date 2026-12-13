@@ -28,12 +28,16 @@ enum class AppTemplate(val label: String, val blurb: String, val dark: Boolean?)
     ),
     STAGE(
         "Stage",
-        "Charcoal and white: huge condensed headings, pictures edge to edge, a bar waveform to seek, white pill actions",
-        true,
+        "Charcoal and white (or paper and black in light mode): huge condensed headings, pictures edge to edge, a bar waveform to seek, pill actions",
+        null, // both modes: see templatePalette's light Stage
     );
     /** The settings this template sets. The user's other choices (lyrics, dock buttons, quality…) stay. */
     fun applyTo(s: Settings): Settings {
         val l = s.look.copy(template = this)
+        return pick(s, l).let { it.copy(blurBackground = it.look.background != BackgroundMode.SOLID) } // a template's background always shows
+    }
+
+    private fun pick(s: Settings, l: Look): Settings {
         return when (this) {
             KAIROS -> s.copy(
                 look = l.copy(
@@ -49,7 +53,7 @@ enum class AppTemplate(val label: String, val blurb: String, val dark: Boolean?)
                     controls = ControlStyle.CIRCLE, font = AppFont.INTER, colorStyle = ColorStyle.NATURAL, frostedGlass = true,
                     knob = KnobStyle.PILL, lyricsAlign = LyricsAlign.LEFT,
                 ),
-                themeMode = ThemeMode.LIGHT, pureBlack = false, colorFromArt = true, seekStyle = SeekStyle.MOUNTAIN,
+                themeMode = ThemeMode.LIGHT, pureBlack = false, colorFromArt = true, seekStyle = SeekStyle.AURORA,
             )
             MIDNIGHT -> s.copy(
                 look = l.copy(
@@ -69,12 +73,18 @@ enum class AppTemplate(val label: String, val blurb: String, val dark: Boolean?)
             )
             STAGE -> s.copy(
                 look = l.copy(
-                    background = BackgroundMode.SOLID, layout = PlayerLayout.CLASSIC, coverShape = CoverShape.ROUNDED,
+                    background = BackgroundMode.BLUR, layout = PlayerLayout.CLASSIC, coverShape = CoverShape.ROUNDED,
+                    // A darker, smoother blur than Kairos': only soft colour is left, deep enough for white type.
+                    bgVeil = STAGE_VEIL, bgBlur = STAGE_BLUR, blurEffect = BlurEffect.SOFT,
                     controls = ControlStyle.CIRCLE, font = AppFont.INTER, colorStyle = ColorStyle.NATURAL, frostedGlass = true,
                     knob = KnobStyle.DOT, lyricsAlign = LyricsAlign.LEFT, visualizer = VisualizerStyle.OFF,
                 ),
-                themeMode = ThemeMode.DARK, pureBlack = false, colorFromArt = true, seekStyle = SeekStyle.BARS,
+                themeMode = ThemeMode.SYSTEM, pureBlack = false, colorFromArt = true, seekStyle = SeekStyle.BARS,
             )
         }
     }
 }
+
+/** Stage's background: a heavier shade and a wider blur than the defaults (see [Look.bgVeil], [Look.bgBlur]). */
+const val STAGE_VEIL = 1.6f
+const val STAGE_BLUR = 0.75f

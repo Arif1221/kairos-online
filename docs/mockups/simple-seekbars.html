@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Simple seek bars</title>
+<style>
+  :root { --ink:#18171c; --muted:#6d6a75; --paper:#ffffff; --page:#eceaf0; --accent:#6c4ad8; --soft:rgba(24,23,28,.14); }
+  * { box-sizing:border-box; margin:0; }
+  body { background:var(--page); font-family:Inter, "Segoe UI", system-ui, sans-serif; color:var(--ink); padding:40px; width:1180px; }
+  h1 { font-size:30px; letter-spacing:-.5px; }
+  .lede { color:var(--muted); font-size:15px; margin:6px 0 28px; max-width:640px; line-height:1.45; }
+  .grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:22px; }
+  .card { background:var(--paper); border-radius:26px; padding:22px 22px 18px; }
+  .card.dark { background:#17151d; color:#fff; --ink:#fff; --muted:rgba(255,255,255,.62); --soft:rgba(255,255,255,.2); }
+  .name { font-size:17px; font-weight:700; }
+  .what { color:var(--muted); font-size:13px; line-height:1.4; margin:3px 0 18px; min-height:36px; }
+  .song { display:flex; align-items:center; gap:12px; margin-bottom:16px; }
+  .art { width:46px; height:46px; border-radius:12px; background:linear-gradient(135deg,#8c6cf0,#e2739a); }
+  .t { font-weight:700; font-size:15px; } .a { color:var(--muted); font-size:13px; }
+  svg { display:block; width:100%; height:34px; overflow:visible; }
+  .times { display:flex; justify-content:space-between; color:var(--muted); font-size:12px; margin-top:8px; font-variant-numeric:tabular-nums; }
+  .tag { display:inline-block; font-size:11px; font-weight:600; color:var(--muted); border:1px solid var(--soft); border-radius:99px; padding:2px 8px; margin-left:6px; vertical-align:2px; }
+</style>
+</head>
+<body>
+<h1>Simple seek bars</h1>
+<p class="lede">Six quiet seek bars for people who don't want a scene. Each one takes the album's colour, works in light and dark, and moves only a little while the song plays. Shown at 1:24 of 3:49.</p>
+
+<div class="grid" id="grid"></div>
+
+<script>
+const W = 316, H = 34, P = 0.367, X = W * P, MID = H / 2;
+const opts = [
+  { name:"Line", what:"A thin track, a solid played part and a round knob. The plainest one.",
+    svg:(c,s)=>`<line x1="0" y1="${MID}" x2="${W}" y2="${MID}" stroke="${s}" stroke-width="4" stroke-linecap="round"/>
+      <line x1="0" y1="${MID}" x2="${X}" y2="${MID}" stroke="${c}" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="${X}" cy="${MID}" r="8" fill="${c}"/>` },
+  { name:"Pill", what:"A thick rounded bar that fills up. No knob: it grows a little while you drag.",
+    svg:(c,s)=>`<rect x="0" y="${MID-7}" width="${W}" height="14" rx="7" fill="${s}"/>
+      <rect x="0" y="${MID-7}" width="${X}" height="14" rx="7" fill="${c}"/>` },
+  { name:"Squiggle", what:"The played part is a gentle wave that ripples while it plays; the rest is a flat line.",
+    svg:(c,s)=>{ let d=`M0 ${MID}`; for(let x=0;x<=X-10;x+=2) d+=` L${x} ${MID+Math.sin(x/18*2*Math.PI)*4.5}`;
+      return `<line x1="${X}" y1="${MID}" x2="${W}" y2="${MID}" stroke="${s}" stroke-width="3" stroke-linecap="round"/>
+      <path d="${d}" fill="none" stroke="${c}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="${X-3}" y="${MID-11}" width="6" height="22" rx="3" fill="${c}"/>`; } },
+  { name:"Beads", what:"A row of small dots that fill in as the song plays. The current one is a little bigger.",
+    svg:(c,s)=>{ let o=""; const n=24; for(let i=0;i<n;i++){ const x=6+i*(W-12)/(n-1); const on=x<=X; const cur=Math.abs(x-X)<(W/n)/2;
+      o+=`<circle cx="${x}" cy="${MID}" r="${cur?7:4}" fill="${on||cur?c:s}"/>`; } return o; } },
+  { name:"Ticks", what:"Short marks like a ruler. Played marks are taller and coloured; a thin line marks where you are.",
+    svg:(c,s)=>{ let o=""; const n=48; for(let i=0;i<n;i++){ const x=3+i*(W-6)/(n-1); const on=x<=X; const h=on?(i%4==0?20:14):(i%4==0?12:7);
+      o+=`<rect x="${x-1.25}" y="${MID-h/2}" width="2.5" height="${h}" rx="1.25" fill="${on?c:s}"/>`; }
+      return o+`<rect x="${X-1.5}" y="0" width="3" height="${H}" rx="1.5" fill="${c}"/>`; } },
+  { name:"Staff", what:"Five faint music lines with a note as the knob. The played part of the middle line is coloured.",
+    svg:(c,s)=>{ let o=""; for(let k=-2;k<=2;k++) o+=`<line x1="0" y1="${MID+k*6}" x2="${W}" y2="${MID+k*6}" stroke="${s}" stroke-width="1.2"/>`;
+      o+=`<line x1="0" y1="${MID}" x2="${X}" y2="${MID}" stroke="${c}" stroke-width="3" stroke-linecap="round"/>`;
+      return o+`<ellipse cx="${X}" cy="${MID}" rx="7.5" ry="5.6" transform="rotate(-20 ${X} ${MID})" fill="${c}"/>
+      <line x1="${X+6.6}" y1="${MID-1.5}" x2="${X+6.6}" y2="${MID-22}" stroke="${c}" stroke-width="2.2" stroke-linecap="round"/>`; } },
+];
+const grid = document.getElementById("grid");
+for (const dark of [false, true]) for (const o of opts) {
+  const c = dark ? "#b49cff" : "#6c4ad8", s = dark ? "rgba(255,255,255,.2)" : "rgba(24,23,28,.14)";
+  grid.insertAdjacentHTML("beforeend", `<div class="card${dark?" dark":""}">
+    <div class="name">${o.name}<span class="tag">${dark?"Dark":"Light"}</span></div>
+    <div class="what">${o.what}</div>
+    <div class="song"><div class="art"></div><div><div class="t">Past Lives</div><div class="a">Martin Arteta, creamy</div></div></div>
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${o.svg(c,s)}</svg>
+    <div class="times"><span>1:24</span><span>3:49</span></div></div>`);
+}
+</script>
+</body>
+</html>

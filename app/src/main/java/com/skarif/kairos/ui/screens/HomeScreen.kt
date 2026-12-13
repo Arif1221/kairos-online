@@ -371,12 +371,12 @@ internal fun RightNowCard(
     val timeStyle = when (part) {
         DayPart.MORNING -> SeekStyle.SAKURA
         DayPart.AFTERNOON -> SeekStyle.WAVE
-        DayPart.EVENING -> SeekStyle.COSMIC
+        DayPart.EVENING -> SeekStyle.AURORA
         DayPart.NIGHT -> SeekStyle.STARRY
     }
     val style = when {
         settings.homeCardStyle == HomeCardStyle.TIME_OF_DAY -> timeStyle
-        settings.seekStyle == SeekStyle.BARS -> SeekStyle.WAVE
+        settings.seekStyle == SeekStyle.BARS || settings.seekStyle.simple -> SeekStyle.WAVE
         else -> settings.seekStyle
     }
     val lift = when (part) {

@@ -81,34 +81,40 @@ enum class SongSort(val label: String) {
 
 /**
  * How the song's progress bar looks. Every style except [BARS] is a small animated scene (the
- * "Seekbar Collection": 16 styles; Dreamscape and Riverside were retired as near-copies of Starry Horizon and Coastal Tide). [tag] is the category chip.
+ * "Seekbar Collection": 12 styles; Dreamscape, Riverside, Cosmic Orbit, Mountain Dawn, Lantern Festival and Autumn Leaves were retired as near-copies of others, see RETIRED). [tag] is the category chip.
  */
 enum class SeekStyle(val label: String, val blurb: String, val tag: String = "") {
     SAKURA("Sakura Flow", "Falling petals with flowing waves", "Japanese"),
     AURORA("Aurora Drift", "Aurora lights across the horizon", "Arctic"),
     STARRY("Starry Horizon", "Moving stars with parallax sky", "Space"),
-    COSMIC("Cosmic Orbit", "Orbiting particles and cosmic dust", "Space"),
     WAVE("Minimal Wave+", "Fluid waves with gentle motion", "Minimal"),
-    MOUNTAIN("Mountain Dawn", "Moving clouds over mountain peaks", "Himalayan"),
     FIREFLY("Firefly Grove", "Floating fireflies in a quiet forest", "Forest"),
-    LANTERN("Lantern Festival", "Drifting lanterns with warm glow", "East Asian"),
     COASTAL("Coastal Tide", "Rolling waves with sunset reflections", "Ocean"),
     DESERT("Desert Dunes", "Shifting dunes under a night sky", "Desert"),
     RUINS("Ancient Ruins", "Serene ruins with drifting clouds", "Classical"),
     HIGHWAY("Neon Highway", "Driving lights with speed lines", "Automotive"),
     RAINY("Rainy Window", "Raindrops with ambient city glow", "Lo-Fi"),
     WINTER("Winter Snow", "Gentle snowfall in a calm night", "Winter"),
-    AUTUMN("Autumn Leaves", "Falling leaves with soft breeze", "Seasonal"),
     FIREWORKS("Festival Fireworks", "Fireworks blooming over the river", "Celebration"),
     BARS("Classic Bars", "The original bar waveform"),
+    RIBBON("Ribbon", "Two strands twisting round each other", "Simple"),
+    STRINGS("Strings", "Guitar strings that hum, with a pick for a knob", "Simple"),
+    MELODY("Melody", "A little tune on a staff that colours in as it plays", "Simple"),
+    PULSE("Pulse", "A heartbeat line that beats up to the knob", "Simple"),
     ;
+
+    /** One musical object in the album's colour, no scene behind it (see SimpleSeeks.kt). */
+    val simple: Boolean get() = this == RIBBON || this == STRINGS || this == MELODY || this == PULSE
 
     companion object {
         /**
          * Retired styles and the near-identical one that took their place, so a saved choice or an
          * older backup lands on the closest look instead of the default.
          */
-        private val RETIRED = mapOf("DREAM" to STARRY, "RIVERSIDE" to COASTAL)
+        private val RETIRED = mapOf(
+            "DREAM" to STARRY, "RIVERSIDE" to COASTAL,
+            "COSMIC" to STARRY, "MOUNTAIN" to AURORA, "LANTERN" to FIREWORKS, "AUTUMN" to SAKURA,
+        )
 
         fun fromName(name: String?): SeekStyle? = name?.let { n -> entries.firstOrNull { it.name == n } ?: RETIRED[n] }
     }
@@ -449,6 +455,14 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
                 val fresh = Look()
                 write(p, s.copy(blurBackground = true, look = s.look.copy(blurEffect = fresh.blurEffect, bgBlur = fresh.bgBlur, bgVeil = fresh.bgVeil, bgColor = fresh.bgColor)))
                 p[K.defaultsRound] = 2
+            }
+            // Round 4: Stage now ships with a dark, smooth Blur background (it was flat); installs already on Stage get it too.
+            if (round < 4) {
+                val s = read(p)
+                if (s.look.template == AppTemplate.STAGE) write(p, s.copy(blurBackground = true, look = s.look.copy(
+                    background = BackgroundMode.BLUR, bgVeil = STAGE_VEIL, bgBlur = STAGE_BLUR, blurEffect = BlurEffect.SOFT,
+                )))
+                p[K.defaultsRound] = 4
             }
         }
     }

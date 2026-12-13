@@ -833,12 +833,14 @@ private fun NavHostController.tab(route: String) = navigate(route) {
  * on, grey when not), and the white play button in the middle.
  */
 @Composable
-private fun StageDock(route: String?, tabs: List<AppTab>, onTab: (String) -> Unit, onNow: () -> Unit, modifier: Modifier) {
+private fun StageDock(route: String?, tabs: List<AppTab>, onTab: (String) -> Unit, onNow: () -> Unit, modifier: Modifier, frostOn: () -> Boolean) {
     val c = P.colors
     val shape = RoundedCornerShape(22.dp)
     Row(
-        modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(shape).background(Color(0xFF1C1C1E))
-            .border(1.dp, Color.White.copy(alpha = 0.06f), shape).padding(horizontal = 6.dp, vertical = 8.dp),
+        // Frosted, like every other template's dock: the page blurs under it.
+        modifier.fillMaxWidth().padding(horizontal = 12.dp)
+            .frosted(shape, if (c.dark) Color(0xFF1C1C1E) else Color(0xFFF7F6F3), blur = 22.dp, lift = -0.10f, active = frostOn)
+            .padding(horizontal = 6.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         @Composable
@@ -846,7 +848,7 @@ private fun StageDock(route: String?, tabs: List<AppTab>, onTab: (String) -> Uni
             val on = route == r
             // The open page: full white on a clear glass pill; the others step well back, so it reads at a glance.
             val tint by androidx.compose.animation.animateColorAsState(if (on) c.text else c.text.copy(alpha = 0.4f), label = "stageTab")
-            val pill by androidx.compose.animation.animateColorAsState(if (on) Color.White.copy(alpha = 0.10f) else Color.Transparent, label = "stageTabBg")
+            val pill by androidx.compose.animation.animateColorAsState(if (on) c.text.copy(alpha = 0.09f) else Color.Transparent, label = "stageTabBg")
             Column(
                 Modifier.weight(1f).heightIn(min = 60.dp).clip(RoundedCornerShape(14.dp)) // 60: the same height as the round dock, so the mini player sits where it always does
                     .background(pill)
@@ -860,7 +862,7 @@ private fun StageDock(route: String?, tabs: List<AppTab>, onTab: (String) -> Uni
         tab("home", Ic.Home, "Home")
         if (AppTab.LIBRARY in tabs) tab("library", Ic.Library, "Library")
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            CircleButton(Ic.Play, "Now playing", onNow, size = 54.dp, container = Color.White, content = Color(0xFF111111), iconSize = 22.dp)
+            CircleButton(Ic.Play, "Now playing", onNow, size = 54.dp, container = c.ink, content = c.inkFg, iconSize = 22.dp)
         }
         if (AppTab.STATS in tabs) tab("stats", Ic.Stats, "Stats")
         if (AppTab.SEARCH in tabs) tab("search", Ic.Search, "Search")
@@ -877,7 +879,7 @@ private fun Dock(
 ) {
     val c = P.colors
     val template = P.style.template
-    if (template == com.skarif.kairos.data.AppTemplate.STAGE) { StageDock(route, tabs, onTab, onNow, modifier); return }
+    if (template == com.skarif.kairos.data.AppTemplate.STAGE) { StageDock(route, tabs, onTab, onNow, modifier, frostOn); return }
     val idle = if (c.dark) Color(0x1FFFFFFF) else Color(0xB3FFFFFF)
     // Each template's own dock: Kairos' grey frosted pill, Meadow's milky glass, Midnight's dark
     // glass.

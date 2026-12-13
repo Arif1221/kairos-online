@@ -502,6 +502,7 @@ fun PlayerSheet(
             controlsDp = CoverLayout.controlsDp(playerSettings.look.controls),
             visualizer = playerSettings.look.visualizer != VisualizerStyle.OFF,
             fontScale = density.fontScale,
+            stage = P.style.template == com.skarif.kairos.data.AppTemplate.STAGE && playerSettings.seekStyle == SeekStyle.BARS,
         )
         val heroHeightPx = px(fit.heroDp)
         val cardSidePx = px(fit.cardSideDp)
@@ -575,7 +576,9 @@ fun PlayerSheet(
         // Meadow: liquid glass, clearer, with what's behind magnified like a lens.
         val liquidMini = P.style.template == com.skarif.kairos.data.AppTemplate.MEADOW
         // Mono: a flat paper card, no frost.
-        val miniBg = if (squareHero) c.mini else if (appLayer != null) frostTint(c.mini, true, lift = if (liquidMini) -0.4f else 0f) else c.mini
+        // Only Mono's mini player is a flat card; the rest, Stage included, are frosted glass.
+        val flatMini = P.style.template == com.skarif.kairos.data.AppTemplate.MONO
+        val miniBg = if (flatMini) c.mini else if (appLayer != null) frostTint(c.mini, true, lift = if (liquidMini) -0.4f else 0f) else c.mini
 
         // 1. The surface: a floating card when collapsed, the whole screen when open. It is drawn
         // full size and clipped to the sheet's shape, so the blurred backdrop inside is drawn once
@@ -595,7 +598,7 @@ fun PlayerSheet(
                 Modifier.fillMaxSize().drawBehind {
                     val p = ctrl.progress.value
                     // Only the resting mini player is blurred: a growing sheet re-blurring each frame is what made opening lag.
-                    if (p > 0.01f || squareHero) return@drawBehind
+                    if (p > 0.01f || flatMini) return@drawBehind
                     val r = sheetRect(p)
                     drawFrost(appLayer, miniFrost, r.left, r.top, r.left, r.top, r.width, r.height, (if (liquidMini) 10.dp else 22.dp).toPx(), if (liquidMini) 1.14f else 1f, 30.dp.toPx())
                 },
@@ -612,7 +615,7 @@ fun PlayerSheet(
                         // Depth while it rests: a soft light on top fading to a faint shade at the bottom,
                         // and a hairline edge, so it reads as a raised pane rather than a flat strip.
                         // Mono is flat: no sheen on the mini player.
-                        val lift = if (squareHero) 0f else 1f - (p / 0.3f).coerceIn(0f, 1f)
+                        val lift = if (flatMini) 0f else 1f - (p / 0.3f).coerceIn(0f, 1f)
                         if (lift > 0f) {
                             val r = sheetRect(p)
                             drawRect(

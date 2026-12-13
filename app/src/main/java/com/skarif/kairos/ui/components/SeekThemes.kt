@@ -35,7 +35,7 @@ import com.skarif.kairos.data.EdgeStyle
 import com.skarif.kairos.data.OutlineStyle
 
 /*
- * The "Seekbar Collection": eighteen hand-drawn scenes, one per [SeekStyle], following the design
+ * The "Seekbar Collection": hand-drawn scenes, one per [SeekStyle], following the design
  * sheet. Unlike the older scenes in SeekScenes.kt (one accent colour turned into a sky), every theme
  * here has its own fixed palette, because the look is the point: sakura is violet and pink, aurora is
  * teal, fireworks are a purple night. The album only nudges the glow (see [ACCENT_MIX]).
@@ -185,17 +185,13 @@ internal fun seekTheme(style: SeekStyle): SeekTheme = when (style) {
     SeekStyle.SAKURA -> SeekTheme(listOf(Color(0xFF1B0B3D), Color(0xFF45177F), Color(0xFF8A2FC4)), Color(0xFFFF6AE6), Color(0xFFB44CFF), Color(0xFFFFD6FA))
     SeekStyle.AURORA -> SeekTheme(listOf(Color(0xFF04122B), Color(0xFF07304A), Color(0xFF0A4D5E)), Color(0xFF2EF2D0), Color(0xFF1BC9B5), Color(0xFFC9FFF3))
     SeekStyle.STARRY -> SeekTheme(listOf(Color(0xFF070E4A), Color(0xFF1537A8), Color(0xFF2F6FEA)), Color(0xFF5AA2FF), Color(0xFF3B82F6), Color(0xFFD8E8FF))
-    SeekStyle.COSMIC -> SeekTheme(listOf(Color(0xFF0A0620), Color(0xFF220F52), Color(0xFF3F1680)), Color(0xFFC15CFF), Color(0xFF9A3DEB), Color(0xFFF0D0FF))
-    SeekStyle.MOUNTAIN -> SeekTheme(listOf(Color(0xFF2B2266), Color(0xFFB8437F), Color(0xFFFFA55C)), Color(0xFFFFB347), Color(0xFFFF8A3D), Color(0xFFFFF0C8))
     SeekStyle.FIREFLY -> SeekTheme(listOf(Color(0xFF03141A), Color(0xFF08302A), Color(0xFF0E4A2A)), Color(0xFF7CFF3A), Color(0xFF4CC21E), Color(0xFFE6FFC8))
-    SeekStyle.LANTERN -> SeekTheme(listOf(Color(0xFF16123F), Color(0xFF5B2A7A), Color(0xFFE0662B)), Color(0xFFFF9A3C), Color(0xFFFF7A1F), Color(0xFFFFE2B0))
     SeekStyle.COASTAL -> SeekTheme(listOf(Color(0xFF1B2F7C), Color(0xFFD9625A), Color(0xFFFF9A5C), Color(0xFF0B2A6B), Color(0xFF1E7FD0)), Color(0xFF3BB4FF), Color(0xFF1F7FE0), Color(0xFFE0F6FF))
     SeekStyle.DESERT -> SeekTheme(listOf(Color(0xFF140A18), Color(0xFF5A2A18), Color(0xFFC8661E)), Color(0xFFFFA43C), Color(0xFFE8872A), Color(0xFFFFE3B0))
     SeekStyle.RUINS -> SeekTheme(listOf(Color(0xFF0A1A33), Color(0xFF123A52), Color(0xFF1C4A5C)), Color(0xFF9CD8FF), Color(0xFF4E9AC8), Color(0xFFEAF8FF))
     SeekStyle.HIGHWAY -> SeekTheme(listOf(Color(0xFF1A0838), Color(0xFF5A1480), Color(0xFFA81FB0)), Color(0xFFFF3DD0), Color(0xFFC02AD8), Color(0xFFFFD0F8))
     SeekStyle.RAINY -> SeekTheme(listOf(Color(0xFF070E26), Color(0xFF14204F), Color(0xFF1C2A5C)), Color(0xFF8C7CFF), Color(0xFF5B6CE0), Color(0xFFDCE0FF))
     SeekStyle.WINTER -> SeekTheme(listOf(Color(0xFF0B1B58), Color(0xFF2F58B8), Color(0xFF6C98E0)), Color(0xFF9FD0FF), Color(0xFF6FA8F0), Color(0xFFF0F8FF))
-    SeekStyle.AUTUMN -> SeekTheme(listOf(Color(0xFF260808), Color(0xFF7A230C), Color(0xFFC8500E)), Color(0xFFFF8A2A), Color(0xFFF06A12), Color(0xFFFFE0A0))
     SeekStyle.FIREWORKS -> SeekTheme(listOf(Color(0xFF0A0A38), Color(0xFF281462), Color(0xFF3A1A78)), Color(0xFFB06CFF), Color(0xFF8F4CF0), Color(0xFFF0DCFF))
     else -> SeekTheme(listOf(Color(0xFF06133A), Color(0xFF0B2E78), Color(0xFF0E3C8F)), Color(0xFF42B8FF), Color(0xFF2C8BFF), Color(0xFFD0F0FF)) // WAVE
 }
@@ -279,18 +275,14 @@ internal fun DrawScope.drawThemeScene(style: SeekStyle, th: SeekTheme, f: SceneF
         SeekStyle.SAKURA -> sceneSakura(th, t, amp, f, path, compact)
         SeekStyle.AURORA -> sceneAurora(th, t, amp, f, path, compact)
         SeekStyle.STARRY -> sceneStarry(th, t, amp, f, path, compact)
-        SeekStyle.COSMIC -> sceneCosmic(th, t, amp, f, path, compact)
         SeekStyle.WAVE -> sceneWaves(th, t, amp, f, path, compact)
-        SeekStyle.MOUNTAIN -> sceneMountain(th, t, amp, f, path, compact)
         SeekStyle.FIREFLY -> sceneFirefly(th, t, amp, f, path, compact)
-        SeekStyle.LANTERN -> sceneLantern(th, t, amp, f, path, compact)
         SeekStyle.COASTAL -> sceneCoastal(th, t, amp, f, path, compact)
         SeekStyle.DESERT -> sceneDesert(th, t, amp, f, path, compact)
         SeekStyle.RUINS -> sceneRuins(th, t, amp, f, path, compact)
         SeekStyle.HIGHWAY -> sceneHighway(th, t, amp, f, path, compact)
         SeekStyle.RAINY -> sceneRainy(th, t, amp, f, path, compact)
         SeekStyle.WINTER -> sceneWinter(th, t, amp, f, path, compact)
-        SeekStyle.AUTUMN -> sceneAutumn(th, t, amp, f, path, compact)
         SeekStyle.FIREWORKS -> sceneFireworks(th, t, amp, f, path, compact)
         else -> sceneWaves(th, t, amp, f, path, compact)
     }
@@ -426,70 +418,6 @@ private fun DrawScope.sceneStarry(th: SeekTheme, t: Float, amp: Float, f: SceneF
 }
 
 // ---------------------------------------------------------------------------------------------
-// 04 Cosmic Orbit: a ringed planet, a purple comet swoosh, orbiting dust
-// ---------------------------------------------------------------------------------------------
-
-private fun DrawScope.sceneCosmic(th: SeekTheme, t: Float, amp: Float, f: SceneField, path: Path, compact: Boolean) {
-    val w = size.width
-    val h = size.height
-    val n1 = Offset(w * 0.25f, h * 0.40f)
-    glow(n1, h * 1.2f, Color(0x388A2BD0))
-    glow(Offset(w * 0.70f, h * 0.90f), h, Color(0x30C15CFF))
-    stars(f, t, if (compact) 8 else 18, Color(0xFFEBD8FF), 0.8f, 0.008f)
-    // The swoosh: a curve from the lower left up and across, with a bright head running along it.
-    val p0 = Offset(w * 0.02f, h * 0.88f)
-    val p1 = Offset(w * 0.30f, h * 1.00f)
-    val p2 = Offset(w * 0.42f, h * 0.10f)
-    val p3 = Offset(w * 0.72f, h * 0.30f)
-    path.reset()
-    path.moveTo(p0.x, p0.y)
-    path.cubicTo(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y)
-    drawPath(path, Color(0x22C15CFF), style = Stroke(width = h * 0.12f, cap = StrokeCap.Round))
-    drawPath(path, Color(0x55C15CFF), style = Stroke(width = h * 0.05f, cap = StrokeCap.Round))
-    drawPath(path, Color(0xCCE9A8FF), style = Stroke(width = h * 0.015f, cap = StrokeCap.Round))
-    for (i in 0 until (if (compact) 3 else 5)) {
-        val u = fract(t * 0.07f + i * 0.2f)
-        val mu = 1f - u
-        val x = mu * mu * mu * p0.x + 3f * mu * mu * u * p1.x + 3f * mu * u * u * p2.x + u * u * u * p3.x
-        val y = mu * mu * mu * p0.y + 3f * mu * mu * u * p1.y + 3f * mu * u * u * p2.y + u * u * u * p3.y
-        val a = sin(u * PI_F)
-        glow(Offset(x, y), h * 0.12f, Color(0xFFD08CFF).copy(alpha = 0.6f * a))
-        drawCircle(Color.White.copy(alpha = a), h * 0.022f, Offset(x, y))
-    }
-    // The planet and its ring, with a moon going round it.
-    val pr = h * 0.27f
-    val pc = Offset(w - h * 0.95f, h * 0.40f)
-    val tilt = -18f
-    val tiltRad = tilt * PI_F / 180f
-    val ct = cos(tiltRad)
-    val st = sin(tiltRad)
-    val ma = t * 0.55f
-    val mpos = Offset(pc.x + cos(ma) * pr * 3f * ct - sin(ma) * pr * 0.9f * st, pc.y + cos(ma) * pr * 3f * st + sin(ma) * pr * 0.9f * ct)
-    val mrad = pr * 0.22f
-    fun moon() {
-        drawCircle(Brush.radialGradient(listOf(Color.White, Color(0xFFD8B8F0), Color(0xFF3A1A70)), center = Offset(mpos.x - mrad * 0.3f, mpos.y - mrad * 0.3f), radius = mrad * 1.7f), radius = mrad, center = mpos)
-    }
-    if (sin(ma) < 0f) moon()
-    val rr = pr * 2.0f
-    val ringTop = Offset(pc.x - rr, pc.y - rr * 0.30f)
-    val ringSize = Size(rr * 2f, rr * 0.60f)
-    val ringStroke = Stroke(width = h * 0.022f)
-    rotate(tilt, pivot = pc) { drawOval(Color(0x88F2C8E8), ringTop, ringSize, style = ringStroke) }
-    drawCircle(Brush.radialGradient(listOf(Color(0xFFF7D8B8), Color(0xFFC79ACB), Color(0xFF45256E)), center = Offset(pc.x - pr * 0.35f, pc.y - pr * 0.35f), radius = pr * 1.6f), radius = pr, center = pc)
-    rotate(tilt, pivot = pc) { drawArc(Color(0xDDF6D0EC), 0f, 180f, false, ringTop, ringSize, style = ringStroke) }
-    if (sin(ma) >= 0f) moon()
-    // Dust on tilted ellipses around the planet.
-    for (i in 0 until (if (compact) 8 else 16)) {
-        val ang = f.ph[i] + t * (0.15f + 0.25f * f.v[i])
-        val rx = h * (0.5f + 1.4f * f.s[i])
-        val ex = cos(ang) * rx
-        val ey = sin(ang) * rx * 0.32f
-        drawCircle(Color(0xFFF0DCFF).copy(alpha = 0.25f + 0.5f * f.v[i]), h * (0.007f + 0.008f * f.v[i]), Offset(pc.x + ex * ct - ey * st, pc.y + ex * st + ey * ct))
-    }
-    fillWave(path, h * 0.82f, h * 0.05f * amp, TAU / (h * 3.2f), t * 1.1f, Brush.verticalGradient(listOf(Color(0x99B04CFF), Color(0x443F1680)), startY = h * 0.7f, endY = h))
-}
-
-// ---------------------------------------------------------------------------------------------
 // 05 Minimal Wave+: four layers of translucent blue waves
 // ---------------------------------------------------------------------------------------------
 
@@ -512,34 +440,6 @@ private fun DrawScope.sceneWaves(th: SeekTheme, t: Float, amp: Float, f: SceneFi
             k2 = 1.8f, edge = c.copy(alpha = 0.85f), edgeW = 1.3.dp.toPx(),
         )
     }
-}
-
-// ---------------------------------------------------------------------------------------------
-// 06 Mountain Dawn: a sunrise sky, drifting clouds, a glowing summit
-// ---------------------------------------------------------------------------------------------
-
-private fun DrawScope.sceneMountain(th: SeekTheme, t: Float, amp: Float, f: SceneField, path: Path, compact: Boolean) {
-    val w = size.width
-    val h = size.height
-    glow(Offset(w * 0.72f, h * 0.45f), h * 1.1f, Color(0x66FF9A4A))
-    ridge(path, Color(0xFF7A4A9A), floatArrayOf(0f, 0.62f, 0.12f, 0.48f, 0.22f, 0.60f, 0.34f, 0.42f, 0.46f, 0.62f, 0.58f, 0.50f, 0.84f, 0.56f, 0.94f, 0.44f, 1f, 0.54f))
-    // Clouds slide between the ranges.
-    for (k in 0 until (if (compact) 2 else 3)) {
-        val cx = fract(0.15f + k * 0.37f + t * 0.012f * (1f + k * 0.5f)) * (w + h * 2f) - h
-        drawOval(Color(0x66FFC8A0), Offset(cx, h * (0.30f + 0.11f * k)), Size(h * (1.0f + 0.3f * k), h * 0.11f))
-        drawOval(Color(0x44FFE4C8), Offset(cx + h * 0.2f, h * (0.27f + 0.11f * k)), Size(h * 0.6f, h * 0.09f))
-    }
-    ridge(path, Color(0xFF3F2670), floatArrayOf(0f, 0.80f, 0.15f, 0.60f, 0.28f, 0.74f, 0.40f, 0.55f, 0.55f, 0.78f, 0.64f, 0.50f, 0.72f, 0.22f, 0.80f, 0.48f, 0.90f, 0.66f, 1f, 0.58f))
-    // The summit catching the sun.
-    path.reset()
-    path.moveTo(w * 0.72f, h * 0.22f)
-    path.lineTo(w * 0.775f, h * 0.40f)
-    path.lineTo(w * 0.70f, h * 0.36f)
-    path.lineTo(w * 0.665f, h * 0.38f)
-    path.close()
-    drawPath(path, Brush.verticalGradient(listOf(Color(0xFFFFC27A), Color(0x00FF8A3D)), startY = h * 0.22f, endY = h * 0.42f))
-    ridge(path, Color(0xFF241446), floatArrayOf(0f, 0.88f, 0.20f, 0.76f, 0.40f, 0.88f, 0.60f, 0.82f, 0.85f, 0.90f, 1f, 0.84f))
-    glow(Offset(w * 0.16f, h * 0.92f), h * 0.9f, Color(0x66FFE8B0))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -568,52 +468,6 @@ private fun DrawScope.sceneFirefly(th: SeekTheme, t: Float, amp: Float, f: Scene
         glow(c, h * (0.10f + 0.06f * f.s[i]), Color(0xFFD6FF5A).copy(alpha = 0.55f * b))
         drawCircle(Color(0xFFF4FFA0).copy(alpha = 0.35f + 0.65f * b), h * 0.016f, c)
     }
-}
-
-// ---------------------------------------------------------------------------------------------
-// 09 Lantern Festival: a dusk sky filling with lanterns, a pagoda on the horizon
-// ---------------------------------------------------------------------------------------------
-
-private fun DrawScope.scenePagoda(cx: Float, baseY: Float, s: Float, col: Color, path: Path) {
-    for (tier in 0 until 4) {
-        val y = baseY - (tier + 1) * s * 0.30f
-        val bw = s * (0.55f - 0.09f * tier)
-        val rw = s * (0.80f - 0.13f * tier)
-        drawRect(col, Offset(cx - bw / 2f, y), Size(bw, s * 0.30f))
-        path.reset()
-        path.moveTo(cx - rw, y + s * 0.02f)
-        path.lineTo(cx - rw * 0.7f, y - s * 0.10f)
-        path.lineTo(cx + rw * 0.7f, y - s * 0.10f)
-        path.lineTo(cx + rw, y + s * 0.02f)
-        path.close()
-        drawPath(path, col)
-    }
-    drawRect(col, Offset(cx - s * 0.015f, baseY - s * 1.55f), Size(s * 0.03f, s * 0.25f))
-}
-
-private fun DrawScope.sceneLantern(th: SeekTheme, t: Float, amp: Float, f: SceneField, path: Path, compact: Boolean) {
-    val w = size.width
-    val h = size.height
-    stars(f, t, if (compact) 5 else 10, Color(0xFFFFE8D0), 0.4f, 0.007f)
-    val ink = Color(0xFF1A0E34)
-    ridge(path, ink, floatArrayOf(0f, 0.80f, 0.15f, 0.74f, 0.30f, 0.80f, 0.55f, 0.76f, 0.70f, 0.80f, 1f, 0.78f))
-    scenePagoda(w * 0.80f, h * 0.80f, h * 0.55f, ink, path)
-    scenePagoda(w * 0.30f, h * 0.80f, h * 0.30f, ink, path)
-    for (k in 0 until (if (compact) 4 else 8)) {
-        val yy = fract(f.y[k] - t * (0.020f + 0.012f * f.v[k]))
-        val xx = (0.06f + 0.88f * f.x[k]) * w + sin(t * 0.5f + f.ph[k]) * h * 0.05f
-        val lh = h * (0.09f + 0.05f * f.s[k])
-        val lw = lh * 0.75f
-        val a = sin(yy * PI_F).coerceIn(0f, 1f)
-        val c = Offset(xx, h * 0.08f + yy * h * 0.72f)
-        val body = if (k % 2 == 0) Color(0xFFFF5A2A) else Color(0xFFFFA03A)
-        glow(c, lh * 2.6f, Color(0xFFFF8A3C).copy(alpha = 0.50f * a))
-        drawRoundRect(body.copy(alpha = 0.95f * a), Offset(c.x - lw / 2f, c.y - lh / 2f), Size(lw, lh), CornerRadius(lw * 0.40f))
-        drawRoundRect(Color(0xFFFFE9B0).copy(alpha = 0.55f * a), Offset(c.x - lw * 0.22f, c.y - lh * 0.34f), Size(lw * 0.44f, lh * 0.68f), CornerRadius(lw * 0.2f))
-        drawRect(Color(0xFF4A1A10).copy(alpha = a), Offset(c.x - lw * 0.3f, c.y - lh / 2f - lh * 0.07f), Size(lw * 0.6f, lh * 0.07f))
-        drawRect(Color(0xFF4A1A10).copy(alpha = a), Offset(c.x - lw * 0.3f, c.y + lh / 2f), Size(lw * 0.6f, lh * 0.07f))
-    }
-    glow(Offset(w * 0.5f, h * 0.95f), h * 1.5f, Color(0x55FF8A3C))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -886,50 +740,6 @@ private fun DrawScope.sceneWinter(th: SeekTheme, t: Float, amp: Float, f: SceneF
         drawCircle(Color.White.copy(alpha = 0.55f + 0.40f * f.s[i]), h * (0.008f + 0.010f * f.s[i]), Offset(xx, yy * h))
     }
     fillWave(path, h * 0.90f, h * 0.03f * amp, TAU / (h * 3f), t * 0.8f, SolidColor(Color(0x669FD0FF)))
-}
-
-// ---------------------------------------------------------------------------------------------
-// 16 Autumn Leaves: maple leaves in a copper dusk
-// ---------------------------------------------------------------------------------------------
-
-private fun DrawScope.drawMaple(path: Path, cx: Float, cy: Float, r: Float, deg: Float, color: Color, vein: Color) {
-    val tipR = floatArrayOf(1f, 0.88f, 0.70f, 0.70f, 0.88f)
-    path.reset()
-    for (i in 0 until 10) {
-        val tip = i % 2 == 0
-        val ang = (-90f + 36f * i) * (PI_F / 180f)
-        val rad = r * (if (tip) tipR[i / 2] else 0.42f)
-        val x = cos(ang) * rad
-        val y = sin(ang) * rad
-        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-    }
-    path.close()
-    withTransform({ translate(cx, cy); rotate(deg, Offset.Zero) }) {
-        drawPath(path, color)
-        val sw = (r * 0.07f).coerceAtLeast(1f)
-        drawLine(vein, Offset(0f, -r * 0.80f), Offset(0f, r * 1.15f), strokeWidth = sw, cap = StrokeCap.Round)
-        drawLine(vein, Offset.Zero, Offset(r * 0.55f, -r * 0.40f), strokeWidth = sw * 0.8f, cap = StrokeCap.Round)
-        drawLine(vein, Offset.Zero, Offset(-r * 0.55f, -r * 0.40f), strokeWidth = sw * 0.8f, cap = StrokeCap.Round)
-    }
-}
-
-private fun DrawScope.sceneAutumn(th: SeekTheme, t: Float, amp: Float, f: SceneField, path: Path, compact: Boolean) {
-    val w = size.width
-    val h = size.height
-    glow(Offset(w * 0.5f, h * 0.95f), h * 1.6f, Color(0x66FFB030))
-    ridge(path, Color(0xFF3A1008), floatArrayOf(0f, 0.74f, 0.18f, 0.64f, 0.38f, 0.76f, 0.60f, 0.66f, 0.82f, 0.76f, 1f, 0.68f))
-    val reds = arrayOf(Color(0xFFFF8A1F), Color(0xFFD8321A), Color(0xFFFFB02A), Color(0xFFE8561A))
-    // Two big leaves, as on the sheet, swaying.
-    drawMaple(path, w * 0.20f, h * 0.46f, h * 0.30f, -14f + 6f * sin(t * 0.7f), Color(0xFFFF8A1F), Color(0xFF7A2A08))
-    drawMaple(path, w * 0.90f, h * 0.42f, h * 0.34f, 18f + 6f * sin(t * 0.6f + 1f), Color(0xFFE8561A), Color(0xFF6A1A08))
-    // Leaves falling and turning in the breeze.
-    for (i in 0 until (if (compact) 6 else 13)) {
-        val yy = fract(f.y[i] + t * (0.05f + 0.07f * f.v[i]))
-        val xx = fract(f.x[i] + t * 0.04f * f.s[i]) * (w + h) - h * 0.5f + sin(t * 1.1f + f.ph[i]) * h * 0.12f
-        val a = sin(yy * PI_F).coerceIn(0f, 1f)
-        drawMaple(path, xx, yy * h, h * (0.07f + 0.06f * f.s[i]), t * 40f * f.v[i] + f.ph[i] * 57f, reds[i % 4].copy(alpha = 0.55f + 0.45f * a), Color(0x88401008))
-    }
-    fillWave(path, h * 0.86f, h * 0.03f * amp, TAU / (h * 3f), t * 0.8f, SolidColor(Color(0x66FFB030)))
 }
 
 // ---------------------------------------------------------------------------------------------

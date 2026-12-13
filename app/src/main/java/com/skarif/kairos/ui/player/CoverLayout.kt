@@ -72,16 +72,17 @@ object CoverLayout {
     fun fit(
         windowDp: Float, widthDp: Float, statusDp: Float, navDp: Float,
         card: Boolean, seekSettingDp: Float, barsStyle: Boolean, controlsDp: Float,
-        visualizer: Boolean, fontScale: Float,
+        visualizer: Boolean, fontScale: Float, stage: Boolean = false,
     ): Fit {
         val text = (fontScale - 1f).coerceIn(0f, 1f) // big system fonts make the text rows taller
         // The part of the page under the cover that scales (gaps, title, seek bar, buttons, tools),
         // at scale 1. The chips row (track details) comes after the tools and may sit below the fold.
         val gap = 14f
         val info = if (card) 92f else 64f
-        val seekBlock = if (barsStyle) 66f + 56f else seekSettingDp + 26f
-        val dock = 68f + 4f + 48f + 4f * gap // the tools bar, the volume slider (48 dp touch height) with its 4 dp spacer, and the four column gaps around them
-        val chips = 18f // the track-details line under the dock: it is part of the first page too
+        val seekBlock = if (stage) 80f + 36f else if (barsStyle) 66f + 56f else seekSettingDp + 26f
+        // Stage: three bare icons and nothing else under the buttons (no volume, no details line).
+        val dock = if (stage) 48f + 3f * gap else 68f + 4f + 48f + 4f * gap // the tools bar, the volume slider (48 dp touch height) with its 4 dp spacer, and the four column gaps around them
+        val chips = if (stage) 0f else 18f // the track-details line under the dock: it is part of the first page too
         val viz = if (visualizer) 56f + gap else 0f
         val scalable = info + gap + viz + seekBlock + gap + controlsDp + gap + dock + gap + chips
         // Fixed: the 16 dp under the cover, the nav bar, and the extra a big font adds to text rows.
@@ -90,7 +91,8 @@ object CoverLayout {
         val fixed = 16f + 4f + 10f + maxOf(navDp, 16f) + (30f + 22f) * text
         val avail = windowDp - fixed             // the cover plus the scalable part
         // The cover aims for a bit under half the screen; the page scales so that it fits.
-        val coverAim = (windowDp * 0.46f).coerceIn(HERO_MIN_DP, 460f)
+        // Stage: the picture takes half the screen, as in its mockup.
+        val coverAim = (windowDp * if (stage) 0.51f else 0.46f).coerceIn(HERO_MIN_DP, 460f)
         val byHeight = (avail - coverAim) / scalable
         val byWidth = widthDp / 392f
         val scale = minOf(byHeight, byWidth.coerceIn(0.78f, SCALE_MAX)).coerceIn(SCALE_MIN, SCALE_MAX)

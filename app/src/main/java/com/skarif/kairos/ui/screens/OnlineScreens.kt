@@ -1527,7 +1527,7 @@ private fun StageHomeTop(
             val covers = mix.songs.take(3)
             Box(
                 Modifier.padding(horizontal = 18.dp).fillMaxWidth().height(200.dp).clip(Shapes.medium)
-                    .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xFF3A3D42), Color(0xFF26282C))))
+                    .background(androidx.compose.ui.graphics.Brush.verticalGradient(if (c.dark) listOf(Color(0xFF3A3D42), Color(0xFF26282C)) else listOf(Color(0xFFE6E5E1), Color(0xFFD6D5D0))))
                     .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Open ${mix.title}") { onMix(mix) },
             ) {
                 Text(

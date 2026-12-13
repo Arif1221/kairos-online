@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -311,7 +312,6 @@ internal fun DrawScope.drawSeekScene(
         SeekStyle.SAKURA -> drawSakura(p, f, t, n, hero, path, compact)
         SeekStyle.STARRY -> drawStarry(p, f, t, n, path, hero, compact)
         SeekStyle.AURORA -> drawAurora(p, f, t, amp, path, hero, compact)
-        SeekStyle.COSMIC -> drawCosmic(p, f, t, n, hero, compact)
         else -> drawSparkle(p, f, t, minOf(n, 12), hero, compact)
     }
     drawWaves(style, p, t, amp, beat, path)
@@ -584,68 +584,6 @@ private fun DrawScope.drawAurora(p: ScenePalette, f: SceneField, t: Float, amp: 
     for (k in px.indices) drawPine(path, px[k] * w, h * 0.84f, h * (0.24f + 0.08f * f.s[k + 3]), pineCol)
 }
 
-private fun DrawScope.drawCosmic(p: ScenePalette, f: SceneField, t: Float, n: Int, hero: Boolean, compact: Boolean) {
-    val w = size.width
-    val h = size.height
-    // Two nebula clouds and a few big twinkles.
-    val n1 = Offset(w * 0.22f, h * 0.35f)
-    val n2 = Offset(w * 0.62f, h * 0.85f)
-    drawCircle(Brush.radialGradient(listOf(p.warm.copy(alpha = 0.22f), Color.Transparent), center = n1, radius = h * 1.15f), radius = h * 1.15f, center = n1)
-    drawCircle(Brush.radialGradient(listOf(p.cool.copy(alpha = 0.20f), Color.Transparent), center = n2, radius = h), radius = h, center = n2)
-    if (!compact && !hero) for (k in 0 until 3) {
-        val i = 16 + k
-        val a = (0.45f + 0.45f * sin(t * (1.1f + f.v[i]) + f.ph[i])).coerceIn(0f, 1f)
-        drawTwinkle(Offset(f.x[i] * w, f.y[i] * h * 0.7f), h * (0.035f + 0.025f * f.s[i]), p.hi.copy(alpha = a))
-    }
-    for (i in 0 until minOf(n, 14)) {
-        val tw = 0.35f + 0.35f * sin(t * (0.8f + f.v[i]) + f.ph[i])
-        drawCircle(p.hi.copy(alpha = tw), h * 0.007f, Offset(f.x[i] * w, f.y[i] * h * 0.8f))
-    }
-    val pr = if (hero) h * 0.20f else h * 0.26f
-    val pc = if (hero) Offset(w - h * 0.34f, h * 0.30f) else Offset(w - h * 0.95f, h * 0.40f)
-    val tilt = -18f
-    val tiltRad = tilt * PI_F / 180f
-    val ct = cos(tiltRad)
-    val st = sin(tiltRad)
-    // Dust orbiting the planet on tilted ellipses.
-    for (i in 0 until n) {
-        val ang = f.ph[i] + t * (0.15f + 0.25f * f.v[i])
-        val rx = h * (0.5f + 1.4f * f.s[i])
-        val ex = cos(ang) * rx
-        val ey = sin(ang) * rx * 0.32f
-        val pos = Offset(pc.x + ex * ct - ey * st, pc.y + ex * st + ey * ct)
-        drawCircle(p.hi.copy(alpha = 0.25f + 0.5f * f.v[i]), h * (0.007f + 0.008f * f.v[i]), pos)
-    }
-    // A moon circling the planet: behind it for half the orbit, in front for the other half.
-    val ma = t * 0.55f
-    val mex = cos(ma) * pr * 3.0f
-    val mey = sin(ma) * pr * 3.0f * 0.30f
-    val mpos = Offset(pc.x + mex * ct - mey * st, pc.y + mex * st + mey * ct)
-    val mrad = pr * 0.26f
-    fun moon() {
-        drawCircle(Brush.radialGradient(listOf(Color.White, lerp(p.hi, p.cool, 0.4f), p.deep), center = Offset(mpos.x - mrad * 0.3f, mpos.y - mrad * 0.3f), radius = mrad * 1.7f), radius = mrad, center = mpos)
-    }
-    if (sin(ma) < 0f) moon()
-    val rr = pr * 2.0f
-    val ringTop = Offset(pc.x - rr, pc.y - rr * 0.30f)
-    val ringSize = Size(rr * 2f, rr * 0.60f)
-    val ringStroke = Stroke(width = h * 0.022f)
-    rotate(tilt, pivot = pc) { drawOval(p.warm.copy(alpha = 0.55f), ringTop, ringSize, style = ringStroke) }
-    drawCircle(Brush.radialGradient(listOf(lerp(p.warm, Color.White, 0.5f), p.warm, p.deep), center = Offset(pc.x - pr * 0.35f, pc.y - pr * 0.35f), radius = pr * 1.6f), radius = pr, center = pc)
-    rotate(tilt, pivot = pc) { drawArc(p.warm.copy(alpha = 0.85f), 0f, 180f, false, ringTop, ringSize, style = ringStroke) }
-    if (sin(ma) >= 0f) moon()
-    // A comet looping around, with a tail.
-    val cr = h * 1.7f
-    for (j in 0 until 9) {
-        val ang = t * 0.9f - j * 0.09f
-        val ex = cos(ang) * cr
-        val ey = sin(ang) * cr * 0.30f
-        val pos = Offset(pc.x + ex * ct - ey * st, pc.y + ex * st + ey * ct)
-        val a = (1f - j / 9f)
-        drawCircle(Color.White.copy(alpha = a * 0.9f), h * (0.026f - 0.0025f * j), pos)
-    }
-}
-
 // ---------------------------------------------------------------------------------------------
 // Progress layer and knob
 // ---------------------------------------------------------------------------------------------
@@ -662,6 +600,14 @@ internal fun SeekBarBody(
     compact: Boolean, knob: KnobStyle = KnobStyle.GLOW, knobScale: Float = 1f, edgeDp: Float = Look.DEFAULT_EDGE_DP, reactive: Boolean = false,
     sync: SeekSync = SeekSync.OFF, modifier: Modifier = Modifier,
 ) {
+    if (style.simple) {
+        val c = P.colors
+        val path = remember { Path() }
+        // A pale album colour on the light page is deepened so the line still reads.
+        val col = if (!c.dark && c.accent.luminance() > 0.45f) lerp(c.accent, Color.Black, 0.35f) else c.accent
+        Canvas(modifier) { drawSimpleSeek(style, col, c.text.copy(alpha = 0.2f), path, clock.value, frac() * size.width, playK(), lens()) }
+        return
+    }
     val own = remember(style) { seekTheme(style) }
     val styling = LocalSeekStyling.current
     // Synced: the scene is drawn in its own colours inside a layer whose filter turns them into the album's; the played
@@ -897,7 +843,7 @@ private fun BarsPreview(modifier: Modifier, progress: Float, animate: Boolean, m
 // ---------------------------------------------------------------------------------------------
 
 /** The styles of the Home card's "Time of day" mode. They keep the accent-tinted drawing above, which also has the bright daytime look. */
-private val TIME_OF_DAY_STYLES = setOf(SeekStyle.SAKURA, SeekStyle.WAVE, SeekStyle.COSMIC, SeekStyle.STARRY, SeekStyle.AURORA)
+private val TIME_OF_DAY_STYLES = setOf(SeekStyle.SAKURA, SeekStyle.WAVE, SeekStyle.STARRY, SeekStyle.AURORA)
 
 /**
  * A scene with no progress bar, as the background of the Home card. [clock] is passed in so the

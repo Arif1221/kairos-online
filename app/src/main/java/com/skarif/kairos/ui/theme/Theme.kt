@@ -166,6 +166,14 @@ internal fun templatePalette(t: AppTemplate, dark: Boolean, accent: Color, onAcc
         panel = Color(0xFF111111), chip = Color(0xFF2A2A2A), mini = Color(0xFF1E1E1E),
         dots = Color.Transparent, accent = accent, onAccent = onAccent, dark = true,
     )
+    // Stage, light: the same template on paper. Off-white page, black type and black pill actions.
+    t == AppTemplate.STAGE && !dark -> PlayerColors(
+        bg = Color(0xFFF3F2EF), card = Color.White, text = Color(0xFF111112), muted = Color(0xB8111112),
+        ink = Color(0xFF111112), inkFg = Color(0xFFF3F2EF), veil = Color(0xB3F3F2EF),
+        line = Color(0x24000000), sheet = Color.White,
+        panel = Color(0xF2F3F2EF), chip = Color.Black.copy(alpha = 0.06f), mini = Color.White,
+        dots = Color.Transparent, accent = accent, onAccent = onAccent, dark = false,
+    )
     // Stage: charcoal page, white type and white pill actions, clear glass round buttons.
     t == AppTemplate.STAGE -> PlayerColors(
         bg = Color(0xFF111112), card = Color(0xFF1F1F21), text = Color(0xFFF2F2F0), muted = Color(0xB8F2F2F0),
@@ -392,10 +400,10 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
     // already crossfades between songs, so the switch doesn't look abrupt.
     // Mono has no colour at all: the accent is the ink itself.
     val mono = look.template == AppTemplate.MONO
-    // Stage (in the dark mode it is made for) is white on charcoal: colour comes only from the pictures.
-    val stage = look.template == AppTemplate.STAGE && dark
-    val accent = if (mono) (if (dark) Color(0xFFF2F2F2) else Color(0xFF111111)) else if (stage) Color(0xFFF2F2F0) else Color(tuned)
-    val onAccent = if (mono) (if (dark) Color(0xFF111111) else Color.White) else if (stage) Color(0xFF111111) else Color(ArtworkRepository.onColorFor(tuned))
+    // Stage is white on charcoal (black on paper in the light mode): colour comes only from the pictures.
+    val stage = look.template == AppTemplate.STAGE
+    val accent = if (mono || stage) (if (dark) Color(0xFFF2F2F2) else Color(0xFF111111)) else Color(tuned)
+    val onAccent = if (mono || stage) (if (dark) Color(0xFF111111) else Color.White) else Color(ArtworkRepository.onColorFor(tuned))
 
     val template = look.template
     val templated = templatePalette(template, dark, accent, onAccent)
@@ -437,8 +445,8 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
         AppTemplate.STAGE -> TemplateStyle(
             activeTemplate, glass = true,
             surfaces = TemplateSurfaces(
-                scrim = Color(0xA6000000), sheet = Color(0xFA1A1A1C), rim = Color.White.copy(alpha = 0.12f),
-                group = Color.White.copy(alpha = 0.05f), toast = Color(0xFFF2F2F0), toastFg = Color(0xFF111111), pillToast = true,
+                scrim = c0(dark, Color(0x59000000), Color(0xA6000000)), sheet = c0(dark, Color(0xFAFFFFFF), Color(0xFA1A1A1C)), rim = c0(dark, Color.Black.copy(alpha = 0.10f), Color.White.copy(alpha = 0.12f)),
+                group = c0(dark, Color.Black.copy(alpha = 0.04f), Color.White.copy(alpha = 0.05f)), toast = c0(dark, Color(0xFF111112), Color(0xFFF2F2F0)), toastFg = c0(dark, Color(0xFFF3F2EF), Color(0xFF111111)), pillToast = true,
             ),
         )
         AppTemplate.KAIROS -> TemplateStyle()

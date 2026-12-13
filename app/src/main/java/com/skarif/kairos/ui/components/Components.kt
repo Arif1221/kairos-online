@@ -158,6 +158,7 @@ import com.skarif.kairos.ui.theme.Radius
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.sin
+import kotlin.math.pow
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 
@@ -241,7 +242,7 @@ fun CircleButton(
                 // Mono: the app's own round buttons are bare thin icons, like the reference's.
                 else if (needsBorder && st.template == com.skarif.kairos.data.AppTemplate.MONO) Modifier.clip(shape)
                 else Modifier.clip(shape).background(bg).then(
-                    if (needsBorder && st.template == com.skarif.kairos.data.AppTemplate.STAGE) Modifier.border(1.dp, Color.White.copy(alpha = 0.16f), shape)
+                    if (needsBorder && st.template == com.skarif.kairos.data.AppTemplate.STAGE) Modifier.border(1.dp, c.text.copy(alpha = 0.16f), shape)
                     else if (needsBorder) Modifier.border(c.hairlineWidth, if (st.glass) c.line else c.hairlineSoft, shape) else Modifier,
                 ),
             )
@@ -336,7 +337,7 @@ fun Pill(
             .then(
                 if (!accent && !selected && !liquid) Modifier.border(
                     if (template == com.skarif.kairos.data.AppTemplate.KAIROS) c.hairlineWidth else 1.dp,
-                    when (template) { com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.White.copy(alpha = 0.3f); com.skarif.kairos.data.AppTemplate.STAGE -> Color.White.copy(alpha = 0.18f); com.skarif.kairos.data.AppTemplate.MEADOW -> c.line; else -> c.hairlineSoft },
+                    when (template) { com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.White.copy(alpha = 0.3f); com.skarif.kairos.data.AppTemplate.STAGE -> c.text.copy(alpha = 0.18f); com.skarif.kairos.data.AppTemplate.MEADOW -> c.line; else -> c.hairlineSoft },
                     pillShape,
                 ) else Modifier,
             )
@@ -529,8 +530,9 @@ fun WaveformSeek(
     val c = P.colors
     // Stage: many thin bars standing on one line, white where played and grey ahead, on the bare page.
     val stage = P.style.template == com.skarif.kairos.data.AppTemplate.STAGE
-    val bars = if (stage) 64 else bars
-    val heights = remember(seed, bars) { val r = Random(seed); List(bars) { 0.25f + r.nextFloat() * 0.75f } }
+    val bars = if (stage) 110 else bars
+    // Stage: hairline bars with spiky heights, like a real waveform; the others: even, chunky bars.
+    val heights = remember(seed, bars) { val r = Random(seed); List(bars) { if (stage) 0.14f + 0.86f * r.nextFloat().pow(1.5f) else 0.25f + r.nextFloat() * 0.75f } }
     // New song: the bars grow up from the baseline one after another, left to right.
     val appear = remember { Animatable(0f) }
     LaunchedEffect(seed) { appear.snapTo(0f); appear.animateTo(1f, tween(700, easing = FastOutSlowInEasing)) }
@@ -584,11 +586,11 @@ fun WaveformSeek(
                 },
         ) {
             Canvas(Modifier.fillMaxSize()) {
-                val gap = (if (stage) 2 else 3).dp.toPx()
+                val gap = (if (stage) 1.5f else 3f).dp.toPx()
                 val w = (size.width - gap * (bars - 1)) / bars
                 val playX = frac() * size.width
                 val t = clock.value
-                val radius = CornerRadius(if (stage) 1.dp.toPx() else minOf(w / 2, 6.dp.toPx()))
+                val radius = CornerRadius(if (stage) 0.75.dp.toPx() else minOf(w / 2, 6.dp.toPx()))
                 val unplayedColor = if (stage) c.text.copy(alpha = 0.25f) else c.muted.copy(alpha = if (c.dark) 0.28f else 0.24f)
                 val playedColor = if (stage) c.text else c.accent
                 val a = appear.value
