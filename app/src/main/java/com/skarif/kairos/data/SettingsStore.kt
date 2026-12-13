@@ -464,6 +464,16 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
                 )))
                 p[K.defaultsRound] = 4
             }
+            // Round 5: leaving Stage kept its darker, softer blur on the next template. Put the default blur back
+            // for anyone who isn't on Stage but still has Stage's exact values.
+            if (round < 5) {
+                val s = read(p)
+                if (s.look.template != AppTemplate.STAGE && s.look.bgVeil == STAGE_VEIL && s.look.bgBlur == STAGE_BLUR) {
+                    val fresh = Look()
+                    write(p, s.copy(look = s.look.copy(bgVeil = fresh.bgVeil, bgBlur = fresh.bgBlur, blurEffect = fresh.blurEffect)))
+                }
+                p[K.defaultsRound] = 5
+            }
         }
     }
 

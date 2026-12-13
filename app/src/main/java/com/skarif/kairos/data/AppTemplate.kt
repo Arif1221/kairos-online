@@ -33,7 +33,11 @@ enum class AppTemplate(val label: String, val blurb: String, val dark: Boolean?)
     );
     /** The settings this template sets. The user's other choices (lyrics, dock buttons, quality…) stay. */
     fun applyTo(s: Settings): Settings {
-        val l = s.look.copy(template = this)
+        // Leaving Stage drops its darker, softer blur so it doesn't carry over; your own blur settings are left alone.
+        val fresh = Look()
+        val stageBlur = s.look.bgVeil == STAGE_VEIL && s.look.bgBlur == STAGE_BLUR
+        val l = if (stageBlur) s.look.copy(template = this, bgVeil = fresh.bgVeil, bgBlur = fresh.bgBlur, blurEffect = fresh.blurEffect)
+        else s.look.copy(template = this)
         return pick(s, l).let { it.copy(blurBackground = it.look.background != BackgroundMode.SOLID) } // a template's background always shows
     }
 

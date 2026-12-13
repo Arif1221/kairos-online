@@ -110,6 +110,7 @@ import com.skarif.kairos.ui.components.PlayActionsRow
 import com.skarif.kairos.ui.components.ListDivider
 import com.skarif.kairos.ui.components.ScreenBackground
 import com.skarif.kairos.ui.components.CompactTitleBar
+import com.skarif.kairos.ui.components.BarButton
 import com.skarif.kairos.ui.components.CoverTop
 import com.skarif.kairos.ui.components.HERO_PAST
 import kotlinx.coroutines.launch
@@ -166,9 +167,11 @@ fun SearchField(
     /** Runs when the keyboard's search key is pressed (after the keyboard is put away). */
     onSubmit: () -> Unit = {},
     icon: ImageVector = Ic.Search,
+    /** Lets the page start typing here from elsewhere (the small title bar's Search button). */
+    focusRequester: FocusRequester? = null,
 ) {
     val c = P.colors
-    val focus = remember { FocusRequester() }
+    val focus = focusRequester ?: remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     Row(
         modifier.fillMaxWidth().height(height).depth(RoundedCornerShape(height / 2), 8.dp).clip(RoundedCornerShape(height / 2)).background(container)
@@ -238,6 +241,8 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
     actionsFor?.let { s -> SongActionsDialog(vm, s, { onOpenCollection("album:$it") }) { actionsFor = null } }
 
     val searchGrid = rememberLazyGridState()
+    val fieldFocus = remember { FocusRequester() }
+    val barScope = rememberCoroutineScope()
     val scope = rememberCoroutineScope()
     OnTabReselected(vm, "search") { searchGrid.animateScrollToItem(0) }
     // Scrolling the results puts the keyboard away, so the list isn't half hidden while you browse.
@@ -346,7 +351,7 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
                     SearchField(
                         q, vm::setQuery,
                         if (onlineName != null) "Songs, artists, albums, playlists" else "Songs, artists, albums, genres",
-                        container = chip, height = 52.dp,
+                        container = chip, height = 52.dp, focusRequester = fieldFocus,
                     )
                     // One row of type pills for the side that is showing; it scrolls sideways, out to the screen edge.
                     AnimatedVisibility(visible = q.isNotEmpty(), modifier = Modifier.bleed(18.dp)) {
@@ -459,7 +464,14 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
                 }
             }
         }
-        CompactTitleBar("Search", searchGrid)
+        val gonePx = with(androidx.compose.ui.platform.LocalDensity.current) { 100.dp.toPx() }
+        val pastTop by remember { derivedStateOf { searchGrid.firstVisibleItemIndex > 0 || searchGrid.firstVisibleItemScrollOffset > gonePx } }
+        CompactTitleBar(
+            "Search", pastTop,
+            left = { BarButton(Ic.Menu, "Menu", onMenu) },
+            // Back up to the search box, ready to type.
+            right = { BarButton(Ic.Search, "Search", { barScope.launch { searchGrid.animateScrollToItem(0); runCatching { fieldFocus.requestFocus() } } }) },
+        ) { barScope.launch { searchGrid.animateScrollToItem(0) } }
     }
 }
 
@@ -1360,7 +1372,10 @@ fun CollectionScreen(
                 )
             }
         }
-        CompactTitleBar(if (remoteData != null) remoteTitle(remoteData) else col?.title.orEmpty(), pastHero) { topScope.launch { listState.animateScrollToItem(0) } }
+        CompactTitleBar(
+            if (remoteData != null) remoteTitle(remoteData) else col?.title.orEmpty(), pastHero,
+            left = { BarButton(Ic.Back, "Back", onBack) },
+        ) { topScope.launch { listState.animateScrollToItem(0) } }
         AnimatedVisibility(
             selecting, Modifier.align(Alignment.BottomCenter),
             enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut(),

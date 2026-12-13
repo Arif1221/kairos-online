@@ -139,6 +139,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.media3.common.Player
@@ -585,8 +586,15 @@ fun NowPlayingPane(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp * k),
             ) {
+                // Kairos: the heart is as tall as the title and artist lines together, measured from them.
+                val kairosInfo = P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS
+                val density = LocalDensity.current
+                var infoH by remember { mutableStateOf(0.dp) }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.Start, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(
+                    Modifier.weight(1f).then(if (kairosInfo) Modifier.onSizeChanged { infoH = with(density) { it.height.toDp() } } else Modifier),
+                    horizontalAlignment = Alignment.Start, verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     // Title first, then the artist under it (Spotify, Apple Music): the song is what you look for.
                     Text(
                         s.title, color = c.text, style = T.h2.copy(fontSize = ((if (stage) 44f else 30f) * k.coerceIn(0.82f, 1f)).sp, lineHeight = ((if (stage) 44f else 34f) * k.coerceIn(0.82f, 1f)).sp), textAlign = TextAlign.Start, maxLines = 1,
@@ -627,11 +635,11 @@ fun NowPlayingPane(
                     if (liked) "Remove from favourites" else "Add to favourites",
                     { vm.toggleFavorite(s.id) },
                     // A step smaller than the transport buttons: secondary actions, not the main ones.
-                    size = 46.dp * k,
+                    size = if (kairosInfo && infoH > 0.dp) infoH else 46.dp * k,
                     container = if (mono || stage) Color.Transparent else if (liked) c.accent
                         else if (P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS) c.text.copy(alpha = 0.07f) else c.card,
                     content = if (mono) (if (liked) c.text else c.muted) else if (stage) c.text else if (liked) c.onAccent else c.text,
-                    iconSize = (if (mono) 20.dp else if (stage) 26.dp else 22.dp) * k,
+                    iconSize = (if (mono) 20.dp else if (stage) 26.dp else if (kairosInfo && infoH > 0.dp) infoH * 0.42f / k else 22.dp) * k,
                 )
                 if (stage) CircleButton(Ic.More, "More options", { menu = true }, size = 40.dp * k, container = Color.Transparent, content = c.muted, iconSize = 22.dp * k)
                 }
@@ -643,14 +651,19 @@ fun NowPlayingPane(
                         height = 56.dp * k,
                     )
                 }
+                // Kairos: part of the spare room goes above the seek bar, so it sits nearer the controls it works with.
+                val kairosSeek = P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS && !card
+                if (kairosSeek) Spacer(Modifier.weight(0.5f))
                 if (s.isRadio) LiveBadge()
                 else if (!mono) LiveWaveformSeek(
                     vm, now.durationMs.takeIf { it > 0 } ?: s.durationMs, s.id,
                     if (stage) Modifier.bleed(18.dp) else Modifier, barsHeight = (if (stage) 80 else 66).dp * k, seekCap = (settings.look.seekHeightDp * k).dp,
+                    timesInside = kairosSeek,
                 )
                 // Spare room is shared evenly: above the controls, and between the volume and the tools bar.
                 // The controls and the volume stay together as one block.
-                Spacer(Modifier.weight(0.5f))
+                // Kairos: the same visible gap as between the controls and the volume bar (its 48 dp touch row centres a thin bar).
+                if (kairosSeek) Spacer(Modifier.height(8.dp * k)) else Spacer(Modifier.weight(0.5f))
                 val repeatMode = now.repeatMode
                 transport(settings.look.controls)
                 // The phone's volume, right under the controls it belongs with.

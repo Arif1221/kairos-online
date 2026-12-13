@@ -2,7 +2,9 @@ package com.skarif.kairos.ui.screens
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.ImageDecoder
 import android.graphics.LinearGradient
+import android.graphics.Movie
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
@@ -14,10 +16,12 @@ import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import android.net.Uri
 import android.text.TextPaint
 import android.text.TextUtils
+import android.text.format.DateUtils
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -33,9 +37,7 @@ import com.skarif.kairos.R
 import com.skarif.kairos.data.AppTemplate
 import com.skarif.kairos.data.KineticStyle
 import com.skarif.kairos.lyrics.Lyrics
-import com.skarif.kairos.ui.components.BLUR_STILL_RADIUS
-import com.skarif.kairos.ui.components.BLUR_STILL_SIDE
-import com.skarif.kairos.ui.components.blurredTiny
+import com.skarif.kairos.ui.components.stillBlur
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.ByteArrayOutputStream
@@ -43,17 +45,49 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
+/** The video's shape. All are 1080 wide; a phone that can't encode that falls back to two thirds. */
+enum class VideoSize(val label: String, val ratio: String, val w: Int, val h: Int) {
+    STORY("Story", "9:16", 1080, 1920),
+    POST("Post", "4:5", 1080, 1350),
+    SQUARE("Square", "1:1", 1080, 1080),
+}
+
+/** How sharp the video is: its width (the height follows the size's shape) and how much detail it may keep. */
+enum class VideoQuality(val label: String, val sub: String, val width: Int) {
+    STANDARD("Standard", "720p", 720),
+    HIGH("High", "1080p", 1080),
+}
+
+/** What is behind the words. */
+enum class VideoBackground(val label: String) { BLUR("Blur"), COVER("Cover"), COLOUR("Album colour"), OWN("Your own") }
+
+/** A photo, GIF or video from the phone, for [VideoBackground.OWN]. */
+class OwnMedia(val uri: Uri, val kind: Kind) {
+    enum class Kind { IMAGE, GIF, VIDEO }
+    companion object {
+        fun of(context: Context, uri: Uri): OwnMedia? {
+            val type = context.contentResolver.getType(uri) ?: return null
+            return when {
+                type == "image/gif" -> OwnMedia(uri, Kind.GIF)
+                type.startsWith("image/") -> OwnMedia(uri, Kind.IMAGE)
+                type.startsWith("video/") -> OwnMedia(uri, Kind.VIDEO)
+                else -> null
+            }
+        }
+    }
+}
+
 /**
- * Picked lyric lines as a shareable kinetic video: a 1080x1920 (9:16 story) MP4 with the words
- * moving exactly as on the lyrics page ([KineticPlayer] draws each frame), over the blurred cover,
- * with the song's own audio for those lines when it is a file on the phone.
+ * Picked lyric lines as a shareable kinetic video: an MP4 (Story, Post or Square) with the words moving
+ * exactly as on the lyrics page ([KineticPlayer] draws them), over the cover blurred the way the app blurs
+ * it, the plain cover, the album colour or your own photo, GIF or video, with the song's own audio.
  *
- * Made with the phone's own encoders (MediaCodec + MediaMuxer), no library. Frames are drawn on a
- * bitmap and handed to the H.264 encoder as YUV with exact timestamps; the audio is decoded, faded
- * in and out, and encoded to AAC. Run it off the main thread; cancelling the coroutine stops it.
+ * Every frame is drawn by a [FrameArtist], which the maker's live preview uses too, so what you see is what
+ * you get. Frames are drawn straight onto the encoder's surface on the GPU; a phone that can't do that gets
+ * the older way (drawn on a bitmap and converted to YUV by hand). The audio is decoded, faded in and out,
+ * and encoded to AAC. Run it off the main thread; cancelling the coroutine stops it.
  */
 object KineticVideo {
-    private const val FPS = 30
     /** Stories cap at about this; a longer pick is cut here. */
     const val MAX_MS = 30_000L
     private const val LEAD_MS = 500L
@@ -75,8 +109,20 @@ object KineticVideo {
         val scale: Float,
         val centered: Boolean,
         val motion: Boolean,
-        /** The song's file (content uri), or null for a silent video (streamed songs). */
+        /** The song's audio (a content or file uri), or null for a silent video. */
         val audio: Uri?,
+        val size: VideoSize = VideoSize.STORY,
+        val background: VideoBackground = VideoBackground.BLUR,
+        val own: OwnMedia? = null,
+        /** The Blur background's amount (the app's own setting), 0..1. */
+        val blur: Float = 0.5f,
+        /** What sits around the words: the cover and song at the top, the progress line and time, the app's name. */
+        val showSong: Boolean = true,
+        val showProgress: Boolean = true,
+        val showBrand: Boolean = true,
+        val quality: VideoQuality = VideoQuality.HIGH,
+        /** 30 or 60 frames a second. 60 is smoother and takes about twice as long to make. */
+        val fps: Int = 30,
     )
 
     /** The time span of the lines, in lyrics time: a little before the first, to just after the last (capped). */
@@ -96,8 +142,7 @@ object KineticVideo {
     }
 
     /** Renders the video into [out]. [progress] gets 0..1. Returns whether it has the song's audio. */
-    suspend fun render(context: Context, input0: Input, out: File, progress: (Float) -> Unit): Boolean {
-        val input = input0.copy(accent = brightAccent(input0.accent))
+    suspend fun render(context: Context, input: Input, out: File, progress: (Float) -> Unit): Boolean {
         val span = window(input.lyrics, input.first, input.last)
         val durUs = (span.last - span.first) * 1000
         // Audio first (small, kept in memory), so both tracks can be added before the muxer starts.
@@ -105,16 +150,22 @@ object KineticVideo {
             runCatching { encodeAudio(context, uri, (span.first + input.offsetMs) * 1000, durUs) }.getOrNull()
         }
         progress(0.05f)
-        // Some encoders refuse 1080x1920; 720x1280 is supported nearly everywhere.
+        // Some encoders refuse 1080 wide; two thirds of it is supported nearly everywhere.
         var lastError: Throwable? = null
-        for ((w, h) in listOf(1080 to 1920, 720 to 1280)) {
-            try {
-                encodeVideo(context, input, span, w, h, audio, out) { progress(0.05f + 0.95f * it) }
-                return audio != null
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                out.delete(); throw e
-            } catch (e: Exception) {
-                lastError = e; out.delete()
+        val full = input.quality.width to input.size.h * input.quality.width / input.size.w
+        // Encoders want even sides.
+        for ((w, h) in listOf(full, full.first * 2 / 3 to full.second * 2 / 3).map { (a, b) -> (a and 1.inv()) to (b and 1.inv()) }.distinct()) {
+            for (onSurface in listOf(true, false)) {
+                try {
+                    FrameArtist(context, input, w, h).use { artist ->
+                        encodeVideo(artist, onSurface, audio, out) { progress(0.05f + 0.95f * it) }
+                    }
+                    return audio != null
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    out.delete(); throw e
+                } catch (e: Exception) {
+                    lastError = e; out.delete()
+                }
             }
         }
         throw lastError ?: IllegalStateException("No video encoder")
@@ -123,48 +174,47 @@ object KineticVideo {
     private class Sample(val data: ByteArray, val ptsUs: Long, val flags: Int)
     private class Encoded(val format: MediaFormat, val samples: List<Sample>)
 
-    private suspend fun encodeVideo(
-        context: Context, input: Input, span: LongRange, w: Int, h: Int, audio: Encoded?, out: File, progress: (Float) -> Unit,
-    ) {
-        val frames = ((span.last - span.first) * FPS / 1000).toInt().coerceAtLeast(1)
+    /**
+     * Encodes [artist]'s frames. [onSurface]: drawn with the GPU straight onto the encoder's input surface
+     * (fast); otherwise drawn on a bitmap and handed over as YUV (slow, but works on every encoder).
+     */
+    private suspend fun encodeVideo(artist: FrameArtist, onSurface: Boolean, audio: Encoded?, out: File, progress: (Float) -> Unit) {
+        val w = artist.w; val h = artist.h
+        val FPS = artist.fps
+        val frames = ((artist.span.last - artist.span.first) * FPS / 1000).toInt().coerceAtLeast(1)
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply {
-            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
-            setInteger(MediaFormat.KEY_BIT_RATE, if (w >= 1080) 10_000_000 else 6_000_000)
+            setInteger(
+                MediaFormat.KEY_COLOR_FORMAT,
+                if (onSurface) MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface else MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible,
+            )
+            // About 0.16 bits a pixel each frame: 10 Mb/s for 1080p at 30, twice that at 60.
+            setInteger(MediaFormat.KEY_BIT_RATE, (w.toLong() * h * FPS / 6).toInt().coerceIn(4_000_000, 24_000_000))
             setInteger(MediaFormat.KEY_FRAME_RATE, FPS)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+            // No reordered frames: on the surface path each output frame is given its time in order (below).
+            setInteger("max-bframes", 0)
         }
         val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
         val muxer = MediaMuxer(out.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         var muxing = false
         var videoTrack = -1
+        var surface: android.view.Surface? = null
         try {
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            if (onSurface) surface = codec.createInputSurface()
             codec.start()
-            // A phone-sized layout: the frame is as wide as a 392 dp screen, so the words sit as on the page.
-            val density = Density(w / 392f)
-            val measurer = TextMeasurer(createFontFamilyResolver(context), density, LayoutDirection.Ltr)
-            val accent = Color(input.accent)
-            val ink = Ink(Color.White, accent)
-            val pad = 28 * density.density
-            val maxW = w - 2 * pad
-            val player = KineticPlayer(
-                input.lyrics, measurer, density, input.template, input.style, input.family, 40.sp * input.scale,
-                input.centered, ink, input.motion, pad, maxW, h * 0.5f, input.first..input.last,
-            )
-            val background = background(context, input, w, h)
-            val frame = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-            val canvas = android.graphics.Canvas(frame)
-            val composeCanvas = androidx.compose.ui.graphics.Canvas(canvas)
-            val drawScope = CanvasDrawScope()
-            val argb = IntArray(w * h)
-            val barPaint = Paint().apply { color = input.accent }
             val info = MediaCodec.BufferInfo()
-
-            fun drain(end: Boolean) {
+            var outFrame = 0L
+            // When each frame went to the surface (the encoder stamps it with that same clock), to give it its own time back.
+            val postedNs = LongArray(frames + 1)
+            var match = 0
+            var lastMatch = -1
+            // Takes what the encoder has finished. [wait]: until the end of the stream.
+            fun drain(wait: Boolean) {
                 while (true) {
-                    val i = codec.dequeueOutputBuffer(info, if (end) 10_000 else 0)
+                    val i = codec.dequeueOutputBuffer(info, if (wait) 10_000 else 0)
                     when {
-                        i == MediaCodec.INFO_TRY_AGAIN_LATER -> if (!end) return
+                        i == MediaCodec.INFO_TRY_AGAIN_LATER -> if (!wait) return
                         i == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                             videoTrack = muxer.addTrack(codec.outputFormat)
                             val audioTrack = audio?.let { muxer.addTrack(it.format) }
@@ -180,6 +230,16 @@ object KineticVideo {
                         i >= 0 -> {
                             val buf = codec.getOutputBuffer(i)!!
                             if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && info.size > 0 && muxing) {
+                                // A surface stamps frames with the wall clock; the video's own timeline is frame n at n / FPS.
+                                // Matched by that stamp, so a frame the encoder skipped leaves a gap instead of shifting the rest.
+                                if (onSurface) {
+                                    val ns = info.presentationTimeUs * 1000
+                                    while (match < frames && kotlin.math.abs(postedNs[match + 1] - ns) <= kotlin.math.abs(postedNs[match] - ns)) match++
+                                    if (outFrame > 0 && match <= lastMatch) match = minOf(lastMatch + 1, frames) // times must only go forward
+                                    lastMatch = match
+                                    info.presentationTimeUs = match * 1_000_000L / FPS
+                                    outFrame++
+                                }
                                 buf.position(info.offset); buf.limit(info.offset + info.size)
                                 muxer.writeSampleData(videoTrack, buf, info)
                             }
@@ -190,32 +250,44 @@ object KineticVideo {
                 }
             }
 
-            for (n in 0..frames) {
-                currentCoroutineContext().ensureActive()
-                val ms = n * 1000L / FPS
-                canvas.drawBitmap(background, 0f, 0f, null)
-                drawScope.draw(density, LayoutDirection.Ltr, composeCanvas, Size(w.toFloat(), h.toFloat())) {
-                    with(player) { frame(span.first + ms) }
+            if (surface != null) {
+                for (n in 0..frames) {
+                    currentCoroutineContext().ensureActive()
+                    val cv = surface.lockHardwareCanvas()
+                    try { artist.draw(cv, n * 1000L / FPS) } finally { surface.unlockCanvasAndPost(cv); postedNs[n] = System.nanoTime() }
+                    // Keep the encoder at most a few frames behind: fed faster than it works, some encoders skip frames.
+                    val deadline = System.nanoTime() + 60_000_000L
+                    do { drain(false); if (outFrame >= n - 3) break; Thread.sleep(1) } while (System.nanoTime() < deadline)
+                    progress(n.toFloat() / frames)
                 }
-                // A thin progress line along the bottom, in the album colour.
-                canvas.drawRect(0f, h - 6f * density.density, w * n.toFloat() / frames, h.toFloat(), barPaint)
-                frame.getPixels(argb, 0, w, 0, 0, w, h)
-                var idx: Int
-                while (true) {
-                    idx = codec.dequeueInputBuffer(10_000)
-                    if (idx >= 0) break
+                codec.signalEndOfInputStream()
+            } else {
+                val frame = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val canvas = android.graphics.Canvas(frame)
+                val argb = IntArray(w * h)
+                for (n in 0..frames) {
+                    currentCoroutineContext().ensureActive()
+                    val ms = n * 1000L / FPS
+                    artist.draw(canvas, ms)
+                    frame.getPixels(argb, 0, w, 0, 0, w, h)
+                    var idx: Int
+                    while (true) {
+                        idx = codec.dequeueInputBuffer(10_000)
+                        if (idx >= 0) break
+                        drain(false)
+                    }
+                    writeYuv(codec.getInputImage(idx)!!, argb, w, h)
+                    codec.queueInputBuffer(idx, 0, w * h * 3 / 2, ms * 1000, if (n == frames) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
                     drain(false)
+                    progress(n.toFloat() / frames)
                 }
-                writeYuv(codec.getInputImage(idx)!!, argb, w, h)
-                val last = n == frames
-                codec.queueInputBuffer(idx, 0, w * h * 3 / 2, ms * 1000, if (last) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
-                drain(false)
-                progress(n.toFloat() / frames)
             }
             drain(true)
+            check(outFrame > 0 || !onSurface) { "The encoder gave no frames from its surface" }
         } finally {
             runCatching { codec.stop() }
             codec.release()
+            surface?.release()
             if (muxing) runCatching { muxer.stop() }
             muxer.release()
         }
@@ -247,44 +319,6 @@ object KineticVideo {
                 vBuf.put(r * v.rowStride + x * v.pixelStride, (((112 * red - 94 * g - 18 * b + 128) shr 8) + 128).toByte())
             }
         }
-    }
-
-    /** The still part of every frame: the blurred cover, darkened toward the bottom, and the song along the foot. */
-    private fun background(context: Context, input: Input, w: Int, h: Int): Bitmap {
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val cv = android.graphics.Canvas(bmp)
-        cv.drawColor(0xFF111112.toInt())
-        val k = w / 1080f
-        input.cover?.let { cover ->
-            val blurred = blurredTiny(cover, side = BLUR_STILL_SIDE, radius = BLUR_STILL_RADIUS).asAndroidBitmap()
-            val side = h * 1.1f
-            cv.drawBitmap(blurred, null, RectF((w - side) / 2, (h - side) / 2, (w + side) / 2, (h + side) / 2), Paint(Paint.FILTER_BITMAP_FLAG))
-        }
-        cv.drawRect(0f, 0f, w.toFloat(), h.toFloat(), Paint().apply {
-            shader = LinearGradient(0f, 0f, 0f, h.toFloat(), 0x66000000, 0xD9000000.toInt(), Shader.TileMode.CLAMP)
-        })
-        val font = runCatching { ResourcesCompat.getFont(context, R.font.urbanist) }.getOrNull() ?: Typeface.DEFAULT
-        val pad = 84f * k
-        val thumb = 132f * k
-        val ty = h - 150f * k - thumb
-        val cover = input.cover
-        if (cover != null) {
-            val r = RectF(pad, ty, pad + thumb, ty + thumb)
-            cv.save()
-            cv.clipPath(Path().apply { addRoundRect(r, 22f * k, 22f * k, Path.Direction.CW) })
-            val s = minOf(cover.width, cover.height)
-            cv.drawBitmap(cover, Rect((cover.width - s) / 2, (cover.height - s) / 2, (cover.width + s) / 2, (cover.height + s) / 2), r, Paint(Paint.FILTER_BITMAP_FLAG))
-            cv.restore()
-        }
-        val tx = if (cover != null) pad + thumb + 32f * k else pad
-        val name = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create(font, Typeface.BOLD); textSize = 44f * k; color = -1 }
-        val sub = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = font; textSize = 34f * k; color = 0xB3FFFFFF.toInt() }
-        val brand = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create(font, Typeface.BOLD); textSize = 38f * k; color = input.accent }
-        val maxTextW = w - pad - tx - 200f * k
-        cv.drawText(TextUtils.ellipsize(input.title, name, maxTextW, TextUtils.TruncateAt.END).toString(), tx, ty + 58f * k, name)
-        cv.drawText(TextUtils.ellipsize(input.artist, sub, maxTextW, TextUtils.TruncateAt.END).toString(), tx, ty + 108f * k, sub)
-        cv.drawText("Kairos", w - pad - brand.measureText("Kairos"), ty + 108f * k, brand)
-        return bmp
     }
 
     /**

@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -678,6 +679,8 @@ fun SceneSeek(
     knob: KnobStyle = KnobStyle.GLOW, knobScale: Float = 1f,
     edgeDp: Float = Look.DEFAULT_EDGE_DP,
     sync: SeekSync = SeekSync.OFF,
+    /** The times inside the bar, at its two ends, instead of under it, so the bar can sit close to what's below. */
+    timesInside: Boolean = false,
 ) {
     val c = P.colors
     // Reactive: listen to the music only while this bar is moving, so nothing is analysed otherwise.
@@ -717,9 +720,9 @@ fun SceneSeek(
         if (tick >= 0) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
 
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val bar: @Composable (Modifier) -> Unit = { m ->
         Box(
-            Modifier
+            m
                 .fillMaxWidth()
                 .height(if (compact) 42.dp else height)
                 .onSizeChanged { widthPx = it.width }
@@ -768,18 +771,33 @@ fun SceneSeek(
                 )
             }
         }
+    }
+    // While scrubbing, the time you would jump to lights up in the accent colour.
+    val elapsed: @Composable (Modifier) -> Unit = { m ->
+        Text(formatTime(shownSec * 1000), m, style = T.num, color = if (scrub != null) c.accent else c.text)
+    }
+    // Tap it to switch between time left and the song's full length.
+    val remaining: @Composable (Modifier) -> Unit = { m ->
+        Text(
+            if (showTotal) formatTime(durationMs) else "\u2212" + formatTime((durationMs - shownSec * 1000).coerceAtLeast(0)),
+            style = T.num, color = if (scrub != null) c.text else c.muted,
+            modifier = m.clip(Shapes.tiny)
+                .clickable(role = Role.Button, onClickLabel = if (showTotal) "Show time left" else "Show full length") { showTotal = !showTotal }
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+        )
+    }
+    if (timesInside && !compact) Box(modifier.fillMaxWidth()) {
+        bar(Modifier)
+        // Centred on the bar's height, at its two ends.
+        elapsed(Modifier.align(Alignment.CenterStart).padding(start = 16.dp))
+        remaining(Modifier.align(Alignment.CenterEnd).padding(end = 10.dp))
+    } else Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        bar(Modifier)
         // No end padding: the right-hand time brings its own 6 dp for tapping.
+        // Both by baseline: the minus sign is from a fallback font and the right one has a tap padding.
         Row(Modifier.fillMaxWidth().padding(start = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            // While scrubbing, the time you would jump to lights up in the accent colour.
-            // Both by baseline: the minus sign is from a fallback font and the right one has a tap padding.
-            Text(formatTime(shownSec * 1000), Modifier.alignByBaseline(), style = T.num, color = if (scrub != null) c.accent else c.text)
-            Text(
-                if (showTotal) formatTime(durationMs) else "\u2212" + formatTime((durationMs - shownSec * 1000).coerceAtLeast(0)),
-                style = T.num, color = if (scrub != null) c.text else c.muted,
-                modifier = Modifier.alignByBaseline().clip(Shapes.tiny)
-                    .clickable(role = Role.Button, onClickLabel = if (showTotal) "Show time left" else "Show full length") { showTotal = !showTotal }
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-            )
+            elapsed(Modifier.alignByBaseline())
+            remaining(Modifier.alignByBaseline())
         }
     }
 }

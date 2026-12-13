@@ -99,6 +99,7 @@ import com.skarif.kairos.ui.Shelf
 import com.skarif.kairos.ui.ShelfStyle
 import com.skarif.kairos.ui.components.CircleButton
 import com.skarif.kairos.ui.components.CompactTitleBar
+import com.skarif.kairos.ui.components.BarButton
 import com.skarif.kairos.ui.components.Ic
 import com.skarif.kairos.ui.components.cardClick
 import com.skarif.kairos.ui.components.KairosDialog
@@ -487,6 +488,7 @@ fun ExploreScreen(
 
     fun play(songs: List<SongEntity>, i: Int, from: String) { vm.play(songs, i, from); onOpenNowPlaying() }
     val openItem: (OnlineItem) -> Unit = { open(vm, it, onOpenNowPlaying, nav) }
+    val kairos = P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS
 
     // The big card at the top of Home: a mix for this time of day, else what you played, else the Quick picks.
     val heroPart = remember(hour) { dayPart(hour) }
@@ -509,7 +511,8 @@ fun ExploreScreen(
             Modifier.fillMaxSize(),
             state = list,
             contentPadding = PaddingValues(bottom = 230.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
+            // Kairos gives each section more air, so the shaped sections don't crowd each other.
+            verticalArrangement = Arrangement.spacedBy(if (kairos) 34.dp else 24.dp),
         ) {
             if (stage) item(key = "header") {
                 val part = remember(hour) { when (hour) { in 5..11 -> "morning"; in 12..16 -> "afternoon"; in 17..21 -> "evening"; else -> "night" } }
@@ -614,7 +617,8 @@ fun ExploreScreen(
             fun yours() {
                 val lastPlayed = mixes.firstOrNull { it.key == "lastplayed" }?.songs.orEmpty().take(20)
                 if (lastPlayed.isNotEmpty()) item(key = "recent") {
-                    CardShelf(vm, "Jump back in", lastPlayed.map(OnlineItem::Track), { actionsFor = it }, { onOpenCollection("lastplayed") }) { item ->
+                    if (kairos) BigShelf(vm, "Jump back in", lastPlayed, { actionsFor = it }, { onOpenCollection("lastplayed") }) { i -> play(lastPlayed, i, "Recently played") }
+                    else CardShelf(vm, "Jump back in", lastPlayed.map(OnlineItem::Track), { actionsFor = it }, { onOpenCollection("lastplayed") }) { item ->
                         (item as? OnlineItem.Track)?.let { t -> play(lastPlayed, lastPlayed.indexOf(t.song), "Recently played") }
                     }
                 }
@@ -675,8 +679,19 @@ fun ExploreScreen(
                             if (shelf === trendShelf || shelf === artistShelf) { if (i == 0) { yours(); hint() }; return@forEachIndexed }
                             item(key = "shelf:${shelf.key}") {
                                 Box(Modifier.staggerIn(i + 1, offsetY = 22.dp, motion = settings.seekMotion)) {
-                                when (shelf.style) {
-                                    ShelfStyle.PICKS -> PicksShelf(vm, shelf, nowSongId, { actionsFor = it }, { onShelf(shelf.key) }) { songs, at -> play(songs, at, shelf.title) }
+                                val tracks = shelf.items.filterIsInstance<OnlineItem.Track>().map { it.song }
+                                val openShelfItem: (OnlineItem) -> Unit = { item ->
+                                    if (item is OnlineItem.Track) play(tracks, tracks.indexOf(item.song).coerceAtLeast(0), shelf.title) else openItem(item)
+                                }
+                                when {
+                                    // Kairos: each section shaped by what it holds (docs/mockups/home-sections.html).
+                                    kairos && shelf.key.startsWith("more:") ->
+                                        ArtistPanel(vm, shelf, { actionsFor = it }, { onShelf(shelf.key) }, openShelfItem) { if (tracks.isNotEmpty()) play(tracks, 0, shelf.title) }
+                                    kairos && shelf.key == "artists" -> ArtistCircles(vm, shelf, { onShelf(shelf.key) }, openShelfItem)
+                                    kairos && shelf.key == "new" -> PosterShelf(vm, shelf, { actionsFor = it }, { onShelf(shelf.key) }, openShelfItem)
+                                    kairos && shelf.key == "charts" -> ChartPanel(vm, shelf, { actionsFor = it }, { onShelf(shelf.key) }, openShelfItem)
+                                    kairos && shelf.key == "lists" -> DeckShelf(vm, shelf, { onShelf(shelf.key) }, openShelfItem)
+                                    shelf.style == ShelfStyle.PICKS -> PicksShelf(vm, shelf, nowSongId, { actionsFor = it }, { onShelf(shelf.key) }) { songs, at -> play(songs, at, shelf.title) }
                                     // A song in a shelf plays the shelf from that song, like "See all" and Quick picks do.
                                     else -> CardShelf(vm, shelf.title, shelf.items, { actionsFor = it }, { onShelf(shelf.key) }) { item ->
                                         if (item is OnlineItem.Track) {
@@ -694,7 +709,11 @@ fun ExploreScreen(
                 }
             }
         }
-        CompactTitleBar("Home", pastTitle) { scope.launch { list.animateScrollToItem(0) } }
+        CompactTitleBar(
+            "Home", pastTitle,
+            left = { BarButton(Ic.Menu, "Menu", onMenu) },
+            right = { BarButton(Ic.Search, "Search", onSearch) },
+        ) { scope.launch { list.animateScrollToItem(0) } }
     }
     actionsFor?.let { s -> SongActionsDialog(vm, s, onOpenAlbum = {}) { actionsFor = null } }
 }

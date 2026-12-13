@@ -389,48 +389,8 @@ private fun LyricsList(
             ShareCard.share(ctx, bmp, "${song.title} lyrics")
         }
     }
-    // Long-press lines, then Video: the lines as a kinetic lyric video with the song's audio (see KineticVideo).
-    var videoProgress by remember { mutableStateOf<Float?>(null) }
-    var videoJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    val family = T.family
-    fun shareVideo(range: IntRange) {
-        val song = vm.currentSong.value ?: return
-        videoJob = scope.launch {
-            videoProgress = 0f
-            // Online songs: the song's audio is fetched first (as on "save to phone"), a third of the bar.
-            val online = song.isOnline
-            val fetched = if (online) java.io.File(ctx.cacheDir, "video-audio.m4a") else null
-            try {
-                val cover = vm.cover(song)
-                val audio = if (!online) song.contentUri()
-                else if (vm.settings.value.offlineMode) null
-                else runCatching {
-                    withContext(Dispatchers.IO) { com.skarif.kairos.online.Flavor.online.fetchM4a(song, fetched!!) { p -> videoProgress = 0.3f * p } }
-                    android.net.Uri.fromFile(fetched)
-                }.getOrNull()
-                val base = if (online) 0.3f else 0f
-                val input = KineticVideo.Input(
-                    lyrics, range.first, range.last, offsetMs, cover, accent.toArgb(), song.title, song.artist,
-                    lyricsLook.kineticStyle, tpl, family, lyricsLook.lyricsScale, lyricsLook.lyricsAlign == com.skarif.kairos.data.LyricsAlign.CENTER,
-                    true, // the video always moves, even where the page is kept still
-                    audio,
-                )
-                val file = ShareCard.newShareFile(ctx, "${song.title} lyrics.mp4")
-                val withAudio = withContext(Dispatchers.Default) {
-                    KineticVideo.render(ctx, input, file) { p -> videoProgress = base + (1f - base) * p } // snapshot state: safe to set from here
-                }
-                if (!withAudio) android.widget.Toast.makeText(ctx, if (online && vm.settings.value.offlineMode) "Offline mode: the video is silent" else "Couldn't get this song's audio, so the video is silent", android.widget.Toast.LENGTH_SHORT).show()
-                ShareCard.shareFile(ctx, file, "video/mp4")
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                vm.notify("Couldn't make the video on this phone")
-            } finally {
-                fetched?.delete()
-                videoProgress = null; videoJob = null
-            }
-        }
-    }
+    // Long-press lines, then Video: the Make a video screen for them (see VideoMaker).
+    var makeVideo by remember { mutableStateOf<IntRange?>(null) }
     // Positive offset means the lyrics should show later, so compare against an earlier position.
     val current by remember(lyrics, offsetMs) {
         derivedStateOf { if (lyrics.synced) lyrics.indexAt(position.value - offsetMs) else -1 }
@@ -455,6 +415,8 @@ private fun LyricsList(
         else if (browsing) { delay(3000); browsing = false }
     }
 
+    // The first time the page finds its line it jumps there: gliding from the top through every line made opening it lag.
+    var placed by remember(lyrics) { mutableStateOf(false) }
     LaunchedEffect(current, browsing, selecting, viewport, lyricsLook.lyricsAutoScroll, lyricsLook.lyricsAnimations) {
         // Auto-scroll off: the list stays where the reader left it.
         if (!lyricsLook.lyricsAutoScroll || current < 0 || browsing || selecting || viewport == 0) return@LaunchedEffect
@@ -462,10 +424,12 @@ private fun LyricsList(
         val info = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == target }
         if (info == null) {
             // Off screen (back from reading ahead, or a seek): glide there, unless animations are off.
-            if (lyricsLook.lyricsAnimations) list.animateScrollToItem(target, -(viewport / 3)) else list.scrollToItem(target, -(viewport / 3))
+            if (lyricsLook.lyricsAnimations && placed) list.animateScrollToItem(target, -(viewport / 3)) else list.scrollToItem(target, -(viewport / 3))
+            placed = true
             return@LaunchedEffect
         }
         val d = (info.offset - viewport / 3).toFloat()
+        if (!placed) { placed = true; list.scrollBy(d); return@LaunchedEffect }
         if (abs(d) < 1f) return@LaunchedEffect
         // Animations off: jump to the new line, no staggered wave.
         if (!lyricsLook.lyricsAnimations) {
@@ -636,17 +600,6 @@ private fun LyricsList(
             }
         }
     }
-    // Making a lyric video: its progress, and a way out.
-    videoProgress?.let { p ->
-        Row(
-            Modifier.align(Alignment.BottomCenter).padding(horizontal = 18.dp, vertical = 12.dp).fillMaxWidth()
-                .depth(RoundedCornerShape(28.dp)).clip(RoundedCornerShape(28.dp)).background(P.colors.sheet).padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text("Making video… ${(p * 100).toInt()}%", Modifier.weight(1f).padding(start = 12.dp), style = T.title, color = P.colors.text)
-            Pill("Cancel", { videoJob?.cancel() })
-        }
-    }
     // The share bar while lines are selected.
     AnimatedVisibility(
         selecting, Modifier.align(Alignment.BottomCenter),
@@ -665,7 +618,7 @@ private fun LyricsList(
             if (lyrics.synced) Pill("Video", {
                 val range = picked.min()..picked.max()
                 picked.clear()
-                shareVideo(range)
+                makeVideo = range
             }, icon = Ic.Play)
             Pill("Share", {
                 shareLines(picked.sorted().joinToString("\n") { lyrics.lines[it].text }, picked.minOrNull()?.takeIf { lyrics.synced }?.let { lyrics.lines[it].timeMs })
@@ -673,6 +626,7 @@ private fun LyricsList(
             }, accent = true, icon = Ic.Share)
         }
     }
+    makeVideo?.let { r -> VideoMakerScreen(vm, lyrics, r, offsetMs, position, accent) { makeVideo = null } }
     }
 }
 

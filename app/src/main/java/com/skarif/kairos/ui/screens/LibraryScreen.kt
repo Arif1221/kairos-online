@@ -169,10 +169,8 @@ fun LibraryScreen(
     // No fade-in for the rows: it replayed every time the app was reopened (Android often closes it in the
     // background, so each reopen is a fresh start) and looked like the whole page reloading.
     val motion = SeekMotion.STILL
-    // The saved songs take a moment to load on a fresh start: hold the "no songs" card back meanwhile,
-    // so it doesn't flash up before the list.
-    var settled by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { kotlinx.coroutines.delay(700); settled = true }
+    // The "no songs" card waits for the database to answer, so it never flashes up before the list.
+    val settled by vm.libraryEmpty.collectAsStateWithLifecycle()
     // Collected once here, not once per row.
     val favs by vm.favorites.collectAsStateWithLifecycle()
     val sortKeys by vm.sortKeys.collectAsStateWithLifecycle()

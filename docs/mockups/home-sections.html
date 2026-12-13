@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Home sections</title>
+<style>
+  * { box-sizing:border-box; margin:0; }
+  body { background:#eceaf0; font-family:"Segoe UI", system-ui, sans-serif; color:#18171c; padding:40px; width:1180px; }
+  h1 { font-size:30px; letter-spacing:-.5px; }
+  .lede { color:#6d6a75; font-size:15px; margin:6px 0 26px; max-width:760px; line-height:1.45; }
+  .row { display:flex; gap:40px; align-items:flex-start; }
+  .col .label { font-size:14px; font-weight:700; margin-bottom:4px; }
+  .col .note { font-size:12.5px; color:#6d6a75; max-width:360px; line-height:1.4; margin-bottom:12px; }
+
+  /* Phone: a long scroll of Home below the top card, over the album blur. */
+  .phone { width:380px; border-radius:36px; overflow:hidden; position:relative; color:#fff; padding:18px 16px 30px;
+           background: radial-gradient(120% 60% at 20% 0%, #e2453c 0%, transparent 60%), radial-gradient(90% 50% at 90% 30%, #f0b52d 0%, transparent 60%),
+                       radial-gradient(100% 60% at 30% 70%, #2a3fb8 0%, transparent 60%), linear-gradient(#3a1630, #120c1c); }
+  .phone::before { content:""; position:absolute; inset:0; background:rgba(10,8,16,.42); }
+  .phone > * { position:relative; }
+
+  .h { display:flex; align-items:center; gap:8px; font-weight:800; font-size:21px; letter-spacing:-.3px; margin:22px 4px 10px; }
+  .h .sub { font-weight:500; font-size:13px; opacity:.7; letter-spacing:0; }
+  .h .go { margin-left:auto; font-size:13px; font-weight:600; opacity:.8; }
+  .note-ico { width:18px; height:18px; opacity:.85; }
+
+  .glass { background:rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.16); border-radius:26px; }
+
+  /* Current look, for comparison */
+  .shelf { display:flex; gap:10px; overflow:hidden; }
+  .sq { flex:0 0 112px; }
+  .sq .c { width:112px; height:112px; border-radius:18px; }
+  .sq .t, .poster .t { font-size:12.5px; font-weight:700; margin-top:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .sq .a, .poster .a { font-size:11.5px; opacity:.7; }
+  .round .c { border-radius:50%; }
+
+  /* Covers (stand-ins) */
+  .k1 { background:linear-gradient(140deg,#d8343a,#2b2a8f); } .k2 { background:linear-gradient(140deg,#2a2a2a,#7a5a3a); }
+  .k3 { background:linear-gradient(140deg,#f2a541,#b8325a); } .k4 { background:linear-gradient(140deg,#e9e2cf,#8aa0a8); }
+  .k5 { background:linear-gradient(140deg,#f6d34b,#d9402f); } .k6 { background:linear-gradient(140deg,#1d2b53,#7e2553); }
+  .k7 { background:linear-gradient(140deg,#5fb2c9,#283a6b); } .k8 { background:linear-gradient(140deg,#c2c2c2,#3a3a3a); }
+
+  /* Proposed: Jump back in — big cards, the cover with its song on a glass foot and a play button */
+  .big { display:flex; gap:12px; overflow:hidden; }
+  .bigcard { flex:0 0 220px; height:250px; border-radius:26px; position:relative; overflow:hidden; }
+  .bigcard .foot { position:absolute; left:8px; right:8px; bottom:8px; padding:10px 12px; border-radius:18px; display:flex; align-items:center; gap:8px;
+                   background:rgba(20,16,28,.32); border:1px solid rgba(255,255,255,.18); backdrop-filter:blur(12px); }
+  .bigcard .foot b { font-size:14px; display:block; } .bigcard .foot span { font-size:12px; opacity:.75; }
+  .play { width:36px; height:36px; border-radius:50%; background:#fff; color:#111; display:grid; place-items:center; font-size:12px; margin-left:auto; flex:none; }
+
+  /* More from an artist — a glass panel led by the artist */
+  .artistpanel { padding:14px; }
+  .artistpanel .who { display:flex; align-items:center; gap:12px; margin-bottom:12px; }
+  .artistpanel .face { width:52px; height:52px; border-radius:50%; }
+  .artistpanel .who b { font-size:16px; display:block; } .artistpanel .who span { font-size:12px; opacity:.7; }
+  .artistpanel .shelf .sq { flex-basis:96px; } .artistpanel .shelf .sq .c { width:96px; height:96px; border-radius:14px; }
+
+  /* Your artists — circles with a ring in the album colour, the one playing marked */
+  .ring .c { box-shadow:0 0 0 3px rgba(255,255,255,.85), 0 0 0 6px rgba(255,255,255,.12); }
+  .live { display:inline-block; font-size:11px; font-weight:700; background:#fff; color:#111; border-radius:99px; padding:1px 7px; margin-top:4px; }
+
+  /* New releases — tall poster cards with a date chip */
+  .poster { flex:0 0 140px; }
+  .poster .c { width:140px; height:186px; border-radius:20px; position:relative; }
+  .chip { position:absolute; left:8px; top:8px; font-size:11px; font-weight:700; padding:3px 8px; border-radius:99px; background:rgba(20,16,28,.45); border:1px solid rgba(255,255,255,.2); }
+
+  /* Charts — a numbered chart in a glass panel */
+  .chart { padding:8px 12px; }
+  .crow { display:flex; align-items:center; gap:12px; padding:9px 2px; border-bottom:1px solid rgba(255,255,255,.1); }
+  .crow:last-child { border-bottom:0; }
+  .num { width:28px; font-size:24px; font-weight:800; font-variant-numeric:tabular-nums; opacity:.9; text-align:center; }
+  .crow .c { width:46px; height:46px; border-radius:12px; flex:none; }
+  .crow b { font-size:14px; display:block; } .crow span { font-size:12px; opacity:.7; }
+  .up { margin-left:auto; font-size:11px; opacity:.75; }
+
+  /* Playlists — a stacked deck look */
+  .deck { flex:0 0 132px; }
+  .deck .c { width:132px; height:132px; border-radius:20px; position:relative; box-shadow: 8px -8px 0 -2px rgba(255,255,255,.16), 15px -15px 0 -5px rgba(255,255,255,.08); margin:12px 0 0; }
+</style>
+</head>
+<body>
+  <h1>Home, below the top</h1>
+  <p class="lede">Today every section after the top card is the same: a heading and a sideways row of square covers. The new version keeps the top and the album blur, and gives each section its own form, so the page has rhythm as you scroll. Headings get a small musical mark, and the glass is the same clear glass as the rest of Kairos.</p>
+  <div class="row">
+    <div class="col">
+      <div class="label">Today</div>
+      <div class="note">Five sections in a row, all built the same way.</div>
+      <div class="phone">
+        <div class="h">Jump back in <span class="go">›</span></div>
+        <div class="shelf"><div class="sq"><div class="c k1"></div><div class="t">Starboy</div><div class="a">The Weeknd</div></div><div class="sq"><div class="c k2"></div><div class="t">Timeless</div><div class="a">The Weeknd</div></div><div class="sq"><div class="c k3"></div><div class="t">Blinding Lights</div><div class="a">The Weeknd</div></div></div>
+        <div class="h">More from Anjan Dutt <span class="go">›</span></div>
+        <div class="shelf"><div class="sq"><div class="c k4"></div><div class="t">Ogo Bideshini</div></div><div class="sq"><div class="c k8"></div><div class="t">Aamar Jaanala</div></div><div class="sq"><div class="c k4"></div><div class="t">Kshyapa</div></div></div>
+        <div class="h">Your artists <span class="go">›</span></div>
+        <div class="shelf round"><div class="sq"><div class="c k8"></div><div class="t" style="text-align:center">Anjan Dutt</div></div><div class="sq"><div class="c k7"></div><div class="t" style="text-align:center">Bmike</div></div><div class="sq"><div class="c k4"></div><div class="t" style="text-align:center">WORMONO</div></div></div>
+        <div class="h">New releases <span class="go">›</span></div>
+        <div class="shelf"><div class="sq"><div class="c k4"></div><div class="t">Amanxeba</div></div><div class="sq"><div class="c k5"></div><div class="t">Ye Kya Baat Hui</div></div><div class="sq"><div class="c k6"></div><div class="t">Seet Lehar</div></div></div>
+        <div class="h">Charts <span class="go">›</span></div>
+        <div class="shelf"><div class="sq"><div class="c k3"></div><div class="t">Dance Hits 2026</div></div><div class="sq"><div class="c k6"></div><div class="t">Today's 50</div></div><div class="sq"><div class="c k7"></div><div class="t">A State of</div></div></div>
+      </div>
+    </div>
+    <div class="col">
+      <div class="label">New</div>
+      <div class="note">Same content, each section shaped by what it is.</div>
+      <div class="phone">
+        <div class="h"><svg class="note-ico" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg>Jump back in <span class="go">See all ›</span></div>
+        <div class="big">
+          <div class="bigcard k1"><div class="foot"><div><b>Starboy</b><span>The Weeknd</span></div><div class="play">▶</div></div></div>
+          <div class="bigcard k2"><div class="foot"><div><b>Timeless</b><span>The Weeknd</span></div><div class="play">▶</div></div></div>
+        </div>
+
+        <div class="glass artistpanel" style="margin-top:20px">
+          <div class="who"><div class="face k8"></div><div><span>More from</span><b>Anjan Dutt</b></div><div class="play" style="width:40px;height:40px">▶</div></div>
+          <div class="shelf"><div class="sq"><div class="c k4"></div><div class="t">Ogo Bideshini</div></div><div class="sq"><div class="c k8"></div><div class="t">Aamar Jaanala</div></div><div class="sq"><div class="c k4"></div><div class="t">Kshyapa</div></div></div>
+        </div>
+
+        <div class="h"><svg class="note-ico" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Your artists</div>
+        <div class="shelf round ring" style="padding:4px 4px 0">
+          <div class="sq" style="text-align:center"><div class="c k8" style="width:96px;height:96px;margin:auto"></div><div class="t">Anjan Dutt</div><div class="live">Playing</div></div>
+          <div class="sq" style="text-align:center"><div class="c k7" style="width:96px;height:96px;margin:auto"></div><div class="t">Bmike</div></div>
+          <div class="sq" style="text-align:center"><div class="c k4" style="width:96px;height:96px;margin:auto"></div><div class="t">WORMONO</div></div>
+        </div>
+
+        <div class="h"><svg class="note-ico" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg>New releases <span class="go">See all ›</span></div>
+        <div class="shelf">
+          <div class="poster"><div class="c k4"><div class="chip">New</div></div><div class="t">Amanxeba</div><div class="a">Sami Kay</div></div>
+          <div class="poster"><div class="c k5"><div class="chip">This week</div></div><div class="t">Ye Kya Baat Hui</div><div class="a">Bintu Pabra</div></div>
+          <div class="poster"><div class="c k6"></div><div class="t">Seet Lehar</div></div>
+        </div>
+
+        <div class="h"><svg class="note-ico" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M5 20V12M12 20V5M19 20v-9"/></svg>Charts <span class="go">See all ›</span></div>
+        <div class="glass chart">
+          <div class="crow"><div class="num">1</div><div class="c k3"></div><div><b>Dance Hits 2026</b><span>Various artists</span></div></div>
+          <div class="crow"><div class="num">2</div><div class="c k6"></div><div><b>Today's 50 Global</b><span>Various artists</span></div></div>
+          <div class="crow"><div class="num">3</div><div class="c k7"></div><div><b>A State of Trance</b><span>Armin van Buuren</span></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="col">
+      <div class="label">What changes</div>
+      <div class="note" style="font-size:13.5px; color:#3d3a44; max-width:300px; line-height:1.6">
+        <b>Jump back in</b>: two big cards, the song on a clear glass foot with a play button.<br><br>
+        <b>More from an artist</b>: one glass panel led by the artist's photo and a play-all button.<br><br>
+        <b>Your artists</b>: bigger circles with a light ring; the artist you're playing is marked.<br><br>
+        <b>New releases</b>: tall posters with a "New" or "This week" tag.<br><br>
+        <b>Charts</b>: a numbered chart in a glass panel, so it reads as a chart.<br><br>
+        <b>Playlists for you</b> (not shown): covers stacked like a small deck.<br><br>
+        <b>Headings</b>: a small line icon before each, "See all" spelled out.<br><br>
+        The top, Quick picks and Made for you stay as they are.
+      </div>
+    </div>
+  </div>
+</body>
+</html>

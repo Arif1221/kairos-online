@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Lyrics: a quote card over the blurred cover. The line being sung, big; the next one faint;
-     the song's cover, title, artist and elapsed time along the bottom. Stretches to any size. -->
+     the song's cover, title, artist, elapsed time and the play controls along the bottom. Stretches to any size. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
@@ -147,6 +147,39 @@
                 android:fontFeatureSettings="tnum"
                 android:textColor="#CCFFFFFF"
                 android:textSize="13sp" />
+
+            <ImageView
+                android:id="@+id/widget_prev"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_marginStart="10dp"
+                android:background="@drawable/widget_lyrics_button"
+                android:contentDescription="Previous"
+                android:padding="9dp"
+                android:src="@drawable/widget_prev"
+                android:tint="#FFFFFFFF" />
+
+            <ImageView
+                android:id="@+id/widget_play"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="6dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/widget_lyrics_play_bg"
+                android:contentDescription="Play or pause"
+                android:padding="12dp"
+                android:src="@drawable/widget_play"
+                android:tint="#FF141414" />
+
+            <ImageView
+                android:id="@+id/widget_next"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:background="@drawable/widget_lyrics_button"
+                android:contentDescription="Next"
+                android:padding="9dp"
+                android:src="@drawable/widget_next"
+                android:tint="#FFFFFFFF" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

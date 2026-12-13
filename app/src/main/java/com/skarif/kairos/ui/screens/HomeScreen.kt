@@ -51,6 +51,7 @@ import com.skarif.kairos.ui.components.ActionRow
 import com.skarif.kairos.ui.components.PillMeter
 import com.skarif.kairos.ui.components.ScreenBackground
 import com.skarif.kairos.ui.components.CompactTitleBar
+import com.skarif.kairos.ui.components.BarButton
 import kotlinx.coroutines.launch
 import com.skarif.kairos.ui.components.cardClick
 import com.skarif.kairos.ui.theme.P
@@ -316,7 +317,11 @@ fun HomeScreen(
                 }
             }
         }
-        CompactTitleBar("Good $part", pastTitle) { scope.launch { scroll.animateScrollTo(0, Motion.sheet()) } }
+        CompactTitleBar(
+            "Good $part", pastTitle,
+            left = { BarButton(Ic.Menu, "Menu", onMenu) },
+            right = { BarButton(Ic.Search, "Search", onSearch) },
+        ) { scope.launch { scroll.animateScrollTo(0, Motion.sheet()) } }
     }
 }
 

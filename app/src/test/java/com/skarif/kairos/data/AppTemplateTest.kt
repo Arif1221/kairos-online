@@ -37,4 +37,16 @@ class AppTemplateTest {
         assertEquals(AppTemplate.KAIROS, Look.fromJson("{}").template)
         assertEquals(AppTemplate.MONO, Look.fromJson(Look(template = AppTemplate.MONO).toJson()).template)
     }
+    @Test fun leavingStageDropsItsBlur() {
+        val onStage = AppTemplate.STAGE.applyTo(Settings())
+        val back = AppTemplate.KAIROS.applyTo(onStage)
+        assertEquals(Look().bgVeil, back.look.bgVeil)
+        assertEquals(Look().bgBlur, back.look.bgBlur)
+    }
+    @Test fun pickingATemplateKeepsYourOwnBlur() {
+        val mine = Settings().let { it.copy(look = it.look.copy(bgBlur = 0.3f, blurEffect = BlurEffect.FROSTED)) }
+        val s = AppTemplate.KAIROS.applyTo(mine)
+        assertEquals(0.3f, s.look.bgBlur)
+        assertEquals(BlurEffect.FROSTED, s.look.blurEffect)
+    }
 }

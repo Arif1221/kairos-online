@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lyric video maker</title>
+<style>
+  :root { --ink:#18171c; --muted:#6d6a75; --paper:#fff; --page:#eceaf0; --accent:#7b6cd9; }
+  * { box-sizing:border-box; margin:0; }
+  body { background:var(--page); font-family:"Segoe UI", system-ui, sans-serif; color:var(--ink); padding:40px; width:1180px; }
+  h1 { font-size:30px; letter-spacing:-.5px; }
+  .lede { color:var(--muted); font-size:15px; margin:6px 0 28px; max-width:720px; line-height:1.45; }
+  .row { display:flex; gap:36px; align-items:flex-start; }
+  .label { font-size:14px; font-weight:700; margin-bottom:4px; }
+  .note { font-size:12.5px; color:var(--muted); line-height:1.4; margin-bottom:12px; max-width:300px; }
+
+  /* A stand-in album cover: a dusk photo of sorts. */
+  .art { background:
+      radial-gradient(circle at 70% 30%, #ffd27a 0 9%, transparent 10%),
+      radial-gradient(ellipse at 30% 80%, #2c1f4a 0 30%, transparent 31%),
+      linear-gradient(160deg, #f08a5d 0%, #b83b5e 40%, #6a2c70 70%, #1f1d36 100%); }
+
+  /* A video frame, 9:16 */
+  .frame { width:300px; height:533px; border-radius:22px; overflow:hidden; position:relative; color:#fff; }
+  .frame .bg { position:absolute; inset:-30%; }
+  .old .bg { filter:blur(60px) saturate(.8); }
+  .old .shade { position:absolute; inset:0; background:linear-gradient(#0006, #000d); }
+  .new .bg { filter:blur(26px) saturate(1.25); }
+  .new .shade { position:absolute; inset:0; background:linear-gradient(#0000 0%, #0002 45%, #0008 100%); }
+  .lyric { position:absolute; left:24px; right:24px; top:150px; font-weight:800; line-height:1.05; letter-spacing:-.5px; }
+  .old .lyric { font-size:30px; }
+  .old .q { position:absolute; left:22px; top:96px; font-size:44px; opacity:.5; }
+  .old .foot { position:absolute; left:22px; right:22px; bottom:40px; display:flex; align-items:center; gap:10px; font-size:12px; }
+  .old .thumb { width:38px; height:38px; border-radius:7px; }
+  .old .brand { margin-left:auto; color:#c9b8ff; font-weight:700; }
+
+  .new .top { position:absolute; left:20px; right:20px; top:26px; display:flex; align-items:center; gap:12px; }
+  .new .cover { width:64px; height:64px; border-radius:14px; box-shadow:0 0 0 1px #fff3; }
+  .new .t { font-weight:700; font-size:15px; }
+  .new .a { font-size:12.5px; opacity:.78; }
+  .new .lyric { top:auto; bottom:120px; font-size:34px; }
+  .new .lyric .w { opacity:.38; }
+  .new .lyric .hot { color:#ffe0a8; }
+  .new .next { position:absolute; left:24px; right:24px; bottom:92px; font-size:13px; opacity:.55; }
+  .new .prog { position:absolute; left:24px; right:24px; bottom:54px; height:3px; border-radius:2px; background:#ffffff38; }
+  .new .prog i { display:block; width:42%; height:100%; border-radius:2px; background:#fff; }
+  .new .brand { position:absolute; left:24px; right:24px; bottom:26px; display:flex; justify-content:space-between; font-size:11px; opacity:.7; font-variant-numeric:tabular-nums; }
+
+  /* The maker screen, a phone */
+  .phone { width:360px; height:910px; border-radius:40px; background:#f4f3f7; position:relative; overflow:hidden; padding:16px 18px; }
+  .bar { display:flex; align-items:center; justify-content:space-between; margin:10px 0 12px; }
+  .circle { width:40px; height:40px; border-radius:50%; background:#fff; display:grid; place-items:center; font-size:18px; box-shadow:0 1px 0 #0001; }
+  .bar b { font-size:17px; }
+  .preview { margin:0 auto; width:176px; height:313px; border-radius:18px; overflow:hidden; position:relative; color:#fff; }
+  .preview .bg { position:absolute; inset:-30%; filter:blur(18px) saturate(1.25); }
+  .preview .shade { position:absolute; inset:0; background:linear-gradient(#0000 0%, #0002 45%, #0008 100%); }
+  .preview .cover { position:absolute; left:14px; top:16px; width:40px; height:40px; border-radius:9px; }
+  .preview .tt { position:absolute; left:62px; top:20px; font-size:10.5px; font-weight:700; line-height:1.3; }
+  .preview .tt span { font-weight:400; opacity:.75; display:block; }
+  .preview .ly { position:absolute; left:14px; right:14px; bottom:64px; font-weight:800; font-size:22px; line-height:1.05; }
+  .preview .ly .w { opacity:.38; }
+  .preview .pg { position:absolute; left:14px; right:14px; bottom:30px; height:2px; background:#fff4; border-radius:2px; }
+  .preview .pg i { display:block; width:42%; height:100%; background:#fff; }
+  .play { position:absolute; right:10px; top:10px; width:30px; height:30px; border-radius:50%; background:#0006; display:grid; place-items:center; font-size:11px; }
+  .opt { margin-top:16px; }
+  .opt .h { font-size:12.5px; font-weight:700; color:var(--muted); margin:0 0 7px 2px; }
+  .chips { display:flex; gap:7px; flex-wrap:nowrap; overflow:hidden; }
+  .chip { padding:8px 13px; border-radius:99px; background:#fff; font-size:13px; white-space:nowrap; box-shadow:0 0 0 1px #0000000f; }
+  .chip.on { background:var(--ink); color:#fff; }
+  .switch { display:flex; justify-content:space-between; align-items:center; background:#fff; border-radius:16px; padding:11px 14px; font-size:13.5px; margin-top:14px; }
+  .tog { width:38px; height:22px; border-radius:99px; background:var(--accent); position:relative; }
+  .tog::after { content:""; position:absolute; right:3px; top:3px; width:16px; height:16px; border-radius:50%; background:#fff; }
+  .actions { position:absolute; left:18px; right:18px; bottom:22px; display:flex; gap:10px; }
+  .btn { flex:1; text-align:center; padding:14px; border-radius:99px; font-weight:700; font-size:14.5px; background:#fff; box-shadow:0 0 0 1px #00000014; }
+  .btn.main { background:var(--ink); color:#fff; box-shadow:none; }
+  .making { position:absolute; left:18px; right:18px; bottom:22px; }
+
+  /* Visual pickers: each choice is a small picture of what it does. */
+  .picks { display:flex; gap:8px; }
+  .pick { flex:1; background:#fff; border-radius:16px; padding:8px 6px 7px; text-align:center; box-shadow:0 0 0 1px #0000000f; }
+  .pick.on { box-shadow:0 0 0 2px var(--ink); }
+  .pick .cap { font-size:11.5px; margin-top:5px; font-weight:600; }
+  .pick .sub { font-size:11px; color:var(--muted); }
+  .shape { margin:0 auto; border-radius:5px; height:34px; }
+  .sz916 { width:19px; } .sz45 { width:27px; } .sz11 { width:34px; }
+  .styles { display:flex; gap:8px; overflow:hidden; }
+  .sty { flex:1; height:62px; border-radius:14px; background:#1d1b24; color:#fff; position:relative; overflow:hidden; box-shadow:0 0 0 1px #0000000f; }
+  .sty.on { box-shadow:0 0 0 2px var(--ink), 0 0 0 4px #fff inset; }
+  .sty .demo { position:absolute; left:8px; right:8px; top:8px; font-weight:800; line-height:.95; }
+  .sty .nm { position:absolute; left:8px; bottom:6px; font-size:11px; font-weight:600; opacity:.85; }
+  .bgs .shape { width:100%; height:38px; border-radius:10px; }
+  .blurred { filter:blur(4px) saturate(1.2); }
+  .colour { background:linear-gradient(160deg,#c2476b,#5a2a66); }
+  .audio { display:flex; align-items:center; gap:10px; background:#fff; border-radius:16px; padding:9px 12px; margin-top:12px; font-size:13px; }
+  .wave { flex:1; height:22px; background:repeating-linear-gradient(90deg, var(--accent) 0 2px, transparent 2px 5px); -webkit-mask:linear-gradient(#000,#000); opacity:.75; border-radius:3px;
+          clip-path:polygon(0 60%,5% 30%,10% 55%,15% 10%,20% 50%,25% 25%,30% 65%,35% 15%,40% 45%,45% 20%,50% 60%,55% 5%,60% 40%,65% 25%,70% 55%,75% 15%,80% 50%,85% 30%,90% 60%,95% 35%,100% 55%,100% 100%,0 100%); }
+  .own { display:grid; place-items:center; font-size:22px; color:var(--muted); background:#f4f3f7; border:1.5px dashed #0003; }
+  .bgs .pick .cap { font-size:11px; }
+  .ownnote { font-size:11.5px; color:var(--muted); margin:7px 2px 0; line-height:1.35; }
+</style>
+</head>
+<body>
+  <h1>Lyric video maker</h1>
+  <p class="lede">Left: today's video. Middle: the new look, with the Kairos blur (sharper, more colour, a light shade only at the foot), the cover and song at the top, the words lighting up as they are sung, and a progress line. Right: the new screen you get after tapping Video, with a live preview, choices, and Save next to Share.</p>
+  <div class="row">
+    <div>
+      <div class="label">Today</div>
+      <div class="note">Very soft blur under a heavy dark shade, so the cover's colour is mostly lost.</div>
+      <div class="frame old">
+        <div class="bg art"></div><div class="shade"></div>
+        <div class="q">“</div>
+        <div class="lyric">And the night was ours to keep</div>
+        <div class="foot"><div class="thumb art"></div><div><b>Silver Bell</b><br><span style="opacity:.7">Strangejuice</span></div><div class="brand">Kairos</div></div>
+      </div>
+    </div>
+    <div>
+      <div class="label">New look</div>
+      <div class="note">The blur the app uses, at your Amount setting. The words fill in as they're sung.</div>
+      <div class="frame new">
+        <div class="bg art"></div><div class="shade"></div>
+        <div class="top"><div class="cover art"></div><div><div class="t">Silver Bell</div><div class="a">Strangejuice</div></div></div>
+        <div class="lyric">And the <span class="hot">night</span> <span class="w">was ours to keep</span></div>
+        <div class="next">Under a sky we couldn't sleep</div>
+        <div class="prog"><i></i></div>
+        <div class="brand"><span>1:12</span><span>Kairos Music</span></div>
+      </div>
+    </div>
+    <div>
+      <div class="label">Make a video</div>
+      <div class="note">Opens after Video. The preview plays the lines with the song; every choice updates it.</div>
+      <div class="phone">
+        <div class="bar"><div class="circle">✕</div><b>Make a video</b><div style="width:40px"></div></div>
+        <div class="preview">
+          <div class="bg art"></div><div class="shade"></div>
+          <div class="cover art"></div><div class="tt">Silver Bell<span>Strangejuice</span></div>
+          <div class="play">❚❚</div>
+          <div class="ly">And the night <span class="w">was ours to keep</span></div>
+          <div class="pg"><i></i></div>
+        </div>
+        <div class="opt"><div class="h">Size</div>
+          <div class="picks">
+            <div class="pick on"><div class="shape sz916 art"></div><div class="cap">Story</div><div class="sub">9:16</div></div>
+            <div class="pick"><div class="shape sz45 art"></div><div class="cap">Post</div><div class="sub">4:5</div></div>
+            <div class="pick"><div class="shape sz11 art"></div><div class="cap">Square</div><div class="sub">1:1</div></div>
+          </div></div>
+        <div class="opt"><div class="h">Words</div>
+          <div class="styles">
+            <div class="sty on"><div class="demo"><span style="font-size:11px">and the</span><br><span style="font-size:17px">NIGHT</span></div><div class="nm">Stack</div></div>
+            <div class="sty"><div class="demo" style="font-size:24px;top:12px">night</div><div class="nm">Punch</div></div>
+            <div class="sty"><div class="demo" style="font-size:13px">and the <span style="filter:blur(2px);opacity:.6">night</span></div><div class="nm">Blur rise</div></div>
+            <div class="sty"><div class="demo" style="font-size:19px;top:18px">n<span style="display:inline-block;transform:translateY(-6px) rotate(-14deg);opacity:.7">i</span><span style="display:inline-block;transform:translateY(-11px) rotate(12deg);opacity:.4">g</span></div><div class="nm">Letter drop</div></div>
+          </div></div>
+        <div class="opt"><div class="h">Background</div>
+          <div class="picks bgs">
+            <div class="pick on"><div style="border-radius:10px;overflow:hidden"><div class="shape art blurred" style="transform:scale(1.3)"></div></div><div class="cap">Blur</div></div>
+            <div class="pick"><div class="shape art"></div><div class="cap">Cover</div></div>
+            <div class="pick"><div class="shape colour"></div><div class="cap">Album colour</div></div>
+            <div class="pick"><div class="shape own">+</div><div class="cap">Your own</div></div>
+          </div>
+          <div class="ownnote">Your own: a photo, GIF or video from the phone. A GIF or video plays behind the words and loops to the clip's length.</div></div>
+        <div class="audio"><b style="font-weight:600">♪</b><div class="wave"></div>Song audio<div class="tog"></div></div>
+        <div class="actions"><div class="btn">Save</div><div class="btn main">Share</div></div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

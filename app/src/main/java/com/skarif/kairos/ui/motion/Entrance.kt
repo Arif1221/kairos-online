@@ -20,6 +20,11 @@ import kotlinx.coroutines.delay
 /** Only the first few items of a list are staggered, so a long list never waits to appear. */
 private const val STAGGER_LIMIT = 8
 private const val STAGGER_STEP_MS = 40L
+/** Items that first appear this long after their page opened (scrolled in, results loaded) are simply there. */
+private const val ARRIVAL_WINDOW_MS = 600L
+
+/** When the current page opened (set by ScreenBackground), so only what is there on arrival animates in. */
+val LocalPageOpenedAt = androidx.compose.runtime.staticCompositionLocalOf<Long?> { null }
 
 /**
  * Fades an item in while it drifts up (or in from the side) a moment after the ones before it, on
@@ -40,7 +45,10 @@ fun Modifier.staggerIn(
     motion: SeekMotion = SeekMotion.NORMAL,
 ): Modifier {
     if (index >= STAGGER_LIMIT) return this
-    val still = motion == SeekMotion.STILL
+    val opened = LocalPageOpenedAt.current
+    // Scrolled into view later: no entrance, so a list never animates some rows and not others.
+    val late = remember { opened != null && android.os.SystemClock.uptimeMillis() - opened > ARRIVAL_WINDOW_MS }
+    val still = motion == SeekMotion.STILL || late
     var played by rememberSaveable { mutableStateOf(false) }
     val progress = remember { Animatable(if (played || still) 1f else 0f) }
     LaunchedEffect(Unit) {

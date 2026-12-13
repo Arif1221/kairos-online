@@ -224,7 +224,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val heard: StateFlow<Map<Long, List<String>>> = _heard.asStateFlow()
     val sleep: StateFlow<SleepState> = ct.sleep.state
     /** Every song row: the library plus online songs that were played, saved or added (online flavor). */
-    private val allSongs: StateFlow<List<SongEntity>> = ct.db.songs().observeAll().always(emptyList())
+    // Null until the database has answered, so screens can tell "still loading" from "no songs".
+    private val dbSongs: StateFlow<List<SongEntity>?> = ct.db.songs().observeAll().always(null)
+    private val allSongs: StateFlow<List<SongEntity>> = dbSongs.map { it.orEmpty() }.always(emptyList())
     /** Your library: local files only. Albums, artists, mixes and search are built from this. */
     /** Ids of online songs downloaded in the app (fed from [onlineUi] once it exists). */
     private val downloadedOnline = MutableStateFlow<Set<Long>>(emptySet())
@@ -236,6 +238,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val songs: StateFlow<List<SongEntity>> = combine(allSongs, downloadedOnline) { l, dl ->
         l.filter { !it.isOnline || it.id in dl }
     }.flowOn(Dispatchers.Default).always(emptyList())
+    /** True once the database has loaded and the library really has no songs; false while loading or when it has some. */
+    val libraryEmpty: StateFlow<Boolean> = combine(dbSongs, downloadedOnline) { db, dl -> db != null && db.none { !it.isOnline || it.id in dl } }
+        .always(false)
     private val events: StateFlow<List<PlayEventEntity>> = ct.db.playEvents().observeAll().state(emptyList())
     val favorites: StateFlow<Set<Long>> = ct.db.favorites().observeIds().map { it.toSet() }.always(emptySet())
 

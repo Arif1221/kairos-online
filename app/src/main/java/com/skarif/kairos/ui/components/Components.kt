@@ -66,6 +66,7 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -1091,6 +1092,9 @@ class GlassState(
     var showBar by mutableStateOf(false)
     /** What the bar shows in place of the centred title, for a page with buttons in it (Library). */
     var content by mutableStateOf<(@Composable () -> Unit)?>(null)
+    /** Small buttons at the bar's two ends, the same ones the page's own header has. */
+    var left by mutableStateOf<(@Composable () -> Unit)?>(null)
+    var right by mutableStateOf<(@Composable () -> Unit)?>(null)
     var onTop: () -> Unit = {}
 }
 
@@ -1102,7 +1106,10 @@ val LocalGlass = staticCompositionLocalOf<GlassState?> { null }
  * blurs what is under it; older versions get a plainer, more opaque bar.
  */
 @Composable
-fun BoxScope.CompactTitleBar(title: String, visible: Boolean, content: (@Composable () -> Unit)? = null, onTop: () -> Unit) {
+fun BoxScope.CompactTitleBar(
+    title: String, visible: Boolean, content: (@Composable () -> Unit)? = null,
+    left: (@Composable () -> Unit)? = null, right: (@Composable () -> Unit)? = null, onTop: () -> Unit,
+) {
     val glass = LocalGlass.current
     if (glass != null) {
         // Hand over to ScreenBackground, which draws the bar above the recorded page. Written only
@@ -1111,9 +1118,11 @@ fun BoxScope.CompactTitleBar(title: String, visible: Boolean, content: (@Composa
             if (glass.title != title) glass.title = title
             if (glass.showBar != visible) glass.showBar = visible
             if (glass.content !== content) glass.content = content
+            if (glass.left !== left) glass.left = left
+            if (glass.right !== right) glass.right = right
             glass.onTop = onTop
         }
-        DisposableEffect(glass) { onDispose { glass.title = null; glass.showBar = false; glass.content = null } }
+        DisposableEffect(glass) { onDispose { glass.title = null; glass.showBar = false; glass.content = null; glass.left = null; glass.right = null } }
         return
     }
     val c = P.colors
@@ -1124,10 +1133,30 @@ fun BoxScope.CompactTitleBar(title: String, visible: Boolean, content: (@Composa
         exit = fadeOut(tween(140)),
     ) {
         Column(Modifier.fillMaxWidth().background(c.panel).clickable(onClickLabel = "Scroll to top", role = Role.Button, onClick = onTop).statusBarsPadding()) {
-            if (content != null) content()
-            else Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) { Text(title, Modifier.padding(horizontal = 24.dp), style = T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            if (content != null) content() else CompactTitleRow(title, left, right)
         }
     }
+}
+
+/** The small bar's row: the page name centred, and the page's buttons (if any) at the two ends. */
+@Composable
+private fun CompactTitleRow(title: String, left: (@Composable () -> Unit)?, right: (@Composable () -> Unit)?) {
+    val c = P.colors
+    val buttons = left != null || right != null
+    Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = if (buttons) 6.dp else 12.dp), contentAlignment = Alignment.Center) {
+        if (left != null) Box(Modifier.align(Alignment.CenterStart)) { left() }
+        Text(title, Modifier.padding(horizontal = if (buttons) 96.dp else 10.dp), style = T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (right != null) Box(Modifier.align(Alignment.CenterEnd)) { right() }
+    }
+}
+
+/** A button for the small title bar: smaller than a header's, on the same chip. */
+@Composable
+fun BarButton(icon: ImageVector, label: String, onClick: () -> Unit) {
+    val c = P.colors
+    val t = P.style.template
+    val chip = if (t == com.skarif.kairos.data.AppTemplate.MIDNIGHT || t == com.skarif.kairos.data.AppTemplate.MONO) Color.Transparent else c.chip
+    CircleButton(icon, label, onClick, size = 40.dp, container = chip, content = c.text, iconSize = 19.dp)
 }
 
 /** Scrolled this far, a page's big title is reaching the status bar: the small title bar takes over. */
@@ -1173,12 +1202,19 @@ internal fun BoxScope.GlassTitleBar(glass: GlassState) {
                 .clip(shape)
                 .drawBehind {
                     if (blur) {
-                        val r = 22.dp.toPx()
-                        glass.frost.setBlur(r)
-                        // The page has gaps (the backdrop is not part of it). Filled first, so the blurred copy
-                        // hides the sharp page under the bar instead of mixing with it.
-                        glass.frost.record { drawRect(tint.copy(alpha = 1f)); drawLayer(glass.source) }
-                        drawLayer(glass.frost)
+                        // Only the bar's own strip, blurred at a quarter size and stretched back (as the mini
+                        // player does): blurring the whole page at full size every frame made scrolling lag.
+                        val k = 4f
+                        glass.frost.setBlur(22.dp.toPx() / k)
+                        glass.frost.record(androidx.compose.ui.unit.IntSize(kotlin.math.ceil(size.width / k).toInt(), kotlin.math.ceil(size.height / k).toInt())) {
+                            scale(1f / k, 1f / k, pivot = androidx.compose.ui.geometry.Offset.Zero) {
+                                // The page has gaps (the backdrop is not part of it). Filled first, so the blurred copy
+                                // hides the sharp page under the bar instead of mixing with it.
+                                drawRect(tint.copy(alpha = 1f), size = this@drawBehind.size)
+                                drawLayer(glass.source)
+                            }
+                        }
+                        scale(k, k, pivot = androidx.compose.ui.geometry.Offset.Zero) { drawLayer(glass.frost) }
                     }
                     drawRect(tint)
                 }
@@ -1186,10 +1222,7 @@ internal fun BoxScope.GlassTitleBar(glass: GlassState) {
                 .statusBarsPadding(),
         ) {
             val content = glass.content
-            if (content != null) content()
-            else Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                Text(glass.title.orEmpty(), Modifier.padding(horizontal = 24.dp), style = T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+            if (content != null) content() else CompactTitleRow(glass.title.orEmpty(), glass.left, glass.right)
         }
     }
 }

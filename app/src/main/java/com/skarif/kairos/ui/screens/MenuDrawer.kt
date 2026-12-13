@@ -273,10 +273,12 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
                 }
                 .then(
                     when {
-                        meadow -> Modifier.frosted(panelShape, Color(0xFFF3F5EF), blur = 12.dp, lift = -0.3f, lens = 1.08f).glassLight(panelShape, c.dark)
+                        meadow -> Modifier.frosted(panelShape, Color(0xFFF3F5EF), blur = 12.dp, lift = -0.3f, lens = 1.08f, active = { open.value > 0.999f && dragPx == 0f }).glassLight(panelShape, c.dark)
                         midnight -> Modifier.background(Color(0xFF07060A)).drawBehind { drawLine(Color.White.copy(alpha = 0.12f), Offset(size.width - 0.5f, 0f), Offset(size.width - 0.5f, size.height), 1f) }
                         mono -> Modifier.background(c.card)
-                        else -> Modifier.frosted(panelShape, c.bg, blur = 56.dp, lift = 0.08f, edge = false)
+                        // The blur is redrawn every frame the panel moves, which made the slide stutter: it slides on a
+                        // firm tint and turns to glass once it has settled (and again while you drag it).
+                        else -> Modifier.frosted(panelShape, c.bg, blur = 56.dp, lift = 0.08f, edge = false, active = { open.value > 0.999f && dragPx == 0f })
                     },
                 )
                 .then(if (meadow) Modifier else Modifier.statusBarsPadding().navigationBarsPadding()),

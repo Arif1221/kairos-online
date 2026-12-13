@@ -439,7 +439,8 @@ fun ScreenBackground(modifier: Modifier = Modifier, content: @Composable BoxScop
             }.backdrop(),
         )
         else Box(Modifier.matchParentSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.backdrop())
-        CompositionLocalProvider(LocalGlass provides glass, LocalBackdropLayer provides if (liquid) backdropLayer else null) {
+        val openedAt = remember { android.os.SystemClock.uptimeMillis() }
+        CompositionLocalProvider(LocalGlass provides glass, LocalBackdropLayer provides if (liquid) backdropLayer else null, com.skarif.kairos.ui.motion.LocalPageOpenedAt provides openedAt) {
             // The page is recorded into a layer only while the small title bar is showing (it is the
             // only thing that reads it). While hidden the page draws straight, as before the glass bar.
             Box(
@@ -965,6 +966,12 @@ internal fun blurredTiny(src: Bitmap, side: Int = 64, radius: Int = 1): ImageBit
     val out = Bitmap.createBitmap(px, side, side, Bitmap.Config.ARGB_8888)
     if (small !== src) small.recycle()
     return out.asImageBitmap()
+}
+
+/** The Blur background's soft cover at [blur] (0..1, the Amount setting), as the app draws it, without its effect. The lyric video uses it. */
+internal fun stillBlur(art: Bitmap, blur: Float): ImageBitmap {
+    val side = blurSide(blur)
+    return saturated(smoothedUp(blurredTiny(art, side = side, radius = BLUR_STILL_RADIUS), maxOf(BLUR_SMOOTH_SIDE, side * 2)), 1.15f)
 }
 
 /** Runs [f] over [img]'s pixels (square) and returns the result as a new picture, [side] px wide. */
