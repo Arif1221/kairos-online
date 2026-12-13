@@ -1357,6 +1357,7 @@ private fun StreamingCard(vm: MainViewModel, source: String) {
             style = T.small, color = c.muted,
         )
         ToggleRow("Lyrics as subtitles on videos", s.videoSubtitles, { v -> vm.updateSettings { it.copy(videoSubtitles = v) } }, "Synced lyrics, when the song has them")
+        ToggleRow("Hide buttons over videos", s.videoAutoHide, { v -> vm.updateSettings { it.copy(videoAutoHide = v) } }, "They fade after a few seconds; tap the video to see them")
         ToggleRow(
             "Data saver on mobile data", s.dataSaverOnMobile, { v -> vm.updateSettings { it.copy(dataSaverOnMobile = v) } },
             "Uses ${com.skarif.kairos.data.StreamQuality.LOW.label} quality when you're not on Wi-Fi",

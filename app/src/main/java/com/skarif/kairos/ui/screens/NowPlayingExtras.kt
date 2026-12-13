@@ -12,8 +12,14 @@ import com.skarif.kairos.ui.theme.Shapes
 import com.skarif.kairos.ui.components.pressScale
 import com.skarif.kairos.ui.components.Ic
 import com.skarif.kairos.ui.components.SheetAction
+import com.skarif.kairos.ui.components.ActionSheet
 
 import android.content.Intent
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import com.skarif.kairos.online.ListenTogether
+import com.skarif.kairos.online.TogetherInvite
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -165,7 +171,11 @@ fun PlayerMenu(
             SheetAction("Video quality · ${st.videoQuality.label}", Ic.Video, submenu = video),
         )
     } else emptyList()
+    var togetherSheet by remember { mutableStateOf(false) }
+    val togetherAction = if (vm.onlineName == null) emptyList()
+    else listOf(SheetAction("Listen together", Ic.Together, keepOpen = true) { togetherSheet = true })
     when {
+        togetherSheet -> ListenTogetherSheet(vm) { togetherSheet = false; onDismiss() }
         picker -> VideoPickerDialog(vm, song) { picker = false; onDismiss() }
         speed -> SpeedDialog(vm) { speed = false; onDismiss() }
         info -> SongInfoDialog(vm, song) { info = false; onDismiss() }
@@ -173,7 +183,7 @@ fun PlayerMenu(
             vm, song, onOpenAlbum, onOpenArtist = onOpenArtist,
             extra = listOf(
                 SheetAction("Start song radio", Ic.Radio) { vm.startRadio(song) },
-            ) + findVideo + qualityAction + listOf(
+            ) + togetherAction + findVideo + qualityAction + listOf(
                 // These two swap this menu for their own dialog, so the sheet must not close itself.
                 SheetAction("Playback speed", Ic.Speed, keepOpen = true) { speed = true },
                 SheetAction("Sleep timer", Ic.Clock) { onSleep() },
@@ -210,6 +220,80 @@ fun SpeedDialog(vm: MainViewModel, onDismiss: () -> Unit) {
     )
 }
 
+
+/**
+ * Listen together, from the player's top bar, its ⋮ menu or the side menu: start hosting, join with a pasted invite,
+ * or stop/leave the session that's on.
+ */
+@Composable
+fun ListenTogetherSheet(vm: MainViewModel, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var joining by remember { mutableStateOf(false) }
+    val together by vm.together.collectAsStateWithLifecycle()
+    fun shareInvite(text: String) = context.startActivity(
+        Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share invite"),
+    )
+    val listeners by vm.togetherListeners.collectAsStateWithLifecycle()
+    val friendsControl by vm.togetherGuestsControl.collectAsStateWithLifecycle()
+    if (joining) return JoinTogetherDialog(vm, onDismiss)
+    val count = when (listeners) { 0 -> null; 1 -> "1 friend listening"; else -> "$listeners friends listening" }
+    val (subtitle, actions) = when (val m = together) {
+        ListenTogether.Mode.Off -> "Listen with friends anywhere, in step" to listOf(
+            SheetAction("Start", Ic.Play, subtitle = "Share an invite; you all hear the same thing") { shareInvite(vm.hostTogether()) },
+            SheetAction("Join", Ic.Together, keepOpen = true, subtitle = "Paste a friend's invite") { joining = true },
+        )
+        is ListenTogether.Mode.Hosting -> "You're hosting · ${count ?: "waiting for friends to join"}" to listOf(
+            SheetAction(
+                "Friends can control", if (friendsControl) Ic.Check else null, selected = friendsControl, keepOpen = true,
+                subtitle = if (friendsControl) "They can play, pause, seek and skip" else "Only you control the music",
+            ) { vm.setTogetherGuestsControl(!friendsControl) },
+            SheetAction("Share invite again", Ic.Share) { shareInvite(m.invite.text()) },
+            SheetAction("Stop", Ic.Close, destructive = true) { vm.stopTogether() },
+        )
+        is ListenTogether.Mode.Following -> {
+            val status = when (m.status) {
+                ListenTogether.Status.CONNECTING -> "Connecting…"
+                ListenTogether.Status.RECONNECTING -> "Reconnecting…"
+                ListenTogether.Status.AWAY -> "Host seems to be away"
+                ListenTogether.Status.HOST_LOCAL -> "Host is playing a song from their phone"
+                ListenTogether.Status.CANT_PLAY -> "Can't play this one here"
+                ListenTogether.Status.LIVE -> m.title?.let { "Following · $it" } ?: "Following"
+            }
+            listOfNotNull(status, count, if (friendsControl) null else "the host controls the music").joinToString(" · ") to
+                listOf(SheetAction("Leave", Ic.Close, destructive = true) { vm.stopTogether() })
+        }
+    }
+    ActionSheet(title = "Listen together", subtitle = subtitle, groups = listOf(actions), onDismiss = onDismiss)
+}
+
+/** Join a Listen together session: paste the invite a friend shared (filled in when it's on the clipboard). */
+@Composable
+fun JoinTogetherDialog(vm: MainViewModel, onDismiss: () -> Unit) {
+    val c = P.colors
+    val clip = LocalClipboardManager.current
+    var text by remember { mutableStateOf(clip.getText()?.text?.takeIf { TogetherInvite.parse(it) != null } ?: "") }
+    var wrong by remember { mutableStateOf(false) }
+    KairosDialog(
+        onDismissRequest = onDismiss,
+        containerColor = c.sheet,
+        title = { Text("Join Listen together", style = T.h2, color = c.text) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    text, { text = it; wrong = false }, textStyle = T.body.copy(color = c.text),
+                    placeholder = { Text("Paste the invite", style = T.body, color = c.muted) },
+                    modifier = Modifier.fillMaxWidth(), shape = Shapes.item, maxLines = 4,
+                )
+                Text(
+                    if (wrong) "That isn't a Listen together invite" else "You'll hear what your friend plays. Anyone can play, pause, seek and skip.",
+                    style = T.small, color = if (wrong) androidx.compose.material3.MaterialTheme.colorScheme.error else c.muted,
+                )
+            }
+        },
+        confirmButton = { Pill("Join", { if (vm.joinTogether(text)) onDismiss() else wrong = true }, accent = true) },
+        dismissButton = { Pill("Cancel", onDismiss) },
+    )
+}
 
 fun speedLabel(v: Float): String = (if (v == v.toInt().toFloat()) "${v.toInt()}" else "$v".trimEnd('0')) + "×"
 

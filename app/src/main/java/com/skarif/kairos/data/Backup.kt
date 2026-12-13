@@ -8,7 +8,7 @@ import com.skarif.kairos.data.db.PlayerDatabase
 import com.skarif.kairos.data.db.ONLINE_VOLUME
 import com.skarif.kairos.data.db.SongEntity
 import com.skarif.kairos.data.db.isOnline
-import com.skarif.kairos.online.onlineId
+import com.skarif.kairos.online.onlineSong
 import org.json.JSONArray
 import org.json.JSONObject
 import android.util.Base64
@@ -139,7 +139,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
             .put("skipSilence", s.skipSilence).put("songFadeSeconds", s.songFadeSeconds)
             .put("pauseOnMute", s.pauseOnMute).put("resumeOnReconnect", s.resumeOnReconnect)
             .put("glow", s.backgroundGlow.toDouble()).put("videoQuality", s.videoQuality.name)
-            .put("videoSubtitles", s.videoSubtitles).put("miniLyrics", s.miniLyrics)
+            .put("videoSubtitles", s.videoSubtitles).put("videoAutoHide", s.videoAutoHide).put("miniLyrics", s.miniLyrics)
             .put("searchVideosFirst", s.searchVideosFirst)
             .put("hideExplicit", s.hideExplicit).put("hideVideoSongs", s.hideVideoSongs).put("hideNonMusical", s.hideNonMusical)
             .put("contentCountry", ContentCountries.normalise(s.contentCountry))
@@ -185,12 +185,8 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
                 // An online song: its id is a hash of the YouTube id, so it is the same on every phone.
                 val videoId = a.getString(0)
                 if (videoId.isBlank()) { missing++; null }
-                else SongEntity(
-                    id = onlineId(videoId), title = a.getString(1), artist = a.getString(2), album = a.optString(5),
-                    albumId = 0, durationMs = a.optLong(3), track = 0, year = 0, folder = "", fileName = videoId,
-                    volume = ONLINE_VOLUME, mimeType = "audio/opus", sizeBytes = 0, dateAddedSec = System.currentTimeMillis() / 1000,
-                    bitrate = 0, artUrl = a.optString(6).takeIf { it.isNotEmpty() && it != "null" },
-                ).also { rebuilt += it }
+                else onlineSong(videoId, a.getString(1), a.getString(2), a.optLong(3), a.optString(5), a.optString(6))
+                    .also { rebuilt += it }
             } else matcher.find(a.getString(0), a.getString(1), a.getString(2), a.optLong(3)).also {
                 if (it == null) {
                     missing++
@@ -399,6 +395,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
                     backgroundGlow = p.optDouble("glow", n.backgroundGlow.toDouble()).toFloat().coerceIn(0f, 1f),
                     videoQuality = enum("videoQuality", VideoQuality.entries.toTypedArray(), n.videoQuality),
                     videoSubtitles = p.optBoolean("videoSubtitles", n.videoSubtitles),
+                    videoAutoHide = p.optBoolean("videoAutoHide", n.videoAutoHide),
                     miniLyrics = p.optBoolean("miniLyrics", n.miniLyrics),
                     searchVideosFirst = p.optBoolean("searchVideosFirst", n.searchVideosFirst),
                     hideExplicit = p.optBoolean("hideExplicit", n.hideExplicit),

@@ -74,6 +74,7 @@ object Ic {
     val Radio by lazy { stroke("radio", "M4.9 19.1a10 10 0 0 1 0-14.2M19.1 4.9a10 10 0 0 1 0 14.2M7.8 16.2a6 6 0 0 1 0-8.4M16.2 7.8a6 6 0 0 1 0 8.4M12 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2z") }
     val Discover by lazy { stroke("discover", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5z") }
     val Disc by lazy { stroke("disc", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4z") }
+    val Together by lazy { stroke("together", "M16 21a6 6 0 0 0-12 0M10 13a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM16 6.2a3.5 3.5 0 0 1 0 6.6M22 21a6 6 0 0 0-4-5.6") }
     val Person by lazy { stroke("person", "M20 21a8 8 0 0 0-16 0M12 13a4 4 0 1 0 0-8 4 4 0 0 0 0 8z") }
     val Info by lazy { stroke("info", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16v-5M12 8h.01") }
     val Code by lazy { stroke("code", "M8 6l-6 6 6 6M16 6l6 6-6 6") }

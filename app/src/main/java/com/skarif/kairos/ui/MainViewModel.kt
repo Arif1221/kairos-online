@@ -1353,7 +1353,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }.always(false)
 
     fun setVideo(on: Boolean) {
+        if (on && ct.together.blocked()) return
         if (on && videoState.value !is VideoState.Available) return
+        ct.together.userAct()
         minimizeVideoGraceJob?.cancel()
         videoPreferred.value = on
         videoWanted.value = on
@@ -1455,7 +1457,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val prefix = if (!title.isNullOrBlank()) "Couldn't play \"$title\"" else "Couldn't play song"
             val suffix = if (skipped) " · Skipping" else ""
             notify("$prefix: $why$suffix", isError = true)
+            ct.together.playbackFailed()
         }
+        ct.together.lookup = ::anySong
+        // A friend switched audio/video: take the same one (shown once this phone finds the video, with the player open).
+        ct.together.videoSwitch = { on -> minimizeVideoGraceJob?.cancel(); videoPreferred.value = on; videoWanted.value = on }
+        viewModelScope.launch { ct.together.notices.collect { notify(it) } }
         // Keeps what plays in step with what was asked. Prepare a short video range while audio
         // continues, then swap. A failed prefetch is non-fatal: normal streaming remains the fallback.
         viewModelScope.launch {
@@ -1549,7 +1556,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         notify("Cleared what was playing", undo = undo)
     }
 
-    fun play(list: List<SongEntity>, index: Int, from: String? = null) { keepOnline(list); _playingFrom.value = from; ct.player.play(list, index) }
+    fun play(list: List<SongEntity>, index: Int, from: String? = null) { ct.together.userControl(); keepOnline(list); _playingFrom.value = from; ct.player.play(list, index) }
 
     /** Song radio: this song, then similar songs from your library. */
     /**
@@ -1599,6 +1606,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun shuffle(list: List<SongEntity>, smart: Boolean = settings.value.smartShuffle, from: String? = null) {
         if (list.isEmpty()) return
+        ct.together.userControl()
         _playingFrom.value = from
         val r = Random.Default
         val order = if (smart) smartShuffle(list, songs.value, historyFlow.value.taste, r, blocked.value) else spreadShuffle(list, r)
@@ -1815,16 +1823,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         ct.player.append(list)
         notify(if (list.size == 1) "Added to queue" else "${list.size} songs added to queue")
     }
-    fun toggle() { ct.player.toggle() }
+    fun toggle() { if (ct.together.blocked()) return; ct.together.userAct(); ct.player.toggle() }
 
     /** Radio's Stop / Play: playing again joins the station live, not where the old buffer stopped. */
-    fun toggleLive() { if (!now.value.isPlaying) ct.player.seekTo(0); ct.player.toggle() }
-    fun next() { ct.player.next() }
-    fun previous() { ct.player.previous() }
+    fun toggleLive() { if (ct.together.blocked()) return; ct.together.userAct(); if (!now.value.isPlaying) ct.player.seekTo(0); ct.player.toggle() }
+    fun next() { if (ct.together.blocked()) return; ct.together.userAct(); if (!ct.together.skip(forward = true)) ct.player.next() }
+    fun previous() { if (ct.together.blocked()) return; ct.together.userAct(); if (!ct.together.skip(forward = false)) ct.player.previous() }
     /** Always the previous song, never a restart of this one. */
-    fun previousTrack() { ct.player.previousTrack() }
-    fun seekTo(ms: Long) { ct.player.seekTo(ms) }
-    fun playQueueItem(i: Int) { ct.player.playQueueItem(i) }
+    fun previousTrack() { if (ct.together.blocked()) return; ct.together.userAct(); if (!ct.together.skip(forward = false)) ct.player.previousTrack() }
+    fun seekTo(ms: Long) { if (ct.together.blocked()) return; ct.together.userAct(); ct.player.seekTo(ms) }
+    fun playQueueItem(i: Int) { ct.together.userControl(); ct.player.playQueueItem(i) }
+
+    // Listen together (the session itself lives in the app container).
+    val together = ct.together.mode
+    val togetherListeners = ct.together.listeners
+    val togetherGuestsControl = ct.together.guestsControl
+    fun setTogetherGuestsControl(on: Boolean) = ct.together.setGuestsControl(on)
+    /** Starts hosting and returns the invite text to share. */
+    fun hostTogether(): String = ct.together.host().text()
+    fun joinTogether(text: String): Boolean = ct.together.join(text)
+    fun stopTogether() = ct.together.stop()
     fun moveQueueItem(from: Int, to: Int) { ct.player.moveQueueItem(from, to) }
     fun removeQueueItem(i: Int) {
         val undo = ct.player.removeQueueItem(i) ?: return
@@ -2387,6 +2405,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             combine(now, ct.player.filling) { n, f -> Triple(n.queue.lastOrNull()?.songId, n.queue.isNotEmpty() && n.queuePosition >= n.queue.lastIndex - 1 && !f, n.repeatMode) }.distinctUntilChanged().collect { (id, last, repeat) ->
                 if (id == null || !last || repeat != Player.REPEAT_MODE_OFF || !settings.value.autoplay) return@collect
+                // A guest's queue is the host's one song; topping it up would wander off from the host.
+                if (ct.together.following) return@collect
                 // A long queue is still being added; the "last" song isn't really the last.
                 if (ct.player.filling.value) return@collect
                 if (autoplayedAfter == id) return@collect

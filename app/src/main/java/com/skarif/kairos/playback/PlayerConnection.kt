@@ -20,6 +20,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -38,6 +41,8 @@ import java.net.UnknownHostException
 data class NowPlaying(
     val songId: Long? = null,
     val isPlaying: Boolean = false,
+    /** Playing or about to (true while buffering too); [isPlaying] is false while it buffers. */
+    val playWhenReady: Boolean = false,
     val durationMs: Long = 0,
     val queueIndex: Int = 0,
     val queueSize: Int = 0,
@@ -95,6 +100,10 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
     private val _videoSize = MutableStateFlow(VideoSize.UNKNOWN)
     /** Size of the video's picture, for fitting it into the cover. */
     val videoSize: StateFlow<VideoSize> = _videoSize.asStateFlow()
+
+    private val _seeks = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+    /** Fires on every seek, from any source (app, notification, headset). Listen together's host sends on it. */
+    val seeks: SharedFlow<Unit> = _seeks.asSharedFlow()
 
     private val _firstFrame = MutableStateFlow(false)
     /** True once the video has drawn a frame since the last switch; until then the cover stays up. */
@@ -169,6 +178,9 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
                         }
                         lastAudioErrorId = id
                     }
+                }
+                override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                    if (reason == Player.DISCONTINUITY_REASON_SEEK) _seeks.tryEmit(Unit)
                 }
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     if (isPlaying) lastAudioErrorId = null
@@ -316,6 +328,7 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
     fun liveDurationMs(): Long = controller?.duration?.takeIf { it > 0 } ?: 0L
     fun liveSpeed(): Float = controller?.playbackParameters?.speed ?: 1f
     fun livePlaying(): Boolean = controller?.isPlaying == true
+    fun livePlayWhenReady(): Boolean = controller?.playWhenReady == true
     fun liveEnded(): Boolean = controller?.playbackState == Player.STATE_ENDED
 
     /** Called when a song ends and the next one starts on its own, or the same one repeats (used by the sleep timer). */
@@ -586,6 +599,7 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
         val next = NowPlaying(
             songId = c.current()?.mediaId?.toLongOrNull(),
             isPlaying = c.isPlaying,
+            playWhenReady = c.playWhenReady,
             durationMs = c.duration.takeIf { it > 0 } ?: 0,
             queueIndex = c.currentMediaItemIndex,
             queueSize = c.mediaItemCount,

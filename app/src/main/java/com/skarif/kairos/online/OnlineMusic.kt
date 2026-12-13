@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.media3.datasource.DataSource
 import com.skarif.kairos.data.StreamQuality
+import com.skarif.kairos.data.db.ONLINE_VOLUME
 import com.skarif.kairos.data.db.SongEntity
 import com.skarif.kairos.data.VideoQuality
 import java.io.File
@@ -226,6 +227,14 @@ interface OnlineMusic {
      */
     fun dataSourceFactory(context: Context, quality: () -> StreamQuality): DataSource.Factory
 }
+
+/** The library row for an online song rebuilt from what another phone sent (a backup, a Listen together host). */
+fun onlineSong(videoId: String, title: String, artist: String, durationMs: Long, album: String, artUrl: String?) = SongEntity(
+    id = onlineId(videoId), title = title, artist = artist, album = album,
+    albumId = 0, durationMs = durationMs, track = 0, year = 0, folder = "", fileName = videoId,
+    volume = ONLINE_VOLUME, mimeType = "audio/opus", sizeBytes = 0, dateAddedSec = System.currentTimeMillis() / 1000,
+    bitrate = 0, artUrl = artUrl?.takeIf { it.isNotEmpty() && it != "null" },
+)
 
 /** The id an online song gets: a stable negative hash of its video id (MediaStore ids are positive). */
 fun onlineId(videoId: String): Long {

@@ -110,8 +110,6 @@ import com.skarif.kairos.data.LookPreset
 import com.skarif.kairos.ui.components.CircleButton
 import com.skarif.kairos.ui.components.MadeBy
 import com.skarif.kairos.ui.components.KairosLogo
-import com.skarif.kairos.ui.components.PlayerControls
-import com.skarif.kairos.ui.components.SeekPreview
 
 import com.skarif.kairos.data.AppTemplate
 import com.skarif.kairos.ui.components.liquidGlass
@@ -129,24 +127,17 @@ val audioPermission: String
 fun hasAudioPermission(context: Context): Boolean =
     ContextCompat.checkSelfPermission(context, audioPermission) == PackageManager.PERMISSION_GRANTED
 
-private const val STEPS = 4
-private val STEP_NAMES = listOf("Welcome", "Your style", "Make it yours", "Your music")
-
-private val ONBOARD_SWATCHES = listOf(
-    0xFFBD3657.toInt() to "Raspberry", 0xFF288278.toInt() to "Teal", 0xFF5B85B4.toInt() to "Blue",
-    0xFFEF75AD.toInt() to "Pink", 0xFFF8C630.toInt() to "Yellow", 0xFF7C5CE0.toInt() to "Violet",
-    0xFFF07C2E.toInt() to "Orange", 0xFF3FA46A.toInt() to "Green", 0xFF2CB5C8.toInt() to "Cyan",
-)
+private const val STEPS = 3
+private val STEP_NAMES = listOf("Welcome", "Your style", "Your music")
 
 /**
- * First run: four short steps you can go back through, then finding your songs.
+ * First run: three short steps you can go back through, then finding your songs. Everything finer (colours, font,
+ * player layout) is left to Settings, so setup asks only what changes the first look.
  * 1. Welcome: the template's own hero (Kairos a turning record, Meadow a floating glass disc, Midnight
  *    an orbit), the headline and three things Kairos does.
  * 2. Your style: Kairos, Meadow or Midnight, shown big and applied live, so the rest of setup is
  *    already in the chosen look.
- * 3. Make it yours: colours, font, player layout and the online lyrics opt-in, only what fits the
- *    chosen template.
- * 4. Your music: what the permission is for, then the permission (or Android's settings if refused).
+ * 3. Your music: what the permission is for, then the permission (or Android's settings if refused).
  * Then the scan, counting up, and into the library.
  */
 @Composable
@@ -229,8 +220,7 @@ fun OnboardingScreen(vm: MainViewModel, onDone: () -> Unit) {
                 when (page) {
                     0 -> WelcomeStep(vm.onlineName)
                     1 -> StyleStep(vm)
-                    2 -> ChoicesStep(vm)
-                    3 -> MusicStep(denied, vm.onlineName)
+                    2 -> MusicStep(denied, vm.onlineName)
                     else -> ScanStep(scan)
                 }
             }
@@ -240,7 +230,7 @@ fun OnboardingScreen(vm: MainViewModel, onDone: () -> Unit) {
                 scanning && scan is ScanState.Done -> Pill("Open my library", { finish() }, accent = true, big = true, modifier = Modifier.fillMaxWidth())
                 scanning -> Spacer(Modifier.height(56.dp))
                 step == 0 -> Pill("Get started", { step++ }, accent = true, big = true, modifier = Modifier.fillMaxWidth())
-                // Steps 2 and 3: a visible way back as well as the back gesture.
+                // Step 2: a visible way back as well as the back gesture.
                 step < STEPS - 1 -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     CircleButton(Ic.Back, "Back", { step-- }, size = 56.dp)
                     Pill("Continue", { step++ }, accent = true, big = true, modifier = Modifier.weight(1f))
@@ -592,144 +582,6 @@ private fun StyleOption(t: AppTemplate, on: Boolean, onClick: () -> Unit) {
             contentAlignment = Alignment.Center,
         ) { if (on) Icon(Ic.Check, null, tint = c.bg, modifier = Modifier.size(14.dp)) }
     }
-}
-
-@Composable
-private fun ChoicesStep(vm: MainViewModel) {
-    val c = P.colors
-    val s by vm.settings.collectAsStateWithLifecycle()
-    val enter = rememberEntrance()
-    val kairos = s.look.template == AppTemplate.KAIROS
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Spacer(Modifier.height(12.dp))
-        Text(mixedHeadline("Make it " to false, "yours" to true), Modifier.rise(enter, 0), style = T.h1, color = c.text)
-        Text("Everything here changes right away, and can be changed later in Settings.", Modifier.rise(enter, 1), style = T.body, color = c.muted)
-        // Colours: theme first, then where the accent comes from, all in one card.
-        ChoiceCard(Modifier.rise(enter, 2)) {
-            CardTitle(Ic.Palette, "Colours")
-            // Meadow is made for light and Midnight for black: only Kairos offers the mode here.
-            if (kairos) Segmented(listOf("Light", "Dark", "System"), s.themeMode.ordinal, { i -> vm.updateSettings { it.copy(themeMode = ThemeMode.entries[i]) } })
-            ToggleRow("Colours from the album art", s.colorFromArt, { v -> vm.updateSettings { it.copy(colorFromArt = v) } }, "The whole app takes on each song's colours")
-            AnimatedVisibility(
-                visible = !s.colorFromArt,
-                enter = fadeIn(tween(220)) + expandVertically(Motion.spatial()),
-                exit = fadeOut(tween(150)) + shrinkVertically(Motion.spatial()),
-            ) {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ONBOARD_SWATCHES.forEach { (argb, name) ->
-                        val on = s.fixedColor == argb
-                        val swatch = Color(argb)
-                        // The circle stays 44 dp; the 48 dp box around it is the tap target.
-                        Box(
-                            Modifier.size(48.dp).clip(CircleShape)
-                                .selectable(selected = on, role = Role.RadioButton) { vm.updateSettings { it.copy(fixedColor = argb) } }
-                                .semantics { contentDescription = "Use $name everywhere" },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(
-                                Modifier.size(44.dp).clip(CircleShape)
-                                    .border(3.dp, if (on) c.text else Color.Transparent, CircleShape).padding(5.dp)
-                                    .clip(CircleShape).background(swatch),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (on) Icon(Ic.Check, null, tint = if (swatch.luminance() > 0.5f) Color.Black else Color.White, modifier = Modifier.size(16.dp))
-                            }
-                        }
-                    }
-                }
-            }
-            if (kairos) ToggleRow("Pure black in dark mode", s.pureBlack, { v -> vm.updateSettings { it.copy(pureBlack = v) } }, "Saves battery on AMOLED screens")
-        }
-        // The player: a live preview, then the two choices that shape it.
-        ChoiceCard(Modifier.rise(enter, 3)) {
-            CardTitle(Ic.Wave, "Player")
-            Column(
-                Modifier.fillMaxWidth().clip(Shapes.item).background(c.bg.copy(alpha = 0.55f)).padding(horizontal = 10.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                SeekPreview(
-                    s.seekStyle, s.seekMotion, Modifier.fillMaxWidth(), height = 64.dp,
-                    knob = s.look.knob, knobScale = s.look.knobScale, edgeDp = s.look.edgeDp, sync = s.look.seekSync,
-                )
-                PlayerControls(s.look.controls, true, {}, {}, {}, scale = 0.72f)
-            }
-            // Seek bar presets belong to Kairos; the other templates bring their own.
-            if (kairos) {
-                Text("Look", style = T.smallStrong, color = c.muted)
-                Segmented(
-                    LookPreset.entries.map { it.label }, LookPreset.entries.indexOfFirst { it.matches(s) },
-                    { i -> vm.updateSettings { LookPreset.entries[i].applyTo(it) } },
-                )
-            }
-            Text("Layout", style = T.smallStrong, color = c.muted)
-            Segmented(
-                PlayerLayout.entries.map { it.label }, s.look.layout.ordinal,
-                { i -> vm.updateSettings { it.copy(look = it.look.copy(layout = PlayerLayout.entries[i])) } },
-            )
-            Text(
-                when (s.look.layout) {
-                    PlayerLayout.CARD -> "The cover floats as a rounded square, with the album under the title."
-                    PlayerLayout.CLASSIC -> "The cover fills the top of the player, with the album over it."
-                    PlayerLayout.ORBIT -> "A round cover in a glass ring that shows the progress; drag the ring to seek."
-                    PlayerLayout.PHOTO -> "The cover fills the screen, with everything over it on glass."
-                },
-                style = T.small, color = c.muted,
-            )
-        }
-        ChoiceCard(Modifier.rise(enter, 4)) {
-            CardTitle(Ic.Edit, "Font")
-            // Each name is set in its own typeface, so picking one is picking what you see.
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AppFont.entries.filter { it != AppFont.CUSTOM }.forEach { f ->
-                    FontChip(f, s.look.font == f) { vm.updateSettings { it.copy(look = it.look.copy(font = f)) } }
-                }
-            }
-        }
-        ChoiceCard(Modifier.rise(enter, 5)) {
-            CardTitle(Ic.Lyrics, "Lyrics")
-            ToggleRow(
-                "Fetch lyrics online", s.fetchLyricsOnline, { v -> vm.updateSettings { it.copy(fetchLyricsOnline = v) } },
-                "When a song has none, look them up, word-by-word sources first (change them in Settings). Only the title, artist, album and length are sent." +
-                    if (vm.onlineName == null) " Off means Kairos never goes online." else " Streamed songs always get lyrics from there.",
-            )
-        }
-        Spacer(Modifier.height(4.dp))
-    }
-}
-
-/** A choice card's title: a small accent icon and the name. */
-@Composable
-private fun CardTitle(icon: ImageVector, title: String) {
-    val c = P.colors
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (P.style.template == AppTemplate.KAIROS) Box(Modifier.size(30.dp).clip(CircleShape).background(c.accent.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = c.accent, modifier = Modifier.size(16.dp))
-        } else IconChip(icon, 30.dp)
-        Text(title, style = T.title, color = c.text)
-    }
-}
-
-@Composable
-private fun FontChip(font: AppFont, selected: Boolean, onClick: () -> Unit) {
-    val c = P.colors
-    Text(
-        font.label, style = T.label.copy(fontFamily = fontFamilyFor(font)), maxLines = 1,
-        color = if (selected) c.inkFg else c.text,
-        modifier = Modifier.clip(CircleShape)
-            .background(if (selected) c.ink else c.chip)
-            .then(if (selected) Modifier else Modifier.border(c.hairlineWidth, c.hairlineSoft, CircleShape))
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 11.dp),
-    )
-}
-
-@Composable
-private fun ChoiceCard(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
-    val c = P.colors
-    Column(
-        modifier.fillMaxWidth().cardSurface(Radius.card, c.card).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp), content = content,
-    )
 }
 
 @Composable

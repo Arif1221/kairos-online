@@ -82,7 +82,9 @@ object CoverLayout {
         val seekBlock = if (stage) 80f + 36f else if (barsStyle) 66f + 56f else seekSettingDp + 26f
         // Stage: three bare icons and nothing else under the buttons (no volume, no details line).
         val dock = if (stage) 48f + 3f * gap else 68f + 4f + 48f + 4f * gap // the tools bar, the volume slider (48 dp touch height) with its 4 dp spacer, and the four column gaps around them
-        val chips = if (stage) 0f else 18f // the track-details line under the dock: it is part of the first page too
+        // Above the dock, always there so the dock never moves: the links line (Find video, Smart shuffle, speed)
+        // and, except in Stage, the track-details line. Both are part of the first page.
+        val chips = 18f + gap + if (stage) 0f else 18f
         val viz = if (visualizer) 56f + gap else 0f
         val scalable = info + gap + viz + seekBlock + gap + controlsDp + gap + dock + gap + chips
         // Fixed: the 16 dp under the cover, the nav bar, and the extra a big font adds to text rows.

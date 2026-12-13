@@ -1,5 +1,7 @@
 package com.skarif.kairos.ui.screens
 
+import androidx.compose.animation.core.LinearEasing
+import com.skarif.kairos.online.ListenTogether
 import androidx.compose.ui.graphics.BlendMode
 import com.skarif.kairos.online.isStream
 import com.skarif.kairos.online.isRadio
@@ -220,6 +222,13 @@ fun NowPlayingPane(
     val liked = s.id in favs
     val from by vm.playingFrom.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
+    // Over a playing video the cover's buttons fade away after a few seconds; a tap brings them back.
+    var chromeShown by remember { mutableStateOf(true) }
+    var chromeTouched by remember { mutableIntStateOf(0) } // a tap on a cover button starts the wait again
+    LaunchedEffect(chromeShown, chromeTouched, wantsVideo, now.playWhenReady, videoFellBack, settings.videoAutoHide) {
+        if (chromeShown && settings.videoAutoHide && wantsVideo && now.playWhenReady && !videoFellBack) { delay(3_500); chromeShown = false }
+    }
+    val chrome = chromeShown || !settings.videoAutoHide || !wantsVideo || videoFellBack
     // Layout: Classic = full-width hero; Card = inset rounded cover with the info below. Must match PlayerSheet (see CoverLayout).
     val card = settings.look.layout == PlayerLayout.CARD
     val screenCfg = LocalConfiguration.current
@@ -245,6 +254,8 @@ fun NowPlayingPane(
     var videoPicker by remember { mutableStateOf(false) }
     if (videoPicker) VideoPickerDialog(vm, s) { videoPicker = false }
     val onlineNav = LocalOnlineNav.current
+    var togetherSheet by remember { mutableStateOf(false) }
+    if (togetherSheet) ListenTogetherSheet(vm) { togetherSheet = false }
     if (menu) PlayerMenu(vm, s, onAlbum, { a -> onOpenCollection("artist:$a") }, onSleep, onEqualizer) { menu = false }
     if (speedDialog) SpeedDialog(vm) { speedDialog = false }
     videoHelp?.let { st ->
@@ -380,6 +391,7 @@ fun NowPlayingPane(
                         // Double-tap a video: fill the cover, or fit it whole.
                         .pointerInput(Unit) {
                             detectTapGestures(
+                                onTap = { if (wantsVideoNow.value) { chromeShown = !chromeShown; chromeTouched++ } },
                                 onDoubleTap = { if (wantsVideoNow.value) ctrl.videoFill = !ctrl.videoFill },
                                 onLongPress = {
                                     if (wantsVideoNow.value) return@detectTapGestures
@@ -433,10 +445,12 @@ fun NowPlayingPane(
                         },
                 )
                 // Scrims keep the buttons and the title readable on any cover, light or dark.
-                if (!card && !mono) Box(
-                    Modifier.fillMaxWidth().height(150.dp).align(Alignment.TopCenter)
-                        .background(Brush.verticalGradient(listOf(Color(0x99000000), Color.Transparent))),
-                )
+                // Shown quickly, hidden slowly.
+                val chromeIn = fadeIn(tween(250))
+                val chromeOut = fadeOut(tween(1_200))
+                if (!card && !mono) androidx.compose.animation.AnimatedVisibility(chrome, Modifier.align(Alignment.TopCenter), chromeIn, chromeOut) {
+                    Box(Modifier.fillMaxWidth().height(150.dp).background(Brush.verticalGradient(listOf(Color(0x99000000), Color.Transparent))))
+                }
                 if (stage && !wantsVideo) Box(
                     Modifier.fillMaxWidth().height(130.dp).align(Alignment.BottomCenter)
                         // A see-through shade at the foot, so the facts read on a pale cover and the blur carries on below.
@@ -447,6 +461,7 @@ fun NowPlayingPane(
                     Modifier.fillMaxWidth().height(200.dp).align(Alignment.BottomCenter)
                         .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x66000000), Color(0xB3000000)))),
                 )
+                androidx.compose.animation.AnimatedVisibility(chrome, Modifier.align(Alignment.TopCenter), chromeIn, chromeOut) {
                 Row(
                     Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 18.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -476,8 +491,14 @@ fun NowPlayingPane(
                             Text(from ?: s.album, style = T.smallStrong, color = barContent, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
+                    // Listen together, in plain sight: lit while a session is on.
+                    if (vm.onlineName != null) TogetherButton(
+                        vm, { togetherSheet = true }, barRim, size = if (stage) 42.dp else 52.dp, iconSize = if (stage) 18.dp else 20.dp,
+                        container = barContainer, content = barContent,
+                    )
                     if (stage) CircleButton(Ic.Share, "Share", { shareSong(ctx, s) }, barRim, size = 42.dp, container = barContainer, content = barContent, iconSize = 18.dp)
                     else CircleButton(Ic.More, "More options", { menu = true }, barRim, container = barContainer, content = barContent)
+                }
                 }
                 // Video is on but this song has none (or the lookup failed): the cover keeps the artwork,
                 // and a card on it says so and offers the way out. It stays until the song changes, a video
@@ -508,6 +529,13 @@ fun NowPlayingPane(
                                     .clickable(role = Role.Button) { videoPicker = true }
                                     .padding(horizontal = 16.dp, vertical = 8.dp),
                             ) { Text("Find video", style = T.smallBold, color = P.colors.onAccent) }
+                            // The way out: back to Audio, which closes this card (Video comes back when you pick it).
+                            Box(
+                                Modifier.clip(CircleShape)
+                                    .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                                    .clickable(role = Role.Button) { vm.setVideo(false) }
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                            ) { Text("Keep audio", style = T.smallStrong, color = Color.White) }
                             if (failed) Box(
                                 Modifier.clip(CircleShape)
                                     .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
@@ -519,29 +547,27 @@ fun NowPlayingPane(
                 }
                 // Video controls. They are drawn here, after the gesture layer, so they get the touches;
                 // the video itself is drawn by the player layer underneath this page.
-                if (wantsVideo) Column(
-                    Modifier.align(Alignment.BottomStart).padding(start = 12.dp + (if (card) insetDp else 0.dp), bottom = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                // Bottom right, in a row like a video player's: captions, auto-hide, fill or fit. Kept clear of the
+                // cover's rounded corner.
+                if (wantsVideo) androidx.compose.animation.AnimatedVisibility(chrome, Modifier.align(Alignment.BottomEnd), chromeIn, chromeOut) { Row(
+                    Modifier.padding(end = 18.dp + (if (card) insetDp else 0.dp), bottom = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (hasSyncedLyrics) CircleButton(
-                        icon = Ic.Lyrics,
-                        contentDescription = if (settings.videoSubtitles) "Hide lyrics subtitles" else "Show lyrics as subtitles",
-                        onClick = { vm.updateSettings { it.copy(videoSubtitles = !it.videoSubtitles) } },
-                        size = 40.dp,
-                        container = if (settings.videoSubtitles) Color(0xB3FFFFFF) else Color(0x80000000),
-                        content = if (settings.videoSubtitles) Color.Black else Color.White,
-                        iconSize = 19.dp,
+                    @Composable fun VideoButton(icon: ImageVector, label: String, on: Boolean, onClick: () -> Unit) = CircleButton(
+                        icon = icon, contentDescription = label, onClick = { chromeTouched++; onClick() }, size = 40.dp,
+                        container = if (on) Color(0xB3FFFFFF) else Color(0x80000000), content = if (on) Color.Black else Color.White, iconSize = 19.dp,
                     )
-                    CircleButton(
-                        icon = if (ctrl.videoFill) Ic.FillFrame else Ic.FitFrame,
-                        contentDescription = if (ctrl.videoFill) "Video fills cover; switch to fit" else "Video fits cover; switch to fill",
-                        onClick = { ctrl.videoFill = !ctrl.videoFill },
-                        size = 40.dp,
-                        container = Color(0x80000000),
-                        content = Color.White,
-                        iconSize = 19.dp,
-                    )
-                }
+                    if (hasSyncedLyrics) VideoButton(
+                        Ic.Lyrics, if (settings.videoSubtitles) "Hide lyrics subtitles" else "Show lyrics as subtitles", settings.videoSubtitles,
+                    ) { vm.updateSettings { it.copy(videoSubtitles = !it.videoSubtitles) } }
+                    VideoButton(
+                        Ic.EyeOff, if (settings.videoAutoHide) "Keep buttons showing" else "Hide buttons while the video plays", settings.videoAutoHide,
+                    ) { vm.updateSettings { it.copy(videoAutoHide = !it.videoAutoHide) } }
+                    VideoButton(
+                        if (ctrl.videoFill) Ic.FillFrame else Ic.FitFrame,
+                        if (ctrl.videoFill) "Video fills cover; switch to fit" else "Video fits cover; switch to fill", false,
+                    ) { ctrl.videoFill = !ctrl.videoFill }
+                } }
                 if (!wantsVideo && !card && !mono && !stage) Column(
                     Modifier.align(Alignment.BottomStart).padding(start = 18.dp, bottom = 34.dp, end = 110.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -668,19 +694,50 @@ fun NowPlayingPane(
                 transport(settings.look.controls)
                 // The phone's volume, right under the controls it belongs with.
                 if (!stage) VolumeSlider(Modifier.padding(horizontal = 6.dp), scale = k)
-                // The rest of the spare room, so the tools bar (and the details line under it) always sit at the
+                // The rest of the spare room, so the details lines and the tools bar under them always sit at the
                 // bottom of the screen, whatever its height.
                 Spacer(Modifier.weight(0.5f))
+                val navPad = maxOf(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), 16.dp)
+                // Track details: plain centred text, no chips. Above it, Find video, Smart shuffle and the speed
+                // show when they apply, and can be tapped. Both sit above the tools bar, which stays at the very bottom.
+                run {
+                    // Audio / Video is the switch on the cover and the length is under the seek bar, so
+                    // neither is repeated here. The bit depth and rate are what the phone outputs, and say so.
+                    val sourceKind = if (s.volume == ONLINE_VOLUME) "Online" else "On this phone"
+                    val noVideo = showToggle && (videoState is VideoState.Unavailable || videoState is VideoState.Error)
+                    // While following a session the speed moves a little to stay in step: not the listener's speed.
+                    val following = vm.together.collectAsStateWithLifecycle().value is ListenTogether.Mode.Following
+                    val sped = abs(now.speed - 1f) > 0.01f && !following
+                    // Always there, empty when nothing applies: a line that came and went made the player jump.
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally)) {
+                        val link = T.smallStrong
+                        if (!noVideo && !settings.smartShuffle && !sped) Text(" ", style = link)
+                        if (noVideo) Text("Find video", style = link, color = c.accent, modifier = Modifier.clickable(role = Role.Button) { videoHelp = videoState })
+                        if (settings.smartShuffle) Text("Smart shuffle on", style = link, color = c.accent, modifier = Modifier.clickable(role = Role.Button) { vm.updateSettings { it.copy(smartShuffle = !it.smartShuffle) } })
+                        if (sped) Text(speedLabel(now.speed), style = link, color = c.accent, modifier = Modifier.clickable(role = Role.Button) { speedDialog = true })
+                    }
+                    if (!stage) Text(
+                        listOfNotNull(
+                            sourceKind,
+                            s.formatLabel().ifBlank { null },
+                            now.output?.let { "Output $it" },
+                        ).joinToString("  ·  "),
+                        modifier = Modifier.fillMaxWidth(),
+                        textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = T.small.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"), color = c.muted,
+                    )
+                }
                 // Stage: three bare icons, like its reference. Radio, Timer and Share are in the ••• menu and the top bar.
-                if (stage) Row(Modifier.fillMaxWidth().padding(horizontal = 30.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                // The tools are the last thing on the page, kept clear of the gesture bar.
+                if (stage) Row(Modifier.padding(bottom = navPad + 10.dp).fillMaxWidth().padding(horizontal = 30.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     CircleButton(Ic.Mic, "Lyrics", onLyrics, size = 48.dp, container = Color.Transparent, content = c.muted, iconSize = 22.dp)
                     CircleButton(Ic.Sliders, "Equalizer", onEqualizer, size = 48.dp, container = Color.Transparent, content = c.muted, iconSize = 22.dp)
                     CircleButton(Ic.Queue, "Queue", onQueue, size = 48.dp, container = Color.Transparent, content = c.muted, iconSize = 22.dp)
                 } else
                 // The tools, together in one bar where the thumb rests.
                 Row(
-                    Modifier.fillMaxWidth()
-                        .then(if (mono) Modifier.clip(Shapes.item).background(c.card) else if (stage) Modifier else Modifier.glassBar(Shapes.item))
+                    Modifier.padding(bottom = navPad + 10.dp).fillMaxWidth()
+                        .then(if (mono) Modifier.clip(Shapes.item).background(c.card) else Modifier.glassBar(Shapes.item))
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
                     DockItem(Ic.Lyrics, "Lyrics", false, k, onLyrics)
@@ -690,36 +747,6 @@ fun NowPlayingPane(
                     // Online songs: Download here (Share is in the ••• menu). Songs on this phone: Share.
                     if (s.volume == ONLINE_VOLUME && vm.onlineName != null && !s.isStream) DockDownload(vm, s, k)
                     else DockItem(Ic.Share, "Share", false, k) { shareSong(ctx, s) }
-                }
-                // Track details: plain centred text, no chips. Find video, Smart shuffle and the speed show
-                // on a second line only when they apply, and can still be tapped.
-                run {
-                    // Audio / Video is the switch on the cover and the length is under the seek bar, so
-                    // neither is repeated here. The bit depth and rate are what the phone outputs, and say so.
-                    val sourceKind = if (s.volume == ONLINE_VOLUME) "Online" else "On this phone"
-                    if (stage) Spacer(Modifier.height(maxOf(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), 16.dp) + 10.dp))
-                    else Text(
-                        listOfNotNull(
-                            sourceKind,
-                            s.formatLabel().ifBlank { null },
-                            now.output?.let { "Output $it" },
-                        ).joinToString("  ·  "),
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp + maxOf(
-                            WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), 16.dp,
-                        )),
-                        textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = T.small.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"), color = c.muted,
-                    )
-                    val noVideo = showToggle && (videoState is VideoState.Unavailable || videoState is VideoState.Error)
-                    val sped = abs(now.speed - 1f) > 0.01f
-                    if (noVideo || settings.smartShuffle || sped) {
-                        Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally)) {
-                            val link = T.smallStrong
-                            if (noVideo) Text("Find video", style = link, color = c.accent, modifier = Modifier.clickable(role = Role.Button) { videoHelp = videoState })
-                            if (settings.smartShuffle) Text("Smart shuffle on", style = link, color = c.accent, modifier = Modifier.clickable(role = Role.Button) { vm.updateSettings { it.copy(smartShuffle = !it.smartShuffle) } })
-                            if (sped) Text(speedLabel(now.speed), style = link, color = c.accent, modifier = Modifier.clickable(role = Role.Button) { speedDialog = true })
-                        }
-                    }
                 }
             }
         }
@@ -877,7 +904,10 @@ private fun ModeToggle(state: VideoState, video: Boolean, onSelect: (Boolean) ->
             "Audio", Ic.Music, selected = !video, available = true, checking = false, hint = false,
             modifier = Modifier.onPlaced { audioBox = androidx.compose.ui.geometry.Rect(it.positionInParent(), it.size.toSize()) },
         ) {
-            if (video) { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onSelect(false) }
+            // Also when Audio already shows: Video may still be chosen with this song having none, and this is
+            // how you say "audio is fine", which closes the "No video for this song" card.
+            if (video) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onSelect(false)
         }
         ModeSegment(
             "Video", Ic.Video, selected = video, available = videoReady, checking = checking, hint = videoReady && !video,
@@ -1576,4 +1606,50 @@ private fun Modifier.bleed(inset: Dp): Modifier = layout { m, k ->
     val extra = (inset * 2).roundToPx()
     val p = m.measure(k.copy(minWidth = k.maxWidth + extra, maxWidth = k.maxWidth + extra))
     layout(k.maxWidth, p.height) { p.place(-extra / 2, 0) }
+}
+
+/**
+ * The top bar's Listen together button. Off: a plain button. On: the album colour, a ring that slowly breathes out
+ * from it, and a small count of friends listening.
+ */
+@Composable
+private fun TogetherButton(
+    vm: MainViewModel, onClick: () -> Unit, modifier: Modifier, size: Dp, iconSize: Dp, container: Color, content: Color,
+) {
+    val c = P.colors
+    val mode by vm.together.collectAsStateWithLifecycle()
+    val listeners by vm.togetherListeners.collectAsStateWithLifecycle()
+    val on = mode != ListenTogether.Mode.Off
+    val label = when {
+        !on -> "Listen together"
+        listeners > 0 -> "Listen together is on, $listeners listening"
+        else -> "Listen together is on"
+    }
+    var breathe = 1f
+    Box(contentAlignment = Alignment.Center) {
+        if (on) {
+            // Only while a session is on: no animation runs otherwise.
+            val pulse = rememberInfiniteTransition(label = "together")
+            val t by pulse.animateFloat(0f, 1f, infiniteRepeatable(tween(2400, easing = LinearEasing)), label = "ring")
+            val b by pulse.animateFloat(1f, 1.07f, infiniteRepeatable(tween(1200), RepeatMode.Reverse), label = "breathe")
+            breathe = b
+            // A soft glow behind, and two rings rippling out in turn: plain to see on any cover, light or dark.
+            Box(Modifier.size(size).graphicsLayer { scaleX = 1.15f * b; scaleY = 1.15f * b }.clip(CircleShape).background(c.accent.copy(alpha = 0.28f)))
+            for (phase in listOf(0f, 0.5f)) {
+                val p = (t + phase) % 1f
+                Box(
+                    Modifier.size(size).graphicsLayer { scaleX = 1f + 0.7f * p; scaleY = 1f + 0.7f * p; alpha = 1f - p }
+                        .border(3.dp, c.accent, CircleShape),
+                )
+            }
+        }
+        CircleButton(
+            Ic.Together, label, onClick, modifier.graphicsLayer { scaleX = breathe; scaleY = breathe }, size = size, iconSize = iconSize,
+            container = if (on) c.accent else container, content = if (on) c.onAccent else content,
+        )
+        if (on && listeners > 0) Box(
+            Modifier.align(Alignment.TopEnd).size(20.dp).clip(CircleShape).background(c.onAccent).border(1.5.dp, c.accent, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { Text("$listeners", style = T.small.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold), color = c.accent) }
+    }
 }

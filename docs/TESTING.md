@@ -13,6 +13,7 @@
 | Download | `DownloadPlanTest` | File size from the URL, pieces that cover the file exactly once, quality never below the setting |
 | Play (queue) | `QueueOpsTest` | Removing several queue rows, stable keys |
 | Widgets | `WidgetLayoutTest` | Widget layouts use only views Android allows; anything else shows "Can't load widget" |
+| Listen together | `TogetherTest` | Invite in chat text, encryption (wrong key, garbage), snapshot under 4 KB, guest load/seek/play/pause decisions, send throttle, relay lines and status codes |
 | Equalizer | `EqPresetsTest`, `KairosDspTest`, `EffectsTest` | Saved curves and per-output EQ; the played curve matches the drawn one, boosts never clip, flat is exact; reverb rooms, bass enhancer, loudness, crossfeed, width and balance |
 
 Playback itself (the media service, ExoPlayer, the notification) is not covered: it needs a real device or an emulator.
@@ -28,6 +29,20 @@ Tick these on a real phone. Each was added recently, and code checks alone don't
 - [ ] Playlists page: Pin to top, change the order, find by name
 - [ ] Library › Music folders › Add a folder: pick a folder copied over USB; its songs appear
 
+**Listen together** (two phones, the guest on mobile data)
+- [ ] Host: player ⋮ › Listen together › Start; send the invite. Guest: ⋮ › Listen together › Join, invite already filled in from the clipboard; the host's song starts at the host's spot
+- [ ] Host pauses, plays, seeks, skips: the guest follows within a few seconds
+- [ ] Guest pauses, plays, seeks: the host (and other guests) follow, with "A friend paused" / "A friend pressed play"
+- [ ] Guest taps Next or Previous: the host's phone skips ("A friend skipped") and everyone gets the new song
+- [ ] Both tap play/pause at nearly the same time: everyone ends up in the same state
+- [ ] Host turns off "Friends can control" in the sheet: guest's taps say "The host is controlling the music" and change nothing; on again: they work
+- [ ] Guest joins: host sees "A friend joined" and a 1 on the top-bar button, which pulses while the session is on; guest leaves: "A friend left", count drops
+- [ ] Host plays a song from their phone: guest pauses, "Host is playing a song from their phone"; host goes back to an online song: guest follows again
+- [ ] Guest picks another song or list: "Stopped listening together"; a phone call on the guest pauses only the guest
+- [ ] Guest airplane mode on, then off: "Reconnecting…", then back in step
+- [ ] Host: top-bar button › Stop: guest sees "Session ended"; nothing about the session shows on the cover
+- [ ] Screen off on the host for a few songs: guest keeps following
+
 **Online**
 - [ ] Download 3–5 songs: noticeably faster than 0.9.4.14; the progress bar moves smoothly
 - [ ] Settings › Online › Download quality: Data saver vs High give different file sizes
@@ -39,7 +54,7 @@ Tick these on a real phone. Each was added recently, and code checks alone don't
 - [ ] Each template (Kairos, Meadow, Midnight, Mono): Home, a playlist, the player, the side menu, a pop-up
 - [ ] Blur background, light and dark: the cover's shapes and colours show, nothing milky
 - [ ] Share one lyric line and several: the cover fills the card, no border
-- [ ] Fresh install (or clear data): onboarding, pick a template, scan
+- [ ] Fresh install (or clear data): onboarding is three steps (Welcome, Your style, Your music), pick a template, scan
 - [ ] Launcher icon is the record; Android 13+ themed icon
 
 **Sound**

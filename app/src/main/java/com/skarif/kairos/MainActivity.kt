@@ -275,7 +275,7 @@ private val TABS = Motion.TABS
 private val DARK_TOP = setOf("collection/{key}", "online/artist/{id}?name={name}", "online/collection/{id}")
 
 /** Bottom sheets opened over whatever is showing, including the player. */
-private enum class Tool { SLEEP, EQ, SORT }
+private enum class Tool { SLEEP, EQ, SORT, TOGETHER }
 
 
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -742,6 +742,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                         "queue" -> if (song != null) player.expand(PlayerPage.QUEUE) else vm.notify("Play a song first")
                         "eq" -> tool = Tool.EQ
                         "sleep" -> tool = Tool.SLEEP
+                        "together" -> tool = Tool.TOGETHER
                         in TABS -> nav.tab(r)
                         "newplaylist" -> nav.push("newplaylist?fromQueue=false")
                         else -> nav.push(r)
@@ -758,6 +759,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                 Tool.SLEEP -> SleepTimerSheet(vm, onBack = { tool = null })
                 Tool.EQ -> EqualizerSheet(vm, onBack = { tool = null })
                 Tool.SORT -> SortSheet(vm, onBack = { tool = null })
+                Tool.TOGETHER -> com.skarif.kairos.ui.screens.ListenTogetherSheet(vm, onDismiss = { tool = null })
                 null -> Unit
             }
 

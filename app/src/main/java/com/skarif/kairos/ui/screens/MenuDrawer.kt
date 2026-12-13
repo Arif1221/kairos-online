@@ -110,6 +110,7 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
     val isPlaying by remember { derivedStateOf { nowState.value.isPlaying } }
     val videoActive by remember { derivedStateOf { nowState.value.videoActive } }
     val sleepOn by remember { derivedStateOf { sleepState.value.active } }
+    val togetherOn = vm.together.collectAsStateWithLifecycle().value != com.skarif.kairos.online.ListenTogether.Mode.Off
     val settings by vm.settings.collectAsStateWithLifecycle()
     val playlists by vm.playlists.collectAsStateWithLifecycle()
 
@@ -155,10 +156,11 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
         vm.onlineName?.let { DrawerItem("Radio", "radio", Ic.Radio) },
         vm.onlineName?.let { DrawerItem("Podcasts", "podcasts", Ic.Mic) },
     )
-    val listening = listOf(
+    val listening = listOfNotNull(
         DrawerItem("Queue", "queue", Ic.Queue, queueShown.takeIf { it > 0 }?.toString()),
         DrawerItem("Equalizer", "eq", Ic.Sliders, if (settings.eqEnabled) "On" else null, live = settings.eqEnabled),
         DrawerItem("Sleep timer", "sleep", Ic.Clock, if (sleepOn) "On" else null, live = sleepOn),
+        vm.onlineName?.let { DrawerItem("Listen together", "together", Ic.Together, if (togetherOn) "On" else null, live = togetherOn) },
         DrawerItem("Statistics", "stats", Ic.Stats),
     )
 

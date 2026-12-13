@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.4.28 — 2026-12-14
+
+- Listen together: tap the people button in the player, share the invite, and friends anywhere hear the same song with you, audio or video, kept in step. No account; messages are end-to-end encrypted
+- Anyone in the session can play, pause, seek and skip, or the host can turn off "Friends can control"
+- The people button pulses while a session is on and shows how many friends are listening; you'll see when someone joins or leaves. Also in the side menu
+- Over a playing video, the player's buttons fade after a few seconds; tap the video to bring them back, or turn that off with the eye button
+- The video buttons sit together at the bottom right: captions, auto-hide, fill or fit
+- The player's dock stays fixed at the bottom, with the track details above it
+- A song with no video no longer leaves the player stuck on "Find video": Keep audio takes you back
+- Setup is shorter: three steps, the rest is in Settings
+- Credits: ntfy.sh and Android's time server, used by Listen together
+
 ## 0.9.4.27 — 2026-12-13
 
 - Make a video from your lyrics: a full-screen maker with a live preview. Pick Story, Post or Square, a word style, and a background: blurred cover, cover, album colour, or your own photo, GIF or video

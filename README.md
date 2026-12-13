@@ -64,6 +64,7 @@ Kairos Music plays the music already on your phone (MP3, FLAC, M4A/AAC, OGG, Opu
 - Drag to reorder the queue; shake to reshuffle what's coming up
 - Playlist menu: sort (title, artist, album, newest, oldest, shuffle order), duplicate, and remove duplicate songs, all with undo
 - Scrobbling to [ListenBrainz](https://listenbrainz.org): paste your token once; a song counts after half of it or four minutes, and listens made offline wait and go out later. Off until you connect, never sent in Offline mode
+- **Listen together** with friends anywhere: tap the people button in the player and share the invite. Everyone hears the same song, audio or video, kept in step by gently speeding up or slowing down. Anyone can play, pause, seek or skip, or the host can keep control. The button pulses and shows how many friends are listening. No account: messages go through the free [ntfy.sh](https://ntfy.sh) relay, end-to-end encrypted so it can't read them; its free daily limit is about 250 messages per phone, roughly 10–12 hours of hosting a day
 - Backup and restore of favourites, playlists (with their covers), history, lyrics edits, online songs and settings to one file. Restore lets you pick what comes back (library, history, settings), only adds, and tells you which songs aren't on the phone. Automatic weekly backups to a folder you choose; older backups still restore
 
 **Design**
@@ -117,7 +118,7 @@ Kairos Music collects nothing and has no account. To stream, it talks to YouTube
 - **In-app updates**: when a new version is out, a popup shows what's new; **Update now** downloads it and installs it over the current version. On Android 12+ that needs no confirmation once you've let Kairos install updates (asked the first time). Android only installs it if it's signed with the same key.
 - **Album, playlist and artist pages** for online results, with Play, Shuffle, Radio and **Save** (as one of your playlists).
 - **Online radio**: tapping an online song plays it with its YouTube mix after it, and autoplay continues an online queue the same way. Local songs keep the library radio.
-- **Video**: a **Song | Video** switch at the top of the player for online songs. The video fits the cover (double-tap to fill), starts at the same second and goes back to the song's sound when you close the player or change song. Songs with no matching video stay on audio and the queue keeps going; **Find video** and **Pick a video** let you search by hand. Lyrics can show as subtitles over the picture. Video quality: Auto, 360p, 480p, 720p or 1080p (data saver on mobile data caps it at 360p). Shorts are skipped.
+- **Video**: a **Song | Video** switch at the top of the player for online songs. The video fits the cover (double-tap to fill), starts at the same second and goes back to the song's sound when you close the player or change song. Songs with no matching video stay on audio and the queue keeps going; **Find video** and **Pick a video** let you search by hand. Lyrics can show as subtitles over the picture. While a video plays, the buttons over it fade after a few seconds; tap the video to bring them back (or turn that off with the eye button). Video quality: Auto, 360p, 480p, 720p or 1080p (data saver on mobile data caps it at 360p). Shorts are skipped.
 - **Slow connection note**: a song or video that keeps buffering shows "Slow connection" (or "You're offline"); a video that stays stuck retries once, then falls back to the sound.
 - **Settings > Streaming**: Data saver (~50 kbps), Normal (~128 kbps) or High (~160 kbps Opus), plus "Data saver on mobile data" (default on), and an **Online check** that tries search, radio and playback once and shows what works on your network.
 - **Save to phone**: online songs, albums and playlists as **M4A files in Music/Kairos**, tagged with title, artist and cover, so any app can play them.
@@ -223,6 +224,8 @@ Kairos Music is built with these, and thanks everyone behind them:
 | [Urbanist](https://github.com/coreyhu/Urbanist) font | Corey Hu | SIL OFL 1.1 |
 | Inter, Outfit, Manrope, Rubik and Plus Jakarta Sans fonts | Their authors | SIL OFL 1.1 |
 | [LRCLIB](https://lrclib.net) lyrics | LRCLIB | Free public API |
+| [ntfy.sh](https://ntfy.sh) relay for Listen together | Philipp C. Heckel and the ntfy project | Free public service |
+| time.android.com time server for Listen together | Google | Public SNTP service |
 | NetEase Cloud Music, Kugou, lyrics.ovh and lrc.red lyrics | Their owners (Kairos is not affiliated) | Public web endpoints, optional |
 | YouTube Music and YouTube | Google (Kairos is not affiliated) | Content source |
 

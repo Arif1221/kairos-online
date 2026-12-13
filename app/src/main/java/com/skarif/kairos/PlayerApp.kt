@@ -1,5 +1,7 @@
 package com.skarif.kairos
 
+import com.skarif.kairos.online.ListenTogether
+import com.skarif.kairos.online.NtfyRelay
 import android.app.Application
 import com.skarif.kairos.data.ArtworkRepository
 import com.skarif.kairos.data.LyricsRepository
@@ -79,6 +81,8 @@ class AppContainer(app: Application) {
     val artwork = ArtworkRepository(app, ::offline)
     val player = PlayerConnection(app, scope)
     val sleep = SleepTimer(player, scope)
+    /** Listen together: mirrors a host's player through the ntfy.sh relay, only while a session is on. */
+    val together = ListenTogether(player, db, NtfyRelay(userAgent), scope)
 
     init {
         Flavor.online.setOfflineProvider(::offline)

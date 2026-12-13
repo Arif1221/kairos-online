@@ -247,6 +247,8 @@ data class Settings(
     val videoQuality: VideoQuality = VideoQuality.AUTO,
     /** Show the song's synced lyrics as subtitles over a playing video. */
     val videoSubtitles: Boolean = true,
+    /** Over a playing video, fade the cover's buttons away after a few seconds. */
+    val videoAutoHide: Boolean = true,
     /** Show the current synced lyric line in the mini player, in place of the artist. */
     val miniLyrics: Boolean = true,
     /** Online flavor only: use [StreamQuality.LOW] on metered (mobile) networks. */
@@ -392,6 +394,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         val downloadQuality = stringPreferencesKey("download_quality")
         val videoQuality = stringPreferencesKey("video_quality")
         val videoSubtitles = booleanPreferencesKey("video_subtitles")
+        val videoAutoHide = booleanPreferencesKey("video_auto_hide")
         val miniLyrics = booleanPreferencesKey("mini_lyrics")
         val dataSaver = booleanPreferencesKey("data_saver_mobile")
         val videosFirst = booleanPreferencesKey("search_videos_first")
@@ -591,6 +594,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             downloadQuality = enumOr(p[K.downloadQuality], d.downloadQuality),
             videoQuality = enumOr(p[K.videoQuality], d.videoQuality),
             videoSubtitles = p[K.videoSubtitles] ?: d.videoSubtitles,
+            videoAutoHide = p[K.videoAutoHide] ?: d.videoAutoHide,
             miniLyrics = p[K.miniLyrics] ?: d.miniLyrics,
             dataSaverOnMobile = p[K.dataSaver] ?: d.dataSaverOnMobile,
             searchVideosFirst = p[K.videosFirst] ?: d.searchVideosFirst,
@@ -682,6 +686,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         p[K.downloadQuality] = s.downloadQuality.name
         p[K.videoQuality] = s.videoQuality.name
         p[K.videoSubtitles] = s.videoSubtitles
+        p[K.videoAutoHide] = s.videoAutoHide
         p[K.miniLyrics] = s.miniLyrics
         p[K.dataSaver] = s.dataSaverOnMobile
         p[K.videosFirst] = s.searchVideosFirst

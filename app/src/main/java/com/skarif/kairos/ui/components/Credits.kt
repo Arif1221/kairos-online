@@ -44,6 +44,8 @@ val CREDITS = listOf(
     Credit("lrc.red", "Free timed lyrics catalogue", "Free public API", "https://lrc.red", kind = Credit.Kind.SERVICE),
     Credit("NetEase Cloud Music", "NetEase. Lyrics only, when switched on", "Public web API", "https://music.163.com", kind = Credit.Kind.SERVICE),
     Credit("Kugou", "Kugou. Lyrics only, when switched on", "Public web API", "https://www.kugou.com", kind = Credit.Kind.SERVICE),
+    Credit("ntfy.sh", "Philipp C. Heckel. Carries Listen together's encrypted messages", "Free public service", "https://ntfy.sh", onlineOnly = true, kind = Credit.Kind.SERVICE),
+    Credit("Android time server", "Google. Lines up the clocks in Listen together", "Public SNTP service", "https://developer.android.com", onlineOnly = true, kind = Credit.Kind.SERVICE),
     Credit("lyrics.ovh", "Free plain lyrics", "Free public API", "https://lyrics.ovh", kind = Credit.Kind.SERVICE),
     Credit("NewPipe Extractor", "Team NewPipe", "GPL 3.0", "https://github.com/TeamNewPipe/NewPipeExtractor", onlineOnly = true),
     Credit("OkHttp and Okio", "Square", "Apache 2.0", "https://square.github.io/okhttp/", onlineOnly = true),
