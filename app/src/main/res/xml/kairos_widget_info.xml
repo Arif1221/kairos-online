@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Resizable from 1x1 up to the whole screen; KairosWidget picks one of five layouts for the size. -->
+<!-- Resizable from 1x1 up to the whole screen; WidgetPlan decides what is shown at each size. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/widget_description"
-    android:initialLayout="@layout/widget_np_medium"
-    android:previewLayout="@layout/widget_np_medium"
+    android:initialLayout="@layout/widget_np_wide"
+    android:previewLayout="@layout/widget_np_wide"
     android:minWidth="250dp"
     android:minHeight="110dp"
     android:minResizeWidth="40dp"

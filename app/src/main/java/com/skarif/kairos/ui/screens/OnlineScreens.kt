@@ -1,14 +1,12 @@
 package com.skarif.kairos.ui.screens
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.skarif.kairos.ui.components.DoodleTitle
 import com.skarif.kairos.ui.components.depth
 import com.skarif.kairos.ui.components.skeletonPulse
-import com.skarif.kairos.data.db.isOnline
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.shadow
-import com.skarif.kairos.ui.components.Segmented
 import com.skarif.kairos.ui.components.PlayActionsRow
-import androidx.compose.runtime.saveable.rememberSaveable
 import com.skarif.kairos.ui.components.ActionSheet
 import com.skarif.kairos.ui.components.SheetAction
 import com.skarif.kairos.ui.components.ShelfRow
@@ -72,10 +70,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -105,9 +101,7 @@ import com.skarif.kairos.ui.components.cardClick
 import com.skarif.kairos.ui.components.KairosDialog
 import com.skarif.kairos.ui.components.Pill
 import com.skarif.kairos.ui.components.PillGroup
-import com.skarif.kairos.ui.components.ActionRow
 import com.skarif.kairos.ui.components.CoverAction
-import com.skarif.kairos.ui.components.PillMeter
 import com.skarif.kairos.ui.components.ScreenBackground
 import com.skarif.kairos.ui.components.coverEdge
 import com.skarif.kairos.ui.components.TabHeader
@@ -126,23 +120,17 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.skarif.kairos.data.dayPart
-import com.skarif.kairos.online.PlaylistLink
-import com.skarif.kairos.online.PlaylistLinks
 import com.skarif.kairos.online.SelfUpdate
 import com.skarif.kairos.ui.Collection
-import com.skarif.kairos.ui.OnlineFeatures
 import com.skarif.kairos.ui.OnlineResults
 import com.skarif.kairos.ui.UpdateState
 import com.skarif.kairos.ui.components.HintCard
 import com.skarif.kairos.ui.components.Hints
-import com.skarif.kairos.ui.components.SectionTitle
-import com.skarif.kairos.ui.components.ShareBar
 import com.skarif.kairos.ui.components.SmoothProgressBar
 import com.skarif.kairos.ui.theme.Radius
 import java.time.LocalTime
@@ -441,6 +429,12 @@ internal fun CardShelf(
 
 // ---- Explore --------------------------------------------------------------------------------
 
+/** The parts of Home, as chips before the moods (which count from 0). */
+private const val FOR_YOU = -1
+private const val YOURS = -2
+private const val NEW = -3
+private val NEW_SHELVES = setOf("new", "charts", "lists")
+
 @Composable
 fun ExploreScreen(
     vm: MainViewModel,
@@ -506,6 +500,13 @@ fun ExploreScreen(
         sh.firstOrNull { it.key == "charts" && it.items.isNotEmpty() } ?: sh.firstOrNull { it.style == ShelfStyle.CARDS && it.items.isNotEmpty() }
     } else null
     val artistShelf = if (stage) ready?.shelves?.firstOrNull { it.style == ShelfStyle.ARTISTS && it.items.isNotEmpty() } else null
+    // Home in three parts behind the chips, instead of every shelf in one long page. Negative numbers: the moods are 0 and up.
+    var homePart by rememberSaveable { mutableIntStateOf(FOR_YOU) }
+    val hasYours = downloads.isNotEmpty() || mixes.any { it.songs.isNotEmpty() }
+    val hasNew = ready?.shelves.orEmpty().any { it.key in NEW_SHELVES && it !== trendShelf }
+    val parts = remember(hasYours, hasNew) { listOfNotNull(FOR_YOU, YOURS.takeIf { hasYours }, NEW.takeIf { hasNew }) }
+    val homeTab = homePart.takeIf { it in parts } ?: FOR_YOU
+    val chipName: (Int) -> String = { when (it) { FOR_YOU -> "For you"; YOURS -> "Your music"; NEW -> "New"; else -> EXPLORE_MOODS[it].first } }
     ScreenBackground {
         LazyColumn(
             Modifier.fillMaxSize(),
@@ -517,7 +518,7 @@ fun ExploreScreen(
             if (stage) item(key = "header") {
                 val part = remember(hour) { when (hour) { in 5..11 -> "morning"; in 12..16 -> "afternoon"; in 17..21 -> "evening"; else -> "night" } }
                 StageHomeTop(
-                    vm, part, trendShelf, artistShelf, if (moodIndex < 0) heroMix else null, onMenu, onSearch, onOpenNowPlaying,
+                    vm, part, trendShelf, artistShelf, if (moodIndex < 0 && homeTab == FOR_YOU) heroMix else null, onMenu, onSearch, onOpenNowPlaying,
                     onItem = { shelf, item ->
                         if (item is OnlineItem.Track) {
                             val tracks = shelf.items.filterIsInstance<OnlineItem.Track>().map { it.song }
@@ -530,9 +531,8 @@ fun ExploreScreen(
                 ) {
                     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PillGroup(
-                            listOf(-1) + EXPLORE_MOODS.indices, moodIndex.coerceAtLeast(-1),
-                            { if (it < 0) "For you" else EXPLORE_MOODS[it].first },
-                            { i -> if (i < 0) { if (moodIndex >= 0) o.selectMood(moodIndex) } else o.selectMood(i) },
+                            parts + EXPLORE_MOODS.indices, if (moodIndex >= 0) moodIndex else homeTab, chipName,
+                            { i -> if (i < 0) { homePart = i; if (moodIndex >= 0) o.selectMood(moodIndex) } else o.selectMood(i) },
                         )
                     }
                 }
@@ -562,15 +562,14 @@ fun ExploreScreen(
                     DoodleTitle(mixedHeadline("Good " to false, part to true))
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PillGroup(
-                            listOf(-1) + EXPLORE_MOODS.indices, moodIndex.coerceAtLeast(-1),
-                            { if (it < 0) "For you" else EXPLORE_MOODS[it].first },
-                            { i -> if (i < 0) { if (moodIndex >= 0) o.selectMood(moodIndex) } else o.selectMood(i) },
-                            icon = { if (it < 0) Ic.Discover else null },
+                            parts + EXPLORE_MOODS.indices, if (moodIndex >= 0) moodIndex else homeTab, chipName,
+                            { i -> if (i < 0) { homePart = i; if (moodIndex >= 0) o.selectMood(moodIndex) } else o.selectMood(i) },
+                            icon = { when (it) { FOR_YOU -> Ic.Discover; YOURS -> Ic.Music; NEW -> Ic.Stats; else -> null } },
                         )
                     }
                 }
             }
-            if (!stage && moodIndex < 0 && heroMix != null) item(key = "hero") {
+            if (!stage && moodIndex < 0 && homeTab == FOR_YOU && heroMix != null) item(key = "hero") {
                 RightNowCard(
                     vm, heroMix, heroPart, Modifier.staggerIn(0, offsetY = 20.dp, startScale = 0.96f, motion = settings.seekMotion).padding(horizontal = 18.dp),
                     onOpen = { if (heroMix.key == "picks") onShelf("picks") else onOpenCollection(heroMix.key) },
@@ -586,7 +585,7 @@ fun ExploreScreen(
                             "home", "This is Home",
                             listOf(
                                 "Quick picks, Jump back in and Made for you come from what you play, streamed or on this phone.",
-                                "The chips under the greeting switch Home to one mood — hold any song for more.",
+                                "The chips under the greeting open Your music, what is new, or one mood. Hold any song for more.",
                             ),
                         )
                     }
@@ -614,7 +613,7 @@ fun ExploreScreen(
                 }
             }
             // What's yours, streamed or on this phone: works offline, so it never waits for the network.
-            fun yours() {
+            fun recent() {
                 val lastPlayed = mixes.firstOrNull { it.key == "lastplayed" }?.songs.orEmpty().take(20)
                 if (lastPlayed.isNotEmpty()) item(key = "recent") {
                     if (kairos) BigShelf(vm, "Jump back in", lastPlayed, { actionsFor = it }, { onOpenCollection("lastplayed") }) { i -> play(lastPlayed, i, "Recently played") }
@@ -622,6 +621,8 @@ fun ExploreScreen(
                         (item as? OnlineItem.Track)?.let { t -> play(lastPlayed, lastPlayed.indexOf(t.song), "Recently played") }
                     }
                 }
+            }
+            fun yours() {
                 if (downloads.isNotEmpty()) item(key = "downloads") {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         ShelfHeader("Your downloads", onDownloads)
@@ -665,18 +666,26 @@ fun ExploreScreen(
                     is Loadable.Failed -> item(key = "mood-fail") { Status(m.message, "Try again" to { o.retryMood() }) }
                     else -> items(2, key = { "mood-sk$it" }) { SkeletonShelf() }
                 }
+            } else if (homeTab == YOURS) {
+                recent()
+                yours()
             } else {
                 when (val st = state) {
-                    ExploreState.Loading -> { yours(); hint(); items(3, key = { "sk$it" }) { SkeletonShelf() } }
+                    ExploreState.Loading -> { recent(); yours(); hint(); items(3, key = { "sk$it" }) { SkeletonShelf() } }
                     is ExploreState.Failed -> {
+                        // Nothing from the network to show: your own music fills the page.
+                        recent()
                         yours()
                         hint()
                         if (up || offline.isEmpty()) item(key = "fail") { Status(st.message, "Try again" to { o.loadExplore(force = true) }) }
                     }
                     is ExploreState.Ready -> {
-                        st.shelves.forEachIndexed { i, shelf ->
+                        // For you: Quick picks, what you played last, your artists. New and charts: the rest.
+                        val here = st.shelves.filter { (it.key in NEW_SHELVES) == (homeTab == NEW) }
+                        if (homeTab == FOR_YOU && here.isEmpty()) { recent(); yours(); hint() }
+                        here.forEachIndexed { i, shelf ->
                             // Stage shows these two in its top already.
-                            if (shelf === trendShelf || shelf === artistShelf) { if (i == 0) { yours(); hint() }; return@forEachIndexed }
+                            if (shelf === trendShelf || shelf === artistShelf) { if (i == 0 && homeTab == FOR_YOU) { recent(); hint() }; return@forEachIndexed }
                             item(key = "shelf:${shelf.key}") {
                                 Box(Modifier.staggerIn(i + 1, offsetY = 22.dp, motion = settings.seekMotion)) {
                                 val tracks = shelf.items.filterIsInstance<OnlineItem.Track>().map { it.song }
@@ -702,8 +711,8 @@ fun ExploreScreen(
                                 }
                                 }
                             }
-                            // Your own music sits right after Quick picks.
-                            if (i == 0) { yours(); hint() }
+                            // What you played last sits right after Quick picks.
+                            if (i == 0 && homeTab == FOR_YOU) { recent(); hint() }
                         }
                     }
                 }
@@ -870,162 +879,6 @@ internal fun RowScope.DownloadCoverActions(vm: MainViewModel, songs: List<SongEn
         progress = if (dl.going > 0) dl.progress else null,
     )
     if (sheet) DownloadSheet(vm, songs) { sheet = false }
-}
-
-/** Every downloaded song: plays with no connection. */
-@Composable
-fun DownloadsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenNowPlaying: () -> Unit) {
-    val c = P.colors
-    val downloads by vm.onlineUi.downloads.collectAsStateWithLifecycle()
-    val busy by vm.onlineUi.downloading.collectAsStateWithLifecycle()
-    val going by vm.onlineUi.downloadingSongs.collectAsStateWithLifecycle()
-    val bytes by vm.onlineUi.downloadBytes.collectAsStateWithLifecycle()
-    val nowSongId by vm.nowSongId.collectAsStateWithLifecycle()
-    val favs by vm.favorites.collectAsStateWithLifecycle()
-    var actionsFor by remember { mutableStateOf<SongEntity?>(null) }
-    var confirmRemove by remember { mutableStateOf(false) }
-    val withVideo by vm.onlineUi.downloadedVideoIds.collectAsStateWithLifecycle()
-    val videosOnPhone by vm.onlineUi.videoToPhoneIds.collectAsStateWithLifecycle()
-    // Songs saved to the phone (M4A files in Music/Kairos), as the library sees them.
-    val library by vm.songs.collectAsStateWithLifecycle()
-    val onPhone = remember(library) {
-        val dir = "${android.os.Environment.DIRECTORY_MUSIC}/${com.skarif.kairos.data.PhoneSaver.FOLDER}"
-        library.filter { !it.isOnline && it.folder.trimEnd('/').equals(dir, ignoreCase = true) }.sortedByDescending { it.dateAddedSec }
-    }
-    // Overall progress of the current batch. Finished songs leave the busy map, so the biggest
-    // the queue has been is remembered, and the bar counts finished songs as full.
-    var peak by remember { mutableStateOf(0) }
-    LaunchedEffect(busy.size) { peak = if (busy.isEmpty()) 0 else maxOf(peak, busy.size) }
-    val batch = maxOf(peak, busy.size)
-    val finished = batch - busy.size
-    val overall = if (batch == 0) 0f else ((finished + busy.values.sum()) / batch).coerceIn(0f, 1f)
-    // One kind at a time, picked at the top: inside Kairos, M4A files on the phone, or with video.
-    var kind by rememberSaveable { mutableStateOf(0) }
-    val kinds = listOf("In Kairos", "On phone", "Videos")
-    val shown = when (kind) {
-        0 -> downloads
-        1 -> onPhone
-        else -> remember(downloads, withVideo) { downloads.filter { it.id in withVideo } }
-    }
-    val list = rememberLazyListState()
-    ScreenBackground {
-        LazyColumn(
-            Modifier.fillMaxSize(), state = list,
-            contentPadding = PaddingValues(bottom = 40.dp + navBarBottom() + LocalBottomClearance.current),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            item(key = "head") {
-                PageHeader(mixedHeadline("Your " to false, "downloads" to true), onBack, name = "Downloads") {
-                    HintCard(
-                        "downloads", "Download or Save to phone?",
-                        listOf(
-                            "Audio only keeps the song inside Kairos for offline music. Audio + video also saves the matched music video for offline video playback.",
-                            "Save to phone makes an M4A audio file in Music/Kairos that any app can play. It appears in your phone library.",
-                            "On a song: ↓ download · ring = downloading (tap to cancel) · ✓ = saved for the selected option.",
-                            "Choose an option from the ↓ button. Turn on Remember my choice there (or in Settings > Online) to skip the choice next time. Tap ✓ to save a song another way or remove it.",
-                        ),
-                        inset = 0.dp,
-                    )
-                    Text(
-                        "${downloads.size} in Kairos (${bytes / 1_048_576} MB) · ${onPhone.size} on phone · ${downloads.count { it.id in withVideo } + videosOnPhone.size} videos",
-                        style = T.body, color = c.muted,
-                    )
-                    Segmented(kinds, kind, { kind = it }, Modifier.fillMaxWidth())
-                    if (going.isNotEmpty()) Column(
-                        Modifier.fillMaxWidth().cardSurface(Radius.item, c.card).padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            "Downloading ${minOf(finished + 1, batch)} of $batch · ${(overall * 100).toInt()}%",
-                            style = T.title, color = c.text,
-                        )
-                        ShareBar(overall, c.accent)
-                    }
-                    if (shown.isNotEmpty()) PlayActionsRow(
-                        { vm.play(shown, 0, kinds[kind]); onOpenNowPlaying() },
-                        { vm.shuffle(shown, from = kinds[kind]); onOpenNowPlaying() },
-                    )
-                }
-            }
-            if (going.isNotEmpty()) {
-                item(key = "going-h") {
-                    SectionTitle(
-                        "Downloading", action = if (going.size > 1) "Cancel all" else null,
-                        onAction = { going.forEach(vm.onlineUi::cancelDownload) }, count = going.size,
-                    )
-                }
-                items(going, key = { "g${it.id}" }) { s ->
-                    Box(Modifier.animateItem()) { DownloadingRow(vm, s, busy[s.id] ?: 0f) }
-                }
-            }
-            item(key = "kind-h") {
-                Column(Modifier.padding(top = 8.dp)) {
-                    SectionTitle(
-                        kinds[kind], count = shown.size,
-                        action = if (kind == 0 && downloads.isNotEmpty()) "Remove all" else null, onAction = { confirmRemove = true },
-                    )
-                    Text(
-                        when (kind) {
-                            0 -> "Offline inside the app, with cover and lyrics. They stay until you remove them."
-                            1 -> "M4A files in Music/${com.skarif.kairos.data.PhoneSaver.FOLDER}, with cover and lyrics, that any app can play"
-                            else -> "Songs kept in Kairos with their music video, for Video mode offline" +
-                                if (videosOnPhone.isNotEmpty()) ". ${videosOnPhone.size} more saved as MP4 in Movies/${com.skarif.kairos.data.PhoneSaver.FOLDER}: open those in your gallery." else "."
-                        },
-                        Modifier.padding(horizontal = 18.dp), style = T.small, color = c.muted,
-                    )
-                }
-            }
-            if (shown.isEmpty()) item(key = "kind-empty") {
-                EmptyState(
-                    if (kind == 2) Ic.Video else Ic.DownArrow, "Nothing here yet",
-                    when (kind) {
-                        0 -> "Hold an online song and tap Download, or use Download on an album or playlist."
-                        1 -> "Choose Save to phone from a song's Download button."
-                        else -> "Choose Audio + video from a song's Download button."
-                    },
-                )
-            }
-            itemsIndexed(shown, key = { _, s -> "k$kind-${s.id}" }) { i, s ->
-                Box(Modifier.animateItem().staggerIn(i, offsetY = 10.dp)) {
-                    SongRow(s, s.id == nowSongId, vm, favourite = s.id in favs, sayOnline = false, onLongClick = { actionsFor = s }) {
-                        vm.play(shown, i, kinds[kind]); onOpenNowPlaying()
-                    }
-                }
-            }
-        }
-        CompactTitleBar("Downloads", list)
-    }
-    actionsFor?.let { s -> SongActionsDialog(vm, s, onOpenAlbum = {}) { actionsFor = null } }
-    if (confirmRemove) ConfirmDialog(
-        "Remove all downloads?",
-        "${downloads.size} songs will need a connection again. Favourites and playlists keep them. Files saved to the phone stay.",
-        confirm = "Remove", dismiss = "Keep",
-        onConfirm = { vm.onlineUi.removeAllDownloads(); confirmRemove = false }, onDismiss = { confirmRemove = false },
-    )
-}
-
-/** A song that is waiting or downloading: cover, title, a progress bar with its percentage, and a cancel button. */
-@Composable
-private fun DownloadingRow(vm: MainViewModel, song: SongEntity, progress: Float) {
-    val c = P.colors
-    val pct = (progress * 100).toInt()
-    val status = if (progress <= 0f) "Waiting" else "$pct%"
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp)
-            .semantics(mergeDescendants = true) { contentDescription = "${song.title}, ${if (progress <= 0f) "waiting to download" else "$pct percent downloaded"}" },
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        SongArt(vm, song, 46.dp, corner = 14.dp)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(song.title, style = T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(song.artist, Modifier.weight(1f, fill = false), style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(status, style = T.smallStrong, color = if (progress <= 0f) c.muted else c.accent)
-            }
-            ShareBar(progress, c.accent, height = 4.dp)
-        }
-        CircleButton(Ic.Close, "Cancel download of ${song.title}", { vm.onlineUi.cancelDownload(song) }, size = 40.dp, container = c.tint, content = c.text)
-    }
 }
 
 /**
@@ -1351,136 +1204,6 @@ fun ShelfScreen(vm: MainViewModel, key: String, onBack: () -> Unit, onOpenNowPla
         CompactTitleBar(shelf?.title.orEmpty(), list)
     }
     actionsFor?.let { s -> SongActionsDialog(vm, s, onOpenAlbum = {}) { actionsFor = null } }
-}
-
-/** Paste a public Spotify, YouTube Music or Deezer playlist or album link; Kairos rebuilds it as one of your playlists. */
-@Composable
-fun PlaylistImportScreen(vm: MainViewModel, onBack: () -> Unit, onOpenPlaylist: (Long) -> Unit) {
-    val c = P.colors
-    val o = vm.onlineUi
-    val state by o.import.collectAsStateWithLifecycle()
-    var link by remember { mutableStateOf("") }
-    val nav = LocalOnlineNav.current
-    val clipboard = LocalClipboardManager.current
-    val list = rememberLazyListState()
-    ScreenBackground {
-        LazyColumn(
-            Modifier.fillMaxSize(), state = list,
-            contentPadding = PaddingValues(bottom = 40.dp + navBarBottom() + LocalBottomClearance.current),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item(key = "head") {
-                PageHeader(mixedHeadline("Import a " to false, "playlist" to true), onBack, name = "Import") {
-                    // Three short steps instead of one long paragraph.
-                    Column(
-                        Modifier.fillMaxWidth().cardSurface(Radius.item, c.card).padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        listOf(
-                            "Open a public playlist or album in Spotify, YouTube Music or Deezer.",
-                            "Tap Share, then Copy link. No login needed.",
-                            "Paste it below and tap Import.",
-                        ).forEachIndexed { i, step ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
-                                Box(Modifier.size(22.dp).clip(CircleShape).background(c.accent), contentAlignment = Alignment.Center) {
-                                    Text("${i + 1}", style = T.smallBold, color = c.onAccent)
-                                }
-                                Text(step, Modifier.weight(1f), style = T.body, color = c.text)
-                            }
-                        }
-                    }
-                    val busy = state is OnlineFeatures.ImportState.Reading || state is OnlineFeatures.ImportState.Reading2 || state is OnlineFeatures.ImportState.Matching
-                    val start = { if (link.isBlank()) vm.notify("Paste a link first") else o.importPlaylist(link) }
-                    SearchField(link, { link = it }, "Paste a playlist or album link…", height = 52.dp, onSubmit = { if (!busy) start() }, icon = Ic.PlaylistAdd)
-                    // Say what the pasted link is before importing it.
-                    val found = remember(link) { PlaylistLinks.parse(link) }
-                    if (link.isNotBlank()) Text(
-                        when (found) {
-                            is PlaylistLink.Spotify -> "Spotify ${found.kind}"
-                            is PlaylistLink.Deezer -> "Deezer ${found.kind}"
-                            is PlaylistLink.DeezerShort -> "Deezer link"
-                            is PlaylistLink.YouTube -> "YouTube Music playlist"
-                            PlaylistLink.AppleMusic -> "Apple Music links aren't supported yet"
-                            null -> "Not a playlist or album link yet"
-                        },
-                        Modifier.padding(horizontal = 6.dp), style = T.small,
-                        color = if (found != null && found != PlaylistLink.AppleMusic) c.accent else c.muted,
-                    )
-                    ActionRow {
-                        Pill("Paste", { clipboard.getText()?.text?.let { link = it.trim() } }, icon = Ic.PlaylistAdd)
-                        // Filled only when there is a link to import (or a running import to stop).
-                        Pill(if (busy) "Stop" else "Import", { if (busy) o.resetImport() else start() }, accent = !busy && link.isNotBlank(), selected = busy, icon = if (busy) Ic.Close else Ic.DownArrow)
-                    }
-                }
-            }
-            item(key = "state") {
-                // Progress and results get a card; the idle note is plain text.
-                val card = if (state == OnlineFeatures.ImportState.Idle) Modifier else Modifier.cardSurface(Radius.card, c.card).padding(16.dp)
-                Column(Modifier.padding(horizontal = 18.dp).fillMaxWidth().then(card).animateContentSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    when (val st = state) {
-                        OnlineFeatures.ImportState.Idle -> Text(
-                            "Works with open.spotify.com, music.youtube.com (or youtube.com) and deezer.com links, public or unlisted. Songs from YouTube Music are used as they are; for the others, each is looked for on this phone first, then on ${vm.onlineName ?: "YouTube Music"}.",
-                            style = T.small, color = c.muted,
-                        )
-                        OnlineFeatures.ImportState.Reading -> Text("Reading the playlist…", style = T.body, color = c.text)
-                        is OnlineFeatures.ImportState.Reading2 ->
-                            Text(
-                                if (st.total > 0) "Reading the playlist: ${st.read} of ${st.total}…" else "Reading the playlist: ${st.read} songs so far…",
-                                style = T.body, color = c.text,
-                            )
-                        is OnlineFeatures.ImportState.Matching -> {
-                            Text(st.name, style = T.h2, color = c.text)
-                            val pct = st.done * 100 / st.total.coerceAtLeast(1)
-                            Text("Finding songs: ${st.done} of ${st.total} · ${st.found} found · $pct%", style = T.body, color = c.muted)
-                            PillMeter((st.done * 20 / st.total.coerceAtLeast(1)), 20, c.accent, height = 10.dp)
-                        }
-                        is OnlineFeatures.ImportState.Done -> {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Icon(Ic.Check, null, Modifier.size(22.dp), tint = c.accent)
-                                Text(st.name, style = T.h2, color = c.text)
-                            }
-                            Text(
-                                "Made a playlist with ${st.found} of ${st.total} songs." +
-                                    if (st.maybeCut) " ${st.provider.ifBlank { "The service" }} only shared the first 100 this time." +
-                                        (st.whyCut?.let { "\n($it)" } ?: "") else "",
-                                style = T.body, color = c.muted,
-                            )
-                            ActionRow {
-                                Pill("Open playlist", { onOpenPlaylist(st.playlistId) }, accent = true, icon = Ic.Play)
-                                Pill("Import another", { link = ""; o.resetImport() })
-                            }
-                        }
-                        is OnlineFeatures.ImportState.Failed -> {
-                            Text(st.message, style = T.body, color = c.accent)
-                            Pill("Try again", { if (link.isBlank()) vm.notify("Paste a link first") else o.importPlaylist(link) }, icon = Ic.Refresh)
-                        }
-                    }
-                }
-            }
-            (state as? OnlineFeatures.ImportState.Done)?.missing?.takeIf { it.isNotEmpty() }?.let { missing ->
-                item(key = "missing-h") {
-                    SectionTitle("Not found", Modifier.padding(top = 8.dp), count = missing.size)
-                    Text("Tap one to search for it, then add it with Add to playlist.", Modifier.padding(horizontal = 18.dp), style = T.small, color = c.muted)
-                }
-                items(missing.size, key = { "m$it" }) { i ->
-                    val t = missing[i]
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 18.dp)
-                            .cardClick("Search ${t.title}", shape = Shapes.art) { nav.search("${t.title} ${com.skarif.kairos.online.SpotifyImport.firstArtist(t.artist)}", OnlineKind.SONGS) }
-                            .background(c.card).padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(t.title, style = T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(t.artist, style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        Icon(Ic.Search, null, tint = c.muted, modifier = Modifier.size(18.dp))
-                    }
-                }
-            }
-        }
-        CompactTitleBar("Import", list)
-    }
 }
 
 /**

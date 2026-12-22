@@ -1,102 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Music Controls: shuffle, previous, play, next and repeat over the blurred cover and soft hills. Stretches to any width. -->
+<!-- Music controls: the buttons over the shaded cover; a taller one also names the song and shows the time line. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/widget_root"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@drawable/widget_bg"
-    android:clipToOutline="true"
-    android:theme="@android:style/Theme.DeviceDefault">
-
-    <ImageView
-        android:id="@+id/widget_blur"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:importantForAccessibility="no"
-        android:scaleType="centerCrop" />
-
-    <FrameLayout
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="@drawable/widget_glass" />
-
-    <ImageView
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:importantForAccessibility="no"
-        android:scaleType="fitXY"
-        android:src="@drawable/widget_wave" />
-
-        <include
-            layout="@layout/widget_seek"
-            android:layout_width="match_parent"
-            android:layout_height="20dp"
-        android:layout_gravity="bottom"
-        android:layout_marginStart="24dp"
-        android:layout_marginEnd="24dp" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp">
-
-            <FrameLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1">
-                <ImageView
-                    android:id="@+id/widget_shuffle"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:layout_gravity="center"
-                    android:background="@drawable/widget_button"
-                    android:contentDescription="Shuffle"
-                    android:padding="10dp"
-                    android:src="@drawable/widget_shuffle" />
-            </FrameLayout>
-            <FrameLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1">
-                <ImageView
-                    android:id="@+id/widget_prev"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:layout_gravity="center"
-                    android:background="@drawable/widget_button"
-                    android:contentDescription="Previous"
-                    android:padding="10dp"
-                    android:src="@drawable/widget_prev" />
-            </FrameLayout>
-            <FrameLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1">
-                <ImageView
-                    android:id="@+id/widget_play"
-                    android:layout_width="52dp"
-                    android:layout_height="52dp"
-                    android:layout_gravity="center"
-                    android:background="@drawable/widget_play_bg"
-                    android:contentDescription="Play or pause"
-                    android:padding="15dp"
-                    android:src="@drawable/widget_play" android:tint="@color/widget_on_play" />
-            </FrameLayout>
-            <FrameLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1">
-                <ImageView
-                    android:id="@+id/widget_next"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:layout_gravity="center"
-                    android:background="@drawable/widget_button"
-                    android:contentDescription="Next"
-                    android:padding="10dp"
-                    android:src="@drawable/widget_next" />
-            </FrameLayout>
-            <FrameLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1">
-                <ImageView
-                    android:id="@+id/widget_repeat"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:layout_gravity="center"
-                    android:background="@drawable/widget_button"
-                    android:contentDescription="Repeat"
-                    android:padding="10dp"
-                    android:src="@drawable/widget_repeat" />
-            </FrameLayout>
+    android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_lyrics_bg" android:clipToOutline="true" android:theme="@android:style/Theme.DeviceDefault">
+    <ImageView android:id="@+id/widget_blur" android:layout_width="match_parent" android:layout_height="match_parent" android:importantForAccessibility="no" android:scaleType="centerCrop" />
+    <FrameLayout android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_shade" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center_vertical" android:orientation="vertical" android:paddingStart="10dp" android:paddingEnd="10dp">
+        <TextView android:id="@+id/widget_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:fontFamily="sans-serif-medium" android:maxLines="1" android:text="Kairos Music" android:textColor="#FFFFFFFF" android:textSize="15sp" android:gravity="center_horizontal" />
+        <include layout="@layout/widget_seek_white" android:id="@+id/widget_seek" android:layout_width="match_parent" android:layout_height="20dp" android:layout_marginTop="2dp" android:layout_marginStart="10dp" android:layout_marginEnd="10dp" />
+        <LinearLayout android:id="@+id/widget_controls" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+            <ImageView android:id="@+id/widget_shuffle" android:layout_width="0dp" android:layout_height="44dp" android:layout_weight="1" android:contentDescription="Shuffle" android:padding="12dp" android:scaleType="fitCenter" android:src="@drawable/widget_shuffle" android:tint="#FFFFFFFF" />
+            <ImageView android:id="@+id/widget_prev" android:layout_width="0dp" android:layout_height="44dp" android:layout_weight="1" android:contentDescription="Previous" android:padding="10dp" android:scaleType="fitCenter" android:src="@drawable/widget_prev" android:tint="#FFFFFFFF" />
+            <ImageView android:id="@+id/widget_play" android:layout_width="52dp" android:layout_height="52dp" android:background="@drawable/widget_lyrics_play_bg" android:contentDescription="Play or pause" android:padding="15dp" android:src="@drawable/widget_play" android:tint="#FF141414" />
+            <ImageView android:id="@+id/widget_next" android:layout_width="0dp" android:layout_height="44dp" android:layout_weight="1" android:contentDescription="Next" android:padding="10dp" android:scaleType="fitCenter" android:src="@drawable/widget_next" android:tint="#FFFFFFFF" />
+            <ImageView android:id="@+id/widget_repeat" android:layout_width="0dp" android:layout_height="44dp" android:layout_weight="1" android:contentDescription="Repeat" android:padding="12dp" android:scaleType="fitCenter" android:src="@drawable/widget_repeat" android:tint="#FFFFFFFF" />
         </LinearLayout>
+    </LinearLayout>
 </FrameLayout>

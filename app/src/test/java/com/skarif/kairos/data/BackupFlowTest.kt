@@ -92,4 +92,30 @@ class BackupFlowTest {
         val failed = runCatching { Backup(newPhone, settings).restore("""{"app":"Other"}""", emptyList()) }
         assertTrue(failed.isFailure)
     }
+
+    @Test fun downloadsPodcastsAndImportLinksComeAlong() = runTest {
+        val settings = SettingsStore(ctx, scope)
+        val online = com.skarif.kairos.online.onlineSong("vid1", "Perfect", "Ed Sheeran", 263_000, "", null)
+        oldPhone.songs().upsertAll(listOf(online))
+        val listId = oldPhone.playlists().create("Road trip", listOf(online.id))
+        val podcasts = PodcastProgress(ctx).apply { savePosition(-7, 90_000); addMark(-7, 5_000); setPlayed(-8, true) }
+
+        val json = Backup(oldPhone, settings).export(
+            listOf(online), extras = Backup.Extras(mapOf(online.id to true), podcasts.toJson(), mapOf(listId to "Spotify(kind=playlist, id=x)")),
+        )
+        assertEquals(1, Backup(oldPhone, settings).preview(json).downloads)
+
+        ctx.getSharedPreferences("podcasts", Context.MODE_PRIVATE).edit().clear().commit()
+        val fresh = PodcastProgress(ctx)
+        val links = HashMap<Long, String>()
+        val r = Backup(newPhone, settings).restore(json, emptyList(), parts = Backup.Parts(settings = false), mergePodcasts = fresh::merge, setImportedFrom = { id, l -> links[id] = l })
+
+        assertEquals(listOf(online.id), r.downloads.map { it.id })
+        assertEquals(setOf(online.id), r.downloadsWithVideo)
+        assertEquals("Spotify(kind=playlist, id=x)", links[newPhone.playlists().allLists().single().id])
+        assertEquals(90_000L, fresh.position(-7))
+        assertEquals(setOf(-8L), fresh.played.value)
+        fresh.loadMarks(-7)
+        assertEquals(listOf(5_000L), fresh.marks.value[-7L])
+    }
 }

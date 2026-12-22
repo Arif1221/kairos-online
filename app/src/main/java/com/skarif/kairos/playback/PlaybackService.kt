@@ -316,7 +316,7 @@ class PlaybackService : MediaSessionService() {
         widgetJob?.cancel()
         widgetJob = scope.launch {
             val song = id?.let { container.db.songs().observe(it).first() }
-            val cover = song?.let { container.artwork.load(it, 360) }
+            val cover = song?.let { container.artwork.load(it, 480) }
             // Stays subscribed until the next update, so a heart tapped here or in the app shows at once.
             val favorite = if (id != null && id > 0) container.db.favorites().observeIds().map { id in it } else flowOf(null)
             favorite.distinctUntilChanged().collect { fav ->
@@ -381,7 +381,8 @@ class PlaybackService : MediaSessionService() {
                 while (true) {
                     val pos = p.currentPosition - offset
                     val i = l.indexAt(pos)
-                    KairosWidget.pushLyrics(this@PlaybackService, l.lines.getOrNull(i)?.text?.ifBlank { null }, l.lines.getOrNull(i + 1)?.text)
+                    val shown = l.shownAt(pos) // the last words stay up; [i] keeps the time to the next change
+                    KairosWidget.pushLyrics(this@PlaybackService, l.lines.getOrNull(shown)?.text?.ifBlank { null }, l.lines.getOrNull(shown + 1)?.text)
                     if (!p.isPlaying) return@collectLatest
                     val due = l.lines.getOrNull(i + 1)?.timeMs ?: return@collectLatest
                     delay(((due - pos) / p.playbackParameters.speed).toLong().coerceAtLeast(50))

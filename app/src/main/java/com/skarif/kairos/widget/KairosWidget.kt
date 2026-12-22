@@ -35,12 +35,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
- * Home-screen widget: the song's cover, blurred, fills the card, with the cover, title and
- * controls on top. RemoteViews can't blur, so the blur is made once per song by shrinking the
- * cover to 12 px and stretching it back (smooth scaling smears it); cheap, and no extra library.
+ * The home-screen widgets. Now playing, Music controls and Vinyl share one look with Lyrics: the song's
+ * own cover, shaded, with white words and buttons on it. Behind the text the cover is blurred;
+ * RemoteViews can't blur, so that is made once per song by shrinking it to 12 px and stretching it back.
  *
- * Resizable from 1x1 to the whole screen: five layouts, and the one that fits the widget's size is
- * shown (see [Layout]), redrawn when it is resized.
+ * They resize freely: [WidgetPlan] says what fits at each size, and they are redrawn when resized.
  */
 class KairosWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
@@ -83,19 +82,6 @@ class KairosWidget : AppWidgetProvider() {
         refresh(context)
     }
 
-    /** The layouts of the resizable widgets, with the smallest size (dp) each one needs. */
-    private enum class Layout(val res: Int, val minW: Float, val minH: Float) {
-        TINY(R.layout.widget_np_tiny, 40f, 40f), // 1x1, 2x1: cover and play
-        SQUARE(R.layout.widget_np_square, 110f, 110f), // 2x2: cover, song, play
-        ROW(R.layout.widget_np_row, 180f, 40f), // 4x1: one row with all three buttons
-        MEDIUM(R.layout.widget_np_medium, 250f, 110f), // 4x2 (the default): cover beside song and buttons
-        LARGE(R.layout.widget_np_large, 180f, 280f), // 3x3 and up: big cover over song and buttons
-
-        // The Vinyl widget's two.
-        VINYL_SQUARE(R.layout.widget_vinyl_square, 110f, 110f),
-        VINYL(R.layout.widget_vinyl, 230f, 100f),
-    }
-
     companion object {
         const val SHUFFLE = "com.skarif.kairos.widget.SHUFFLE"
         const val REPEAT = "com.skarif.kairos.widget.REPEAT"
@@ -103,9 +89,6 @@ class KairosWidget : AppWidgetProvider() {
 
         private const val SEEK = "com.skarif.kairos.widget.SEEK"
         private const val ZONES = 25 // taps along the seek bar: 4% of the song each
-        private val VINYLS = listOf(Layout.VINYL_SQUARE, Layout.VINYL)
-        private val NOW_PLAYING = Layout.entries - VINYLS.toSet()
-
         private fun prefs(context: Context) = context.getSharedPreferences("widget", Context.MODE_PRIVATE)
 
         private fun ids(context: Context) =
@@ -136,8 +119,7 @@ class KairosWidget : AppWidgetProvider() {
             nextLine = next
             val ids = lyricsIds(context)
             if (ids.isEmpty()) return
-            val rv = RemoteViews(context.packageName, R.layout.widget_lyrics).apply { setLyrics(flip = true) }
-            AppWidgetManager.getInstance(context).partiallyUpdateAppWidget(ids, rv)
+            send(context, ids, WidgetPlan::lyrics, partial = true) { RemoteViews(context.packageName, it.res).apply { setLyrics(flip = true) } }
         }
 
         // Which face of the line flipper shows the current line, and the line it shows.
@@ -198,22 +180,23 @@ class KairosWidget : AppWidgetProvider() {
             prefs(context).edit().putString("title", title).putString("artist", artist).putBoolean("playing", playing && live)
                 .putLong("position", positionMs).putLong("duration", durationMs).apply()
             // Keep the last cover, so the widget still shows it after the app closes or the phone restarts.
-            // 320 px: the large layout shows it across most of the widget.
+            // 480 px: the poster layout shows it across the whole widget.
             val file = File(context.filesDir, "widget_cover.png")
-            val art = cover?.scale(320, 320)?.also { bmp -> runCatching { file.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } } }
+            val art = cover?.scale(480, 480)?.also { bmp -> runCatching { file.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } } }
                 // The saved cover only when the app isn't running; while it plays, a song with no cover shows none
                 // (not the last song's).
                 ?: if (!live) runCatching { BitmapFactory.decodeFile(file.path) }.getOrNull() else null
             val blurred = art?.let { blur(it) }
-            val roundedArt = art?.let { rounded(it, 56f) }
             fun build(res: Int) = RemoteViews(context.packageName, res).apply {
                 setTextViewText(R.id.widget_title, title ?: "Kairos Music")
                 setTextViewText(R.id.widget_artist, artist ?: "Tap play to start")
-                setImageViewResource(R.id.widget_play, if (playing) R.drawable.widget_pause else R.drawable.widget_play)
-                setContentDescription(R.id.widget_play, if (playing) "Pause" else "Play")
+                for (id in PLAY_BUTTONS) {
+                    setImageViewResource(id, if (playing) R.drawable.widget_pause else R.drawable.widget_play)
+                    setContentDescription(id, if (playing) "Pause" else "Play")
+                }
                 if (art != null) {
                     setImageViewBitmap(R.id.widget_blur, blurred)
-                    setImageViewBitmap(R.id.widget_cover, roundedArt)
+                    setImageViewBitmap(R.id.widget_cover, if (res == R.layout.widget_lyrics || res == R.layout.widget_lyrics_large) rounded(art, 84f) else art)
                 } else {
                     setImageViewResource(R.id.widget_cover, R.drawable.ic_launcher_foreground)
                     setImageViewResource(R.id.widget_blur, android.R.color.transparent) // not the last song's colours
@@ -223,7 +206,7 @@ class KairosWidget : AppWidgetProvider() {
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 )
                 setOnClickPendingIntent(R.id.widget_prev, if (live) mediaKey(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS) else open)
-                setOnClickPendingIntent(R.id.widget_play, if (live) mediaKey(context, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) else open)
+                for (id in PLAY_BUTTONS) setOnClickPendingIntent(id, if (live) mediaKey(context, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) else open)
                 setOnClickPendingIntent(R.id.widget_next, if (live) mediaKey(context, KeyEvent.KEYCODE_MEDIA_NEXT) else open)
                 setOnClickPendingIntent(R.id.widget_root, open)
                 // Layouts without a view simply ignore the calls for it.
@@ -233,61 +216,66 @@ class KairosWidget : AppWidgetProvider() {
                 setProgress(positionMs, durationMs)
                 // Each tap zone jumps to its middle. Only while the player runs; otherwise a tap opens the app.
                 removeAllViews(R.id.widget_zones)
-                if (live && durationMs > 0 && res != R.layout.widget_np_tiny) for (i in 0 until ZONES) {
+                if (live && durationMs > 0 && res != R.layout.widget_np_tiny && res != R.layout.widget_np_bar) for (i in 0 until ZONES) {
                     addView(R.id.widget_zones, RemoteViews(context.packageName, R.layout.widget_seek_zone).apply { setOnClickPendingIntent(R.id.widget_zone, seekTo(context, i)) })
                 }
                 setTextViewText(R.id.widget_duration, if (durationMs > 0) DateUtils.formatElapsedTime(durationMs / 1000) else "")
                 setImageViewResource(R.id.widget_repeat, if (repeat == Player.REPEAT_MODE_ONE) R.drawable.widget_repeat_one else R.drawable.widget_repeat)
                 setInt(R.id.widget_repeat, "setImageAlpha", if (repeat != Player.REPEAT_MODE_OFF) 255 else 110)
                 setInt(R.id.widget_shuffle, "setImageAlpha", if (shuffle) 255 else 110)
-                setViewVisibility(R.id.widget_heart, if (favorite == null) View.GONE else View.VISIBLE)
-                setImageViewResource(R.id.widget_heart, if (favorite == true) R.drawable.widget_heart_on else R.drawable.widget_heart)
+                setImageViewResource(R.id.widget_heart, if (favorite == true) R.drawable.widget_heart_on else R.drawable.widget_heart_white)
                 setContentDescription(R.id.widget_heart, if (favorite == true) "Remove from favourites" else "Add to favourites")
                 setOnClickPendingIntent(R.id.widget_shuffle, if (live) own(context, SHUFFLE) else open)
                 setOnClickPendingIntent(R.id.widget_repeat, if (live) own(context, REPEAT) else open)
                 setOnClickPendingIntent(R.id.widget_heart, if (live) own(context, FAVORITE) else open)
             }
-            val manager = AppWidgetManager.getInstance(context)
-            if (controlIds.isNotEmpty()) manager.updateAppWidget(controlIds, build(R.layout.widget_controls))
-            if (lyricsIds.isNotEmpty()) manager.updateAppWidget(lyricsIds, build(R.layout.widget_lyrics).apply {
-                setLyrics()
-                // The quote card shows the photo itself under a dark shade, like the shared lyrics card.
-                art?.let { setImageViewBitmap(R.id.widget_blur, it) }
-                setTextViewText(R.id.widget_title, title ?: "Lyrics")
-            })
-            if (vinylIds.isNotEmpty()) {
-                val deck = turntable(art, playing && live)
-                send(context, vinylIds, VINYLS) { res ->
-                    build(res).apply {
-                        setImageViewBitmap(R.id.widget_disc, deck)
-                        // The square layout has one line: "Artist - Song", like a record sleeve.
-                        if (res == R.layout.widget_vinyl_square) setTextViewText(R.id.widget_title, listOfNotNull(artist, title).joinToString(" - ").ifEmpty { "Kairos Music" })
-                    }
+            fun sized(plan: WidgetPlan) = build(plan.res).apply { fit(plan, hasHeart = favorite != null) }
+            send(context, ids, WidgetPlan::nowPlaying, build = ::sized)
+            send(context, controlIds, WidgetPlan::controls, build = ::sized)
+            send(context, lyricsIds, WidgetPlan::lyrics) { plan ->
+                sized(plan).apply {
+                    setLyrics()
+                    // The quote card shows the photo itself under a dark shade, like the shared lyrics card.
+                    art?.let { setImageViewBitmap(R.id.widget_blur, it) }
+                    setTextViewText(R.id.widget_title, title ?: "Lyrics")
                 }
             }
-            send(context, ids, NOW_PLAYING, build = ::build)
+            if (vinylIds.isNotEmpty()) {
+                val deck = sleeve(art, playing && live)
+                send(context, vinylIds, WidgetPlan::vinyl) { plan -> sized(plan).apply { setImageViewBitmap(R.id.widget_disc, deck) } }
+            }
+        }
+
+        private val PLAY_BUTTONS = intArrayOf(R.id.widget_play, R.id.widget_play_small)
+
+        /** Shows the parts [plan] has room for and hides the rest. */
+        private fun RemoteViews.fit(plan: WidgetPlan, hasHeart: Boolean) {
+            fun show(id: Int, on: Boolean) = setViewVisibility(id, if (on) View.VISIBLE else View.GONE)
+            for (part in WidgetPart.entries) show(part.id, part in plan.parts && (part != WidgetPart.HEART || hasHeart))
+            // As many lines as fit whole: on a one-row widget a second one would show sliced in half.
+            if (plan.lyricLines > 0) for (id in intArrayOf(R.id.widget_lyric, R.id.widget_lyric_b)) setInt(id, "setMaxLines", plan.lyricLines)
+            if (plan.titleSp > 0) setTextViewTextSize(R.id.widget_title, android.util.TypedValue.COMPLEX_UNIT_SP, plan.titleSp)
         }
 
         /**
          * Moves the seek bars, and nothing else: no cover, no text, so it can run about once a second.
          */
         fun pushProgress(context: Context, positionMs: Long, durationMs: Long) {
-            val manager = AppWidgetManager.getInstance(context)
             fun bar(res: Int) = RemoteViews(context.packageName, res).apply { setProgress(positionMs, durationMs) }
-            controlIds(context).takeIf { it.isNotEmpty() }?.let { manager.partiallyUpdateAppWidget(it, bar(R.layout.widget_controls)) }
-            lyricsIds(context).takeIf { it.isNotEmpty() }?.let { manager.partiallyUpdateAppWidget(it, bar(R.layout.widget_lyrics)) }
-            send(context, vinylIds(context), VINYLS, partial = true, build = ::bar)
-            send(context, ids(context), NOW_PLAYING, partial = true, build = ::bar)
+            send(context, lyricsIds(context), WidgetPlan::lyrics, partial = true) { bar(it.res) }
+            send(context, ids(context), WidgetPlan::nowPlaying, partial = true) { bar(it.res) }
+            send(context, controlIds(context), WidgetPlan::controls, partial = true) { bar(it.res) }
+            send(context, vinylIds(context), WidgetPlan::vinyl, partial = true) { bar(it.res) }
         }
 
         private fun RemoteViews.setProgress(positionMs: Long, durationMs: Long) =
             setProgressBar(R.id.widget_progress, 1000, if (durationMs > 0) (positionMs * 1000 / durationMs).toInt().coerceIn(0, 1000) else 0, false)
 
         /**
-         * Sends each widget the one layout that fits its size. Not Android 12's "all layouts at once" form:
+         * Sends each widget what fits its size. Not Android 12's "all layouts at once" form:
          * that ignores partial updates, so the seek bar would stand still. A resize redraws (onAppWidgetOptionsChanged).
          */
-        private fun send(context: Context, ids: IntArray, layouts: List<Layout>, partial: Boolean = false, build: (Int) -> RemoteViews) {
+        private fun send(context: Context, ids: IntArray, plan: (Int, Int) -> WidgetPlan, partial: Boolean = false, build: (WidgetPlan) -> RemoteViews) {
             val manager = AppWidgetManager.getInstance(context)
             // The launcher reports two sizes: narrow and tall (portrait), wide and short (landscape).
             val wide = context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -295,14 +283,10 @@ class KairosWidget : AppWidgetProvider() {
                 val o = manager.getAppWidgetOptions(id)
                 val w = o.getInt(if (wide) AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH else AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).takeIf { it > 0 } ?: 250
                 val h = o.getInt(if (wide) AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT else AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT).takeIf { it > 0 } ?: 110
-                val rv = build(pick(layouts, w.toFloat(), h.toFloat()).res)
+                val rv = build(plan(w, h))
                 if (partial) manager.partiallyUpdateAppWidget(id, rv) else manager.updateAppWidget(id, rv)
             }
         }
-
-        /** The largest layout that fits [w] x [h] dp (by area). */
-        private fun pick(layouts: List<Layout>, w: Float, h: Float): Layout =
-            layouts.filter { w >= it.minW && h >= it.minH }.maxByOrNull { it.minW * it.minH } ?: layouts.first()
 
         /** A media-button press sent to the playback service, as a headset button would. */
         private fun mediaKey(context: Context, code: Int): PendingIntent {
@@ -322,57 +306,49 @@ class KairosWidget : AppWidgetProvider() {
         )
 
         /**
-         * The Vinyl widget's turntable: a black record with fine grooves and a sheen, the cover as its round
-         * label, and a tonearm that rests beside it when paused and lies on the record while playing.
-         * RemoteViews can't spin anything, so the record stands still.
+         * The Vinyl widget's picture: the cover as a record sleeve, with the record half out of it while playing
+         * and tucked nearly all the way in when paused. RemoteViews can't spin anything, so sliding out is how it moves.
          */
-        private fun turntable(art: Bitmap?, playing: Boolean): Bitmap {
-            val w = 420; val h = 360
-            val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        private fun sleeve(art: Bitmap?, playing: Boolean): Bitmap {
+            val s = 400f
+            val out = Bitmap.createBitmap(600, 400, Bitmap.Config.ARGB_8888)
             val cv = Canvas(out)
             val p = Paint(Paint.ANTI_ALIAS_FLAG)
-            val cx = 180f; val cy = 180f; val r = 172f
-            p.color = 0x33000000; cv.drawCircle(cx + 3f, cy + 5f, r, p) // soft drop shadow
-            p.color = 0xFF111113.toInt(); cv.drawCircle(cx, cy, r, p)
-            p.style = Paint.Style.STROKE; p.strokeWidth = 1.4f
-            var g = r - 10f
-            while (g > r * 0.40f) {
-                p.color = if (((g / 6f).toInt()) % 3 == 0) 0xFF2A2A2E.toInt() else 0xFF1B1B1E.toInt()
-                cv.drawCircle(cx, cy, g, p); g -= 4.5f
-            }
+            val r = 186f
+            val cx = if (playing) 600f - r - 4f else 268f
+            val cy = s / 2f
+            p.color = 0xFF0C0C0E.toInt(); cv.drawCircle(cx, cy, r, p)
+            p.style = Paint.Style.STROKE; p.strokeWidth = 1.5f
+            var g = r - 8f
+            while (g > r * 0.42f) { p.color = if ((g / 5f).toInt() % 4 == 0) 0xFF34343A.toInt() else 0xFF1C1C20.toInt(); cv.drawCircle(cx, cy, g, p); g -= 5f }
+            p.color = 0x40FFFFFF; cv.drawCircle(cx, cy, r - 1f, p) // an edge, so it stands out on a dark album
             p.style = Paint.Style.FILL
             // Light catching the grooves: two faint wedges across from each other.
-            p.shader = android.graphics.SweepGradient(cx, cy, intArrayOf(0, 0x22FFFFFF, 0, 0, 0x22FFFFFF, 0, 0), floatArrayOf(0f, 0.08f, 0.16f, 0.5f, 0.58f, 0.66f, 1f))
+            p.shader = android.graphics.SweepGradient(cx, cy, intArrayOf(0, 0x3DFFFFFF, 0, 0, 0x3DFFFFFF, 0, 0), floatArrayOf(0f, 0.08f, 0.16f, 0.5f, 0.58f, 0.66f, 1f))
             cv.drawCircle(cx, cy, r - 6f, p); p.shader = null
             val lr = r * 0.36f
+            fun picture(box: RectF, path: android.graphics.Path) {
+                cv.save(); cv.clipPath(path)
+                if (art != null) cv.drawBitmap(art, null, box, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)) else cv.drawColor(0xFF3A3B42.toInt())
+                cv.restore()
+            }
             val label = RectF(cx - lr, cy - lr, cx + lr, cy + lr)
-            if (art != null) {
-                cv.save(); cv.clipPath(android.graphics.Path().apply { addOval(label, android.graphics.Path.Direction.CW) })
-                cv.drawBitmap(art, null, label, Paint(Paint.FILTER_BITMAP_FLAG)); cv.restore()
-            } else { p.color = 0xFFF4F4F2.toInt(); cv.drawCircle(cx, cy, lr, p) }
-            p.color = 0xFFD9DADD.toInt(); cv.drawCircle(cx, cy, 7f, p) // spindle
-            // Tonearm: pivot top right, swung onto the record while playing.
-            val px = 380f; val py = 52f
-            p.color = 0xFFB9BCC2.toInt(); cv.drawCircle(px, py, 26f, p)
-            p.color = 0xFF7E8187.toInt(); cv.drawCircle(px, py, 10f, p)
-            cv.save(); cv.rotate(if (playing) 22f else 0f, px, py)
-            p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND; p.strokeWidth = 9f; p.color = 0xFF9A9DA3.toInt()
-            cv.drawPath(android.graphics.Path().apply { moveTo(px, py); lineTo(px, py + 200f); lineTo(px - 26f, py + 244f) }, p)
-            p.style = Paint.Style.FILL; p.color = 0xFF2A2B2E.toInt()
-            cv.save(); cv.rotate(30f, px - 30f, py + 254f)
-            cv.drawRoundRect(RectF(px - 44f, py + 236f, px - 16f, py + 276f), 5f, 5f, p)
-            cv.restore(); cv.restore()
+            picture(label, android.graphics.Path().apply { addOval(label, android.graphics.Path.Direction.CW) })
+            p.color = 0xFF0C0C0E.toInt(); cv.drawCircle(cx, cy, 9f, p)
+            // The sleeve lies over the record, with a soft shadow falling on it.
+            p.shader = android.graphics.LinearGradient(s, 0f, s + 26f, 0f, 0x99000000.toInt(), 0, Shader.TileMode.CLAMP)
+            cv.save(); cv.clipPath(android.graphics.Path().apply { addCircle(cx, cy, r, android.graphics.Path.Direction.CW) }); cv.drawRect(s, 0f, s + 26f, s, p); cv.restore(); p.shader = null
+            val cover = RectF(0f, 0f, s, s)
+            picture(cover, android.graphics.Path().apply { addRoundRect(cover, 30f, 30f, android.graphics.Path.Direction.CW) })
             return out
         }
 
-        /** Grown back in small steps (one big step shows the 12 px squares), more colourful and pulled to mid tones: a black cover under the light glass turned to dirty grey. */
+        /** Grown back in small steps (one big step shows the 12 px squares), and a little more colourful: the shade over it dulls it again. */
         private fun blur(src: Bitmap): Bitmap {
-            val soft = src.scale(12, 12, filter = true).scale(24, 24, filter = true).scale(60, 60, filter = true).scale(240, 240, filter = true)
+            var soft = src.scale(12, 12, filter = true)
+            for (px in intArrayOf(18, 27, 40, 60, 90, 135, 240)) soft = soft.scale(px, px, filter = true)
             val out = Bitmap.createBitmap(240, 240, Bitmap.Config.ARGB_8888)
-            val paint = Paint().apply { colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply {
-                setSaturation(2.4f)
-                postConcat(android.graphics.ColorMatrix(floatArrayOf(0.62f, 0f, 0f, 0f, 92f, 0f, 0.62f, 0f, 0f, 92f, 0f, 0f, 0.62f, 0f, 92f, 0f, 0f, 0f, 1f, 0f)))
-            }) }
+            val paint = Paint().apply { colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(1.5f) }) }
             Canvas(out).drawBitmap(soft, 0f, 0f, paint)
             return out
         }

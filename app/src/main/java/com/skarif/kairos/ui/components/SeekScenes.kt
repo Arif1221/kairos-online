@@ -63,6 +63,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import com.skarif.kairos.data.KnobStyle
 import com.skarif.kairos.data.Look
@@ -107,6 +108,9 @@ internal const val PI_F = 3.1415927f
 
 /** Scales every scene's time, so "Normal" is a gentle drift rather than a busy one. */
 private const val BASE_SPEED = 0.6f
+
+/** How many seconds a fast drag blows a scene along with the finger (petals, snow, clouds, waves), before it swings back. */
+private const val GUST = 1.6f
 
 internal fun fract(v: Float): Float = v - floor(v)
 
@@ -600,13 +604,28 @@ internal fun SeekBarBody(
     amp: Float, bpm: Float, playK: () -> Float, frac: () -> Float, lens: () -> Float,
     compact: Boolean, knob: KnobStyle = KnobStyle.GLOW, knobScale: Float = 1f, edgeDp: Float = Look.DEFAULT_EDGE_DP, reactive: Boolean = false,
     sync: SeekSync = SeekSync.OFF, modifier: Modifier = Modifier,
+    /** The drag's springy speed, for the playful bars (see [SeekSway]). */
+    sway: () -> Float = { 0f },
+    /** What the Balloon says. */
+    timeText: () -> String = { "1:52" },
 ) {
     if (style.simple) {
         val c = P.colors
         val path = remember { Path() }
+        val clip = remember { Path() }
+        val measurer = rememberTextMeasurer()
+        val timeStyle = T.num
         // A pale album colour on the light page is deepened so the line still reads.
         val col = if (!c.dark && c.accent.luminance() > 0.45f) lerp(c.accent, Color.Black, 0.35f) else c.accent
-        Canvas(modifier) { drawSimpleSeek(style, col, c.text.copy(alpha = 0.2f), path, clock.value, frac() * size.width, playK(), lens()) }
+        val faint = c.text.copy(alpha = 0.2f)
+        if (style.flat) Canvas(modifier) {
+            // The scene clock runs at BASE_SPEED; these were timed in real seconds.
+            val ink = SeekInk(
+                col, faint, c.onAccent, clock.value / BASE_SPEED, frac() * size.width,
+                (size.height / 64.dp.toPx()).coerceIn(0.55f, 1.35f), playK(), lens().coerceAtLeast(0f), sway(),
+            )
+            drawPlayfulSeek(style, ink, path, clip, if (style == SeekStyle.BALLOON) measurer.measure(timeText(), timeStyle, maxLines = 1) else null)
+        } else Canvas(modifier) { drawSimpleSeek(style, col, faint, path, clock.value, frac() * size.width, playK(), lens(), sway()) }
         return
     }
     val own = remember(style) { seekTheme(style) }
@@ -631,10 +650,10 @@ internal fun SeekBarBody(
     val layerPaint = remember(shift) { Paint().apply { colorFilter = shift?.filter() } }
     Box(modifier.depth(RoundedCornerShape(50))) {
         Canvas(Modifier.fillMaxSize().clip(RoundedCornerShape(50))) {
-            val t = clock.value
+            val t = clock.value + sway() * GUST
             val rb = if (reactive) AudioLevels.beat() else -1f
             val beat = (if (rb >= 0f) rb else beatPulse(t, bpm)) * playK()
-            val a = amp * (1f + 0.35f * lens())
+            val a = amp * (1f + 0.35f * lens() + 0.5f * abs(sway()))
             if (shift != null) {
                 drawRect(Brush.verticalGradient(theme.sky), alpha = if (light) LIGHT_SKY_ALPHA else 1f)
                 val canvas = drawContext.canvas
@@ -647,10 +666,10 @@ internal fun SeekBarBody(
             drawThemeProgress(theme, t, a, beat, frac() * size.width, path, edgeDp, styling, light)
         }
         Canvas(Modifier.fillMaxSize()) {
-            val t = clock.value
+            val t = clock.value + sway() * GUST
             val rb = if (reactive) AudioLevels.beat() else -1f
             val beat = (if (rb >= 0f) rb else beatPulse(t, bpm)) * playK()
-            drawThemeKnob(theme, t, amp * (1f + 0.35f * lens()), beat, frac() * size.width, lens(), compact, knob, knobScale)
+            drawThemeKnob(theme, t, amp * (1f + 0.35f * lens() + 0.5f * abs(sway())), beat, frac() * size.width, lens(), compact, knob, knobScale)
         }
     }
 }
@@ -696,7 +715,8 @@ fun SceneSeek(
     val clock = rememberSceneClock(playing, motion.speed, halfRate = halfRate)
     val playK by animateFloatAsState(if (playing) 1f else 0f, tween(500), label = "scenePlay")
 
-    var scrub by remember { mutableStateOf<Float?>(null) }
+    val scrubState = remember { mutableStateOf<Float?>(null) }
+    var scrub by scrubState
     val lens by animateFloatAsState(if (scrub != null) 1f else 0f, spring(dampingRatio = 0.7f, stiffness = 500f), label = "sceneLens")
     // The position arrives a few times a second; gliding between updates keeps the knob from stepping.
     val glide by animateFloatAsState(
@@ -704,6 +724,7 @@ fun SceneSeek(
         tween(300, easing = LinearEasing), label = "sceneGlide",
     )
     fun frac(): Float = scrub ?: glide
+    val sway = rememberSeekSway(scrubState, enabled = style != SeekStyle.LINE && motion != SeekMotion.STILL)
     val shownSec by remember(durationMs) {
         derivedStateOf { (scrub?.let { (it * durationMs).toLong() } ?: position.value) / 1000 }
     }
@@ -721,6 +742,14 @@ fun SceneSeek(
     }
 
     val bar: @Composable (Modifier) -> Unit = { m ->
+        // The time under the finger, and how far that is from where the song is now.
+        fun bubble(): String {
+            val s = scrub ?: return formatTime(shownSec * 1000)
+            val sec = (s * durationMs).toLong() / 1000
+            val deltaSec = sec - position.value / 1000
+            val jump = if (abs(deltaSec) < 1) "" else (if (deltaSec > 0) "  +" else "  \u2212") + abs(deltaSec).let { if (it < 60) "${it}s" else formatTime(it * 1000) }
+            return formatTime(sec * 1000) + jump
+        }
         Box(
             m
                 .fillMaxWidth()
@@ -749,13 +778,12 @@ fun SceneSeek(
             SeekBarBody(
                 style, palette, field, path, clock, motion.amp, bpm,
                 playK = { playK }, frac = { frac() }, lens = { lens }, compact = compact, knob = knob, knobScale = knobScale, edgeDp = edgeDp, reactive = reactive, sync = sync, modifier = Modifier.fillMaxSize(),
+                sway = { sway.value }, timeText = ::bubble,
             )
-            if (widthPx > 0 && scrub != null) {
-                // The time under the finger, and how far that is from where the song is now.
-                val deltaSec = shownSec - position.value / 1000
-                val jump = if (abs(deltaSec) < 1) "" else (if (deltaSec > 0) "  +" else "  \u2212") + abs(deltaSec).let { if (it < 60) "${it}s" else formatTime(it * 1000) }
+            // The Balloon is its own bubble.
+            if (widthPx > 0 && scrub != null && style != SeekStyle.BALLOON) {
                 Text(
-                    formatTime(shownSec * 1000) + jump,
+                    bubble(),
                     style = T.num,
                     color = c.onAccent,
                     modifier = Modifier

@@ -59,6 +59,13 @@ object SpotifyImport {
         )
     }
 
+    /** The song on a `/embed/track/` page, or null when it isn't one. */
+    fun parseSong(html: String): Track? = runCatching {
+        val json = Regex("""<script id="__NEXT_DATA__" type="application/json">(.*?)</script>""", RegexOption.DOT_MATCHES_ALL).find(html)!!.groupValues[1]
+        val e = JSONObject(json).getJSONObject("props").getJSONObject("pageProps").getJSONObject("state").getJSONObject("data").getJSONObject("entity")
+        val artists = e.getJSONArray("artists").let { a -> (0 until a.length()).joinToString(", ") { a.getJSONObject(it).getString("name") } }
+        Track(e.getString("name"), artists, e.optLong("duration"))
+    }.getOrNull()
 
     // ---- Whole playlists (past the embed's 100) --------------------------------------------------
 

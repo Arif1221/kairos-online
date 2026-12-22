@@ -44,6 +44,20 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
         /** "Title · Artist" of up to [MISSING_SAMPLE] songs that aren't on this phone, to say which. */
         val missingSample: List<String> = emptyList(),
         val settingsRestored: Boolean = false,
+        /** Songs that were downloaded on the phone the backup is from: the files aren't in it, but they can be fetched again. */
+        val downloads: List<SongEntity> = emptyList(),
+        /** The ones among [downloads] that had their music video too. */
+        val downloadsWithVideo: Set<Long> = emptySet(),
+    )
+
+    /** Things kept outside the database that go along. */
+    class Extras(
+        /** Downloaded song ids, and whether the music video was saved with it. */
+        val downloads: Map<Long, Boolean> = emptyMap(),
+        /** Podcast places, bookmarks and finished episodes (see PodcastProgress.toJson). */
+        val podcasts: JSONObject? = null,
+        /** Playlist id -> the link it was imported from. */
+        val importedFrom: Map<Long, String> = emptyMap(),
     )
 
     /**
@@ -57,7 +71,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
     /** What a backup file holds, read without changing anything: shown before the person confirms a restore. */
     data class Preview(
         val createdAt: Long, val appVersion: String, val songs: Int, val favourites: Int, val playlists: Int, val plays: Int, val covers: Int,
-        val hasSettings: Boolean = true, val editedLyrics: Int = 0,
+        val hasSettings: Boolean = true, val editedLyrics: Int = 0, val downloads: Int = 0,
     )
 
     /** Checks that [json] is a Kairos backup this version can read and counts what is in it. Throws with a plain message if not. */
@@ -71,11 +85,12 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
             root.optLong("createdAt"), root.optString("appVersion"), root.optJSONArray("songs")?.length() ?: 0,
             root.optJSONArray("favourites")?.length() ?: 0, lists?.length() ?: 0, root.optJSONArray("plays")?.length() ?: 0, covers,
             hasSettings = root.optJSONObject("settings") != null, editedLyrics = root.optJSONArray("editedLyrics")?.length() ?: 0,
+            downloads = root.optJSONArray("downloads")?.length() ?: 0,
         )
     }
 
     /** [covers]: playlist id -> its custom cover image, saved inside the backup so they come back too. */
-    suspend fun export(songs: List<SongEntity>, covers: Map<Long, File> = emptyMap(), appVersion: String = "", likes: JSONObject? = null): String {
+    suspend fun export(songs: List<SongEntity>, covers: Map<Long, File> = emptyMap(), appVersion: String = "", likes: JSONObject? = null, extras: Extras = Extras()): String {
         val s = settings.load()
         val byId = songs.associateBy { it.id }
         // Each song once; everything else points at its index.
@@ -98,6 +113,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
                 val o = JSONObject().put("name", p.name).put("createdAt", p.createdAt)
                     .put("songs", JSONArray().apply { items[p.id].orEmpty().sortedBy { it.position }.forEach { i -> ref(i.songId)?.let { put(it) } } })
                 if (p.id.toString() in s.pinnedPlaylists) o.put("pinned", true)
+                extras.importedFrom[p.id]?.let { o.put("importedFrom", it) }
                 covers[p.id]?.let { f ->
                     runCatching { Base64.encodeToString(f.readBytes(), Base64.NO_WRAP) }.getOrNull()?.let { o.put("cover", it) }
                 }
@@ -113,6 +129,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
         val snoozed = JSONArray().apply {
             s.snoozedSongs.forEach { e -> val (id, until) = e.split(':').let { it[0] to it.getOrNull(1) }; id.toLongOrNull()?.let(::ref)?.let { put(JSONArray().put(it).put(until)) } }
         }
+        val downloads = JSONArray().apply { extras.downloads.forEach { (id, video) -> ref(id)?.let { put(JSONArray().put(it).put(video)) } } }
         val prefs = JSONObject()
             .put("offlineMode", s.offlineMode).put("theme", s.themeMode.name).put("colorFromArt", s.colorFromArt).put("fixedColor", s.fixedColor)
             .put("blur", s.blurBackground).put("pureBlack", s.pureBlack).put("autoplay", s.autoplay).put("smartShuffle", s.smartShuffle)
@@ -133,8 +150,8 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
             .put("translateLyrics", s.translateLyrics).put("translateTo", s.translateTo)
             .put("showRomanization", s.showRomanization).put("romanizationAsMain", s.romanizationAsMain)
             .put("outputMode", s.outputMode.name)
-            .put("streamQuality", s.streamQuality.name).put("autoStreamQuality", s.autoStreamQuality).put("downloadQuality", s.downloadQuality.name).put("dataSaverOnMobile", s.dataSaverOnMobile)
-            .put("downloadMode", s.downloadMode.name).put("rememberDownloadChoice", s.rememberDownloadChoice)
+            .put("streamQuality", s.streamQuality.name).put("autoStreamQuality", s.autoStreamQuality).put("downloadQuality", s.downloadQuality.name).put("downloadVideoQuality", s.downloadVideoQuality.name).put("dataSaverOnMobile", s.dataSaverOnMobile)
+            .put("downloadMode", s.downloadMode.name).put("rememberDownloadChoice", s.rememberDownloadChoice).put("downloadWifiOnly", s.downloadWifiOnly)
             .put("streamCacheMb", s.streamCacheMb)
             .put("skipSilence", s.skipSilence).put("songFadeSeconds", s.songFadeSeconds)
             .put("pauseOnMute", s.pauseOnMute).put("resumeOnReconnect", s.resumeOnReconnect)
@@ -157,6 +174,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
             .put("editedLyrics", editedLyrics)
             .put("hidden", refs(s.hiddenSongs)).put("snoozed", snoozed).put("tasteExcluded", refs(s.tasteExcluded)).put("settings", prefs)
             .put("likedOnline", likes) // left out when null
+            .put("downloads", downloads).put("podcasts", extras.podcasts)
             .toString()
     }
 
@@ -170,6 +188,9 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
         saveCover: (Long, ByteArray) -> Unit = { _, _ -> },
         parts: Parts = Parts(),
         mergeLikes: (JSONObject) -> Unit = {},
+        mergePodcasts: (JSONObject) -> Unit = {},
+        /** A restored playlist and the link it was once imported from. */
+        setImportedFrom: (Long, String) -> Unit = { _, _ -> },
     ): Result {
         val root = JSONObject(json)
         require(root.optString("app") == "Kairos") { "Not a Kairos backup" }
@@ -206,6 +227,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
         val newPlays = ArrayList<PlayEventEntity>()
         // Cover files are written after the database is done, so a failed restore leaves none behind.
         val coversToSave = ArrayList<Pair<Long, String>>()
+        val importedFrom = ArrayList<Pair<Long, String>>()
 
         // Ids are new on this phone, so a pin travels with its playlist.
         val pinned = HashSet<String>()
@@ -259,6 +281,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
                 }
                 val newId = db.playlists().create(name, ids)
                 pin(newId)
+                p.optString("importedFrom").takeIf { it.isNotEmpty() }?.let { importedFrom += newId to it }
                 p.optString("cover").takeIf { it.isNotEmpty() }?.let { coversToSave += newId to it }
                 listCount++
             }
@@ -308,6 +331,18 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
         }
 
         if (parts.library) root.optJSONObject("likedOnline")?.let(mergeLikes)
+        importedFrom.forEach { (id, link) -> setImportedFrom(id, link) }
+        if (parts.history) root.optJSONObject("podcasts")?.let(mergePodcasts)
+        val downloads = ArrayList<SongEntity>()
+        val withVideo = HashSet<Long>()
+        if (parts.library) root.optJSONArray("downloads")?.let { d ->
+            for (i in 0 until d.length()) {
+                val e = d.getJSONArray(i)
+                val s = song(e.getInt(0)) ?: continue
+                downloads += s
+                if (e.optBoolean(1)) withVideo += s.id
+            }
+        }
 
         fun ids(name: String): Set<String> = root.optJSONArray(name)?.let { a -> (0 until a.length()).mapNotNull { song(a.getInt(it))?.id?.toString() }.toSet() }.orEmpty()
         val hidden = ids("hidden")
@@ -383,10 +418,12 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
                     outputMode = enum("outputMode", OutputMode.entries.toTypedArray(), n.outputMode),
                     streamQuality = enum("streamQuality", StreamQuality.entries.toTypedArray(), n.streamQuality),
                     autoStreamQuality = p.optBoolean("autoStreamQuality", n.autoStreamQuality),
+                    downloadVideoQuality = enum("downloadVideoQuality", VideoQuality.entries.toTypedArray(), n.downloadVideoQuality),
                     downloadQuality = enum("downloadQuality", StreamQuality.entries.toTypedArray(), n.downloadQuality),
                     dataSaverOnMobile = p.optBoolean("dataSaverOnMobile", n.dataSaverOnMobile),
                     downloadMode = enum("downloadMode", DownloadMode.entries.toTypedArray(), n.downloadMode),
                     rememberDownloadChoice = p.optBoolean("rememberDownloadChoice", n.rememberDownloadChoice),
+                    downloadWifiOnly = p.optBoolean("downloadWifiOnly", n.downloadWifiOnly),
                     streamCacheMb = p.optInt("streamCacheMb", n.streamCacheMb).coerceIn(256, 10240),
                     skipSilence = p.optBoolean("skipSilence", n.skipSilence),
                     songFadeSeconds = SongFade.clampSeconds(p.optInt("songFadeSeconds", n.songFadeSeconds)),
@@ -422,7 +459,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
             }
             n
         }
-        return Result(favCount, listCount, newPlays.size, missing, coverCount, skippedLists, mergedLists, missingSample, p != null)
+        return Result(favCount, listCount, newPlays.size, missing, coverCount, skippedLists, mergedLists, missingSample, p != null, downloads, withVideo)
     }
 }
 

@@ -424,7 +424,7 @@ fun NowPlayingCards(
             // Read through derivedStateOf: this block recomposes when the current line changes,
             // not on every position tick (the whole Column used to recompose about every 100 ms).
             val pos = vm.position.collectAsStateWithLifecycle()
-            val at by remember(l, offset) { derivedStateOf { if (l.synced) l.indexAt(pos.value - offset).coerceAtLeast(0) else 0 } }
+            val at by remember(l, offset) { derivedStateOf { if (l.synced) l.shownAt(pos.value - offset).coerceAtLeast(0) else 0 } }
             val on = if (P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS) c.onAccent else c.text // on the filled card
             InfoCard("Lyrics", Ic.Lyrics, "Show all", onLyrics, tinted = true) {
                 // The block rolls up as the song moves to the next line (and down if you seek back),

@@ -158,6 +158,7 @@ import androidx.compose.ui.text.style.TextAlign
 import com.skarif.kairos.ui.theme.Radius
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.sin
 import kotlin.math.pow
 import kotlinx.coroutines.coroutineScope
@@ -545,7 +546,9 @@ fun WaveformSeek(
     }
     val motion by animateFloatAsState(if (playing) 1f else 0f, tween(600), label = "motion")
     // While scrubbing, the bar shows where your finger is and seeks once, when you let go.
-    var scrub by remember { mutableStateOf<Float?>(null) }
+    val scrubState = remember { mutableStateOf<Float?>(null) }
+    var scrub by scrubState
+    val sway = rememberSeekSway(scrubState, enabled = true)
     val lens by animateFloatAsState(if (scrub != null) 1f else 0f, spring(dampingRatio = 0.7f, stiffness = 500f), label = "lens")
     fun frac(): Float = scrub ?: if (durationMs > 0) (position.value.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     val shownSec by remember(durationMs) {
@@ -560,8 +563,8 @@ fun WaveformSeek(
             .fillMaxWidth()
             .then(
                 if (stage) Modifier.padding(top = 6.dp)
-                else Modifier.clip(Shapes.card)
-                    .background(c.card.copy(alpha = if (c.dark) 0.72f else 0.88f))
+                // Not clipped: the time bubble floats above the card's edge while scrubbing.
+                else Modifier.background(c.card.copy(alpha = if (c.dark) 0.72f else 0.88f), Shapes.card)
                     .border(c.hairlineWidth, c.hairline, Shapes.card)
                     .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
             ),
@@ -595,6 +598,7 @@ fun WaveformSeek(
                 val unplayedColor = if (stage) c.text.copy(alpha = 0.25f) else c.muted.copy(alpha = if (c.dark) 0.28f else 0.24f)
                 val playedColor = if (stage) c.text else c.accent
                 val a = appear.value
+                val push = sway.value
                 val rects = heights.mapIndexed { i, h ->
                     val left = i * (w + gap)
                     val cx = left + w / 2
@@ -604,7 +608,9 @@ fun WaveformSeek(
                     val wave = if (played) 0.06f * sin(t * 4.2f - i * 0.55f) else 0.02f * sin(t * 1.4f + i * 0.4f)
                     val beat = 0.5f + 0.5f * sin(t * 9.1f + i * 1.3f) * sin(t * 2.7f + i * 0.8f)
                     val lensK = lens * (1f - (abs(cx - playX) / (w * 3f)).coerceIn(0f, 1f))
-                    val scale = 1f + motion * (wave + near * near * (beat * 0.28f - 0.06f)) + lensK * 0.35f
+                    val scale = 1f + motion * (wave + near * near * (beat * 0.28f - 0.06f)) + lensK * 0.35f +
+                        // A fast drag pushes a wave ahead of the finger and leaves a dip behind it.
+                        push * 0.7f * sin((cx - playX) / size.width * 22f) * exp(-abs(cx - playX) / size.width * 7f)
                     val bh = (size.height * h * scale * grow).coerceIn(w, size.height)
                     // Center-aligned bars look cleaner and more modern than bottom-aligned bars.
                     val top = if (stage) size.height - bh else (size.height - bh) / 2f // Stage: bars stand on the baseline

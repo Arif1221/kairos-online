@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 import com.skarif.kairos.data.SeekStyle
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
@@ -30,14 +31,16 @@ import kotlin.math.sin
  */
 internal fun DrawScope.drawSimpleSeek(
     style: SeekStyle, color: Color, faint: Color, path: Path, t: Float, x: Float, live: Float, grab: Float,
+    /** How hard it is being dragged (see [SeekSway]). */
+    sway: Float = 0f,
 ) {
     // Drawn at 64 dp in the mockup; scale the heights (not the spacing) to the bar's own height.
     val u = (size.height / 64.dp.toPx()).coerceIn(0.55f, 1.35f)
     when (style) {
-        SeekStyle.RIBBON -> ribbon(color, faint, path, t, x, u, grab)
-        SeekStyle.STRINGS -> strings(color, faint, path, t, x, u, live, grab)
-        SeekStyle.MELODY -> melody(color, faint, t, x, u, live, grab)
-        else -> pulse(color, faint, path, t, x, u, live, grab)
+        SeekStyle.RIBBON -> ribbon(color, faint, path, t, x, u, grab, sway)
+        SeekStyle.STRINGS -> strings(color, faint, path, t, x, u, live, grab, sway)
+        SeekStyle.MELODY -> melody(color, faint, t, x, u, live, grab, sway)
+        else -> pulse(color, faint, path, t, x, u, live, grab, sway)
     }
 }
 
@@ -53,12 +56,13 @@ private fun DrawScope.knob(c: Offset, color: Color, r: Float, halo: Float = 0f) 
  * Two strands twisting round each other. Where a strand comes towards you it is brighter and a touch
  * thicker, where it goes behind it dims, so the twist reads in 3D. The band between them is filled up to the knob.
  */
-private fun DrawScope.ribbon(color: Color, faint: Color, path: Path, t: Float, x: Float, u: Float, grab: Float) {
+private fun DrawScope.ribbon(color: Color, faint: Color, path: Path, t: Float, x: Float, u: Float, grab: Float, sway: Float) {
     val m = size.height / 2f
-    val a = 11.dp.toPx() * u
+    // A drag winds it up: it spins with the finger and the loops open, then it unwinds.
+    val a = 11.dp.toPx() * u * (1f + 0.45f * abs(sway))
     val wl = 62.dp.toPx()
     val step = 2.dp.toPx()
-    fun ph(px: Float) = px / wl * TAU - t * 1.6f
+    fun ph(px: Float) = px / wl * TAU - t * 1.6f - sway * 4f
     fun y(px: Float, sign: Float) = m + sign * sin(ph(px)) * a
     // Ahead of the knob: the outline only, thin and faint.
     for (sign in floatArrayOf(1f, -1f)) {
@@ -97,7 +101,7 @@ private fun DrawScope.ribbon(color: Color, faint: Color, path: Path, t: Float, x
  * Three guitar strings with a pick as the knob. The part you've heard vibrates like a plucked string,
  * fixed at both ends and widest in the middle; frets mark the neck ahead.
  */
-private fun DrawScope.strings(color: Color, faint: Color, path: Path, t: Float, x: Float, u: Float, live: Float, grab: Float) {
+private fun DrawScope.strings(color: Color, faint: Color, path: Path, t: Float, x: Float, u: Float, live: Float, grab: Float, sway: Float) {
     val m = size.height / 2f
     val spread = 12.dp.toPx() * u
     // Frets: thin bars across the strings, and an inlay dot between some of them.
@@ -109,7 +113,8 @@ private fun DrawScope.strings(color: Color, faint: Color, path: Path, t: Float, 
         if (n % 2 == 1) drawCircle(faint, 2.2.dp.toPx() * u, Offset(fx - gap / 2f, m + spread / 2f))
         fx += gap; n++
     }
-    val hum = 2.4.dp.toPx() * u * (0.3f + 0.7f * live) * (1f - 0.6f * grab)
+    val hum = 2.4.dp.toPx() * u * (0.3f + 0.7f * live) * (1f - 0.6f * grab) +
+        5.dp.toPx() * u * min(1f, abs(sway)) // dragging strums them
     val step = 2.dp.toPx()
     for ((k, spec) in listOf(Triple(-1f, 1.2f, 0f), Triple(0f, 2f, 1.7f), Triple(1f, 3f, 3.1f)).withIndex()) {
         val (row, w, ph) = spec
@@ -136,9 +141,11 @@ private fun DrawScope.strings(color: Color, faint: Color, path: Path, t: Float, 
     path.cubicTo(x - r * 0.87f, m + r * 0.13f, x - r * 0.87f, m - r, x, m - r)
     path.cubicTo(x + r * 0.87f, m - r, x + r * 0.87f, m + r * 0.13f, x, m + r)
     path.close()
-    drawPath(path, Color.White, style = Stroke(3.dp.toPx(), join = StrokeJoin.Round))
-    drawPath(path, Brush.verticalGradient(listOf(lerp(color, Color.White, 0.18f), color), startY = m - r, endY = m + r))
-    drawOval(Color.White.copy(alpha = 0.35f), Offset(x - r * 0.5f, m - r * 0.7f), Size(r * 0.45f, r * 0.28f))
+    rotate(sway * 13f, Offset(x, m)) { // its tip drags behind, but still covers where the strings end
+        drawPath(path, Color.White, style = Stroke(3.dp.toPx(), join = StrokeJoin.Round))
+        drawPath(path, Brush.verticalGradient(listOf(lerp(color, Color.White, 0.18f), color), startY = m - r, endY = m + r))
+        drawOval(Color.White.copy(alpha = 0.35f), Offset(x - r * 0.5f, m - r * 0.7f), Size(r * 0.45f, r * 0.28f))
+    }
 }
 
 private val TUNE = intArrayOf(0, 2, 4, 2, 5, 4, 2, 1, 3, 5, 6, 4, 3, 1, 0, 2, 4, 3)
@@ -147,7 +154,7 @@ private val TUNE = intArrayOf(0, 2, 4, 2, 5, 4, 2, 1, 3, 5, 6, 4, 3, 1, 0, 2, 4,
  * A short tune on a staff. Heard notes are filled in the album's colour, notes to come are hollow, and
  * the one playing now is bigger, bobs gently and glows. The middle line is coloured up to it.
  */
-private fun DrawScope.melody(color: Color, faint: Color, t: Float, x: Float, u: Float, live: Float, grab: Float) {
+private fun DrawScope.melody(color: Color, faint: Color, t: Float, x: Float, u: Float, live: Float, grab: Float, sway: Float) {
     val m = size.height / 2f
     val line = 7.dp.toPx() * u
     for (k in -2..2) drawLine(faint.copy(alpha = faint.alpha * 0.7f), Offset(0f, m + k * line), Offset(size.width, m + k * line), 1.dp.toPx())
@@ -156,7 +163,12 @@ private fun DrawScope.melody(color: Color, faint: Color, t: Float, x: Float, u: 
     val n = (floor((size.width - 2 * pad) / 18.dp.toPx()).toInt() + 1).coerceAtLeast(2)
     val gap = (size.width - 2 * pad) / (n - 1)
     fun nx(i: Int) = pad + i * gap
-    fun ny(i: Int) = m + 14.dp.toPx() * u - TUNE[i % TUNE.size] * 3.5.dp.toPx() * u
+    // Notes the finger passes hop off the staff, like keys being run over.
+    val hop = 12.dp.toPx() * u * min(1f, abs(sway))
+    fun ny(i: Int): Float {
+        val near = 1f - min(1f, abs(nx(i) - x) / (46.dp.toPx()))
+        return m + 14.dp.toPx() * u - TUNE[i % TUNE.size] * 3.5.dp.toPx() * u - hop * near * near
+    }
     val cur = (0 until n).firstOrNull { nx(it) >= x } ?: (n - 1)
     val stemLen = 20.dp.toPx() * u
     val bob = sin(t * 6f) * live
@@ -190,14 +202,14 @@ private fun DrawScope.melody(color: Color, faint: Color, t: Float, x: Float, u: 
  * A heartbeat trace up to the knob, the beats travelling towards it and fading as they get older, on a
  * soft glow. The knob's halo swells as each beat reaches it. Flat dots lie ahead.
  */
-private fun DrawScope.pulse(color: Color, faint: Color, path: Path, t: Float, x: Float, u: Float, live: Float, grab: Float) {
+private fun DrawScope.pulse(color: Color, faint: Color, path: Path, t: Float, x: Float, u: Float, live: Float, grab: Float, sway: Float) {
     val m = size.height / 2f
     val dot = 7.dp.toPx()
     var px = x + dot
     while (px < size.width) { drawCircle(faint, 1.dp.toPx(), Offset(px, m)); px += dot }
     val period = 38.dp.toPx()
     val shift = (t * 30.dp.toPx()) % period
-    val v = u * 1.dp.toPx()
+    val v = u * 1.dp.toPx() * (1f + 0.5f * min(1f, abs(sway))) // a drag makes the heart jump
     val unit = 1.dp.toPx()
     // One beat, in mockup units: flat, a small bump, the spike, back to flat.
     fun beat(p: Float): Float {
@@ -232,6 +244,6 @@ private fun DrawScope.pulse(color: Color, faint: Color, path: Path, t: Float, x:
     // How close the next beat is to the knob: 1 as its spike arrives, easing off after.
     var near = (x - shift) % period
     if (near < 0f) near += period
-    val swell = max(0f, 1f - kotlin.math.abs(near - 26f * unit) / (10f * unit)) * live
+    val swell = max(0f, 1f - abs(near - 26f * unit) / (10f * unit)) * live
     knob(Offset(x, m), color, 6.dp.toPx() * (1f + 0.25f * grab), halo = 0.35f * swell + grab)
 }

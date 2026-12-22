@@ -107,7 +107,7 @@ object KineticVideo {
         val template: AppTemplate,
         val family: FontFamily,
         val scale: Float,
-        val centered: Boolean,
+        val align: com.skarif.kairos.data.LyricsAlign,
         val motion: Boolean,
         /** The song's audio (a content or file uri), or null for a silent video. */
         val audio: Uri?,

@@ -62,7 +62,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skarif.kairos.data.KineticStyle
-import com.skarif.kairos.data.LyricsAlign
 import com.skarif.kairos.lyrics.Lyrics
 import com.skarif.kairos.data.db.isOnline
 import com.skarif.kairos.data.db.contentUri
@@ -124,7 +123,7 @@ internal fun VideoMakerScreen(
 
     fun input(audio: android.net.Uri?) = KineticVideo.Input(
         lyrics, range.first, range.last, offsetMs, cover, accent.toArgb(), song.title, song.artist,
-        style, tpl, family, look.lyricsScale, look.lyricsAlign == LyricsAlign.CENTER,
+        style, tpl, family, look.lyricsScale, look.lyricsAlign,
         true, // the video always moves, even where the page is kept still
         audio, size, background, own, look.bgBlur, showSong, showProgress, showBrand, quality, fps,
     )

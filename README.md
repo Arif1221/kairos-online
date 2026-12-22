@@ -76,7 +76,8 @@ Kairos Music plays the music already on your phone (MP3, FLAC, M4A/AAC, OGG, Opu
 - Light, dark and pure-black themes
 - Frosted-glass dock, mini player and title bar that blur the page under them (real blur on Android 12+; older versions get a plain, more opaque bar)
 - Four templates, each a whole look in one tap: Kairos, Meadow, Midnight and Mono; then every part tunable on its own
-- The Seekbar Collection: 16 animated, hand-drawn seek bar scenes (Sakura Flow, Aurora Drift, Starry Horizon, Cosmic Orbit, Minimal Wave+, Mountain Dawn, Firefly Grove, Lantern Festival, Coastal Tide, Desert Dunes, Ancient Ruins, Neon Highway, Rainy Window, Winter Snow, Autumn Leaves, Festival Fireworks) with a hint of the album's colour in the glow, plus the original Classic Bars, and an Animation setting (Still, Calm, Normal, Lively)
+- A Downloads page with pause and resume, Wi-Fi only, retry, search, sorting, sizes, multi-select and a "Free up space" helper
+- The Seekbar Collection: 7 animated, hand-drawn seek bar scenes (Sakura Flow, Aurora Drift, Starry Horizon, Minimal Wave+, Firefly Grove, Desert Dunes, Winter Snow), 4 simple ones (Ribbon, Strings, Melody, Pulse), 6 playful ones that react to how you drag (Balloon, Liquid, Yarn, Vine, Comet, Dominoes), a plain Line and the original Classic Bars, plus an Animation setting (Still, Calm, Normal, Lively)
 - Backgrounds: Blur (Soft, Fractal glass, Frosted, Textured glass, Rain or Smoke), Gradient, Artwork, your own image, Aurora or Solid
 - Four resizable home-screen widgets: Now playing, Music controls, Lyrics and Vinyl, with a seek bar you tap to jump (Android doesn't let widgets be dragged)
 - A Home card that follows the time of day or matches your seek bar
@@ -113,8 +114,9 @@ Kairos Music collects nothing and has no account. To stream, it talks to YouTube
 - **Library**: tiles for **Favourites, Playlists, liked Artists, liked Albums, Downloads and Recently played** (streamed or not) above the music files on this phone.
 - **Like** online artists, albums and playlists from their pages; liked artists lead Home's "Your artists".
 - **Search**: one box for YouTube Music and this phone. Matches on this phone come first; chips filter **Songs, Videos, Artists, Albums & playlists** or **On this phone**. Suggestions as you type, more results as you scroll. Where YouTube Music's song search comes back empty, music videos are ranked instead (official audio first; covers, reactions, mashups and jukeboxes last) and their titles tidied ("Artist - Song (Official Video)" becomes "Song" by "Artist").
-- **Import a playlist**: paste a public playlist or album link from Spotify, YouTube Music or Deezer (Playlists > From link). No login. YouTube Music songs are used as they are. Spotify (the first 100 from its public embed page, more when its web player allows) and Deezer lists are looked up song by song on this phone first, then on YouTube Music, and made into a playlist; songs it can't find are listed to search yourself. Apple Music links are recognised but not supported yet.
-- **Tips** on Home, Library, Search and Downloads explain what each part does; close them once, or bring them back in Settings.
+- **Import a playlist**: paste a public playlist or album link from Spotify, YouTube Music, Apple Music or Deezer (Playlists > From another app), choose a .csv or .m3u file, or paste a list with one "Artist - Title" on each line. No login. Songs are looked up on YouTube Music, then on this phone; the playlist keeps its cover, and any song it can't find you can match by hand. Importing the same link again adds only what's new. Spotify gives its first 100 songs for sure, more when its web player allows.
+- **Open links**: share a song, album, playlist or artist from YouTube, Spotify, Apple Music or Deezer to Kairos. Songs play at once. On Android 12+ you can also let Kairos open tapped links (Settings > Online).
+- **Tips** on Home, Library and Search explain what each part does; close them once, or bring them back in Settings.
 - **In-app updates**: when a new version is out, a popup shows what's new; **Update now** downloads it and installs it over the current version. On Android 12+ that needs no confirmation once you've let Kairos install updates (asked the first time). Android only installs it if it's signed with the same key.
 - **Album, playlist and artist pages** for online results, with Play, Shuffle, Radio and **Save** (as one of your playlists).
 - **Online radio**: tapping an online song plays it with its YouTube mix after it, and autoplay continues an online queue the same way. Local songs keep the library radio.
@@ -227,6 +229,11 @@ Kairos Music is built with these, and thanks everyone behind them:
 | [ntfy.sh](https://ntfy.sh) relay for Listen together | Philipp C. Heckel and the ntfy project | Free public service |
 | time.android.com time server for Listen together | Google | Public SNTP service |
 | NetEase Cloud Music, Kugou, lyrics.ovh and lrc.red lyrics | Their owners (Kairos is not affiliated) | Public web endpoints, optional |
+| [Radio Browser](https://www.radio-browser.info) stations | The Radio Browser community | Free public API |
+| Apple Podcasts directory | Apple (Kairos is not affiliated) | Free public API |
+| [ListenBrainz](https://listenbrainz.org) | MetaBrainz Foundation | Free public API, optional |
+| Google Translate for lyrics | Google (Kairos is not affiliated) | Public web endpoint, optional |
+| Spotify, Apple Music and Deezer: song names of imported playlists and opened links | Their owners (Kairos is not affiliated) | Public web pages and APIs |
 | YouTube Music and YouTube | Google (Kairos is not affiliated) | Content source |
 
 The same list is in the app under Settings > Credits.

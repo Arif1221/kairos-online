@@ -25,10 +25,12 @@ import kotlinx.coroutines.delay
  */
 class SettingTarget(val title: String) {
     internal var claimed = false
+    /** While the tabs of a page are looked through, only the very row counts, so a similar one on an earlier tab can't take it. */
+    internal var exactOnly = false
     fun matches(row: String): Boolean {
         val a = title.trim().lowercase()
         val b = row.trim().lowercase()
-        return a == b || (b.length >= 4 && a.contains(b)) || (a.length >= 4 && b.contains(a))
+        return a == b || !exactOnly && ((b.length >= 4 && a.contains(b)) || (a.length >= 4 && b.contains(a)))
     }
 }
 

@@ -1,5 +1,7 @@
 package com.skarif.kairos.ui.screens
 
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.layout
 import com.skarif.kairos.ui.components.depth
 import com.skarif.kairos.ui.components.glassBar
 import androidx.compose.runtime.produceState
@@ -365,13 +367,12 @@ private class Cascade {
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LyricsList(
+internal fun LyricsList(
     vm: MainViewModel, lyrics: Lyrics, offsetMs: Long, accent: Color, big: Boolean = false,
     translation: List<String>? = null, romanized: List<String>? = null, romanizeAsMain: Boolean = false,
-    onSeek: (Long) -> Unit,
+    position: State<Long> = rememberLivePosition(vm), onSeek: (Long) -> Unit,
 ) {
     val list = rememberLazyListState()
-    val position = rememberLivePosition(vm)
     // Size, spacing and alignment of the lines: Settings > Lyrics > Lyrics page.
     val lyricsLook = vm.settings.collectAsStateWithLifecycle().value.look
     val tpl = P.style.template
@@ -393,7 +394,7 @@ private fun LyricsList(
     var makeVideo by remember { mutableStateOf<IntRange?>(null) }
     // Positive offset means the lyrics should show later, so compare against an earlier position.
     val current by remember(lyrics, offsetMs) {
-        derivedStateOf { if (lyrics.synced) lyrics.indexAt(position.value - offsetMs) else -1 }
+        derivedStateOf { if (lyrics.synced) lyrics.shownAt(position.value - offsetMs) else -1 }
     }
     var viewport by remember { mutableIntStateOf(0) }
     val cascade = remember { Cascade() }
@@ -454,10 +455,19 @@ private fun LyricsList(
     }
 
     Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().clipToBounds().edgeFade().onSizeChanged { viewport = it.height }) {
     LazyColumn(
         state = list,
-        modifier = Modifier.fillMaxSize().edgeFade().onSizeChanged { viewport = it.height },
-        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 64.dp, bottom = 260.dp),
+        // Taller than what is seen, above and below. The list jumps to the next line at once while the wave still
+        // glides, and it only keeps lines inside its own bounds: a line that was at the edge used to vanish
+        // the moment the list jumped, instead of gliding out.
+        modifier = Modifier.fillMaxWidth().layout { m, c ->
+            val more = EDGE_ROOM.roundToPx()
+            val seen = c.maxHeight
+            val p = m.measure(c.copy(minHeight = seen + 2 * more, maxHeight = seen + 2 * more))
+            layout(p.width, seen) { p.place(0, -more) }
+        },
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 64.dp + EDGE_ROOM, bottom = 260.dp + EDGE_ROOM),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item(key = "header", contentType = "header") {
@@ -470,12 +480,14 @@ private fun LyricsList(
                 val first = lyrics.lines.firstOrNull()?.timeMs?.plus(offsetMs) ?: 0L
                 val intro = first > 3_000 && current < 0
                 val introAlpha by animateFloatAsState(if (intro) 1f else 0f, tween(300), label = "intro")
-                BreathingDots(position, 0L, first, Modifier.padding(horizontal = 12.dp, vertical = 8.dp).graphicsLayer { alpha = introAlpha })
+                Box(Modifier.fillMaxWidth(), contentAlignment = lyricsLook.lyricsAlign.side()) {
+                    BreathingDots(position, 0L, first, Modifier.padding(horizontal = 12.dp, vertical = 8.dp).graphicsLayer { alpha = introAlpha })
+                }
             }
         }
         itemsIndexed(lyrics.lines, key = { i, _ -> i }, contentType = { _, l -> if (l.text.isBlank()) "break" else "line" }) { i, line ->
             if (!lyrics.synced) {
-                val align = if (lyricsLook.lyricsAlign == LyricsAlign.CENTER) TextAlign.Center else TextAlign.Start
+                val align = lyricsLook.lyricsAlign.text()
                 Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                     Text(
                         line.text.ifEmpty { " " }, Modifier.fillMaxWidth(),
@@ -490,10 +502,12 @@ private fun LyricsList(
                 return@itemsIndexed
             }
             val start = line.timeMs + offsetMs
-            val end = lyrics.lines.getOrNull(i + 1)?.timeMs?.plus(offsetMs) ?: (start + 4000)
+            val end = lyrics.lines.getOrNull(i + 1)?.timeMs?.plus(offsetMs) ?: (start + 10_000) // the last line: the sweep still ends when its words do
             val isCur = i == current
-            // A second singer sits on the right; backing vocals ("(oh oh)") are smaller and softer.
-            val right = lyrics.duet && line.voice == 2
+            // A second singer sits on the other side; backing vocals ("(oh oh)") are smaller and softer.
+            val align = if (lyrics.duet && line.voice == 2) {
+                if (lyricsLook.lyricsAlign == LyricsAlign.RIGHT) TextAlign.Start else TextAlign.End
+            } else lyricsLook.lyricsAlign.text()
             val bg = line.isBackground()
             val distance = abs(i - current)
             // Animations off: brightness, blur and size change at once instead of easing.
@@ -521,10 +535,12 @@ private fun LyricsList(
                 // One layer for the move, size, brightness and blur together. The blur used to sit on a second,
                 // inner layer; when its radius stepped up (a line moving two above the one being sung) that
                 // line was drawn out of step with the wave and slid into the line above it.
+                // Always the same kind of layer, current line or not: switching kinds left the line blank for a frame.
                 .graphicsLayer {
+                    compositingStrategy = CompositingStrategy.Offscreen
                     translationY = cascade.offsetFor(itemIndex)
                     scaleX = scale; scaleY = scale
-                    transformOrigin = TransformOrigin(if (right) 1f else if (lyricsLook.lyricsAlign == LyricsAlign.CENTER) 0.5f else 0f, 0.5f)
+                    transformOrigin = TransformOrigin(when (align) { TextAlign.End -> 1f; TextAlign.Center -> 0.5f; else -> 0f }, 0.5f)
                     this.alpha = alpha * (if (bg) 0.75f else 1f)
                     // Whole pixels, each effect made once and shared (see blurEffect), so moving costs no new effect.
                     val r = if (Build.VERSION.SDK_INT >= 31 && lyricsLook.lyricsBlur) kotlin.math.round(blur.value.dp.toPx()) else 0f
@@ -551,7 +567,7 @@ private fun LyricsList(
                 val dotsAlpha by animateFloatAsState(if (isCur) 1f else 0f, tween(300), label = "breakDots")
                 // Only the break being sung keeps its dots (and their endless breathing) alive: every
                 // other break would otherwise tick the frame clock forever, even while paused.
-                Box(lineMod.height(34.dp)) {
+                Box(lineMod.height(34.dp), contentAlignment = lyricsLook.lyricsAlign.side()) {
                     if (isCur || dotsAlpha > 0.01f) BreathingDots(position, start, end, Modifier.graphicsLayer { this.alpha = dotsAlpha })
                 }
                 return@itemsIndexed
@@ -561,17 +577,14 @@ private fun LyricsList(
             // the original words, not the Latin ones), so the line is drawn without word times.
             val mainText = if (romanizeAsMain) romanized?.getOrNull(i) ?: line.text else line.text
             val fillLine = if (mainText != line.text) LyricLine(line.timeMs, mainText, line.voice, null, null, -1) else line
-            val align = when {
-                right -> TextAlign.End
-                lyricsLook.lyricsAlign == LyricsAlign.CENTER -> TextAlign.Center
-                else -> TextAlign.Start
-            }
             Column(lineMod) {
                 Text(
                     mainText,
                     Modifier.fillMaxWidth()
-                        .graphicsLayer { if (isCur) compositingStrategy = CompositingStrategy.Offscreen }
-                        .then(if (isCur) Modifier.karaoke(position, start, end, fillLine, offsetMs, motion = lyricsLook.lyricsAnimations) { layout } else Modifier)
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        // Always in the chain, on or off: adding it when a line became current rebuilt the layer under it,
+                        // and the line was blank for a frame.
+                        .karaoke(isCur, position, start, end, fillLine, offsetMs, motion = lyricsLook.lyricsAnimations) { layout }
                         // The text is recorded once into its own layer and replayed: the sweep above
                         // redraws every frame, but the glyphs aren't laid out or redrawn.
                         .graphicsLayer(),
@@ -599,6 +612,7 @@ private fun LyricsList(
                 SecondaryLines(mainText, translation?.getOrNull(i), if (romanizeAsMain) null else romanized?.getOrNull(i), align, lyricsLook.lyricsScale)
             }
         }
+    }
     }
     // The share bar while lines are selected.
     AnimatedVisibility(
@@ -630,12 +644,21 @@ private fun LyricsList(
     }
 }
 
+/** The setting as a text alignment. */
+internal fun LyricsAlign.text() = when (this) { LyricsAlign.LEFT -> TextAlign.Start; LyricsAlign.CENTER -> TextAlign.Center; LyricsAlign.RIGHT -> TextAlign.End }
+
+/** The same for the breathing dots. */
+private fun LyricsAlign.side() = when (this) { LyricsAlign.LEFT -> Alignment.CenterStart; LyricsAlign.CENTER -> Alignment.Center; LyricsAlign.RIGHT -> Alignment.CenterEnd }
+
+/** How far the list runs on past each edge: more than the longest usual jump (a line of four rows). */
+private val EDGE_ROOM = 240.dp
+
 /** Lines fade out at the top and bottom edges instead of being cut off. */
 private fun Modifier.edgeFade(): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
     .drawWithContent {
         drawContent()
         drawRect(
-            Brush.verticalGradient(0f to Color.Transparent, 0.12f to Color.Black, 0.82f to Color.Black, 1f to Color.Transparent),
+            Brush.verticalGradient(0f to Color.Transparent, 0.12f to Color.Black, 0.9f to Color.Black, 1f to Color.Transparent),
             blendMode = BlendMode.DstIn,
         )
     }
@@ -667,7 +690,7 @@ private fun BreathingDots(position: State<Long>, startMs: Long, endMs: Long, mod
             val s = b * (1f + 0.25f * outro)
             scaleX = s; scaleY = s
             alpha = 1f - outro
-            transformOrigin = TransformOrigin(0f, 0.5f)
+            transformOrigin = TransformOrigin(0.5f, 0.5f)
         }.drawWithContent {
             val span = (endMs - startMs).coerceAtLeast(1).toFloat()
             val p = ((position.value - startMs) / span).coerceIn(0f, 1f)
@@ -690,11 +713,12 @@ private fun BreathingDots(position: State<Long>, startMs: Long, endMs: Long, mod
  * line's whole time, as it always did.
  */
 private fun Modifier.karaoke(
-    position: State<Long>, startMs: Long, endMs: Long,
+    on: Boolean, position: State<Long>, startMs: Long, endMs: Long,
     line: LyricLine, offsetMs: Long,
     motion: Boolean,
     layout: () -> TextLayoutResult?,
 ): Modifier = drawWithContent {
+    if (!on) { drawContent(); return@drawWithContent }
     val lw = layout()
     if (lw == null || !motion || !line.hasWords() || !drawWords(lw, line, position.value - offsetMs, endMs - offsetMs)) drawContent()
     val l = layout() ?: return@drawWithContent

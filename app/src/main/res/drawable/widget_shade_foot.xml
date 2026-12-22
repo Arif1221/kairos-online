@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Clear over the picture, dark at the foot where the song and controls are. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient android:angle="270" android:startColor="#1F000000" android:centerColor="#4D000000" android:endColor="#F2000000" />
+</shape>

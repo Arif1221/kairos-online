@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Vinyl, wide: the record half out of its sleeve beside the song and controls. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_lyrics_bg" android:clipToOutline="true" android:theme="@android:style/Theme.DeviceDefault">
+    <ImageView android:id="@+id/widget_blur" android:layout_width="match_parent" android:layout_height="match_parent" android:importantForAccessibility="no" android:scaleType="centerCrop" />
+    <FrameLayout android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_shade" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal" android:padding="12dp">
+        <ImageView android:id="@+id/widget_disc" android:layout_width="wrap_content" android:layout_height="match_parent" android:adjustViewBounds="true" android:importantForAccessibility="no" android:scaleType="fitCenter" />
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_marginStart="14dp" android:layout_weight="1" android:gravity="center_vertical" android:orientation="vertical">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+            <TextView android:id="@+id/widget_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:fontFamily="sans-serif-medium" android:maxLines="1" android:text="Kairos Music" android:textColor="#FFFFFFFF" android:textSize="16sp" />
+            <TextView android:id="@+id/widget_artist" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:text="Tap play to start" android:textColor="#B3FFFFFF" android:textSize="13sp" />
+        </LinearLayout>
+        <ImageView android:id="@+id/widget_heart" android:layout_width="40dp" android:layout_height="40dp" android:contentDescription="Favourite" android:padding="9dp" android:src="@drawable/widget_heart_white" />
+        </LinearLayout>
+        <include layout="@layout/widget_seek_white" android:id="@+id/widget_seek" android:layout_width="match_parent" android:layout_height="20dp" />
+        <LinearLayout android:id="@+id/widget_times" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+            <Chronometer android:id="@+id/widget_time" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:fontFeatureSettings="tnum" android:textColor="#B3FFFFFF" android:textSize="12sp" />
+            <TextView android:id="@+id/widget_duration" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFeatureSettings="tnum" android:textColor="#B3FFFFFF" android:textSize="12sp" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/widget_controls" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:layout_marginTop="4dp">
+            <ImageView android:id="@+id/widget_shuffle" android:layout_width="0dp" android:layout_height="42dp" android:layout_weight="1" android:contentDescription="Shuffle" android:padding="12dp" android:scaleType="fitCenter" android:src="@drawable/widget_shuffle" android:tint="#FFFFFFFF" />
+            <ImageView android:id="@+id/widget_prev" android:layout_width="0dp" android:layout_height="42dp" android:layout_weight="1" android:contentDescription="Previous" android:padding="10dp" android:scaleType="fitCenter" android:src="@drawable/widget_prev" android:tint="#FFFFFFFF" />
+            <ImageView android:id="@+id/widget_play" android:layout_width="46dp" android:layout_height="46dp" android:background="@drawable/widget_lyrics_play_bg" android:contentDescription="Play or pause" android:padding="13dp" android:src="@drawable/widget_play" android:tint="#FF141414" />
+            <ImageView android:id="@+id/widget_next" android:layout_width="0dp" android:layout_height="42dp" android:layout_weight="1" android:contentDescription="Next" android:padding="10dp" android:scaleType="fitCenter" android:src="@drawable/widget_next" android:tint="#FFFFFFFF" />
+            <ImageView android:id="@+id/widget_repeat" android:layout_width="0dp" android:layout_height="42dp" android:layout_weight="1" android:contentDescription="Repeat" android:padding="12dp" android:scaleType="fitCenter" android:src="@drawable/widget_repeat" android:tint="#FFFFFFFF" />
+        </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

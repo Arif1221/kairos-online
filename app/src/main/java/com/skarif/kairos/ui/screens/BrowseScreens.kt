@@ -201,6 +201,9 @@ fun SearchField(
 private fun Modifier.withFocusRequester(r: FocusRequester): Modifier =
     this.then(Modifier.focusRequester(r))
 
+/** Search's first pill, before Albums (0) and the rest: recent searches and moods. */
+private const val BROWSE = -1
+
 /**
  * Search. Typing shows matching artists, albums, genres and songs together; with nothing typed,
  * browse albums, artists or genres as cover tiles.
@@ -214,7 +217,6 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
     val hits by vm.searchHits.collectAsStateWithLifecycle()
     val favs by vm.favorites.collectAsStateWithLifecycle()
     val nowSongId by vm.nowSongId.collectAsStateWithLifecycle()
-    var tab by rememberSaveable { mutableStateOf(0) }
     var actionsFor by remember { mutableStateOf<SongEntity?>(null) }
     val albumGroups by vm.albums.collectAsStateWithLifecycle()
     val albums = remember(albumGroups) { albumGroups.sortedByDescending { it.songs.size } }
@@ -225,6 +227,8 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
     val recentSearched by vm.onlineUi.recentSearched.collectAsStateWithLifecycle()
     // Online flavor: search YouTube Music or your library.
     val onlineName = vm.onlineName
+    // Offline mode has no Browse pill.
+    var tab by rememberSaveable(onlineName != null) { mutableStateOf(if (onlineName != null) BROWSE else 0) }
     val searchOnline by vm.onlineUi.searchOnline.collectAsStateWithLifecycle()
     val onlineResults by vm.onlineUi.results.collectAsStateWithLifecycle()
     val suggestions by vm.onlineUi.suggestions.collectAsStateWithLifecycle()
@@ -374,8 +378,10 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
                     if (q.isEmpty()) {
                         Row(Modifier.bleed(18.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             PillGroup(
-                                listOf(0, 1, 2, 3), tab, { listOf("Albums", "Artists", "Genres", "Playlists")[it] }, { tab = it },
-                                icon = { listOf(Ic.Disc, Ic.Person, Ic.Wave, Ic.Queue)[it] },
+                                // Moods and recent searches have a pill of their own, so your albums aren't at the bottom of them.
+                                (if (onlineName != null) listOf(BROWSE) else emptyList()) + listOf(0, 1, 2, 3), tab,
+                                { if (it == BROWSE) "Browse" else listOf("Albums", "Artists", "Genres", "Playlists")[it] }, { tab = it },
+                                icon = { if (it == BROWSE) Ic.Discover else listOf(Ic.Disc, Ic.Person, Ic.Wave, Ic.Queue)[it] },
                             )
                         }
                     }
@@ -403,7 +409,7 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
             } else {
                 // (cover song, collection key, kicker, title)
                 // Recently searched, then moods, then the chosen pill's tiles (the reference layout).
-                if (onlineName != null && recentSearched.isNotEmpty()) {
+                if (tab == BROWSE && recentSearched.isNotEmpty()) {
                     item(span = { GridItemSpan(2) }, key = "recent-h") {
                         SectionTitle("Recently searched", Modifier.padding(top = 6.dp), action = "Clear", onAction = { vm.onlineUi.clearSearched() })
                     }
@@ -429,7 +435,7 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
                         }
                     }
                 }
-                if (onlineName != null) {
+                if (tab == BROWSE) {
                     item(span = { GridItemSpan(2) }, key = "mood-h") { SectionTitle("Browse by mood", Modifier.padding(top = 6.dp)) }
                     gridItemsIndexed(SEARCH_MOODS, key = { _, m -> "mood" + m.label }, contentType = { _, _ -> "mood" }) { mi, m ->
                         Box(Modifier.staggerIn(mi / 2, offsetY = 16.dp, startScale = 0.94f).gridGutter(mi)) {
@@ -443,6 +449,7 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
                     }
                 }
                 val list = when (tab) {
+                    BROWSE -> emptyList()
                     0 -> albums.map { Quad(it.songs.first(), "album:${it.id}", it.artist, it.title) }
                     1 -> artists.map { Quad(it.songs.first(), "artist:${it.name}", countLabel(it.songs.size, "song"), it.name) }
                     2 -> genres.map { Quad(it.songs.first(), "genre:${it.name}", countLabel(it.songs.size, "song"), it.name) }
@@ -626,10 +633,10 @@ fun PlaylistsScreen(vm: MainViewModel, onBack: () -> Unit, onNew: () -> Unit, on
     if (moreMenu) ActionSheet(
         title = "Playlists",
         groups = listOf(listOfNotNull(
-            SheetAction("Import file", Ic.Down, subtitle = "An .m3u playlist from your phone") {
+            SheetAction("Import file", Ic.Down, subtitle = "An .m3u of songs on this phone") {
                 importM3u.launch(arrayOf("audio/x-mpegurl", "audio/mpegurl", "application/vnd.apple.mpegurl", "application/x-mpegurl", "text/plain", "*/*"))
             },
-            if (vm.onlineName != null) SheetAction("From link", Ic.DownArrow, subtitle = "A Spotify, YouTube Music or Deezer link") { onImport() } else null,
+            if (vm.onlineName != null) SheetAction("From another app", Ic.DownArrow, subtitle = "Spotify, YouTube Music, Apple Music, Deezer, or a list of songs") { onImport() } else null,
             if (vm.onlineName != null && onlineInPlaylists.isNotEmpty()) SheetAction(
                 if (missing == 0) "All downloaded" else "Download all · $missing", if (missing == 0) Ic.Check else Ic.DownArrow,
                 subtitle = "Every streamed song in your playlists",
@@ -1030,7 +1037,7 @@ fun CollectionScreen(
     }
     val pageAlbums = remember(col, albumList) {
         if (!isArtist && !isGenre) emptyList()
-        else col?.songs.orEmpty().mapNotNull { vm.albumGroup(it.albumId) }.distinctBy { it.id }
+        else col?.songs.orEmpty().mapTo(HashSet()) { it.albumId }.let { ids -> albumList.filter { g -> g.albumIds.any { it in ids } } }
             .sortedWith(compareByDescending<AlbumGroup> { it.year }.thenBy { it.title.lowercase() })
     }
     val pageArtists = remember(col) {
@@ -1038,6 +1045,16 @@ fun CollectionScreen(
         else col?.songs.orEmpty().flatMap { splitArtists(it.artist) }
             .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(12).map { it.key }
     }
+    // The tabs of an artist or genre page: only the ones with something in them.
+    var pagePartPick by rememberSaveable(key) { mutableStateOf("Songs") }
+    val phoneSide = !showOnline
+    val webSide = onlineSide && (!showToggle || showOnline) && isArtist
+    val pageParts = if (!isArtist && !isGenre) emptyList() else listOfNotNull(
+        "Songs",
+        "Albums".takeIf { phoneSide && pageAlbums.isNotEmpty() || webSide && onlineArtistData?.collections.orEmpty().isNotEmpty() },
+        "Artists".takeIf { phoneSide && isGenre && pageArtists.size > 1 },
+    )
+    val pagePart = pagePartPick.takeIf { it in pageParts } ?: "Songs"
     // Online build: Download / Save to Music for the streamed songs on this page (a mixed
     // playlist only counts its streamed songs). Follows the genre filter, like Play does.
     val onlineShown = remember(shown) { if (vm.onlineName != null) shown.filter { it.isOnline } else emptyList() }
@@ -1272,13 +1289,20 @@ fun CollectionScreen(
             if (findable) item(key = "find") {
                 Box(Modifier.padding(horizontal = 18.dp, vertical = 6.dp)) { PickerSearch(find, { find = it }, "Find in ${if (key == "favourites") "Favourites" else "playlist"}") }
             }
+            // An artist or genre: songs, albums and artists each under a tab, so the albums aren't below every song.
+            if (pageParts.size > 1) item(key = "parts") {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp)
+                        .drawBehind { drawLine(c.line, Offset(0f, size.height), Offset(size.width, size.height), c.hairlineWidth.toPx()) }.padding(horizontal = 6.dp),
+                ) { pageParts.forEach { p -> GenreTab(p, p == pagePart) { pagePartPick = p } } }
+            }
             // The controls end here: a line, then the songs (the genre tabs draw their own).
-            if (pageSongs.isNotEmpty() && (isArtist || genreChoices.size < 2)) item(key = "list-divider") {
+            if (pageParts.size < 2 && pageSongs.isNotEmpty() && (isArtist || genreChoices.size < 2)) item(key = "list-divider") {
                 // Stage already drew its rule under the facts.
                 if (P.style.template != com.skarif.kairos.data.AppTemplate.STAGE) ListDivider(Modifier.padding(top = 6.dp, bottom = 6.dp))
             }
             val list = shown
-            if (!showOnline) {
+            if (!showOnline && pagePart == "Songs") {
                 if (!showToggle && groups && list.isNotEmpty()) item(key = "grp-phone") { GroupLabel("On this phone · ${countLabel(list.size, "song")}", Ic.Music) }
                 // Artist and genre pages: popular songs and artists first, then everything.
                 if (isArtist || isGenre) {
@@ -1287,14 +1311,6 @@ fun CollectionScreen(
                         itemsIndexed(popular, key = { i, s -> "pop$i-${s.id}" }, contentType = { _, _ -> "song" }) { i, s ->
                             Box(Modifier.animateItem().staggerIn(i, offsetY = 10.dp)) {
                                 SongRow(s, s.id == nowSongId, vm, favourite = s.id in favs, number = if (P.style.template == com.skarif.kairos.data.AppTemplate.STAGE) i + 1 else null, onLongClick = { actionsFor = s }) { vm.play(popular, i, colTitle); onOpenNowPlaying() }
-                            }
-                        }
-                    }
-                    if (isGenre && pageArtists.isNotEmpty()) {
-                        item(key = "ga-h") { PageSection("Artists") }
-                        item(key = "ga") {
-                            ShelfRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(pageArtists, key = { "ga$it" }, contentType = { "chip" }) { name -> Pill(name, { onOpenCollection("artist:$name") }) }
                             }
                         }
                     }
@@ -1334,20 +1350,23 @@ fun CollectionScreen(
                         Pill("Open album in library", { onOpenCollection("album:${twin.id}") }, icon = Ic.Disc)
                     }
                 }
-                // The artist's offline albums sit below the songs, not above them.
-                if ((isArtist || isGenre) && (pageAlbums.size > 1 || (pageAlbums.size == 1 && isGenre))) {
-                    item(key = "pa-h") { PageSection(if (isArtist) "Albums" else "Albums in ${col?.title}") }
-                    item(key = "pa") {
-                        ShelfRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            itemsIndexed(pageAlbums, key = { _, it -> "pa" + it.id }, contentType = { _, _ -> "album" }) { gi, g ->
-                                Box(Modifier.staggerIn(gi, offsetY = 0.dp, offsetX = 24.dp).size(width = 160.dp, height = 214.dp)) {
-                                    CoverTile(vm, g.songs.first(), key = "album:${g.id}", kicker = if (g.year > 0) "${g.year}" else countLabel(g.songs.size, "song"), title = g.title) {
-                                        onOpenCollection("album:${g.id}")
-                                    }
-                                }
+            }
+            if (!showOnline && pagePart == "Artists") item(key = "ga") {
+                androidx.compose.foundation.layout.FlowRow(
+                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) { pageArtists.forEach { name -> Pill(name, { onOpenCollection("artist:$name") }) } }
+            }
+            if (!showOnline && pagePart == "Albums") items(pageAlbums.chunked(2), key = { "pa" + it.first().id }, contentType = { "albums" }) { two ->
+                Row(Modifier.padding(start = 18.dp, end = 18.dp, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    two.forEach { g ->
+                        Box(Modifier.weight(1f).height(214.dp)) {
+                            CoverTile(vm, g.songs.first(), key = "album:${g.id}", kicker = if (g.year > 0) "${g.year}" else countLabel(g.songs.size, "song"), title = g.title) {
+                                onOpenCollection("album:${g.id}")
                             }
                         }
                     }
+                    if (two.size == 1) Box(Modifier.weight(1f))
                 }
             }
             // The online side. Behind the switch it only renders in the Online view, where the
@@ -1356,7 +1375,7 @@ fun CollectionScreen(
                 if (isArtist) onlineArtistGroup(
                     vm, onlineArtist, onlineId ?: "_", showAllOnline, { showAllOnline = true }, { attempt++ },
                     // Only online: the cover already says so, and one list needs no label.
-                    nowSongId = nowSongId, favs = favs, showHeader = !showToggle && !artistOnlyOnline,
+                    nowSongId = nowSongId, favs = favs, showHeader = !showToggle && !artistOnlyOnline, part = pagePart,
                     onSongMenu = { actionIndex = -1; actionsFor = it }, onOpenNowPlaying = onOpenNowPlaying,
                     selected = if (selectingOnline) ({ it.id in pickedOnline }) else null, onToggle = toggleOnline,
                 ) else if (isAlbum || isRemote) onlineAlbumGroup(

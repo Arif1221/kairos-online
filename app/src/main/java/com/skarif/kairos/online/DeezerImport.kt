@@ -52,19 +52,12 @@ object DeezerImport {
         return Page(tracks, o.optInt("total", -1), o.has("next"))
     }
 
-    /** Where a link.deezer.com or deezer.page.link short link leads. Blocking. */
-    fun resolve(shortUrl: String): String {
-        val c = URL(shortUrl).openConnection() as HttpURLConnection
-        try {
-            c.connectTimeout = 15_000
-            c.readTimeout = 15_000
-            c.instanceFollowRedirects = true
-            c.requestMethod = "GET"
-            if (c.responseCode !in 200..399) throw IllegalStateException("Deezer's short link didn't open.")
-            return c.url.toString()
-        } finally {
-            c.disconnect()
-        }
+    /** The song from `/track/{id}`. */
+    fun parseSong(body: String): SpotifyImport.Track? {
+        val o = JSONObject(body)
+        failIfError(o)
+        val title = o.optString("title").trim().ifEmpty { return null }
+        return SpotifyImport.Track(title, o.optJSONObject("artist")?.optString("name").orEmpty(), o.optLong("duration") * 1000L)
     }
 
     private fun get(url: String): String {

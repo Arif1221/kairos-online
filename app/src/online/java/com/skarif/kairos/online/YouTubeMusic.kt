@@ -350,6 +350,15 @@ internal object YouTubeMusic : OnlineMusic {
     private suspend fun <T> within(ms: Long, block: () -> T): T? =
         withTimeoutOrNull(ms) { runCatching { runInterruptible(Dispatchers.IO) { block() } }.getOrNull() }
 
+    override suspend fun song(videoId: String): SongEntity? = withContext(Dispatchers.IO) {
+        init
+        val info = retry { StreamInfo.getInfo(ServiceList.YouTube, watchUrl(videoId)) }
+        val uploader = info.uploaderName.orEmpty()
+        val topic = uploader.endsWith(" - Topic")
+        val (title, artist) = SongMatch.clean(info.name, uploader, "")
+        onlineSong(videoId, title, artist.ifBlank { "Unknown artist" }, info.duration.coerceAtLeast(0) * 1000, if (topic) name else VIDEO_ALBUM, art(info.thumbnails, square = topic))
+    }
+
     override suspend fun artist(id: String, name: String): OnlineArtist = withContext(Dispatchers.IO) {
         artists.get("$id|$name")?.let { return@withContext it }
         init
@@ -750,7 +759,9 @@ internal object YouTubeMusic : OnlineMusic {
                 .setUpstreamDataSourceFactory(streamed)
                 .setCacheKeyFactory { spec ->
                     val id = spec.uri.schemeSpecificPart
-                    videoCacheKey(id, qualityFor(app, id, quality), VideoQuality.AUTO) // downloads keep the original key
+                    val key = videoCacheKey(id, qualityFor(app, id, quality), VideoQuality.AUTO) // downloads keep the original key
+                    // An unfinished download may be another picture size than the stream: mixing the two plays as garbage.
+                    if (StreamCache.isComplete(StreamCache.videoDownloads(app), key)) key else "$key:unfinished"
                 }
                 .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
                 .createDataSource()
@@ -896,6 +907,31 @@ internal object YouTubeMusic : OnlineMusic {
 
     override fun downloadBytes(context: Context): Long = StreamCache.downloads(context).cacheSpace + StreamCache.videoDownloads(context).cacheSpace
 
+    override fun downloadInfo(context: Context): Map<String, com.skarif.kairos.data.DownloadInfo> {
+        val matches = context.getSharedPreferences("video_download_matches", Context.MODE_PRIVATE).all
+        // A music video is saved under its own id; its bytes belong to the song it goes with.
+        val songOf = HashMap<String, String>()
+        for ((songId, videoId) in matches) if (videoId is String) songOf[videoId] = songId
+        val found = HashMap<String, com.skarif.kairos.data.DownloadInfo>()
+        fun add(cache: androidx.media3.datasource.cache.Cache, video: Boolean) = cache.keys.toList().forEach { key ->
+            val id = key.split(':').getOrNull(1) ?: return@forEach
+            val songId = if (id in matches) id else songOf[id] ?: id
+            var bytes = 0L
+            var saved = 0L
+            for (span in cache.getCachedSpans(key)) {
+                bytes += span.length
+                saved = maxOf(saved, span.file?.lastModified() ?: 0L)
+            }
+            val was = found[songId] ?: com.skarif.kairos.data.DownloadInfo(0, 0, 0)
+            // The video's own sound track counts as video: removing the video frees it.
+            found[songId] = if (video || id != songId) was.copy(videoBytes = was.videoBytes + bytes, savedAtMs = maxOf(was.savedAtMs, saved))
+                else was.copy(audioBytes = was.audioBytes + bytes, savedAtMs = maxOf(was.savedAtMs, saved))
+        }
+        add(StreamCache.downloads(context), video = false)
+        add(StreamCache.videoDownloads(context), video = true)
+        return found
+    }
+
     override fun removeDownload(context: Context, videoId: String) {
         val saved = StreamCache.downloads(context)
         val videoSaved = StreamCache.videoDownloads(context)
@@ -940,21 +976,22 @@ internal object YouTubeMusic : OnlineMusic {
         NewPipeDownloader.downloadTo(stream.content, into, progress)
     }
 
-    override suspend fun fetchMp4Video(song: SongEntity, into: java.io.File, progress: (Float) -> Unit) = withContext(Dispatchers.IO) {
+    override suspend fun fetchMp4Video(song: SongEntity, into: java.io.File, picture: VideoQuality, progress: (Float) -> Unit) = withContext(Dispatchers.IO) {
         init
         val videoId = videoFor(song) ?: throw IOException("No matching video for ${song.title}")
         val info = retry { StreamInfo.getInfo(ServiceList.YouTube, watchUrl(videoId)) }
         fun height(s: org.schabi.newpipe.extractor.stream.VideoStream) = s.resolution.substringBefore('p').toIntOrNull() ?: 0
         // H.264 only: MediaMuxer and every player take it; YouTube's AV1/VP9 files often don't play elsewhere.
-        val picture = info.videoOnlyStreams
+        val cap = if (picture == VideoQuality.AUTO) 1080 else picture.maxHeight
+        val all = info.videoOnlyStreams
             .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl && it.format == org.schabi.newpipe.extractor.MediaFormat.MPEG_4 && it.codec.orEmpty().startsWith("avc") }
-            .filter { height(it) <= 1080 }.maxByOrNull(::height) ?: throw IOException("No H.264 video for ${song.title}")
+        val pick = all.filter { height(it) <= cap }.maxByOrNull(::height) ?: all.minByOrNull(::height) ?: throw IOException("No H.264 video for ${song.title}")
         val sound = info.audioStreams
             .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl && it.format == org.schabi.newpipe.extractor.MediaFormat.M4A }
             .maxByOrNull(::kbps) ?: throw IOException("No M4A audio for ${song.title}")
         val v = java.io.File(into.path + ".v"); val a = java.io.File(into.path + ".a")
         try {
-            NewPipeDownloader.downloadTo(picture.content, v) { progress(it * 0.75f) }
+            NewPipeDownloader.downloadTo(pick.content, v) { progress(it * 0.75f) }
             NewPipeDownloader.downloadTo(sound.content, a) { progress(0.75f + it * 0.2f) }
             Mp4Mux.join(v, a, into)
         } finally { v.delete(); a.delete() }
@@ -988,14 +1025,22 @@ internal object YouTubeMusic : OnlineMusic {
         }
     }
 
-    override suspend fun downloadVideo(context: Context, song: SongEntity, quality: StreamQuality, progress: (Float) -> Unit) = withContext(Dispatchers.IO) {
+    override suspend fun downloadVideo(context: Context, song: SongEntity, quality: StreamQuality, picture: VideoQuality, progress: (Float) -> Unit) = withContext(Dispatchers.IO) {
         val app = context.applicationContext
         appContext = app
         val videoId = videoFor(song) ?: throw IOException("No matching video for ${song.title}")
         app.getSharedPreferences("video_download_matches", Context.MODE_PRIVATE).edit().putString(song.fileName, videoId).apply()
         val q = qualityFor(app, videoId) { quality }
         val videoKey = videoCacheKey(videoId, q, VideoQuality.AUTO)
-        val videoUpstream = videoDataSourceFactory(app, videoId, q, VideoQuality.AUTO)
+        // Started at another picture size and not finished: those bytes are from a different file, so start over.
+        val sizes = app.getSharedPreferences("video_download_sizes", Context.MODE_PRIVATE)
+        if (sizes.getString(videoKey, VideoQuality.AUTO.name) != picture.name && !StreamCache.isComplete(StreamCache.videoDownloads(app), videoKey)) {
+            StreamCache.videoDownloads(app).removeResource(videoKey)
+            sizes.edit().putString(videoKey, picture.name).commit()
+        }
+        // A picture size chosen for downloads holds even when the sound is saved at Data saver.
+        val pictureQ = if (picture == VideoQuality.AUTO) q else StreamQuality.HIGH
+        val videoUpstream = videoDataSourceFactory(app, videoId, pictureQ, picture)
         val newVideoSource = {
             CacheDataSource.Factory()
                 .setCache(StreamCache.videoDownloads(app))
@@ -1003,7 +1048,7 @@ internal object YouTubeMusic : OnlineMusic {
                 .setCacheKeyFactory { videoKey }
                 .createDataSource()
         }
-        val videoTotal = runCatching { lengthOf(videoStreamUrl(videoId, q, VideoQuality.AUTO)) }.getOrNull()
+        val videoTotal = runCatching { lengthOf(videoStreamUrl(videoId, pictureQ, picture)) }.getOrNull()
         cacheInChunks(newVideoSource, StreamCache.videoDownloads(app), videoUri(videoId), videoKey, videoTotal) { p -> progress((p * 0.5f).coerceIn(0f, 0.5f)) }
 
         // Video playback merges the picture with that video's own audio track. Persist that audio

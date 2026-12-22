@@ -121,7 +121,7 @@ internal class KineticPlayer(
     private val family: FontFamily,
     /** The words' base size (the page uses 40 sp times the lyrics size setting). */
     private val base: TextUnit,
-    private val centered: Boolean,
+    private val aligned: LyricsAlign,
     private val ink: Ink,
     private val motion: Boolean,
     /** Side margin and the room the words get, in px. */
@@ -143,7 +143,7 @@ internal class KineticPlayer(
     fun blockAt(index: Int): Block? = if (blocks.containsKey(index)) blocks[index] else build(index).also { blocks[index] = it }
 
     fun DrawScope.frame(pos: Long) {
-        val raw = lyrics.indexAt(pos)
+        val raw = lyrics.shownAt(pos)
         // Outside the picked lines: before them the first one waits faintly; after them, nothing new.
         val current = if (only == null) raw else raw.coerceIn(only.first - 1, only.last + 1)
         val block = if (only != null && current !in only) null else blockAt(current)
@@ -222,8 +222,10 @@ internal class KineticPlayer(
         }
         val rtl = layouts.first().getParagraphDirection(0) == ResolvedTextDirection.Rtl
         val align = when {
-            lyrics.duet && line.voice == 2 -> KineticType.Align.END // the second singer on the other side
-            centered || st == KineticStyle.PUNCH -> KineticType.Align.CENTER
+            // The second singer on the other side.
+            lyrics.duet && line.voice == 2 -> if (aligned == LyricsAlign.RIGHT) KineticType.Align.START else KineticType.Align.END
+            aligned == LyricsAlign.CENTER || st == KineticStyle.PUNCH -> KineticType.Align.CENTER
+            aligned == LyricsAlign.RIGHT -> KineticType.Align.END
             else -> KineticType.Align.START
         }
         val place = KineticType.place(
@@ -233,7 +235,7 @@ internal class KineticPlayer(
         )
         // Leave just before the next line, but only once the last word has landed; lines back to back
         // still hand over at the next line's start. The song's last line has nothing to make room for.
-        val exitAt = if (index + 1 >= lyrics.lines.size) LATER
+        val exitAt = if (lyrics.isLastSung(index)) LATER
         else (end - KineticType.EXIT_MS).coerceAtLeast(words.last().startMs + KineticType.ENTER_MS).coerceAtMost(maxOf(end, line.timeMs))
         return Block(line.timeMs, words, layouts, place, key, rtl, if (place.height > maxH) maxH / place.height else 1f, soft, st, exitAt)
     }
@@ -260,7 +262,7 @@ internal fun KineticLyrics(vm: MainViewModel, lyrics: Lyrics, offsetMs: Long, po
     val look = settings.look
     val ctx = LocalContext.current
     val motion = remember(look, settings.seekMotion) { kineticMotion(ctx, look, settings.seekMotion) }
-    val current by remember(lyrics, offsetMs) { derivedStateOf { lyrics.indexAt(position.value - offsetMs) } }
+    val current by remember(lyrics, offsetMs) { derivedStateOf { lyrics.shownAt(position.value - offsetMs) } }
     val tpl = P.style.template
     val c = P.colors
     val ink = Ink(c.text, c.accent)
@@ -273,7 +275,7 @@ internal fun KineticLyrics(vm: MainViewModel, lyrics: Lyrics, offsetMs: Long, po
     val drag = remember { Animatable(0f) }
     fun jump(dir: Int): Boolean {
         val pos = position.value - offsetMs
-        val to = KineticType.jumpTarget(lyrics.lines, lyrics.indexAt(pos), pos, dir) ?: return false
+        val to = KineticType.jumpTarget(lyrics.lines, lyrics.shownAt(pos), pos, dir) ?: return false
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         vm.seekTo(to + offsetMs)
         return true
@@ -288,7 +290,7 @@ internal fun KineticLyrics(vm: MainViewModel, lyrics: Lyrics, offsetMs: Long, po
         val maxH = constraints.maxHeight * 0.66f
         val base = 40.sp * look.lyricsScale
         val player = remember(lyrics, maxW, maxH, base, tpl, family, look.lyricsAlign, layoutRtl, look.kineticStyle, ink.text, ink.accent, motion) {
-            KineticPlayer(lyrics, measurer, density, tpl, look.kineticStyle, family, base, look.lyricsAlign == LyricsAlign.CENTER, ink, motion, pad, maxW, maxH)
+            KineticPlayer(lyrics, measurer, density, tpl, look.kineticStyle, family, base, look.lyricsAlign, ink, motion, pad, maxW, maxH)
         }
         val text = lyrics.lines.getOrNull(current)?.text.orEmpty()
         Spacer(
@@ -534,7 +536,7 @@ private fun KineticTile(style: KineticStyle, clock: State<Long>, motion: Boolean
         val maxW = (constraints.maxWidth - 2 * pad).coerceAtLeast(1f)
         val maxH = constraints.maxHeight * 0.8f
         val player = remember(style, maxW, maxH, tpl, family, c.text, c.accent, motion) {
-            KineticPlayer(DEMO, measurer, density, tpl, style, family, 13.sp, true, Ink(c.text, c.accent), motion, pad, maxW, maxH)
+            KineticPlayer(DEMO, measurer, density, tpl, style, family, 13.sp, LyricsAlign.CENTER, Ink(c.text, c.accent), motion, pad, maxW, maxH)
         }
         Box(Modifier.fillMaxSize().drawBehind { with(player) { frame(clock.value) } })
     }

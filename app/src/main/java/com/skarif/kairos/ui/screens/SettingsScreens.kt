@@ -38,6 +38,9 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -206,9 +209,7 @@ private fun HubGroup(content: @Composable ColumnScope.() -> Unit) {
 private fun SeekStyleSheet(s: Settings, onPick: (SeekStyle) -> Unit, onDismiss: () -> Unit) {
     val c = P.colors
     KairosSheet(onDismiss) { close ->
-        val list = rememberLazyListState(
-            initialFirstVisibleItemIndex = (SeekStyle.entries.indexOf(s.seekStyle) - 1).coerceAtLeast(0),
-        )
+        var group by remember { mutableIntStateOf(SEEK_GROUPS.indexOfFirst { s.seekStyle in it.second }.coerceAtLeast(0)) }
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.88f).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -220,12 +221,13 @@ private fun SeekStyleSheet(s: Settings, onPick: (SeekStyle) -> Unit, onDismiss: 
             if (s.seekStyle != SeekStyle.BARS) {
                 SeekPreview(s.seekStyle, s.seekMotion, Modifier.fillMaxWidth(), height = 64.dp, knob = s.look.knob, knobScale = s.look.knobScale, edgeDp = s.look.edgeDp, sync = s.look.seekSync)
             }
-            LazyColumn(
-                Modifier.weight(1f), state = list, verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(bottom = 24.dp),
+            Segmented(SEEK_GROUPS.map { it.first }, group, { group = it })
+            // Two to a row: a whole group fits on one screen.
+            LazyVerticalGrid(
+                GridCells.Fixed(2), Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(SeekStyle.entries.size) { i ->
-                    val st = SeekStyle.entries[i]
+                items(SEEK_GROUPS[group].second, key = { it.name }) { st ->
                     val sel = st == s.seekStyle
                     val shape = Shapes.item
                     Column(
@@ -233,28 +235,25 @@ private fun SeekStyleSheet(s: Settings, onPick: (SeekStyle) -> Unit, onDismiss: 
                             .background(if (sel) c.tint else c.chip)
                             .border(if (sel) 2.dp else c.hairlineWidth, if (sel) c.accent else c.hairline, shape)
                             .selectable(selected = sel, role = Role.RadioButton, onClick = { onPick(st) })
-                            .padding(12.dp),
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        SeekPreview(st, s.seekMotion, Modifier.fillMaxWidth(), height = 44.dp, animate = false, knob = s.look.knob, knobScale = s.look.knobScale, edgeDp = s.look.edgeDp, sync = s.look.seekSync)
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Column(Modifier.weight(1f)) {
-                                Text(st.label, style = T.label.copy(fontSize = 15.sp), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(st.blurb, style = T.small.copy(fontSize = 12.sp), color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            if (st.tag.isNotEmpty()) {
-                                Text(
-                                    st.tag, style = T.small.copy(fontSize = 11.sp), color = c.muted, maxLines = 1,
-                                    modifier = Modifier.clip(RoundedCornerShape(50)).background(c.card).padding(horizontal = 10.dp, vertical = 3.dp),
-                                )
-                            }
-                        }
+                        SeekPreview(st, s.seekMotion, Modifier.fillMaxWidth(), height = 52.dp, animate = false, knob = s.look.knob, knobScale = s.look.knobScale, edgeDp = s.look.edgeDp, sync = s.look.seekSync)
+                        Text(st.label, style = T.label.copy(fontSize = 15.sp), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(st.blurb, style = T.small.copy(fontSize = 12.sp), color = c.muted, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
         }
     }
 }
+
+/** The seek bar picker's tabs. */
+private val SEEK_GROUPS = listOf(
+    "Playful" to SeekStyle.entries.filter { it.playful },
+    "Simple" to SeekStyle.entries.filter { it == SeekStyle.LINE || it == SeekStyle.BARS || (it.simple && !it.playful) }.sortedByDescending { it == SeekStyle.LINE },
+    "Scenes" to SeekStyle.entries.filter { !it.simple && it != SeekStyle.BARS },
+)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -387,6 +386,27 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 Header(pageTitle(pg), { page = null })
                 BackHandler { page = null }
             }
+            // A page with many cards shows them a few at a time, under tabs, not as one long scroll.
+            // Offline mode leaves only its own switch on Online, so there is nothing to split.
+            val tabs = if (pg == "online" && vm.onlineName == null) emptyList() else PAGE_TABS[pg].orEmpty()
+            var tab by rememberSaveable(pg, tabs.size) { mutableIntStateOf(0) }
+            if (tabs.isNotEmpty()) {
+                remember(target) { target?.exactOnly = true }
+                Segmented(tabs, tab, { tab = it }, Modifier.fillMaxWidth())
+                // Opened from a search: go through the tabs until the row that was looked for turns up.
+                LaunchedEffect(target) {
+                    val t = target?.takeIf { !it.claimed } ?: return@LaunchedEffect
+                    for (exact in listOf(true, false)) {
+                        t.exactOnly = exact
+                        for (i in tabs.indices) {
+                            tab = i
+                            repeat(3) { withFrameNanos {} }
+                            if (t.claimed) return@LaunchedEffect
+                        }
+                    }
+                    tab = 0
+                }
+            }
 
             if (pg == "templates") {
                 TemplatesPage(s) { t -> vm.updateSettings { t.applyTo(it) } }
@@ -394,7 +414,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
 
             if (pg == "appearance") {
             val tpl = s.look.template
-            Card(Modifier) {
+            if (tab == 0) Card(Modifier) {
                 SectionHeading("Theme")
                 Gate(
                     tpl.dark == null,
@@ -409,7 +429,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     if (tpl == AppTemplate.MONO) "Mono is black, white and grey only. Switch template in Templates to pick a colour."
                     else "System colours is on, so the colour comes from your wallpaper.",
                 ) {
-                Text("Colour", style = T.title, color = c.text)
+                Text("Colour", Modifier.settingAnchor("Colour"), style = T.title, color = c.text)
                 // One row that scrolls sideways, instead of three wrapped rows of swatches.
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -482,7 +502,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 )
             }
 
-            Card(Modifier) {
+            if (tab == 1) Card(Modifier) {
                 SectionHeading("Font")
                 val hasFont = remember(s.look.fontVersion) { File(ctx.filesDir, CUSTOM_FONT_FILE).exists() }
                 ChoiceRow("Typeface", AppFont.entries, s.look.font, { it.label }) { f ->
@@ -497,9 +517,9 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 Text("Letters outside Latin (Hindi, Bengali, Japanese...) always use your phone's own font.", style = T.small, color = c.muted)
             }
 
-            Card(Modifier) {
+            if (tab == 1) Card(Modifier) {
                 SectionHeading("Shapes and size")
-                Text("Cover shape", style = T.title, color = c.text)
+                Text("Cover shape", Modifier.settingAnchor("Cover shape"), style = T.title, color = c.text)
                 Text("Song covers in lists, queues and sheets. The big player cover keeps its own corners.", style = T.small, color = c.muted)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     CoverShape.entries.forEach { shp ->
@@ -530,7 +550,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 Text("Scales text and spacing together, like Android's Display size. Compact fits more on screen but makes buttons a little smaller.", style = T.small, color = c.muted)
             }
 
-            Card(Modifier) {
+            if (tab == 2) Card(Modifier) {
                 SectionHeading("Background")
                 // One choice, behind every page: Solid is the old "Album background off".
                 val shownMode = if (s.blurBackground) s.look.background else BackgroundMode.SOLID
@@ -562,7 +582,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     }
                     Gate(shownMode != BackgroundMode.SOLID, "Solid has no cover colour to glow.") {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Background glow", style = T.title, color = c.text)
+                        Text("Background glow", Modifier.settingAnchor("Background glow"), style = T.title, color = c.text)
                         Text("${(s.backgroundGlow * 100).toInt()}%", style = T.num, color = c.accent)
                     }
                     KairosSlider(
@@ -594,7 +614,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 }
             }
 
-            Card(Modifier) {
+            if (tab == 2) Card(Modifier) {
                 SectionHeading("Blur")
                 val blurOn = s.blurBackground && s.look.background == BackgroundMode.BLUR
                 Gate(blurOn, "These shape the Blur background. Pick Blur as the background style above to use them.") {
@@ -610,7 +630,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 }
             }
 
-            Card(Modifier) {
+            if (tab == 2) Card(Modifier) {
                 SectionHeading("Home card")
                 Segmented(HomeCardStyle.entries.map { it.label }, s.homeCardStyle.ordinal, { i ->
                     vm.updateSettings { it.copy(homeCardStyle = HomeCardStyle.entries[i]) }
@@ -630,7 +650,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     SectionHeading("Navigation")
                     ChoiceRow("Start page", AppTab.entries, s.look.startTab, { it.label }) { t -> vm.updateSettings { it.copy(look = it.look.copy(startTab = t, hiddenTabs = it.look.hiddenTabs - t)) } }
                     Text("Kairos opens on this page. Choosing one you had hidden brings its dock button back.", style = T.small, color = c.muted)
-                    Text("Dock buttons", style = T.title, color = c.text)
+                    Text("Dock buttons", Modifier.settingAnchor("Dock buttons"), style = T.title, color = c.text)
                     listOf(AppTab.LIBRARY, AppTab.STATS, AppTab.SEARCH).forEach { t ->
                         ToggleRow(t.label, t !in s.look.hiddenTabs, { on ->
                             vm.updateSettings {
@@ -662,7 +682,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
             val barWhy = if (s.look.layout == PlayerLayout.ORBIT) "The Orbit layout uses its ring as the seekbar, so these don't show in the player."
                 else "The Photo layout has its own thin seekbar, so these don't show in the player."
 
-            Card(Modifier) {
+            if (tab == 0) Card(Modifier) {
                 SectionHeading("Seekbar")
                 Gate(!ownBar, barWhy) {
                 Text("How the song's progress looks in the player. Animated scenes, coloured by the album (see Seekbar colours below).", style = T.small, color = c.muted)
@@ -695,7 +715,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 }
             }
 
-            Card(Modifier) {
+            if (tab == 0) Card(Modifier) {
                 SectionHeading("Seekbar size")
                 Gate(!ownBar, barWhy) {
                 ChoiceRow("Seekbar knob", KnobStyle.entries, s.look.knob, { it.label }) { k -> vm.updateSettings { it.copy(look = it.look.copy(knob = k)) } }
@@ -708,7 +728,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     thumbColor = c.accent, activeTrackColor = c.accent, inactiveTrackColor = c.muted.copy(alpha = 0.25f),
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Height in the player", style = T.title, color = c.text)
+                    Text("Height in the player", Modifier.settingAnchor("Height in the player"), style = T.title, color = c.text)
                     Text("${s.look.seekHeightDp} dp", style = T.num, color = c.accent)
                 }
                 KairosSlider(
@@ -718,7 +738,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     colors = sliderColors,
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Knob size", style = T.title, color = c.text)
+                    Text("Knob size", Modifier.settingAnchor("Knob size"), style = T.title, color = c.text)
                     Text("${(s.look.knobScale * 100).toInt()}%", style = T.num, color = c.accent)
                 }
                 KairosSlider(
@@ -728,7 +748,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     colors = sliderColors,
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Edge line", style = T.title, color = c.text)
+                    Text("Edge line", Modifier.settingAnchor("Edge line"), style = T.title, color = c.text)
                     Text("${"%.1f".format(s.look.edgeDp)} dp", style = T.num, color = c.accent)
                 }
                 KairosSlider(
@@ -743,7 +763,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 }
             }
 
-            Card(Modifier) {
+            if (tab == 1) Card(Modifier) {
                 SectionHeading("Buttons, layout and visualizer")
                 Gate(!ownBar, if (s.look.layout == PlayerLayout.ORBIT) "Orbit always uses thin outlined buttons." else "Photo uses glass buttons on the cover.") {
                     ChoiceRow("Playback buttons", ControlStyle.entries, s.look.controls, { it.label }) { cs -> vm.updateSettings { it.copy(look = it.look.copy(controls = cs)) } }
@@ -768,7 +788,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 }
             }
 
-            Card(Modifier) {
+            if (tab == 2) Card(Modifier) {
                 SectionHeading("Effects")
                 ToggleRow(
                     "Edge lighting", s.look.edgeLighting, { v -> vm.updateSettings { it.copy(look = it.look.copy(edgeLighting = v)) } },
@@ -792,14 +812,14 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 // The one look preset that isn't a template: stop everything that moves on its own.
                 val saving = LookPreset.POWER_SAVING.matches(s)
                 Pill(
-                    if (saving) "Power saving is on" else "Power saving: stop everything that moves",
+                    if (saving) "Power saving is on" else "Power saving: stop all motion",
                     { if (!saving) vm.updateSettings { LookPreset.POWER_SAVING.applyTo(it) } },
                     selected = saving, icon = if (saving) Ic.Check else Ic.Speed, modifier = Modifier.fillMaxWidth(),
                 )
                 Text("A still seekbar and background, no visualizer and no glass blur. To undo, pick your template again (Settings > Templates).", style = T.small, color = c.muted)
             }
 
-            Card(Modifier) {
+            if (tab == 1) Card(Modifier) {
                 SectionHeading("Mini player")
                 Text("The bar above the dock. Play and pause are always there; swiping it sideways still changes song.", style = T.small, color = c.muted)
                 ToggleRow("Favourite button", s.look.miniLike, { v -> vm.updateSettings { it.copy(look = it.look.copy(miniLike = v)) } })
@@ -816,7 +836,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 "ta" to "Tamil", "te" to "Telugu", "es" to "Spanish", "fr" to "French", "de" to "German",
                 "pt" to "Portuguese", "ru" to "Russian", "ja" to "Japanese", "ko" to "Korean",
             )
-            Card(Modifier) {
+            if (tab == 1) Card(Modifier) {
                 SectionHeading("Lyrics")
                 ToggleRow(
                     "Read embedded lyrics", s.readEmbeddedLyrics, { v -> vm.updateSettings { it.copy(readEmbeddedLyrics = v) } },
@@ -826,7 +846,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     "Use .lrc files", s.readLrcFiles, { v -> vm.updateSettings { it.copy(readLrcFiles = v) } },
                     "Same name as the song, in the same folder",
                 )
-                Text("When a song has both, use", style = T.title, color = c.text)
+                Text("When a song has both, use", Modifier.settingAnchor("When a song has both, use"), style = T.title, color = c.text)
                 Segmented(listOf("Embedded", ".lrc file"), s.lyricsPreference.ordinal, { i ->
                     vm.updateSettings { it.copy(lyricsPreference = LyricsPreference.entries[i]) }
                 })
@@ -844,7 +864,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
 
             }
 
-            Card(Modifier) {
+            if (tab == 1) Card(Modifier) {
                 SectionHeading("Lyrics sources")
                 Text(
                     "Asked from the top until one has the lyrics. Used by auto-fetch and by the download button on the lyrics page. Only the ones switched on are contacted.",
@@ -888,7 +908,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 )
             }
 
-            Card(Modifier) {
+            if (tab == 1) Card(Modifier) {
                 SectionHeading("Fetching")
                 ToggleRow(
                     "Fetch lyrics online", s.fetchLyricsOnline, { v -> vm.updateSettings { it.copy(fetchLyricsOnline = v) } },
@@ -897,7 +917,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     enabled = !s.offlineMode,
                 )
                 if (s.fetchLyricsOnline) {
-                    Text("Fetch", style = T.title, color = c.text)
+                    Text("Fetch", Modifier.settingAnchor("Fetch"), style = T.title, color = c.text)
                     Segmented(listOf("Time-synced", "Plain text"), s.onlineLyricsType.ordinal, { i ->
                         vm.updateSettings { it.copy(onlineLyricsType = OnlineLyricsType.entries[i]) }
                     })
@@ -928,7 +948,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 Pill("Clear downloaded lyrics", vm::clearOnlineLyrics, icon = Ic.Close)
             }
 
-            Card(Modifier) {
+            if (tab == 2) Card(Modifier) {
                 SectionHeading("Translation")
                 ToggleRow(
                     "Translate lyrics", s.translateLyrics, { v -> vm.updateSettings { it.copy(translateLyrics = v) } },
@@ -943,7 +963,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 }
             }
 
-            Card(Modifier) {
+            if (tab == 2) Card(Modifier) {
                 SectionHeading("Romanization")
                 ToggleRow(
                     "Show romanization", s.showRomanization, { v -> vm.updateSettings { it.copy(showRomanization = v) } },
@@ -957,14 +977,14 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 }
             }
 
-            Card(Modifier) {
+            if (tab == 0) Card(Modifier) {
                 SectionHeading("Lyrics page")
                 // A live sample: it follows the three controls below the moment they move.
                 val lk = s.look
                 Column(Modifier.fillMaxWidth().clip(Shapes.art).background(c.tint).padding(14.dp)) {
                     val sample = T.h1.copy(
                         fontSize = 22.sp * lk.lyricsScale, lineHeight = 26.sp * lk.lyricsScale,
-                        textAlign = if (lk.lyricsAlign == LyricsAlign.CENTER) TextAlign.Center else TextAlign.Start,
+                        textAlign = lk.lyricsAlign.text(),
                     )
                     Text("The line being sung", Modifier.fillMaxWidth(), style = sample, color = c.text)
                     Text("and the one after it", Modifier.fillMaxWidth().padding(top = 8.dp * lk.lyricsSpacing), style = sample, color = c.muted)
@@ -977,11 +997,11 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     Look.MIN_LYRICS_SPACING..com.skarif.kairos.data.Look.MAX_LYRICS_SPACING) { v ->
                     vm.updateSettings { it.copy(look = it.look.copy(lyricsSpacing = v)) }
                 }
-                Text("Alignment", style = T.title, color = c.text)
+                Text("Alignment", Modifier.settingAnchor("Alignment"), style = T.title, color = c.text)
                 Segmented(LyricsAlign.entries.map { it.label }, lk.lyricsAlign.ordinal, { i ->
                     vm.updateSettings { it.copy(look = it.look.copy(lyricsAlign = LyricsAlign.entries[i])) }
                 })
-                Pill("Reset", { vm.updateSettings { it.copy(look = it.look.copy(lyricsScale = 1f, lyricsSpacing = 1f, lyricsAlign = LyricsAlign.LEFT)) } }, icon = Ic.Close)
+                Pill("Reset", { vm.updateSettings { it.copy(look = it.look.copy(lyricsScale = 1f, lyricsSpacing = 1f, lyricsAlign = Look().lyricsAlign)) } }, icon = Ic.Close)
                 ToggleRow(
                     "Blur other lines", lk.lyricsBlur, { v -> vm.updateSettings { it.copy(look = it.look.copy(lyricsBlur = v)) } },
                     "Lines further from the one being sung are softer. Off keeps every line sharp",
@@ -999,7 +1019,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     "Synced lyrics as a lyric video: the line being sung set big, word by word on the beat. Also under the lyrics mode button",
                 )
                 if (lk.lyricsKinetic) {
-                    Text("Kinetic style", style = T.title, color = c.text)
+                    Text("Kinetic style", Modifier.settingAnchor("Kinetic style"), style = T.title, color = c.text)
                     KineticStylePicker(lk.kineticStyle, { k -> vm.updateSettings { it.copy(look = it.look.copy(kineticStyle = k)) } })
                     Text(lk.kineticStyle.description, style = T.small, color = c.text.copy(alpha = 0.7f))
                 }
@@ -1008,7 +1028,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
             }
 
             if (pg == "audio") {
-            Card(Modifier) {
+            if (tab == 0) Card(Modifier) {
                 SectionHeading("Audio quality")
                 now.output?.let { Text("Output now: $it", style = T.title, color = c.text) }
                 RadioCard(
@@ -1030,19 +1050,19 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 if (now.outputNeedsRestart) {
                     Text("Close and reopen the app to switch output mode.", style = T.small, color = c.text)
                 }
-                Text("Volume levelling (ReplayGain)", style = T.title, color = c.text)
+                Text("Volume levelling (ReplayGain)", Modifier.settingAnchor("Volume levelling (ReplayGain)"), style = T.title, color = c.text)
                 Segmented(listOf("Off", "Track", "Album"), s.replayGain.ordinal, { i ->
                     vm.updateSettings { it.copy(replayGain = ReplayGainMode.entries[i]) }
                 })
             }
 
-            Card(Modifier) {
+            if (tab == 1) Card(Modifier) {
                 SectionHeading("Playback")
                 ToggleRow(
                     "Resume where you left off", s.resumeQueue, { v -> vm.updateSettings { it.copy(resumeQueue = v) } },
                     "Opening the app brings back your last queue, song and position",
                 )
-                Text("Keep screen on", style = T.title, color = c.text)
+                Text("Keep screen on", Modifier.settingAnchor("Keep screen on"), style = T.title, color = c.text)
                 Segmented(KeepScreenOn.entries.map { it.label }, s.keepScreenOn.ordinal, { i ->
                     vm.updateSettings { it.copy(keepScreenOn = KeepScreenOn.entries[i]) }
                 })
@@ -1064,7 +1084,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 )
             }
 
-            Card(Modifier) {
+            if (tab == 2) Card(Modifier) {
                 SectionHeading("Transitions and devices")
                 val bitPerfect = s.outputMode == OutputMode.BIT_PERFECT
                 val fadeChoices = listOf(0, 2, 4, 6, 8)
@@ -1096,7 +1116,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
             }
 
             if (pg == "library") {
-            Card(Modifier) {
+            if (tab == 0) Card(Modifier) {
                 SectionHeading("Library")
                 Text(
                     "${java.text.NumberFormat.getIntegerInstance().format(songs.size)} songs, ${playlists.size} playlists, ${favs.size} favourites",
@@ -1111,7 +1131,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     "The Weeknd sorts under W",
                 )
                 MinSongLength(vm, s.minSongSeconds, "Leave out ringtones and voice notes shorter than this (scan again to apply)")
-                Text("Album and genre columns", style = T.title, color = c.text)
+                Text("Album and genre columns", Modifier.settingAnchor("Album and genre columns"), style = T.title, color = c.text)
                 Segmented(
                     (Look.MIN_LIBRARY_COLUMNS..com.skarif.kairos.data.Look.MAX_LIBRARY_COLUMNS).map { it.toString() },
                     s.look.libraryColumns - Look.MIN_LIBRARY_COLUMNS,
@@ -1123,7 +1143,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 }
             }
 
-            Card(Modifier) {
+            if (tab == 1) Card(Modifier) {
                 SectionHeading("Hidden songs and your taste")
                 val hiddenCount = s.hiddenSongs.size + s.snoozedSongs.size
                 Text(
@@ -1140,7 +1160,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 if (s.tasteExcluded.isNotEmpty()) Pill("Use them all again", vm::clearTasteExclusions, icon = Ic.Refresh)
             }
 
-            Card(Modifier) {
+            if (tab == 2) Card(Modifier) {
                 SectionHeading("Library tiles")
                 Text("Choose which shortcuts sit at the top of Library. Downloads and Recently played only show once they have songs.", style = T.small, color = c.muted)
                 // Liked artists and albums are the Online side of the Artists and Albums pages now, not tiles.
@@ -1156,16 +1176,16 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
             }
 
             if (pg == "online") {
-            Card(Modifier) {
+            if (tab == 0) Card(Modifier) {
                 ToggleRow(
                     "Offline mode", s.offlineMode, { v -> vm.setOfflineMode(v) },
                     if (s.offlineMode) "On: only the music on this phone and your downloads. No streaming, no online search, no lyrics or update lookups."
                     else "Off: streaming and online search are available alongside the music on this phone.",
                 )
             }
-            vm.onlineName?.let { source -> Gate(!s.offlineMode, "Offline mode is on: nothing streams.") { StreamingCard(vm, source) } }
-            vm.onlineName?.let { DownloadsCard(vm) }
-            Card(Modifier) {
+            if (tab == 0) vm.onlineName?.let { source -> Gate(!s.offlineMode, "Offline mode is on: nothing streams.") { StreamingCard(vm, source) } }
+            if (tab == 1) vm.onlineName?.let { DownloadsCard(vm); LinksCard() }
+            if (tab == 2) Card(Modifier) {
                 SectionHeading("Hide from online results")
                 Gate(!s.offlineMode, "Offline mode is on: there are no online results.") {
                 Text("Songs on this phone are never hidden. Applies to search, playlists, radio and Explore.", style = T.small, color = c.muted)
@@ -1183,7 +1203,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 )
                 }
             }
-            Card(Modifier) {
+            if (tab == 2) Card(Modifier) {
                 SectionHeading("Default content country")
                 Text("Decides which charts, trends and availability YouTube Music shows. Search results from before the change are dropped.", style = T.small, color = c.muted)
                 val codes = (listOf("") + ContentCountries.common).let { l -> if (s.contentCountry in l) l else l + s.contentCountry }
@@ -1221,7 +1241,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
             }
 
             if (pg == "about") {
-                AboutPage(vm, onReplayOnboarding) { ScrobbleCard(vm) }
+                AboutPage(vm, tab, onReplayOnboarding) { ScrobbleCard(vm) }
 
             }
             }
@@ -1347,7 +1367,7 @@ private fun StreamingCard(vm: MainViewModel, source: String) {
             else "About ${s.streamQuality.kbps} kbps, roughly ${"%.1f".format(s.streamQuality.kbps * 60 / 8 / 1000.0)} MB a minute. Applies from the next song.",
             style = T.small, color = c.muted,
         )
-        Text("Video quality", style = T.title, color = c.text)
+        Text("Video quality", Modifier.settingAnchor("Video quality"), style = T.title, color = c.text)
         Segmented(VideoQuality.entries.map { it.label }, s.videoQuality.ordinal, { i ->
             vm.updateSettings { it.copy(videoQuality = VideoQuality.entries[i]) }
         })
@@ -1362,7 +1382,7 @@ private fun StreamingCard(vm: MainViewModel, source: String) {
             "Data saver on mobile data", s.dataSaverOnMobile, { v -> vm.updateSettings { it.copy(dataSaverOnMobile = v) } },
             "Uses ${com.skarif.kairos.data.StreamQuality.LOW.label} quality when you're not on Wi-Fi",
         )
-        Text("Online check", style = T.title, color = c.text)
+        Text("Online check", Modifier.settingAnchor("Online check"), style = T.title, color = c.text)
         Text("Tries search, radio and playback once, to see what works on your network.", style = T.small, color = c.muted)
         when (val st = checks) {
             Loadable.Loading -> Text("Checking...", style = T.small, color = c.muted)
@@ -1382,6 +1402,90 @@ private fun StreamingCard(vm: MainViewModel, source: String) {
     }
 }
 
+/** The tabs of the settings pages that hold more than fits a screen or two. */
+private val PAGE_TABS = mapOf(
+    "appearance" to listOf("Colour", "Text", "Background"),
+    "player" to listOf("Seekbar", "Buttons", "Effects"),
+    "lyrics" to listOf("Look", "Sources", "Language"),
+    "audio" to listOf("Sound", "Playback", "Devices"),
+    "library" to listOf("Songs", "Hidden", "Tiles"),
+    "online" to listOf("Streaming", "Downloads", "Filters"),
+    "about" to listOf("Kairos", "Help", "Credits"),
+)
+
+/** Opening music links from other apps in Kairos. Android 12+ asks the user to allow each site for an app that doesn't own it. */
+@Composable
+private fun LinksCard() {
+    val c = P.colors
+    val ctx = LocalContext.current
+    Card(Modifier) {
+        SectionHeading("Open links in Kairos")
+        Text(
+            "Share a song, album or playlist from YouTube, Spotify, Apple Music or Deezer and pick Kairos. Songs play at once; playlists from other apps are imported.",
+            style = T.small, color = c.muted,
+        )
+        if (Build.VERSION.SDK_INT >= 31) {
+            Text("To open them with a plain tap too: Open settings, then Add link, and tick the sites you want.", style = T.small, color = c.muted)
+            Pill("Open settings", {
+                runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, Uri.parse("package:${ctx.packageName}"))) }
+            }, icon = Ic.Settings)
+        }
+    }
+}
+
+/** What Download saves and how: on Settings > Online and on the Downloads page. */
+@Composable
+internal fun ColumnScope.DownloadOptions(vm: MainViewModel) {
+    val c = P.colors
+    val s by vm.settings.collectAsStateWithLifecycle()
+    ChoiceRow(
+        "What to save", DownloadMode.entries, s.downloadMode,
+        { when (it) { DownloadMode.AUDIO_ONLY -> "Audio only"; DownloadMode.AUDIO_VIDEO -> "Audio + video"; DownloadMode.SAVE_TO_PHONE -> "Save to phone"; DownloadMode.SAVE_VIDEO_TO_PHONE -> "Save video to phone" } },
+    ) { m -> vm.updateSettings { it.copy(downloadMode = m) } }
+    ToggleRow(
+        "Always save it this way", s.rememberDownloadChoice,
+        { enabled -> vm.updateSettings { current -> current.copy(rememberDownloadChoice = enabled) } },
+        subtitle = if (s.rememberDownloadChoice) "New Download taps use ${when (s.downloadMode) { DownloadMode.AUDIO_ONLY -> "audio only"; DownloadMode.AUDIO_VIDEO -> "audio + video"; DownloadMode.SAVE_TO_PHONE -> "Save to phone"; DownloadMode.SAVE_VIDEO_TO_PHONE -> "Save video to phone" }} automatically. Change it here any time."
+            else "Off: Kairos asks what to save every time you tap Download.",
+    )
+    Text(
+        when (s.downloadMode) {
+            DownloadMode.AUDIO_ONLY -> "Audio is kept inside Kairos for offline playback."
+            DownloadMode.AUDIO_VIDEO -> "Audio and the matched music video are kept inside Kairos for offline playback. Video downloads use additional storage."
+            DownloadMode.SAVE_TO_PHONE -> "Saves an M4A file with title, artist, cover and lyrics in Music/${com.skarif.kairos.data.PhoneSaver.FOLDER}. Other apps can play it."
+            DownloadMode.SAVE_VIDEO_TO_PHONE -> "Saves the music video as an MP4 file in Movies/${com.skarif.kairos.data.PhoneSaver.FOLDER}. Gallery and video apps can play it."
+        },
+        style = T.small, color = c.muted,
+    )
+
+    ToggleRow(
+        "Download on Wi-Fi only", s.downloadWifiOnly, { v -> vm.updateSettings { it.copy(downloadWifiOnly = v) } },
+        subtitle = "On mobile data, downloads wait in the queue until you're back on Wi-Fi.",
+    )
+
+    Text("Download quality", Modifier.settingAnchor("Download quality"), style = T.title, color = c.text)
+    Segmented(StreamQuality.entries.map { it.label }, s.downloadQuality.ordinal, { i ->
+        vm.updateSettings { it.copy(downloadQuality = StreamQuality.entries[i]) }
+    })
+    Text(
+        "Separate from streaming, so Auto or Data saver while streaming never makes a download worse. " +
+            "A song already played in full is saved at the quality it played at, without fetching it again. " +
+            "Save to phone always takes the best M4A.",
+        style = T.small, color = c.muted,
+    )
+
+    Text("Download video quality", style = T.title, color = c.text, modifier = Modifier.settingAnchor("Download video quality"))
+    Segmented(VideoQuality.entries.map { it.label }, s.downloadVideoQuality.ordinal, { i ->
+        vm.updateSettings { it.copy(downloadVideoQuality = VideoQuality.entries[i]) }
+    })
+    Text(
+        (if (s.downloadVideoQuality == VideoQuality.AUTO) "Auto: up to 720p inside Kairos (the smallest picture when download quality is ${StreamQuality.LOW.label}), up to 1080p for videos saved to the phone. "
+            else "Up to ${s.downloadVideoQuality.label} when the video has it. ") +
+            "Higher takes more storage. Videos you already downloaded stay as they are: remove and download one again to change it.",
+        style = T.small, color = c.muted,
+    )
+}
+
 /** Online build: what Download does, the downloads, and how much room streaming may use. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -1397,38 +1501,9 @@ private fun DownloadsCard(vm: MainViewModel) {
     Card(Modifier) {
         SectionHeading("Downloads & storage")
 
-        ChoiceRow(
-            "Download option for future songs", DownloadMode.entries, s.downloadMode,
-            { when (it) { DownloadMode.AUDIO_ONLY -> "Audio only"; DownloadMode.AUDIO_VIDEO -> "Audio + video"; DownloadMode.SAVE_TO_PHONE -> "Save to phone"; DownloadMode.SAVE_VIDEO_TO_PHONE -> "Save video to phone" } },
-        ) { m -> vm.updateSettings { it.copy(downloadMode = m) } }
-        ToggleRow(
-            "Remember for next songs", s.rememberDownloadChoice,
-            { enabled -> vm.updateSettings { current -> current.copy(rememberDownloadChoice = enabled) } },
-            subtitle = if (s.rememberDownloadChoice) "New Download taps use ${when (s.downloadMode) { DownloadMode.AUDIO_ONLY -> "audio only"; DownloadMode.AUDIO_VIDEO -> "audio + video"; DownloadMode.SAVE_TO_PHONE -> "Save to phone"; DownloadMode.SAVE_VIDEO_TO_PHONE -> "Save video to phone" }} automatically. Change it here any time."
-                else "Off: Kairos asks what to save every time you tap Download.",
-        )
-        Text(
-            when (s.downloadMode) {
-                DownloadMode.AUDIO_ONLY -> "Audio is kept inside Kairos for offline playback."
-                DownloadMode.AUDIO_VIDEO -> "Audio and the matched music video are kept inside Kairos for offline playback. Video downloads use additional storage."
-                DownloadMode.SAVE_TO_PHONE -> "Saves an M4A file with title, artist, cover and lyrics in Music/${com.skarif.kairos.data.PhoneSaver.FOLDER}. Other apps can play it."
-                DownloadMode.SAVE_VIDEO_TO_PHONE -> "Saves the music video as an MP4 file in Movies/${com.skarif.kairos.data.PhoneSaver.FOLDER}. Gallery and video apps can play it."
-            },
-            style = T.small, color = c.muted,
-        )
+        DownloadOptions(vm)
 
-        Text("Download quality", style = T.title, color = c.text)
-        Segmented(StreamQuality.entries.map { it.label }, s.downloadQuality.ordinal, { i ->
-            vm.updateSettings { it.copy(downloadQuality = StreamQuality.entries[i]) }
-        })
-        Text(
-            "Separate from streaming, so Auto or Data saver while streaming never makes a download worse. " +
-                "A song already played in full is saved at the quality it played at, without fetching it again. " +
-                "Videos follow this too; Save to phone always takes the best M4A.",
-            style = T.small, color = c.muted,
-        )
-
-        Text("Downloaded inside Kairos", style = T.title, color = c.text)
+        Text("Downloaded inside Kairos", Modifier.settingAnchor("Downloaded inside Kairos"), style = T.title, color = c.text)
         Text(
             if (dlCount == 0) (if (dlBytes > 0) "Unfinished downloads: ${dlBytes / 1_048_576} MB." else "Nothing downloaded yet.")
             else "$dlCount songs, ${dlBytes / 1_048_576} MB. Kept until you remove them.",
@@ -1439,7 +1514,7 @@ private fun DownloadsCard(vm: MainViewModel) {
 
         val cacheLimitLabel = if (s.streamCacheMb < 1024) "${s.streamCacheMb} MB" else String.format("%.1f GB", s.streamCacheMb / 1024f).replace(".0 GB", " GB")
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Streaming cache limit", style = T.title, color = c.text)
+            Text("Streaming cache limit", Modifier.settingAnchor("Streaming cache limit"), style = T.title, color = c.text)
             Text(cacheLimitLabel, style = T.num, color = c.accent)
         }
         KairosSlider(

@@ -43,6 +43,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
@@ -69,6 +70,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.navigation.compose.rememberNavController
 import com.skarif.kairos.ui.MainViewModel
+import com.skarif.kairos.ui.OnlineFeatures
 import com.skarif.kairos.ui.components.CircleButton
 import com.skarif.kairos.ui.components.CoverTop
 import com.skarif.kairos.ui.components.Ic
@@ -179,6 +181,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         preferFastestRefresh()
+        if (savedInstanceState == null) IncomingLinks.take(intent)
         // A first run (or a restore without the music permission) starts on the welcome screen.
         // Load asynchronously so we don't block the main thread on DataStore disk I/O in onCreate.
         // A fresh start plays the opening; coming back after rotation or a theme change doesn't.
@@ -249,6 +252,13 @@ class MainActivity : ComponentActivity() {
             }
         }
         PerfLog.install(window)
+    }
+
+    // A link tapped or shared while Kairos is already open.
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        IncomingLinks.take(intent)
     }
 
     override fun onResume() { super.onResume(); PerfLog.setTracking(true) }
@@ -496,6 +506,26 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
             LocalOnlineNav provides onlineNav,
             com.skarif.kairos.ui.screens.LocalOpenPlayer provides openPlayer,
         ) {
+        // Links tapped or shared from other apps. During first-run setup they wait until it is finished.
+        val setUp = settings.onboarded
+        LaunchedEffect(setUp) {
+            if (setUp && vm.onlineName != null) IncomingLinks.waiting.filterNotNull().collect { text ->
+                IncomingLinks.waiting.value = null
+                vm.notify("Opening link…")
+                try {
+                    when (val to = vm.onlineUi.openLink(text)) {
+                        is OnlineFeatures.LinkTarget.Play -> { vm.play(listOf(to.song), 0, "Shared link"); openPlayer() }
+                        is OnlineFeatures.LinkTarget.Collection -> onlineNav.collection(to.id)
+                        is OnlineFeatures.LinkTarget.Artist -> onlineNav.artist(to.id, "")
+                        is OnlineFeatures.LinkTarget.Search -> onlineNav.search(to.query, com.skarif.kairos.online.OnlineKind.SONGS)
+                        is OnlineFeatures.LinkTarget.Import -> nav.push("online/spotify?link=${Uri.encode(to.link)}")
+                    }
+                } catch (e: IllegalStateException) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    vm.notify(e.message ?: "Couldn't open that link", isError = true)
+                }
+            }
+        }
         // Black behind everything: what shows around the app when it sinks back behind the player.
         // nestedScroll(scrollWatch): the living background pauses while any list scrolls.
         // Only painted while the app has sunk back (it shows round its corners); otherwise every page covers it,
@@ -580,8 +610,11 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                 screen("online/shelf/{key}") { e ->
                     ShelfScreen(vm, Uri.decode(e.arguments?.getString("key") ?: ""), onBack = { nav.back() }, onOpenNowPlaying = openPlayer)
                 }
-                screen("online/spotify") {
-                    PlaylistImportScreen(vm, onBack = { nav.back() }, onOpenPlaylist = { id -> openCollection("playlist:$id") })
+                screen("online/spotify?link={link}") { e ->
+                    PlaylistImportScreen(
+                        vm, onBack = { nav.back() }, onOpenPlaylist = { id -> openCollection("playlist:$id") },
+                        startLink = e.arguments?.getString("link")?.let(Uri::decode)?.ifBlank { null },
+                    )
                 }
                 // Library's Liked artists / Liked albums tiles: the same Artists and Albums pages, opened on their online side.
                 screen("online/liked/{kind}") { e ->

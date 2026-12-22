@@ -2,8 +2,8 @@
 <!-- Vinyl: square (2x2) or wide (4x2, the default); KairosWidget picks the layout for the size. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/widget_vinyl_description"
-    android:initialLayout="@layout/widget_vinyl"
-    android:previewLayout="@layout/widget_vinyl"
+    android:initialLayout="@layout/widget_vinyl_wide"
+    android:previewLayout="@layout/widget_vinyl_wide"
     android:minWidth="250dp"
     android:minHeight="110dp"
     android:minResizeWidth="110dp"

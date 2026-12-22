@@ -206,24 +206,26 @@ fun SongRow(
     selected: Boolean? = null,
     /** False where the whole list is online already, so each row needn't repeat it. */
     sayOnline: Boolean = true,
+    /** Something this list is about, after the artist (a download's size). */
+    note: String? = null,
     onClick: () -> Unit,
 ) {
     if (selected != null) {
-        SongRowContent(song, playing, vm, number, onLongClick, onClick, selected, sayOnline)
+        SongRowContent(song, playing, vm, number, onLongClick, onClick, selected, sayOnline, note)
     } else if (swipe) {
         val fav = favourite ?: (song.id in vm.favorites.collectAsStateWithLifecycle().value)
         SwipeActions(
             "Play next", Ic.Queue, { vm.playNext(listOf(song)) },
             if (fav) "Unfavourite" else "Favourite", if (fav) Ic.Heart else Ic.HeartFilled, { vm.toggleFavorite(song.id) },
-        ) { SongRowContent(song, playing, vm, number, onLongClick, onClick, sayOnline = sayOnline) }
+        ) { SongRowContent(song, playing, vm, number, onLongClick, onClick, sayOnline = sayOnline, note = note) }
     } else {
-        SongRowContent(song, playing, vm, number, onLongClick, onClick, sayOnline = sayOnline)
+        SongRowContent(song, playing, vm, number, onLongClick, onClick, sayOnline = sayOnline, note = note)
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SongRowContent(song: SongEntity, playing: Boolean, vm: MainViewModel, number: Int?, onLongClick: (() -> Unit)?, onClick: () -> Unit, selected: Boolean? = null, sayOnline: Boolean = true) {
+private fun SongRowContent(song: SongEntity, playing: Boolean, vm: MainViewModel, number: Int?, onLongClick: (() -> Unit)?, onClick: () -> Unit, selected: Boolean? = null, sayOnline: Boolean = true, note: String? = null) {
     val c = P.colors
     // The highlight and its text colours ease in and out as the song starts and stops.
     // The playing song: Kairos fills it with the album colour; Meadow lifts it as milky glass;
@@ -284,7 +286,7 @@ private fun SongRowContent(song: SongEntity, playing: Boolean, vm: MainViewModel
                 else -> (if (sayOnline) "Online · " else "") + if (song.album == "YouTube") "Video" else "Audio"
             }
             Text(
-                if (tag != null) "${song.artist} · $tag" else song.artist,
+                listOfNotNull(song.artist, tag, note).joinToString(" · "),
                 style = T.small, color = sub, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }

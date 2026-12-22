@@ -1,0 +1,6 @@
+• Home, Search, artists, Stats, Downloads and Settings split into tabs
+• 7 new seek bars; the old ones react to your finger
+• Downloads: queue, pause, retry, free up space, video quality
+• Import from Apple Music, Deezer, CSV or a list; open music links in Kairos
+• Widgets that fit any size
+• Lyrics: right alignment, smoother scrolling

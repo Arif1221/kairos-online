@@ -124,6 +124,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -255,7 +256,7 @@ fun QueuePane(vm: MainViewModel, onBack: () -> Unit, onSaveAsPlaylist: () -> Uni
                     }
                 }
             }
-            drag.reset()
+            drag.land()
         }
     }
 
@@ -405,8 +406,7 @@ fun QueuePane(vm: MainViewModel, onBack: () -> Unit, onSaveAsPlaylist: () -> Uni
                             )
                             Box(
                                 Modifier
-                                    // Placement animation is off while a drag is on: rows are already being moved by hand.
-                                    .then(if (drag.key != null) Modifier else Modifier.animateItem())
+                                    .then(queueRowMotion(drag))
                                     .onSizeChanged { drag.rowPx = it.height.toFloat() }
                                     .zIndex(if (drag.key == rowKey) 1f else 0f)
                                     .graphicsLayer {
@@ -429,6 +429,8 @@ fun QueuePane(vm: MainViewModel, onBack: () -> Unit, onSaveAsPlaylist: () -> Uni
                                         Modifier.fillMaxWidth()
                                             .pressScale(press, 0.97f)
                                             .clip(RoundedCornerShape(22.dp))
+                                            // Lifted: solid underneath, so the rows it passes over don't show through its text.
+                                            .then(if (drag.key == rowKey) Modifier.background(c.sheet.copy(alpha = 1f)) else Modifier)
                                             .background(if (playing) c.tint else c.card.copy(alpha = if (played) 0.4f else 0.8f))
                                             .combinedClickable(
                                                 interactionSource = press, indication = ripple(),
@@ -490,7 +492,7 @@ fun QueuePane(vm: MainViewModel, onBack: () -> Unit, onSaveAsPlaylist: () -> Uni
                                                             }
                                                         },
                                                         onDragEnd = { if (mine) { mine = false; settle() } },
-                                                        onDragCancel = { if (mine) { mine = false; drag.reset() } },
+                                                        onDragCancel = { if (mine) { mine = false; scope.launch { drag.land() } } },
                                                     ) { change, dy -> change.consume(); if (mine && !drag.settling) drag.offset += dy }
                                                 },
                                                 contentAlignment = Alignment.Center,
@@ -1054,7 +1056,7 @@ fun SortSheet(vm: MainViewModel, onBack: () -> Unit) {
 
 /** The queue row being dragged: which one, where it started, how far it has moved. */
 @Stable
-private class QueueDrag {
+internal class QueueDrag {
     /** Stable key of the row being dragged (see [stableQueueKeys]); null when nothing is. */
     var key by mutableStateOf<String?>(null)
     var fromPos = -1
@@ -1069,5 +1071,25 @@ private class QueueDrag {
     /** The position the row would land on if dropped now. */
     fun target(gapPx: Float, size: Int): Int =
         (fromPos + round(offset / (rowPx + gapPx)).toInt()).coerceIn(0, (size - 1).coerceAtLeast(0))
-    fun reset() { key = null; fromPos = -1; offset = 0f; frozen = null; settling = false }
+    /**
+     * Keeps the rows' own slide animation off for a moment after a drop. If it came back in the same
+     * frame as the new order, the list would take every moved row for one arriving from off screen:
+     * they would vanish and fly in from the bottom.
+     */
+    var landing by mutableStateOf(false)
+        private set
+
+    /** Ends the drag: the rows show the live queue again, already in place. */
+    suspend fun land() {
+        landing = true
+        key = null; fromPos = -1; offset = 0f; frozen = null; settling = false
+        // The first wait returns before that frame is laid out; the second, once the new order has been.
+        withFrameNanos { }
+        withFrameNanos { }
+        landing = false
+    }
 }
+
+/** How a queue row slides to a new place by itself. Off while a drag is on: rows are already being moved by hand. */
+internal fun LazyItemScope.queueRowMotion(drag: QueueDrag): Modifier =
+    if (drag.key != null || drag.landing) Modifier else Modifier.animateItem()

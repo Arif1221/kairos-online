@@ -148,7 +148,12 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
                     }
                 })
                 .buildAsync()
-                .await()
+                .let { building ->
+                    try { building.await() } catch (e: SecurityException) {
+                        // The playback service refused or couldn't start: the app opens without a player instead of crashing.
+                        Log.w("Kairos", "no connection to the player", e); return@launch
+                    }
+                }
             controller = c
             pendingVideoView?.let { c.setVideoTextureView(it) }
             c.addListener(object : Player.Listener {

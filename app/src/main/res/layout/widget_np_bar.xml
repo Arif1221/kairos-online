@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One row high: the cover edge to edge at the start, then the song and the buttons there is room for. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_lyrics_bg" android:clipToOutline="true" android:theme="@android:style/Theme.DeviceDefault">
+    <ImageView android:id="@+id/widget_blur" android:layout_width="match_parent" android:layout_height="match_parent" android:importantForAccessibility="no" android:scaleType="centerCrop" />
+    <FrameLayout android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_shade" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center_vertical" android:orientation="horizontal" android:paddingEnd="10dp">
+        <ImageView android:id="@+id/widget_cover" android:layout_width="wrap_content" android:layout_height="match_parent" android:adjustViewBounds="true" android:contentDescription="Album art" android:scaleType="fitCenter" />
+        <LinearLayout android:id="@+id/widget_text" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:layout_weight="1" android:orientation="vertical">
+            <TextView android:id="@+id/widget_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:fontFamily="sans-serif-medium" android:maxLines="1" android:text="Kairos Music" android:textColor="#FFFFFFFF" android:textSize="15sp" />
+            <TextView android:id="@+id/widget_artist" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:text="Tap play to start" android:textColor="#B3FFFFFF" android:textSize="12sp" />
+        </LinearLayout>
+        <ImageView android:id="@+id/widget_heart" android:layout_width="40dp" android:layout_height="40dp" android:contentDescription="Favourite" android:padding="9dp" android:src="@drawable/widget_heart_white" />
+        <ImageView android:id="@+id/widget_prev" android:layout_width="40dp" android:layout_height="40dp" android:contentDescription="Previous" android:padding="9dp" android:scaleType="fitCenter" android:src="@drawable/widget_prev" android:tint="#FFFFFFFF" />
+        <ImageView android:id="@+id/widget_play" android:layout_width="40dp" android:layout_height="40dp" android:background="@drawable/widget_lyrics_play_bg" android:contentDescription="Play or pause" android:padding="11dp" android:src="@drawable/widget_play" android:tint="#FF141414" android:layout_marginStart="4dp" android:layout_marginEnd="4dp" />
+        <ImageView android:id="@+id/widget_next" android:layout_width="40dp" android:layout_height="40dp" android:contentDescription="Next" android:padding="9dp" android:scaleType="fitCenter" android:src="@drawable/widget_next" android:tint="#FFFFFFFF" />
+    </LinearLayout>
+    <ProgressBar android:id="@+id/widget_progress" android:layout_width="match_parent" android:layout_height="3dp" android:layout_gravity="bottom" android:importantForAccessibility="no" android:max="1000" android:minHeight="3dp" android:progressDrawable="@drawable/widget_seek_bar_white" style="?android:attr/progressBarStyleHorizontal" />
+</FrameLayout>

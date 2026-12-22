@@ -115,4 +115,22 @@ public class LyricsEdgeCasesTest {
     public void linesCannotBeModified() {
         LrcParser.parse("[00:01.00]a", "t").lines.add(new LyricLine(0, "x"));
     }
+
+    @Test
+    public void theLastWordsStayWhenTheFileEndsWithAnEmptyLine() {
+        Lyrics l = LrcParser.parse("[00:01.00]first\n[00:05.00]\n[00:09.00]last words\n[00:12.00]\n[00:15.00] ", "t");
+        assertEquals(-1, l.shownAt(500));
+        assertEquals("a break inside the song still counts", 1, l.shownAt(6_000));
+        assertEquals("last words", l.lines.get(l.shownAt(10_000)).text);
+        assertEquals("last words", l.lines.get(l.shownAt(12_500)).text);
+        assertEquals("last words", l.lines.get(l.shownAt(200_000)).text);
+        assertFalse(l.isLastSung(1));
+        assertTrue(l.isLastSung(2));
+    }
+
+    @Test
+    public void lyricsWithNoWordsAtAllDoNotBreak() {
+        assertEquals(-1, new Lyrics(true, java.util.Collections.<LyricLine>emptyList(), "t").shownAt(5_000));
+        assertEquals(0, LrcParser.parse("[00:01.00]\n[00:02.00]", "t").shownAt(5_000));
+    }
 }

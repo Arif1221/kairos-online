@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.9.4.29 — 2026-12-22
+
+- Pages in parts instead of one long list: Home, Search, artist and genre pages, Statistics, Downloads and most Settings pages now have tabs. Searching Settings opens the right tab
+- Seven new seek bars: Line, Balloon, Liquid, Yarn, Vine, Comet and Dominoes. The older ones react when you drag them, five old scenes are gone, and the style picker is in groups
+- Downloads rebuilt: Songs, Queue and Storage tabs. Pause and resume, put a song next, retry failed ones, see sizes, free up space, and download on Wi-Fi only
+- Choose how sharp downloaded videos are: Auto, 360p, 480p, 720p or 1080p
+- Import playlists and albums from Apple Music and Deezer links as well as Spotify and YouTube Music, or from a CSV, M3U or text list. Importing again adds only the new songs, and you can pick a match for any that were missed
+- Open Spotify, YouTube, Apple Music and Deezer links in Kairos, or share them to it
+- Widgets redrawn: Now playing, Controls, Vinyl and Lyrics rearrange themselves to fit any size
+- Lyrics can be aligned to the right. Lines at the edge of the screen glide out instead of vanishing, the line changing over no longer blinks, and the song's last line stays up
+- Backup also remembers your downloads, podcast progress and imported playlists
+- Fixed: rows flying in after you drop a song in the queue, albums sometimes missing from an artist's page, and a crash on opening
+- Credits updated
+
 ## 0.9.4.28 — 2026-12-14
 
 - Listen together: tap the people button in the player, share the invite, and friends anywhere hear the same song with you, audio or video, kept in step. No account; messages are end-to-end encrypted

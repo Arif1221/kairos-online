@@ -78,8 +78,8 @@ enum class AppTab(val route: String, val label: String) {
     }
 }
 
-/** Where the words of a lyric line sit. A duet's second voice still goes to the right. */
-enum class LyricsAlign(val label: String) { LEFT("Left"), CENTER("Centre") }
+/** Where the words of a lyric line sit. A duet's second voice goes to the right, or to the left when the lines are on the right. */
+enum class LyricsAlign(val label: String) { LEFT("Left"), CENTER("Centre"), RIGHT("Right") }
 
 /** How kinetic lyrics move. Each is drawn in KineticLyrics; the pickers list every entry. */
 enum class KineticStyle(val label: String, val description: String) {

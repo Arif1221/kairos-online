@@ -1,5 +1,8 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.components.PillGroup
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.horizontalScroll
 import com.skarif.kairos.ui.components.DoodleTitle
 import com.skarif.kairos.ui.components.ShelfRow
 import com.skarif.kairos.ui.motion.staggerIn
@@ -124,6 +127,9 @@ fun HomeScreen(
     val card = c.cardSoft
 
     val scroll = rememberScrollState()
+    // Kairos: Home in three parts behind chips, not every shelf in one long page. The other designs have their own top.
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val whole = P.style.template != com.skarif.kairos.data.AppTemplate.KAIROS
     val density = LocalDensity.current
     // Tapping Home again in the dock springs back to the top.
     OnTabReselected(vm, "home") { scroll.animateScrollTo(0, Motion.sheet()) }
@@ -181,13 +187,17 @@ fun HomeScreen(
                 )
             }
 
+            if (songs.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
+                PillGroup(listOf(0, 1, 2), tab, { listOf("For you", "Recent", "Mixes")[it] }, { tab = it }, icon = { listOf(Ic.Discover, Ic.Music, Ic.Queue)[it] })
+            }
+
             // Right now: the mix for this time of day, on a card that changes colour with the hour.
             // Falls back to forgotten gems, then something never played, so it's never empty.
             val dayPart = remember(hour) { com.skarif.kairos.data.dayPart(hour) }
             val picked = listOf("daylist", "forgotten", "never", "onrepeat", "most", "favourites", "recent", "quick").firstNotNullOfOrNull { k -> byKey[k]?.takeIf { it.songs.size >= 1 } }
             // Last resort so the card is there on any library with songs: the library itself.
             val rightNow = picked ?: songs.takeIf { it.isNotEmpty() }?.let { Collection("library", "Your library", countLabel(it.size, "song"), it.take(40)) }
-            if (rightNow != null) {
+            if (tab == 0 && rightNow != null) {
                 RightNowCard(
                     vm, rightNow, dayPart, Modifier.staggerIn(0, offsetY = 20.dp, startScale = 0.96f, motion = settings.seekMotion).padding(horizontal = 18.dp),
                     onOpen = { if (rightNow.key == "library") { vm.shuffleAll(songs); onOpenNowPlaying() } else onOpenCollection(rightNow.key) },
@@ -197,7 +207,7 @@ fun HomeScreen(
             // Rediscover: one song you loved and drifted away from, one tap to hear it again.
             val gem = byKey["forgotten"]?.songs?.firstOrNull()?.takeIf { rightNow?.key != "forgotten" }
             val hairline = c.hairline
-            if (gem != null) {
+            if (tab == 0 && gem != null) {
                 Row(
                     Modifier.staggerIn(1, offsetY = 16.dp, motion = settings.seekMotion).padding(horizontal = 18.dp).fillMaxWidth()
                         .cardClick("Play ${gem.title}", onLongClick = { songMenu = gem }) { vm.play(listOf(gem), 0, "Rediscover"); onOpenNowPlaying() }
@@ -220,7 +230,7 @@ fun HomeScreen(
             // Recent and last-played already have dedicated sections below; don't repeat them here.
             val picks = listOf("favourites", "most", "onrepeat", "never")
                 .mapNotNull { byKey[it] }.filter { it.songs.isNotEmpty() }.take(4)
-            if (picks.isNotEmpty()) {
+            if (tab == 0 && picks.isNotEmpty()) {
                 Column(Modifier.staggerIn(2, offsetY = 16.dp, motion = settings.seekMotion).padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     picks.chunked(2).forEach { row ->
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -234,7 +244,7 @@ fun HomeScreen(
             // Where you left off.
             val album = cont
             val song = cur
-            if (album != null && song != null) {
+            if (tab == 0 && album != null && song != null) {
                 val idx = album.songs.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
                 Column(
                     Modifier.staggerIn(3, offsetY = 16.dp, motion = settings.seekMotion).padding(horizontal = 18.dp).fillMaxWidth().cardClick("Open player", onClick = onOpenNowPlaying)
@@ -262,7 +272,7 @@ fun HomeScreen(
             }
             // Jump back in: what you played lately.
             val recent = byKey["lastplayed"]?.songs.orEmpty().take(15)
-            if (recent.isNotEmpty()) {
+            if ((whole || tab == 0) && recent.isNotEmpty()) {
                 Section("Jump back in", "See all", 3) { onOpenCollection("lastplayed") }
                 ShelfRow(
                     modifier = Modifier,
@@ -289,7 +299,22 @@ fun HomeScreen(
 
             // Your mixes, made from what you play.
             val more = mixes.filter { it.songs.isNotEmpty() && it.key !in SHELVED_ELSEWHERE }
-            if (more.isNotEmpty()) {
+            // Kairos, Mixes: every mix as a big cover, two to a row.
+            val allMixes = mixes.filter { it.songs.isNotEmpty() && it.key != "lastplayed" }
+            if (!whole && tab == 2 && allMixes.isNotEmpty()) Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                allMixes.chunked(2).forEachIndexed { i, two ->
+                    Row(Modifier.staggerIn(i, offsetY = 16.dp, motion = settings.seekMotion), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        two.forEach { m ->
+                            Box(Modifier.weight(1f).height(200.dp)) {
+                                CoverTile(vm, m.songs.first(), key = m.key, kicker = countLabel(m.songs.size, "song"), title = m.title) { onOpenCollection(m.key) }
+                            }
+                        }
+                        if (two.size == 1) Box(Modifier.weight(1f))
+                    }
+                }
+            }
+            if (!whole && (tab == 1 || tab == 2 && allMixes.isNotEmpty())) Unit
+            else if (more.isNotEmpty()) {
                 Section("Made for you", "All", 5) { onPlaylists() }
                 ListTiles(vm, more, onOpenCollection)
             } else if (mixesReady) {
@@ -299,7 +324,7 @@ fun HomeScreen(
             // Fresh in your library: newest albums, as the same cover tiles Library and Search use.
             // A downloaded song has no album here: it shows as itself, and plays.
             val fresh = remember(byKey["recent"]) { byKey["recent"]?.songs.orEmpty().distinctBy { if (it.isOnline) it.id else it.albumId }.take(12) }
-            if (fresh.isNotEmpty()) {
+            if ((whole || tab == 1) && fresh.isNotEmpty()) {
                 Section("Fresh in your library", "Library", 7) { onLibrary() }
                 ShelfRow(
                     modifier = Modifier,
@@ -312,6 +337,17 @@ fun HomeScreen(
                             if (s2.isOnline) CoverTile(vm, s2, key = "song:${s2.id}", kicker = s2.artist, title = s2.title, onLongClick = { songMenu = s2 }) {
                                 vm.play(fresh.filter { it.isOnline }, fresh.filter { it.isOnline }.indexOf(s2), "Fresh in your library"); onOpenNowPlaying()
                             } else CoverTile(vm, s2, key = "album:${s2.albumId}", kicker = s2.artist, title = s2.album) { onOpenCollection("album:${s2.albumId}") }
+                        }
+                    }
+                }
+            }
+            // Kairos, Recent: under the new arrivals, the songs played last as a list.
+            if (!whole && tab == 1 && recent.isNotEmpty()) {
+                Section("Played last", "See all", 3) { onOpenCollection("lastplayed") }
+                Column {
+                    recent.forEachIndexed { i, s2 ->
+                        Box(Modifier.staggerIn(i, offsetY = 10.dp, motion = settings.seekMotion)) {
+                            SongRow(s2, s2.id == cur?.id, vm, onLongClick = { songMenu = s2 }) { vm.play(recent, i, "Recently played"); onOpenNowPlaying() }
                         }
                     }
                 }

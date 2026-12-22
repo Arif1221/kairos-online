@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kairos playful seek bars</title>
+<meta name="claude:search" content="Interactive mockup of eight playful but simple seek bars for the Kairos Music Android player: Comet, Liquid, Vine, Balloon, Yarn and Dominoes. Drag any bar, pause, change the album colour, and tap one to see it in the player card.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Urbanist:wght@300;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eeeeee,#111111);--card:light-dark(#ffffff,#1e1e1e);--ink:light-dark(#111111,#f2f2f2);--muted:light-dark(#5f5f5f,#a3a3a3);--al:#1ed760;--ac:light-dark(color-mix(in oklab,var(--al),#000 28%),var(--al))}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.45 Urbanist,system-ui,sans-serif}
+h1{font-size:clamp(32px,5vw,46px);line-height:1.05;font-weight:300;margin:0}h1 b{font-weight:700}
+p{margin:0;color:var(--muted)}button{font:inherit;color:inherit;border:0;cursor:pointer}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+canvas{display:block;width:100%;height:76px;touch-action:pan-y;cursor:pointer;border-radius:12px}
+.t{display:flex;justify-content:space-between;font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+main{max-width:1160px;margin:auto;padding:28px 16px 56px;display:grid;gap:28px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:860px){main{grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:40px}.now{position:sticky;top:28px;align-self:start}}
+.now{display:grid;gap:18px}.pl{background:var(--card);border-radius:32px;padding:18px}
+.art{display:block;width:100%;aspect-ratio:1.25;border-radius:22px;background:var(--al)}
+.nm{margin:16px 0 4px;font-size:24px;font-weight:700;line-height:1.15}
+.ct{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px}
+#play{width:60px;height:60px;border-radius:50%;background:var(--ac);color:light-dark(#fff,#111);display:grid;place-items:center}
+.sw{display:flex;gap:4px}.sw button{width:44px;height:44px;border-radius:50%;background:none;display:grid;place-items:center}
+.sw i{width:28px;height:28px;border-radius:50%;background:var(--c)}.sw [aria-pressed=true] i{box-shadow:0 0 0 3px var(--card),0 0 0 5px var(--ink)}
+</style>
+<main>
+<section class="now">
+ <div><h1>Playful <b>seek bars</b></h1><p style="margin-top:10px">Drag fast, then let go: they react. Tap a name to try it in the player.</p></div>
+ <div class="pl">
+  <svg class="art" viewBox="0 0 250 200" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><circle cx="125" cy="214" r="150" fill="#000" opacity=".14"/><circle cx="125" cy="214" r="108" fill="#000" opacity=".2"/><circle cx="125" cy="214" r="66" fill="#000" opacity=".34"/><circle cx="186" cy="52" r="20" fill="#fff" opacity=".92"/></svg>
+  <div class="nm" id="nm">Comet</div><p id="ds"></p>
+  <canvas id="big" style="margin-top:8px"></canvas><div class="t"><span id="a">1:52</span><span>4:42</span></div>
+  <div class="ct"><div class="sw" id="sw" role="group" aria-label="Album colour"></div><button id="play" aria-label="Pause"></button></div>
+ </div>
+</section>
+<style>
+#list{display:grid;gap:10px;align-content:start}
+.row{background:var(--card);border-radius:22px;padding:6px 18px 10px;border:2px solid transparent}
+.row.on{border-color:var(--ac)}
+.row button{display:flex;flex-wrap:wrap;gap:0 10px;align-items:baseline;width:100%;min-height:44px;padding:10px 0 0;background:none;text-align:start}
+.row strong{font-size:19px;font-weight:700}.row span{color:var(--muted);font-size:15px}
+</style>
+<section id="list" aria-label="Seek bar styles"></section>
+</main>
+<script>{
+const $=i=>document.getElementById(i),TAU=Math.PI*2,P=12
+const line=(g,x1,y1,x2,y2,w,c)=>{if(y1===y2&&x2<x1)return;g.strokeStyle=c;g.lineWidth=w;g.lineCap='round';g.beginPath();g.moveTo(x1,y1);g.lineTo(x2,y2);g.stroke()}
+const dot=(g,x,y,r,c)=>{g.fillStyle=c;g.beginPath();g.arc(x,y,Math.max(0,r),0,TAU);g.fill()}
+const rr=(g,x,y,w,h,r,c)=>{if(w<=0)return;g.fillStyle=c;g.beginPath();g.roundRect(x,y,w,h,r);g.fill()}
+// s: x knob px, l/r ends, m middle, t clock, live 0..1 playing, k 0..1 held, c accent, f faint, ink, on (text on accent), now
+// also: v springy drag speed about -1..1 (overshoots, then settles), bg card colour
+const S=[
+['Comet','The line is a tail that grows towards the head. Drag fast and it stretches.',(g,s)=>{line(g,s.x,s.m,s.r,s.m,2.5,s.f);const R=7+3*s.k,e=Math.abs(s.v)*7;g.fillStyle=s.c;g.beginPath();g.moveTo(s.l,s.m-.8);g.quadraticCurveTo(s.x-40,s.m-1.5,s.x,s.m-R);g.lineTo(s.x,s.m+R);g.quadraticCurveTo(s.x-40,s.m+1.5,s.l,s.m+.8);g.fill();g.beginPath();g.ellipse(s.x,s.m,R+e,R-e*.3,0,0,TAU);g.fill();for(let i=0;i<7;i++){const q=(s.t*.45+i/7)%1,x=s.x-14-q*70;if(x>s.l){g.globalAlpha=(1-q)*s.live;dot(g,x,s.m+Math.sin(i*2.4+1)*(6+q*11),1.9*(1-q*.5),s.c)}}g.globalAlpha=1}],
+['Liquid','A glass tube of colour. It sloshes when you drag and settles when you stop.',(g,s)=>{const h=26+6*s.k,y0=s.m-h/2,L=s.l-6,W=s.r-s.l+12,X=L+s.p*W;g.save();g.beginPath();g.roundRect(L,y0,W,h,h/2);g.clip();g.fillStyle=s.f;g.fillRect(L,y0,W,h);g.fillStyle=s.c;g.beginPath();g.moveTo(L,y0);for(let y=0;y<=h;y+=2)g.lineTo(X+s.v*20*(y/h*2-1)+Math.sin(y*.2+s.t*3)*2*s.live,y0+y);g.lineTo(L,y0+h);g.fill();g.globalAlpha=.4;for(let i=0;i<6;i++){const q=(s.t*.35+i*.37)%1,x=X-14-((i*47)%90);if(x>L+8)dot(g,x+Math.sin(q*6+i)*2,y0+h-q*h,1.5+i%3*.8,s.on)}g.restore()}],
+['Vine','A stem grows with the song and sprouts leaves. Hold it and the bud opens.',(g,s)=>{const f=x=>s.m+4+Math.sin((x-s.l)*.045)*6,st=(x0,x1,w,c)=>{g.strokeStyle=c;g.lineWidth=w;g.lineCap=g.lineJoin='round';g.beginPath();for(let x=x0;x<x1;x+=2)g.lineTo(x,f(x));g.lineTo(x1,f(x1));g.stroke()};g.setLineDash([.1,8]);if(s.x+16<s.r)st(s.x+16,s.r,3,s.f);g.setLineDash([]);st(s.l,s.x,3,s.c);for(let x=s.l+12,i=0;x<s.x-4;x+=24,i++){const q=Math.min(1,(s.x-4-x)/28),z=q*(1+.5*Math.sin(q*Math.PI)),u=i%2?1:-1;g.save();g.translate(x,f(x));g.rotate(u*(.85+Math.sin(s.t*1.6+i)*.07)-s.v*.5);g.scale(z,z);g.fillStyle=s.c;g.beginPath();g.moveTo(0,0);g.quadraticCurveTo(8,-7,18,0);g.quadraticCurveTo(8,7,0,0);g.fill();g.restore()}g.save();g.translate(s.x,f(s.x));g.rotate(s.v*.6+Math.sin(s.t*1.2)*.08);const o=3.5+5*s.k;for(let i=0;i<5;i++){const w=i/5*TAU-Math.PI/2;dot(g,Math.cos(w)*o,Math.sin(w)*o,4+2.2*s.k,s.c)}dot(g,0,0,2.6+1.2*s.k,s.bg);g.restore()}],
+['Balloon','Hold it and the time floats up on a string, clear of your thumb.',(g,s)=>{const m=s.m+12,w=54,x=Math.min(s.r+6-w/2,Math.max(s.l-6+w/2,s.x))-s.v*16*s.k,y=m-34*s.k+Math.sin(s.t*2)*1.5*s.k;line(g,s.l,m,s.r,m,4,s.f);line(g,s.l,m,s.x,m,4,s.c);if(s.k>.05){g.strokeStyle=s.c;g.lineWidth=1.6;g.beginPath();g.moveTo(s.x,m);g.quadraticCurveTo(s.x+s.v*8,(m+y)/2+6,x,y);g.stroke();dot(g,s.x,m,6*s.k,s.c)}g.save();g.translate(x,y);g.rotate(-s.v*.35*s.k);rr(g,-w/2,-13,w,26,13,s.c);g.fillStyle=s.on;g.font='700 14px Urbanist,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(s.now,0,1);g.restore()}],
+['Yarn','A ball of yarn unrolls as it plays, and gets smaller towards the end.',(g,s)=>{const b=s.m+13,R=17-10*s.p+2*s.k,y=b-R,th=x=>b-1.5+Math.sin(x*.09)*1.6*Math.min(1,(s.x-x)/20);g.setLineDash([.1,9]);line(g,s.x+R+6,b,s.r,b,3,s.f);g.setLineDash([]);g.strokeStyle=s.c;g.lineWidth=3;g.lineCap='round';g.beginPath();for(let x=s.l;x<=s.x;x+=2)g.lineTo(x,th(x));g.lineTo(s.x,b-1.5);g.stroke();dot(g,s.x,y,R,s.c);g.save();g.translate(s.x,y);g.rotate((s.x-s.l)/11);g.beginPath();g.arc(0,0,R,0,TAU);g.clip();g.strokeStyle=s.on;g.globalAlpha=.6;g.lineWidth=1.4;for(const[a,q]of[[0,.35],[0,.75],[1.1,.55],[2.2,.4],[2.2,.8]]){g.beginPath();g.ellipse(0,0,R*1.05,R*q,a,0,Math.PI);g.stroke()}g.restore()}],
+['Dominoes','They topple as the song plays. Drag back and they stand up again.',(g,s)=>{const b=s.m+14,n=Math.max(14,Math.round((s.r-s.l)/12)),d=(s.r-s.l-14)/(n-1),v=s.p*(n+1.6);line(g,s.l-4,b+3,s.r+4,b+3,2,s.f);for(let i=n-1;i>=0;i--){const q=Math.min(1,Math.max(0,(v-i)/2.6));g.save();g.translate(s.l+i*d+2,b);g.rotate(q*q*1.12);rr(g,-2.5,-28,5,28,2,q>0?s.c:s.f);g.restore()}dot(g,s.x,b+3,4+3*s.k,s.c)}],
+]
+const D=282,fmt=v=>Math.floor(v/60)+':'+String(Math.floor(v%60)).padStart(2,'0')
+let p=.4,play=true,pick=0,live=1,t=0,col
+const still=matchMedia('(prefers-reduced-motion:reduce)').matches
+$('list').innerHTML=S.map((s,i)=>`<div class="row"><button aria-pressed="false"><strong>${s[0]}</strong><span>${s[1]}</span></button><canvas></canvas></div>`).join('')
+const rows=[...document.querySelectorAll('.row')],bars=[]
+function add(cv,style){const b={cv,style,k:0,held:false,w:0};bars.push(b)
+ cv.tabIndex=0;cv.setAttribute('role','slider');cv.setAttribute('aria-valuemin',0);cv.setAttribute('aria-valuemax',D)
+ const to=e=>{const r=cv.getBoundingClientRect();p=Math.min(1,Math.max(0,(e.clientX-r.left-P)/(r.width-2*P)))}
+ cv.onpointerdown=e=>{b.held=true;cv.setPointerCapture(e.pointerId);to(e)};cv.onpointermove=e=>b.held&&to(e)
+ cv.onpointerup=cv.onpointercancel=()=>b.held=false
+ cv.onkeydown=e=>{const d={ArrowRight:5,ArrowUp:5,ArrowLeft:-5,ArrowDown:-5}[e.key];if(d){p=Math.min(1,Math.max(0,p+d/D));e.preventDefault()}}}
+add($('big'),()=>pick);rows.forEach((r,i)=>{add(r.querySelector('canvas'),()=>i);r.querySelector('button').onclick=()=>choose(i)})
+function choose(i){pick=i;rows.forEach((r,j)=>{r.classList.toggle('on',i===j);r.querySelector('button').setAttribute('aria-pressed',i===j)});$('nm').textContent=S[i][0];$('ds').textContent=S[i][1]}
+const C=[['Green','#1ed760'],['Coral','#ff7a59'],['Blue','#6aa8ff'],['Pink','#ff7ab8']]
+$('sw').innerHTML=C.map(c=>`<button style="--c:${c[1]}" aria-label="${c[0]}"><i></i></button>`).join('')
+const sw=[...$('sw').children];const paint=i=>{document.documentElement.style.setProperty('--al',C[i][1]);sw.forEach((b,j)=>b.setAttribute('aria-pressed',i===j))}
+sw.forEach((b,i)=>b.onclick=()=>paint(i))
+const icon=()=>{$('play').setAttribute('aria-label',play?'Pause':'Play');$('play').innerHTML=`<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="${play?'M6 4h4v16H6zM14 4h4v16h-4z':'M7 4l13 8-13 8z'}"/></svg>`}
+$('play').onclick=()=>{play=!play;icon()}
+let last=0,op=p,v=0,vv=0
+function frame(n){const dt=Math.min(.05,(n-last)/1000);last=n
+ const held=bars.some(b=>b.held);if(play&&!held){p+=dt/D;if(p>=1)p=0}
+ const sp=held&&dt?Math.max(-1,Math.min(1,(p-op)/dt*.9)):0;op=p;vv+=((sp-v)*190-vv*11)*dt;v=still?0:Math.max(-1.3,Math.min(1.3,v+vv*dt))
+ live+=((play&&!still?1:0)-live)*Math.min(1,dt*8);t+=dt*live
+ const q=getComputedStyle($('play')),c=q.backgroundColor,on=q.color,ink=getComputedStyle(document.body).color,bg=getComputedStyle(rows[0]).backgroundColor,now=fmt(p*D)
+ $('a').textContent=now
+ for(const b of bars){const w=b.cv.clientWidth,h=76,dp=devicePixelRatio||1;if(b.w!==w*dp){b.w=w*dp;b.cv.width=w*dp;b.cv.height=h*dp}
+  b.k+=((b.held?1:0)-b.k)*Math.min(1,dt*16);const g=b.cv.getContext('2d');g.setTransform(dp,0,0,dp,0,0);g.clearRect(0,0,w,h)
+  const f=ink.replace('rgb(','rgba(').replace(')',', .2)'),i=b.style();b.cv.setAttribute('aria-label',S[i][0]+' seek bar');b.cv.setAttribute('aria-valuenow',Math.floor(p*D));b.cv.setAttribute('aria-valuetext',now)
+  S[i][2](g,{p,x:P+p*(w-2*P),l:P,r:w-P,m:h/2,t,live,k:b.k,c,f,ink,on,now,v,bg})}
+ requestAnimationFrame(frame)}
+paint(0);icon();choose(0);requestAnimationFrame(frame)
+}</script></body></html>

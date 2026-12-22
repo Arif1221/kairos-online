@@ -99,6 +99,9 @@ interface OnlineMusic {
      */
     suspend fun playlist(id: String, onProgress: (Int) -> Unit = {}): OnlineCollection = collection(id)
 
+    /** The song behind a video id (a shared link has nothing else), or null when it isn't playable. */
+    suspend fun song(videoId: String): SongEntity? = null
+
     /** An artist's songs and releases, best effort. [name] helps when the channel page is empty. */
     suspend fun artist(id: String, name: String): OnlineArtist
 
@@ -178,8 +181,8 @@ interface OnlineMusic {
      */
     suspend fun download(context: Context, song: SongEntity, quality: StreamQuality, progress: (Float) -> Unit)
 
-    /** Downloads the matched video picture and its own audio for offline video playback. */
-    suspend fun downloadVideo(context: Context, song: SongEntity, quality: StreamQuality, progress: (Float) -> Unit) {
+    /** Downloads the matched video picture (no bigger than [picture]) and its own audio for offline video playback. */
+    suspend fun downloadVideo(context: Context, song: SongEntity, quality: StreamQuality, picture: com.skarif.kairos.data.VideoQuality, progress: (Float) -> Unit) {
         throw UnsupportedOperationException("Video downloads are not supported by this source")
     }
 
@@ -192,6 +195,9 @@ interface OnlineMusic {
     fun downloadedVideoIds(context: Context): Set<String> = emptySet()
 
     fun downloadBytes(context: Context): Long
+
+    /** Size and saved time of every download, by [SongEntity.fileName]. Call off the main thread. */
+    fun downloadInfo(context: Context): Map<String, com.skarif.kairos.data.DownloadInfo> = emptyMap()
 
     /** While [offline] is true no stream is opened; songs saved on the phone still play. */
     fun setOfflineProvider(offline: () -> Boolean)
@@ -218,7 +224,7 @@ interface OnlineMusic {
      * Fetches the song's music video, picture and sound joined, as an MP4 (H.264 + AAC) into [into],
      * for saving to the phone. [progress] runs on a background thread (0..1). Throws when there is none.
      */
-    suspend fun fetchMp4Video(song: SongEntity, into: File, progress: (Float) -> Unit): Unit =
+    suspend fun fetchMp4Video(song: SongEntity, into: File, picture: com.skarif.kairos.data.VideoQuality, progress: (Float) -> Unit): Unit =
         throw UnsupportedOperationException("Saving videos isn't supported here")
 
     /**

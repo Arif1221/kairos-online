@@ -237,9 +237,10 @@ private fun RestoreDialogs(vm: MainViewModel) {
                         "Library", library, { library = it },
                         "${p.favourites} favourites, ${p.playlists} playlists" +
                             (if (p.covers > 0) " (${p.covers} covers)" else "") +
-                            (if (p.editedLyrics > 0) ", ${p.editedLyrics} lyrics edits" else "") + ", hidden songs",
+                            (if (p.editedLyrics > 0) ", ${p.editedLyrics} lyrics edits" else "") +
+                            (if (p.downloads > 0) ", a list of ${p.downloads} downloads" else "") + ", hidden songs",
                     )
-                    ToggleRow("Listening history", history, { history = it }, "%,d plays, for Stats and your mixes".format(p.plays))
+                    ToggleRow("Listening history", history, { history = it }, "%,d plays, for Stats and your mixes, and where you stopped in podcasts".format(p.plays))
                     if (p.hasSettings) ToggleRow("Settings", settings, { settings = it }, "Theme, player look, lyrics sources and the rest. Replaces what's set now")
                     Text(
                         "Nothing you have is deleted. Playlists already here aren't added twice; one with the same name gets the songs it's missing.",
@@ -286,7 +287,12 @@ private fun RestoreDialogs(vm: MainViewModel) {
                     }
                 }
             },
-            confirmButton = { Pill("Done", { vm.dismissRestoreResult() }, accent = true) },
+            confirmButton = {
+                val again = remember(r) { val have = vm.onlineUi.downloadedIds.value; if (vm.onlineName == null) emptyList() else r.downloads.filter { it.id !in have } }
+                if (again.isEmpty()) Pill("Done", { vm.dismissRestoreResult() }, accent = true)
+                else Pill("Download ${again.size} again", { vm.onlineUi.downloadAgain(again, r.downloadsWithVideo); vm.dismissRestoreResult() }, accent = true, icon = Ic.DownArrow)
+            },
+            dismissButton = { if (r.downloads.isNotEmpty()) Pill("Close", { vm.dismissRestoreResult() }) },
         )
     }
 }
@@ -299,7 +305,7 @@ private fun RestoreDialogs(vm: MainViewModel) {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AboutPage(vm: MainViewModel, onReplayOnboarding: () -> Unit, services: @Composable () -> Unit) {
+fun AboutPage(vm: MainViewModel, tab: Int, onReplayOnboarding: () -> Unit, services: @Composable () -> Unit) {
     val c = P.colors
     val ctx = LocalContext.current
     val uri = LocalUriHandler.current
@@ -310,7 +316,7 @@ fun AboutPage(vm: MainViewModel, onReplayOnboarding: () -> Unit, services: @Comp
     fun open(url: String) { runCatching { uri.openUri(url) } }
 
     // ---- Who we are
-    Card(Modifier) {
+    if (tab == 0) Card(Modifier) {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
             com.skarif.kairos.ui.components.KairosLogo(64.dp)
             Column(Modifier.weight(1f)) {
@@ -333,7 +339,7 @@ fun AboutPage(vm: MainViewModel, onReplayOnboarding: () -> Unit, services: @Comp
     // Updates: the "Check for updates" row on the main Settings page (one place, not two).
 
     // ---- Read more
-    Card(Modifier) {
+    if (tab == 0) Card(Modifier) {
         HubRow(Ic.Book, "What's new", "Every change, release by release") { open("$repo/blob/main/CHANGELOG.md") }
         HubRow(Ic.Code, "Source code", repo.removePrefix("https://")) { open(repo) }
         HubRow(Ic.Shield, "Privacy", "What leaves your phone, and when") { open("$repo/blob/main/PRIVACY.md") }
@@ -341,7 +347,7 @@ fun AboutPage(vm: MainViewModel, onReplayOnboarding: () -> Unit, services: @Comp
     }
 
     // ---- Help
-    Card(Modifier) {
+    if (tab == 1) Card(Modifier) {
         HubRow(Ic.Info, "Show tips again", "The one-time hints on each screen") {
             Hints.resetAll(ctx)
             vm.notify("Tips will show on each screen again")
@@ -352,9 +358,11 @@ fun AboutPage(vm: MainViewModel, onReplayOnboarding: () -> Unit, services: @Comp
         }
     }
 
-    services()
-    com.skarif.kairos.ui.components.DeveloperCard()
-    com.skarif.kairos.ui.components.CreditsCard(online)
+    if (tab == 1) services()
+    if (tab == 2) {
+        com.skarif.kairos.ui.components.DeveloperCard()
+        com.skarif.kairos.ui.components.CreditsCard(online)
+    }
 }
 
 private fun everyLabel(days: Int) = when (days) { 1 -> "Daily"; 30 -> "Monthly"; else -> "Weekly" }

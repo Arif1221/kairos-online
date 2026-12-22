@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.screens
 
+import androidx.compose.foundation.layout.height
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.LaunchedEffect
@@ -78,6 +79,8 @@ fun LazyListScope.onlineArtistGroup(
     onOpenNowPlaying: () -> Unit,
     /** False when the Offline / Online switch is the label (the Online view). */
     showHeader: Boolean = true,
+    /** The page's tab: "Songs" or "Albums". */
+    part: String = "Songs",
     /** While selecting: whether a song is ticked (null when not selecting), and a tap's toggle. */
     selected: ((SongEntity) -> Boolean)? = null,
     onToggle: (SongEntity) -> Unit = {},
@@ -105,7 +108,8 @@ fun LazyListScope.onlineArtistGroup(
             if (showHeader) item(key = "online-h") {
                 GroupLabel("On $name · ${countLabel(a.songs.size, "song")}", Ic.Discover, Modifier.padding(top = 10.dp))
             }
-            if (a.songs.isNotEmpty()) {
+            if (part == "Songs" && a.songs.isEmpty()) item(key = "online-no-songs") { EmptyState(Ic.Music, "No songs found", "Their albums and playlists are under Albums.") }
+            if (part == "Songs" && a.songs.isNotEmpty()) {
                 // Downloads live in the round-button row under the cover now, not here.
                 val shown = if (showAll) a.songs else a.songs.take(8)
                 item(key = "online-popular-h") {
@@ -130,27 +134,18 @@ fun LazyListScope.onlineArtistGroup(
                     }
                 }
             }
-            if (a.collections.isNotEmpty()) {
-                item(key = "online-rel-h") {
-                    SectionTitle("Albums & playlists", Modifier.padding(top = 18.dp, bottom = 8.dp))
-                }
-                item(key = "online-rel") {
-                    val nav = LocalOnlineNav.current
-                    ShelfRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(a.collections, key = { it.id }, contentType = { "onlineCollection" }) { oc ->
-                            Column(
-                                Modifier.width(128.dp).cardClick("Open ${oc.title}") { nav.collection(oc.id) },
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                RemoteArt(vm, oc.art, 128.dp, corner = 16.dp)
-                                Text(oc.title, style = T.title, color = P.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(
-                                    listOfNotNull(if (oc.isAlbum) "Album" else "Playlist", oc.owner).joinToString(" · "),
-                                    style = T.small, color = P.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+            if (part == "Albums") items(a.collections.chunked(2), key = { "oc" + it.first().id }, contentType = { "albums" }) { two ->
+                val nav = LocalOnlineNav.current
+                Row(Modifier.padding(start = 18.dp, end = 18.dp, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    two.forEach { oc ->
+                        Box(Modifier.weight(1f).height(214.dp)) {
+                            RemoteCoverTile(
+                                vm, oc.art, key = "online:${oc.id}", kicker = listOfNotNull(if (oc.isAlbum) "Album" else "Playlist", oc.owner).joinToString(" · "),
+                                title = oc.title, onLongClick = null,
+                            ) { nav.collection(oc.id) }
                         }
                     }
+                    if (two.size == 1) Box(Modifier.weight(1f))
                 }
             }
         }

@@ -18,6 +18,8 @@ public final class Lyrics {
     public final String provider;
     /** True when the lines name two or more singers ("v1:", "v2:"), so the second can sit on the other side. */
     public final boolean duet;
+    /** The last line with words. Many files end with an empty timed line that only marks where the singing stops. */
+    private final int lastSung;
 
     public Lyrics(boolean synced, List<LyricLine> lines, String source) {
         this(synced, lines, source, null);
@@ -36,6 +38,9 @@ public final class Lyrics {
             else if (l.voice != first) { two = true; break; }
         }
         this.duet = two;
+        int last = lines.size() - 1;
+        while (last > 0 && lines.get(last).text.trim().isEmpty()) last--;
+        this.lastSung = last;
     }
 
     public boolean isEmpty() {
@@ -65,5 +70,18 @@ public final class Lyrics {
             }
         }
         return found;
+    }
+
+    /**
+     * Like {@link #indexAt}, but the song's last line stays once it is reached: an empty line after it has
+     * nothing to show, and moving on to it made the last words fade away.
+     */
+    public int shownAt(long positionMs) {
+        return Math.min(indexAt(positionMs), lastSung);
+    }
+
+    /** True for the last line with words, and any empty ones after it. */
+    public boolean isLastSung(int index) {
+        return index >= lastSung;
     }
 }

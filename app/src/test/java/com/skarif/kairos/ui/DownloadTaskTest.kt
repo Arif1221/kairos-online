@@ -31,4 +31,10 @@ class DownloadTaskTest {
         assertEquals(DownloadTask.Cleanup.VIDEO, task("abc", DownloadMode.AUDIO_VIDEO).cleanup(audioWasDownloaded = true))
         assertEquals(DownloadTask.Cleanup.ALL, task("abc", DownloadMode.AUDIO_ONLY).cleanup(audioWasDownloaded = false))
     }
+
+    @Test fun whyADownloadFailedIsKept() {
+        val t = task("abc", DownloadMode.AUDIO_ONLY)
+        val back = DownloadTask.decode(DownloadTask.encode(listOf(DownloadTask(t.song, t.mode, "Connection timed out"), t)))
+        assertEquals(listOf("Connection timed out", null), back.map { it.error })
+    }
 }

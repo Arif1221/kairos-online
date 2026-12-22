@@ -81,7 +81,7 @@ enum class SongSort(val label: String) {
 
 /**
  * How the song's progress bar looks. Every style except [BARS] is a small animated scene (the
- * "Seekbar Collection": 12 styles; Dreamscape, Riverside, Cosmic Orbit, Mountain Dawn, Lantern Festival and Autumn Leaves were retired as near-copies of others, see RETIRED). [tag] is the category chip.
+ * "Seekbar Collection": 7 scenes; the others were retired, see RETIRED). [tag] is the category chip.
  */
 enum class SeekStyle(val label: String, val blurb: String, val tag: String = "") {
     SAKURA("Sakura Flow", "Falling petals with flowing waves", "Japanese"),
@@ -89,31 +89,39 @@ enum class SeekStyle(val label: String, val blurb: String, val tag: String = "")
     STARRY("Starry Horizon", "Moving stars with parallax sky", "Space"),
     WAVE("Minimal Wave+", "Fluid waves with gentle motion", "Minimal"),
     FIREFLY("Firefly Grove", "Floating fireflies in a quiet forest", "Forest"),
-    COASTAL("Coastal Tide", "Rolling waves with sunset reflections", "Ocean"),
     DESERT("Desert Dunes", "Shifting dunes under a night sky", "Desert"),
-    RUINS("Ancient Ruins", "Serene ruins with drifting clouds", "Classical"),
-    HIGHWAY("Neon Highway", "Driving lights with speed lines", "Automotive"),
-    RAINY("Rainy Window", "Raindrops with ambient city glow", "Lo-Fi"),
     WINTER("Winter Snow", "Gentle snowfall in a calm night", "Winter"),
-    FIREWORKS("Festival Fireworks", "Fireworks blooming over the river", "Celebration"),
     BARS("Classic Bars", "The original bar waveform"),
     RIBBON("Ribbon", "Two strands twisting round each other", "Simple"),
     STRINGS("Strings", "Guitar strings that hum, with a pick for a knob", "Simple"),
     MELODY("Melody", "A little tune on a staff that colours in as it plays", "Simple"),
     PULSE("Pulse", "A heartbeat line that beats up to the knob", "Simple"),
+    LINE("Line", "A thin line and a small dot, nothing else", "Plain"),
+    BALLOON("Balloon", "Hold it and the time floats up on a string", "Playful"),
+    LIQUID("Liquid", "A tube of colour that sloshes as you drag", "Playful"),
+    YARN("Yarn", "A ball of yarn that unrolls as the song plays", "Playful"),
+    VINE("Vine", "A stem that grows leaves, with a bud that opens", "Playful"),
+    COMET("Comet", "A tail that stretches when you drag fast", "Playful"),
+    DOMINOES("Dominoes", "They topple as it plays and stand up when you go back", "Playful"),
     ;
 
     /** One musical object in the album's colour, no scene behind it (see SimpleSeeks.kt). */
-    val simple: Boolean get() = this == RIBBON || this == STRINGS || this == MELODY || this == PULSE
+    val simple: Boolean get() = this == RIBBON || this == STRINGS || this == MELODY || this == PULSE || flat
+
+    /** The plain line and the ones that react to the drag (see PlayfulSeeks.kt). Also counted as [simple]. */
+    val flat: Boolean get() = this == LINE || playful
+    val playful: Boolean get() = this == BALLOON || this == LIQUID || this == YARN || this == VINE || this == COMET || this == DOMINOES
 
     companion object {
         /**
-         * Retired styles and the near-identical one that took their place, so a saved choice or an
+         * Retired styles and the closest one still here, so a saved choice or an
          * older backup lands on the closest look instead of the default.
          */
         private val RETIRED = mapOf(
-            "DREAM" to STARRY, "RIVERSIDE" to COASTAL,
-            "COSMIC" to STARRY, "MOUNTAIN" to AURORA, "LANTERN" to FIREWORKS, "AUTUMN" to SAKURA,
+            "DREAM" to STARRY, "RIVERSIDE" to WAVE,
+            "COSMIC" to STARRY, "MOUNTAIN" to AURORA, "LANTERN" to SAKURA, "AUTUMN" to SAKURA,
+            // Dropped because they read as clutter in a bar this short.
+            "COASTAL" to WAVE, "RUINS" to STARRY, "HIGHWAY" to SAKURA, "RAINY" to STARRY, "FIREWORKS" to SAKURA,
         )
 
         fun fromName(name: String?): SeekStyle? = name?.let { n -> entries.firstOrNull { it.name == n } ?: RETIRED[n] }
@@ -243,6 +251,8 @@ data class Settings(
     val autoStreamQuality: Boolean = true,
     /** Online flavor only: the tier downloads are saved at (videos follow it: High about 720p). */
     val downloadQuality: StreamQuality = StreamQuality.HIGH,
+    /** How sharp a downloaded music video is; apart from [videoQuality], which is for streaming. */
+    val downloadVideoQuality: VideoQuality = VideoQuality.AUTO,
     /** Online flavor only: picture quality of videos. */
     val videoQuality: VideoQuality = VideoQuality.AUTO,
     /** Show the song's synced lyrics as subtitles over a playing video. */
@@ -259,6 +269,8 @@ data class Settings(
     val downloadToPhone: Boolean = false, // Legacy preference retained for migration compatibility.
     val downloadMode: DownloadMode = DownloadMode.AUDIO_ONLY,
     val rememberDownloadChoice: Boolean = false,
+    /** Online flavor only: downloads wait for Wi-Fi (or any unmetered network). */
+    val downloadWifiOnly: Boolean = false,
     /** Online flavor only: room for recently streamed songs, in MB. */
     val streamCacheMb: Int = 1024,
     /** Cut the silent stretches inside songs (long fades, gaps between live tracks). Off in Bit-perfect, which must not touch the audio. */
@@ -392,6 +404,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         val streamQuality = stringPreferencesKey("stream_quality")
         val autoStreamQuality = booleanPreferencesKey("auto_stream_quality")
         val downloadQuality = stringPreferencesKey("download_quality")
+        val downloadVideoQuality = stringPreferencesKey("download_video_quality")
         val videoQuality = stringPreferencesKey("video_quality")
         val videoSubtitles = booleanPreferencesKey("video_subtitles")
         val videoAutoHide = booleanPreferencesKey("video_auto_hide")
@@ -401,6 +414,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         val downloadToPhone = booleanPreferencesKey("download_to_phone")
         val downloadMode = stringPreferencesKey("download_mode")
         val rememberDownloadChoice = booleanPreferencesKey("remember_download_choice")
+        val downloadWifiOnly = booleanPreferencesKey("download_wifi_only")
         val streamCacheMb = intPreferencesKey("stream_cache_mb")
         val skipSilence = booleanPreferencesKey("skip_silence")
         val songFade = intPreferencesKey("song_fade_seconds")
@@ -592,6 +606,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             streamQuality = enumOr(p[K.streamQuality], d.streamQuality),
             autoStreamQuality = p[K.autoStreamQuality] ?: d.autoStreamQuality,
             downloadQuality = enumOr(p[K.downloadQuality], d.downloadQuality),
+            downloadVideoQuality = enumOr(p[K.downloadVideoQuality], d.downloadVideoQuality),
             videoQuality = enumOr(p[K.videoQuality], d.videoQuality),
             videoSubtitles = p[K.videoSubtitles] ?: d.videoSubtitles,
             videoAutoHide = p[K.videoAutoHide] ?: d.videoAutoHide,
@@ -601,6 +616,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             downloadToPhone = p[K.downloadToPhone] ?: d.downloadToPhone,
             downloadMode = enumOr(p[K.downloadMode], if (p[K.downloadToPhone] == true) DownloadMode.SAVE_TO_PHONE else d.downloadMode),
             rememberDownloadChoice = p[K.rememberDownloadChoice] ?: (p[K.downloadToPhone] != null),
+            downloadWifiOnly = p[K.downloadWifiOnly] ?: d.downloadWifiOnly,
             streamCacheMb = p[K.streamCacheMb] ?: d.streamCacheMb,
             skipSilence = p[K.skipSilence] ?: d.skipSilence,
             songFadeSeconds = SongFade.clampSeconds(p[K.songFade] ?: d.songFadeSeconds),
@@ -684,6 +700,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         p[K.streamQuality] = s.streamQuality.name
         p[K.autoStreamQuality] = s.autoStreamQuality
         p[K.downloadQuality] = s.downloadQuality.name
+        p[K.downloadVideoQuality] = s.downloadVideoQuality.name
         p[K.videoQuality] = s.videoQuality.name
         p[K.videoSubtitles] = s.videoSubtitles
         p[K.videoAutoHide] = s.videoAutoHide
@@ -692,6 +709,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         p[K.videosFirst] = s.searchVideosFirst
         p[K.downloadMode] = s.downloadMode.name
         p[K.rememberDownloadChoice] = s.rememberDownloadChoice
+        p[K.downloadWifiOnly] = s.downloadWifiOnly
         p[K.streamCacheMb] = s.streamCacheMb
         p[K.skipSilence] = s.skipSilence
         p[K.songFade] = s.songFadeSeconds

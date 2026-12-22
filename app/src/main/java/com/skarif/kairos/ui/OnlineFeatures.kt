@@ -13,6 +13,7 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import com.skarif.kairos.AppContainer
 import com.skarif.kairos.data.PhoneSaver
+import com.skarif.kairos.data.DownloadInfo
 import com.skarif.kairos.data.DownloadMode
 import com.skarif.kairos.data.db.SongEntity
 import com.skarif.kairos.data.db.isOnline
@@ -44,6 +45,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -72,6 +74,11 @@ import android.content.pm.PackageManager
 import com.skarif.kairos.online.DeezerImport
 import com.skarif.kairos.online.FilteredOnlineMusic
 import com.skarif.kairos.online.OnlineMusic
+import com.skarif.kairos.online.AppleImport
+import com.skarif.kairos.online.ListImport
+import com.skarif.kairos.online.MusicLink
+import com.skarif.kairos.online.MusicLinks
+import com.skarif.kairos.online.WebText
 import com.skarif.kairos.online.PlaylistLink
 import com.skarif.kairos.online.PlaylistLinks
 import com.skarif.kairos.online.SelfUpdate
@@ -84,6 +91,7 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 /** How a shelf is drawn on Explore. */
 enum class ShelfStyle { PICKS, CARDS, ARTISTS }
@@ -155,19 +163,28 @@ class OnlineFeatures(
     private val onSavedToPhone: () -> Unit = {},
     /** Offline mode: while true the app uses no network at all (see [networkUp]). */
     private val offline: StateFlow<Boolean> = MutableStateFlow(false),
+    /** Stores a cover for a playlist an import made (playlist id, image bytes). Called off the main thread. */
+    private val saveCover: (Long, ByteArray) -> Unit = { _, _ -> },
+    online: OnlineMusic = Flavor.online,
 ) {
     /** What browsing shows: the online source with the user's content settings (hide explicit, ...) applied. */
-    private val source: OnlineMusic = FilteredOnlineMusic(Flavor.online) { ct.settings.settings.value.contentPrefs }
+    private val source: OnlineMusic = FilteredOnlineMusic(online) { ct.settings.settings.value.contentPrefs }
 
     /** True while the phone has a working connection and Offline mode is off. */
     val networkUp: StateFlow<Boolean> = combine(networkFlow(), offline) { net, off -> net && !off }
         .stateIn(scope, SharingStarted.Eagerly, true)
 
-    private fun networkFlow() = callbackFlow {
-        val cm = app.getSystemService(ConnectivityManager::class.java)
-        fun up() = cm.getNetworkCapabilities(cm.activeNetwork)?.let {
+    /** True on Wi-Fi or any other network that isn't metered. */
+    private val unmetered: StateFlow<Boolean> = networkFlow { it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) }
+        .stateIn(scope, SharingStarted.Eagerly, false)
+
+    private fun networkFlow(
+        check: (NetworkCapabilities) -> Boolean = {
             it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-        } == true
+        },
+    ) = callbackFlow {
+        val cm = app.getSystemService(ConnectivityManager::class.java)
+        fun up() = cm.getNetworkCapabilities(cm.activeNetwork)?.let(check) == true
         trySend(up())
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) { trySend(up()) }
@@ -253,7 +270,17 @@ class OnlineFeatures(
 
     /** The songs behind [downloading], in queue order, so the Downloads page can list them. */
     private val tasks = ConcurrentHashMap<Long, DownloadTask>()
-    val downloadingSongs: StateFlow<List<SongEntity>> = _downloading.map { m -> m.keys.mapNotNull { tasks[it]?.song } }
+    private val line = DownloadLine()
+    /** Bumped whenever [line] changes, so its order is read again. */
+    private val lineChanged = MutableStateFlow(0)
+
+    /** Running downloads first, then the waiting ones in the order they will go. */
+    private fun inOrder(ids: Set<Long>): List<DownloadTask> {
+        val waiting = line.ids()
+        val later = waiting.toSet()
+        return (ids.filter { it !in later } + waiting.filter { it in ids }).mapNotNull { tasks[it] }
+    }
+    val downloadingSongs: StateFlow<List<SongEntity>> = combine(_downloading, lineChanged) { m, _ -> inOrder(m.keys).map { it.song } }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     /** Video ids of finished downloads. */
@@ -271,6 +298,19 @@ class OnlineFeatures(
 
     private val _downloadBytes = MutableStateFlow(0L)
     val downloadBytes: StateFlow<Long> = _downloadBytes.asStateFlow()
+
+    /** Size and saved time of each download inside Kairos, by song id. */
+    private val _downloadInfo = MutableStateFlow<Map<Long, DownloadInfo>>(emptyMap())
+    val downloadInfo: StateFlow<Map<Long, DownloadInfo>> = _downloadInfo.asStateFlow()
+
+    /** Room left on the phone where downloads are kept. */
+    private val _freeBytes = MutableStateFlow(0L)
+    val freeBytes: StateFlow<Long> = _freeBytes.asStateFlow()
+
+    /** When each song was last played. */
+    val lastPlayed: StateFlow<Map<Long, Long>> = ct.db.playEvents().observeAll()
+        .map { events -> HashMap<Long, Long>().apply { events.forEach { put(it.songId, maxOf(it.startedAt, get(it.songId) ?: 0L)) } } }
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     /** Video ids saved to the phone as files (kept across launches), and where each file is ("ids:<video id>"). */
     private val phonePrefs = app.getSharedPreferences("saved_to_phone", Context.MODE_PRIVATE)
@@ -320,15 +360,79 @@ class OnlineFeatures(
     private val _askStorage = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val askStorage: SharedFlow<Unit> = _askStorage
 
-    private val queue = Channel<DownloadTask>(Channel.UNLIMITED)
+    /** One signal per download added to [line]; which one goes is decided when a worker is free. */
+    private val queue = Channel<Unit>(Channel.UNLIMITED)
     private val queuePrefs = app.getSharedPreferences("download_queue", Context.MODE_PRIVATE)
     private val jobs = ConcurrentHashMap<Long, Job>()
 
-    private fun refreshDownloads() {
+    private val _paused = MutableStateFlow(queuePrefs.getBoolean("paused", false))
+
+    private fun holdNow() = when {
+        _paused.value -> DownloadHold.PAUSED
+        !networkUp.value -> DownloadHold.OFFLINE
+        ct.settings.settings.value.downloadWifiOnly && !unmetered.value -> DownloadHold.WIFI
+        else -> DownloadHold.NONE
+    }
+    private val holdFlow = combine(_paused, networkUp, unmetered, ct.settings.settings.map { it.downloadWifiOnly }.distinctUntilChanged()) { _, _, _, _ -> holdNow() }
+        .distinctUntilChanged()
+
+    /** Why nothing is downloading, if something is waiting. */
+    val downloadHold: StateFlow<DownloadHold> = holdFlow.stateIn(scope, SharingStarted.Eagerly, holdNow())
+
+    /** Holds every download where it is, also after the app is closed, until resumed. What was fetched is kept. */
+    fun pauseDownloads(paused: Boolean) {
+        _paused.value = paused
+        queuePrefs.edit().putBoolean("paused", paused).apply()
+    }
+
+    /** Downloads [song] before the others that are waiting. */
+    fun downloadNext(song: SongEntity) {
+        if (line.moveFirst(song.id)) { lineChanged.update { it + 1 }; notify("${song.title} is next") }
+    }
+
+    /** Downloads that didn't work, kept until tried again or dismissed. */
+    class FailedDownload(val song: SongEntity, val reason: String)
+    private val failedTasks = MutableStateFlow(DownloadTask.decode(queuePrefs.getString("failed", null)))
+    val failedDownloads: StateFlow<List<FailedDownload>> = failedTasks
+        .map { l -> l.map { FailedDownload(it.song, it.error ?: "Didn't finish") } }
+        .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    private fun setFailed(change: (List<DownloadTask>) -> List<DownloadTask>) {
+        failedTasks.update(change)
+        queuePrefs.edit().putString("failed", DownloadTask.encode(failedTasks.value)).apply()
+    }
+
+    /** Tries failed downloads again, each the way it was asked for. */
+    fun retryDownloads(ids: Set<Long>) {
+        val again = failedTasks.value.filter { it.song.id in ids }
+        if (again.isEmpty()) return
+        if (!networkUp.value) { notify("Downloading needs a connection"); return }
+        start(again.map { DownloadTask(it.song, it.mode) })
+    }
+
+    /** Forgets failed downloads and deletes the pieces they left. */
+    fun dismissFailed(ids: Set<Long>) {
+        val gone = failedTasks.value.filter { it.song.id in ids }
+        setFailed { l -> l.filterNot { it.song.id in ids } }
+        scope.launch(Dispatchers.IO) { gone.forEach(::cleanUp); refreshDownloads() }
+    }
+
+    private fun cleanUp(task: DownloadTask) {
+        val id = task.song.fileName
+        when (task.cleanup(audioWasDownloaded = id in _downloaded.value)) {
+            DownloadTask.Cleanup.NOTHING -> {}
+            DownloadTask.Cleanup.VIDEO -> if (id !in _downloadedVideo.value) source.removeVideoDownload(app, id)
+            DownloadTask.Cleanup.ALL -> source.removeDownload(app, id)
+        }
+    }
+
+    fun refreshDownloads() {
         scope.launch(Dispatchers.IO) {
             _downloaded.value = source.downloadedIds(app)
             _downloadedVideo.value = source.downloadedVideoIds(app)
             _downloadBytes.value = source.downloadBytes(app)
+            _downloadInfo.value = source.downloadInfo(app).mapKeys { onlineId(it.key) }
+            _freeBytes.value = app.filesDir.usableSpace
         }
     }
 
@@ -372,41 +476,62 @@ class OnlineFeatures(
             return
         }
         start(todo.map { DownloadTask(it, mode) })
-        val what = if (mode.toPhone) "Saving" else "Downloading"
-        notify(if (todo.size == 1) "$what ${todo[0].title}" else "$what ${todo.size} songs")
+        val name = if (todo.size == 1) todo[0].title else "${todo.size} songs"
+        notify(when (holdNow()) {
+            DownloadHold.PAUSED -> "$name added. Downloads are paused"
+            DownloadHold.WIFI -> "$name added. Waiting for Wi-Fi"
+            else -> if (mode.toPhone) "Saving $name" else "Downloading $name"
+        })
     }
 
     private fun start(list: List<DownloadTask>) {
         val new = list.filter { tasks.putIfAbsent(it.song.id, it) == null }
         if (new.isEmpty()) return
         _downloading.update { m -> m + new.associate { it.song.id to 0f } }
+        val ids = new.mapTo(HashSet()) { it.song.id }
+        if (failedTasks.value.any { it.song.id in ids }) setFailed { l -> l.filterNot { it.song.id in ids } }
         scope.launch {
             // Downloads need their rows, so they show up offline under Downloads.
             ct.db.songs().upsertAll(new.filterNot { it.mode.toPhone }.map { it.song })
-            new.forEach { queue.send(it) }
+            // Cancelled in the meantime: not waiting any more.
+            line.add(new.filter { tasks[it.song.id] === it })
+            lineChanged.update { it + 1 }
+            repeat(new.size) { queue.send(Unit) }
         }
     }
 
     /** Stops a download (or takes it out of the queue) and deletes what was saved of it. */
     fun cancelDownload(song: SongEntity) {
         val task = tasks.remove(song.id) ?: return
+        line.remove(song.id)
         _downloading.update { it - song.id }
         val job = jobs.remove(song.id)
         scope.launch(Dispatchers.IO) {
             job?.cancelAndJoin()
-            when (task.cleanup(audioWasDownloaded = song.fileName in _downloaded.value)) {
-                DownloadTask.Cleanup.NOTHING -> {}
-                DownloadTask.Cleanup.VIDEO -> source.removeVideoDownload(app, song.fileName)
-                DownloadTask.Cleanup.ALL -> source.removeDownload(app, song.fileName)
-            }
+            cleanUp(task)
             refreshDownloads()
         }
     }
 
-    fun removeDownload(song: SongEntity) {
+    fun removeDownload(song: SongEntity) = removeDownloads(listOf(song))
+
+    fun removeDownloads(songs: List<SongEntity>) {
+        val ids = songs.mapTo(HashSet()) { it.id }
+        val artInUse = downloads.value.filter { it.id !in ids }.mapTo(HashSet()) { it.artUrl }
         scope.launch(Dispatchers.IO) {
-            source.removeDownload(app, song.fileName)
-            if (downloads.value.none { it.id != song.id && it.artUrl == song.artUrl }) ct.artwork.unkeep(song)
+            songs.forEach { song ->
+                source.removeDownload(app, song.fileName)
+                if (song.artUrl !in artInUse) ct.artwork.unkeep(song)
+            }
+            refreshDownloads()
+            cacheChanged.value++
+        }
+    }
+
+    /** Deletes only the music videos; the songs stay downloaded. */
+    fun removeVideos(songs: List<SongEntity>) {
+        scope.launch(Dispatchers.IO) {
+            songs.forEach { source.removeVideoDownload(app, it.fileName) }
             refreshDownloads()
             cacheChanged.value++
         }
@@ -415,6 +540,8 @@ class OnlineFeatures(
     /** Every download, the unfinished ones too. */
     fun removeAllDownloads() {
         tasks.clear()
+        line.clear()
+        setFailed { emptyList() }
         _downloading.value = emptyMap()
         val running = jobs.values.toList()
         scope.launch(Dispatchers.IO) {
@@ -427,10 +554,12 @@ class OnlineFeatures(
     }
 
     private suspend fun runDownloads() {
-        for (task in queue) {
+        for (signal in queue) {
+            holdFlow.first { it == DownloadHold.NONE } // paused, no connection, Offline mode or not on Wi-Fi: wait here
+            val task = line.next() ?: continue // cancelled while waiting
+            lineChanged.update { it + 1 }
             val song = task.song
-            networkUp.first { it } // no connection or Offline mode: wait here
-            if (tasks[song.id] !== task) continue // cancelled while waiting
+            if (tasks[song.id] !== task) continue
             var failed: Exception? = null
             var partialFailure: Exception? = null
             val job = scope.launch {
@@ -456,7 +585,7 @@ class OnlineFeatures(
                         DownloadMode.SAVE_VIDEO_TO_PHONE -> {
                             val tmp = File(app.cacheDir, "save/${song.fileName}.mp4").apply { parentFile?.mkdirs() }
                             try {
-                                source.fetchMp4Video(song, tmp) { p -> report(p * 0.95f) }
+                                source.fetchMp4Video(song, tmp, ct.settings.settings.value.downloadVideoQuality) { p -> report(p * 0.95f) }
                                 val file = PhoneSaver.saveVideo(app, song, tmp)
                                 markOnPhone("video_ids", _videoToPhone, song.fileName, file)
                             } finally { tmp.delete() }
@@ -470,7 +599,7 @@ class OnlineFeatures(
                             runCatchingCancellable { ct.lyrics.textFor(song, ct.settings.settings.value) }
                             if (task.mode == DownloadMode.AUDIO_VIDEO && song.fileName !in _downloadedVideo.value) {
                                 try {
-                                    source.downloadVideo(app, song, com.skarif.kairos.data.StreamTier.forDownload(ct.settings.settings.value)) { p -> report(0.45f + p * 0.55f) }
+                                    source.downloadVideo(app, song, com.skarif.kairos.data.StreamTier.forDownload(ct.settings.settings.value), ct.settings.settings.value.downloadVideoQuality) { p -> report(0.45f + p * 0.55f) }
                                 } catch (e: CancellationException) { throw e }
                                 catch (e: Exception) { partialFailure = e }
                             }
@@ -483,6 +612,8 @@ class OnlineFeatures(
                 }
             }
             jobs[song.id] = job
+            // Paused in the moment between being picked and being listed in [jobs].
+            if (holdNow().stopsRunning) job.cancel()
             job.join()
             jobs.remove(song.id)
             // The connection went (Android may say so a moment after the download fails), or Offline mode
@@ -490,11 +621,22 @@ class OnlineFeatures(
             val paused = job.isCancelled ||
                 ((failed ?: partialFailure) is IOException && withTimeoutOrNull(2_000) { networkUp.first { !it } } != null)
             if (paused && tasks[song.id] === task) {
-                notify("Downloads paused. They carry on when you're back online")
-                queue.send(task)
+                when (holdNow()) {
+                    DownloadHold.PAUSED -> {} // asked for on the page, which shows it
+                    DownloadHold.WIFI -> notify("Downloads are waiting for Wi-Fi")
+                    else -> notify("Downloads paused. They carry on when you're back online")
+                }
+                line.putBack(task)
+                lineChanged.update { it + 1 }
+                queue.send(Unit)
                 continue
             }
             val wasCancelled = !tasks.remove(song.id, task)
+            val problem = failed ?: partialFailure?.takeIf { it.message?.startsWith("No matching video") != true } // trying again won't find one
+            if (!wasCancelled && problem != null) {
+                val reason = (if (failed == null) "Video: " else "") + describeError(problem).removeSuffix(".")
+                setFailed { l -> l.filterNot { it.song.id == song.id } + DownloadTask(song, task.mode, reason) }
+            }
             if (!wasCancelled) _downloading.update { it - song.id }
             refreshDownloads()
             cacheChanged.value++
@@ -547,6 +689,19 @@ class OnlineFeatures(
         .put("artists", JSONArray().apply { _likedArtists.value.forEach { put(it.toJson()) } })
         .put("collections", JSONArray().apply { _likedCollections.value.forEach { put(it.toJson()) } })
 
+    /** Downloaded songs (and whether their video is too), for a backup. */
+    fun downloadsForBackup(): Map<Long, Boolean> = downloadedIds.value.associateWith { it in downloadedVideoIds.value }
+
+    fun importedFrom(): Map<Long, String> = importPrefs.all.mapNotNull { (link, id) -> (id as? Long)?.let { it to link } }.toMap()
+    fun setImportedFrom(playlistId: Long, link: String) = importPrefs.edit().putLong(link, playlistId).apply()
+
+    /** Fetches a restored backup's downloads again, videos where there were videos. */
+    fun downloadAgain(songs: List<SongEntity>, withVideo: Set<Long>) {
+        val (video, audio) = songs.partition { it.id in withVideo }
+        if (audio.isNotEmpty()) download(audio, DownloadMode.AUDIO_ONLY)
+        if (video.isNotEmpty()) download(video, DownloadMode.AUDIO_VIDEO)
+    }
+
     /** Adds a backup's likes after the ones already here; nothing is removed. */
     fun mergeLikes(o: JSONObject) {
         fun items(key: String) = o.optJSONArray(key)?.let { a -> (0 until a.length()).mapNotNull { itemFromJson(a.getJSONObject(it)) } }.orEmpty()
@@ -575,7 +730,7 @@ class OnlineFeatures(
         notify(if (had) "Removed ${collection.title} from your albums" else "Added ${collection.title} to your albums")
     }
 
-    // ---- Playlist import (Spotify, YouTube Music, Deezer) ----------------------------------------
+    // ---- Playlist import (links, files and lists) ------------------------------------------------
 
     sealed interface ImportState {
         data object Idle : ImportState
@@ -587,8 +742,10 @@ class OnlineFeatures(
             val name: String, val playlistId: Long, val found: Int, val total: Int,
             val missing: List<SpotifyImport.Track>, val maybeCut: Boolean,
             val whyCut: String? = null,
-            /** "Spotify", "YouTube Music" or "Deezer". */
+            /** "Spotify", "YouTube Music", "Apple Music", "Deezer" or "file". */
             val provider: String = "",
+            /** Set when the same link was imported before: this many new songs were added to that playlist. */
+            val added: Int? = null,
         ) : ImportState
         data class Failed(val message: String) : ImportState
     }
@@ -623,81 +780,75 @@ class OnlineFeatures(
         }
         is PlaylistLink.Deezer ->
             Fetched("Deezer", DeezerImport.fetch(t.kind, t.id) { n, total -> _import.value = ImportState.Reading2(n, total) })
-        is PlaylistLink.DeezerShort -> fetchPlaylist(
-            s,
-            PlaylistLinks.parse(DeezerImport.resolve(t.url))
-                ?: error("That Deezer link doesn't lead to a playlist or album."),
-        )
+        is PlaylistLink.Apple -> Fetched("Apple Music", AppleImport.fetch(t.url))
+        is PlaylistLink.Short -> fetchPlaylist(s, PlaylistLinks.parse(WebText.resolve(t.url)).takeIf { it !is PlaylistLink.Short } ?: error("That link doesn't lead to a playlist or album."))
         is PlaylistLink.YouTube -> {
             // Already YouTube songs: nothing to search for, so the match is exact.
             val col = s.playlist("https://www.youtube.com/playlist?list=${t.listId}") { n -> _import.value = ImportState.Reading2(n, 0) }
             val tracks = col.songs.map { SpotifyImport.Track(it.title, it.artist, it.durationMs) }
             Fetched("YouTube Music", SpotifyImport.Source(col.title, col.owner, col.art, tracks, full = true), col.songs)
         }
-        PlaylistLink.AppleMusic -> error("Apple Music links aren't supported yet.")
     }
 
+    /** Playlists made from a link, so importing it again brings the new songs instead of a second copy. */
+    private val importPrefs = app.getSharedPreferences("imports", Context.MODE_PRIVATE)
+
     /**
-     * A public Spotify, YouTube Music or Deezer playlist or album link → a Kairos playlist. Songs that
-     * come from YouTube are used as they are; for the others each song is looked for on this phone
-     * first (same title and artist), then on YouTube Music. Four at a time.
+     * A public playlist or album link of Spotify, YouTube Music, Apple Music or Deezer → a Kairos playlist.
+     * Songs that come from YouTube are used as they are; the others are matched (see [match]).
      */
     fun importPlaylist(link: String) {
         val target = PlaylistLinks.parse(link)
         if (target == null) {
-            _import.value = ImportState.Failed("That isn't a link I can read. Paste a Spotify, YouTube Music or Deezer playlist or album link.")
+            _import.value = ImportState.Failed(
+                if (MusicLinks.parse(link) is MusicLink.Song) "That link is one song, not a playlist. Share it to Kairos to play it."
+                else "That isn't a link I can read. Paste a Spotify, YouTube Music, Apple Music or Deezer playlist or album link.",
+            )
             return
         }
-        if (target == PlaylistLink.AppleMusic) {
-            _import.value = ImportState.Failed("Apple Music links aren't supported yet.")
-            return
-        }
+        runImport(key = target.toString()) { fetchPlaylist(source, target) }
+    }
+
+    /** A list of songs from a file or pasted text (see [ListImport]). */
+    fun importList(name: String, text: String) {
+        val tracks = ListImport.parse(text).take(5000)
+        if (tracks.isEmpty()) { _import.value = ImportState.Failed("No songs found in it. It needs a title and an artist for each song."); return }
+        runImport(key = null) { Fetched("file", SpotifyImport.Source(name, null, null, tracks, full = true)) }
+    }
+
+    private fun runImport(key: String?, fetch: suspend () -> Fetched) {
         if (!networkUp.value) { _import.value = ImportState.Failed(offlineMessage()); return }
         importJob?.cancel()
         importJob = scope.launch {
             _import.value = ImportState.Reading
             try {
-                val fetched = withContext(Dispatchers.IO) { fetchPlaylist(source, target) }
+                val fetched = withContext(Dispatchers.IO) { fetch() }
                 val list = fetched.list
                 if (list.tracks.isEmpty()) error("That playlist is empty, or private.")
-                // Songs on this phone, by matching key, for the first pass.
-                val local = ct.db.songs().observeAll().first().filterNot { it.isOnline }
-                    .groupBy { SpotifyImport.key(it.title) }
-                val found = arrayOfNulls<SongEntity>(list.tracks.size)
-                var done = 0
-                var hits = 0
-                val gate = Semaphore(4)
-                coroutineScope {
-                    list.tracks.forEachIndexed { i, t ->
-                        launch {
-                            gate.acquire()
-                            try {
-                                val direct = fetched.direct?.getOrNull(i)
-                                val artist = SpotifyImport.firstArtist(t.artist).lowercase()
-                                // Online first, so an imported playlist plays the same everywhere; a file on
-                                // this phone stands in only when the song can't be found online.
-                                found[i] = direct ?: runCatchingCancellable {
-                                    // "(feat. …)" and "[From …]" make the search worse, not better; "(Remix)" is part of which song it is.
-                                    val plain = t.title.replace(Regex("""(?i)\s*[(\[](?:feat|ft|featuring|with|from)\b[^)\]]*[)\]]"""), "").trim().ifEmpty { t.title }
-                                    withTimeoutOrNull(20_000) { source.findSong(plain, SpotifyImport.firstArtist(t.artist)) }
-                                }.getOrNull() ?: local[SpotifyImport.key(t.title)]
-                                    ?.firstOrNull { artist.isEmpty() || artist in it.artist.lowercase() }
-                            } finally {
-                                gate.release()
-                                done++
-                                if (found[i] != null) hits++
-                                _import.value = ImportState.Matching(list.name, done, list.tracks.size, hits)
-                            }
-                        }
-                    }
-                }
+                val found = match(list, fetched.direct)
                 val songs = found.filterNotNull().distinctBy { it.id }
+                if (songs.isEmpty()) error("None of its ${list.tracks.size} songs could be found.")
                 ct.db.songs().upsertAll(songs.filter { it.isOnline })
                 seen(songs)
-                val id = ct.db.playlists().create(list.name, songs.map { it.id })
+                val lists = ct.db.playlists()
+                // Imported before and still here: only what's new is added, at the end, so your own changes stay.
+                val before = key?.let { importPrefs.getLong(it, 0L) }?.takeIf { id -> id != 0L && lists.allLists().any { it.id == id } }
+                val id: Long
+                var added: Int? = null
+                if (before != null) {
+                    val there = lists.songIds(before).toHashSet()
+                    val new = songs.map { it.id }.filter { it !in there }
+                    if (new.isNotEmpty()) lists.append(before, new)
+                    id = before
+                    added = new.size
+                } else {
+                    id = lists.create(list.name, songs.map { it.id })
+                    if (key != null) importPrefs.edit().putLong(key, id).apply()
+                    list.cover?.let { url -> withContext(Dispatchers.IO) { WebText.image(url)?.let { saveCover(id, it) } } }
+                }
                 _import.value = ImportState.Done(
                     list.name, id, songs.size, list.tracks.size,
-                    list.tracks.filterIndexed { i, _ -> found[i] == null }, list.maybeCut, list.whyCut, fetched.provider,
+                    list.tracks.filterIndexed { i, _ -> found[i] == null }, list.maybeCut || list.whyCut != null, list.whyCut, fetched.provider, added,
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -706,6 +857,93 @@ class OnlineFeatures(
                     e.message?.takeIf { it.isNotBlank() && e is IllegalStateException } ?: failMessage(e),
                 )
             }
+        }
+    }
+
+    /**
+     * The songs of [list], index for index; null where nothing fits. Online first, so an imported playlist
+     * plays the same everywhere; a file on this phone stands in when a song can't be found online.
+     */
+    private suspend fun match(list: SpotifyImport.Source, direct: List<SongEntity>?): Array<SongEntity?> {
+        val local = ct.db.songs().observeAll().first().filterNot { it.isOnline }.groupBy { SpotifyImport.key(it.title) }
+        val found = arrayOfNulls<SongEntity>(list.tracks.size)
+        val done = java.util.concurrent.atomic.AtomicInteger()
+        val hits = java.util.concurrent.atomic.AtomicInteger()
+        val gate = Semaphore(5)
+        coroutineScope {
+            list.tracks.forEachIndexed { i, t ->
+                launch {
+                    gate.withPermit {
+                        val artist = SpotifyImport.firstArtist(t.artist).lowercase()
+                        found[i] = direct?.getOrNull(i) ?: findOnline(t)
+                            ?: local[SpotifyImport.key(t.title)]?.firstOrNull { artist.isEmpty() || artist in it.artist.lowercase() }
+                        if (found[i] != null) hits.incrementAndGet()
+                        _import.value = ImportState.Matching(list.name, done.incrementAndGet(), list.tracks.size, hits.get())
+                    }
+                }
+            }
+        }
+        return found
+    }
+
+    private suspend fun findOnline(t: SpotifyImport.Track): SongEntity? = runCatchingCancellable {
+        // "(feat. …)" and "[From …]" make the search worse, not better; "(Remix)" is part of which song it is.
+        val plain = t.title.replace(Regex("""(?i)\s*[(\[](?:feat|ft|featuring|with|from)\b[^)\]]*[)\]]"""), "").trim().ifEmpty { t.title }
+        withTimeoutOrNull(20_000) { source.findSong(plain, SpotifyImport.firstArtist(t.artist)) }
+    }.getOrNull()
+
+    /** Puts [song] in for a [missing] one of the last import, at the end of its playlist. */
+    fun fixMissing(missing: SpotifyImport.Track, song: SongEntity) {
+        val done = _import.value as? ImportState.Done ?: return
+        scope.launch {
+            if (song.isOnline) ct.db.songs().upsertAll(listOf(song))
+            if (song.id !in ct.db.playlists().songIds(done.playlistId)) ct.db.playlists().append(done.playlistId, listOf(song.id))
+            _import.update { st -> if (st is ImportState.Done && st.playlistId == done.playlistId && missing in st.missing) st.copy(missing = st.missing - missing, found = st.found + 1) else st }
+        }
+    }
+
+    // ---- Opening links ---------------------------------------------------------------------------
+
+    /** Where a link leads inside Kairos. */
+    sealed interface LinkTarget {
+        class Play(val song: SongEntity) : LinkTarget
+        class Collection(val id: String) : LinkTarget
+        class Artist(val id: String) : LinkTarget
+        class Search(val query: String) : LinkTarget
+        class Import(val link: String) : LinkTarget
+    }
+
+    /** Works out where [text] (a link, or a message with one in it) leads. Throws IllegalStateException with a plain message when it leads nowhere. */
+    suspend fun openLink(text: String): LinkTarget {
+        val link = MusicLinks.parse(text) ?: error("No music link in that. Kairos opens YouTube, Spotify, Apple Music and Deezer links.")
+        if (!networkUp.value) error(offlineMessage())
+        return try { withContext(Dispatchers.IO) { target(link, text) } }
+        catch (e: CancellationException) { throw e }
+        catch (e: IllegalStateException) { throw e }
+        catch (e: Exception) { error(failMessage(e)) }
+    }
+
+    private suspend fun target(link: MusicLink, text: String): LinkTarget = when (link) {
+        is MusicLink.Song -> {
+            if (link.service == MusicLink.Service.YOUTUBE) LinkTarget.Play((source.song(link.id) ?: error("That video can't be played.")).also { seen(listOf(it)) })
+            else {
+                val t = when (link.service) {
+                    MusicLink.Service.SPOTIFY -> SpotifyImport.parseSong(WebText.get(SpotifyImport.embedUrl("track", link.id), "Spotify"))
+                    MusicLink.Service.DEEZER -> DeezerImport.parseSong(WebText.get("https://api.deezer.com/track/${link.id}", "Deezer"))
+                    else -> AppleImport.parseSong(WebText.get(AppleImport.songUrl(link.id, link.country), "Apple Music"))
+                } ?: error("${link.service.label} didn't say which song that is.")
+                // Not found for sure: the search page, filled in, rather than a wrong song.
+                findOnline(t)?.let { seen(listOf(it)); LinkTarget.Play(it) } ?: LinkTarget.Search("${t.title} ${SpotifyImport.firstArtist(t.artist)}")
+            }
+        }
+        is MusicLink.Songs -> (link.link as? PlaylistLink.YouTube)?.let { LinkTarget.Collection("https://www.youtube.com/playlist?list=${it.listId}") } ?: LinkTarget.Import(text)
+        is MusicLink.Artist -> LinkTarget.Artist(link.url)
+        is MusicLink.Search -> LinkTarget.Search(link.query)
+        is MusicLink.Short -> {
+            val to = WebText.resolve(link.url)
+            val next = MusicLinks.parse(to)
+            if (next == null || next is MusicLink.Short) error("That link doesn't lead to music Kairos can open.")
+            target(next, to)
         }
     }
 
@@ -1176,11 +1414,12 @@ class OnlineFeatures(
         scope.launch {
             ct.settings.load() // Offline mode must be known before anything starts
             start(withContext(Dispatchers.IO) { DownloadTask.decode(queuePrefs.getString("tasks", null)) })
-            _downloading.map { it.keys }.distinctUntilChanged().collect { ids ->
-                withContext(Dispatchers.IO) { queuePrefs.edit().putString("tasks", DownloadTask.encode(ids.mapNotNull { tasks[it] })).apply() }
+            combine(_downloading.map { it.keys }.distinctUntilChanged(), lineChanged) { ids, _ -> ids }.conflate().collect { ids ->
+                withContext(Dispatchers.IO) { queuePrefs.edit().putString("tasks", DownloadTask.encode(inOrder(ids))).apply() }
             }
         }
         scope.launch { offline.filter { it }.collect { jobs.values.forEach { it.cancel() } } }
+        scope.launch { holdFlow.filter { it.stopsRunning }.collect { jobs.values.forEach { it.cancel() } } }
         // One quiet update check per launch, once there is a connection.
         scope.launch {
             networkUp.filter { it }.first()

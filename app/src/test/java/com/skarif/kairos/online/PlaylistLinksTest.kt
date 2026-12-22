@@ -30,8 +30,8 @@ class PlaylistLinksTest {
     }
 
     @Test fun deezerShortLinks() {
-        assertEquals(PlaylistLink.DeezerShort("https://link.deezer.com/s/32abcDEF123"), PlaylistLinks.parse("https://link.deezer.com/s/32abcDEF123"))
-        assertEquals(PlaylistLink.DeezerShort("https://deezer.page.link/AbC123xyz"), PlaylistLinks.parse("Listen: https://deezer.page.link/AbC123xyz"))
+        assertEquals(PlaylistLink.Short("https://link.deezer.com/s/32abcDEF123"), PlaylistLinks.parse("https://link.deezer.com/s/32abcDEF123"))
+        assertEquals(PlaylistLink.Short("https://deezer.page.link/AbC123xyz"), PlaylistLinks.parse("Listen: https://deezer.page.link/AbC123xyz"))
     }
 
     @Test fun deezerTracksAndArtistsAreNotPlaylists() {
@@ -39,8 +39,13 @@ class PlaylistLinksTest {
         assertNull(PlaylistLinks.parse("https://www.deezer.com/artist/27"))
     }
 
-    @Test fun appleMusicIsRecognisedButNotSupported() =
-        assertEquals(PlaylistLink.AppleMusic, PlaylistLinks.parse("https://music.apple.com/in/playlist/todays-hits/pl.f4d106fed2bd41149aaacabb233eb5eb"))
+    @Test fun appleMusic() {
+        assertEquals(PlaylistLink.Apple("playlist", "https://music.apple.com/in/playlist/pl.f4d106fed2bd41149aaacabb233eb5eb"), PlaylistLinks.parse("https://music.apple.com/in/playlist/todays-hits/pl.f4d106fed2bd41149aaacabb233eb5eb?l=en"))
+        assertEquals(PlaylistLink.Apple("playlist", "https://music.apple.com/us/playlist/pl.u-abC-123"), PlaylistLinks.parse("https://music.apple.com/us/playlist/road-trip/pl.u-abC-123"))
+        assertEquals(PlaylistLink.Apple("album", "https://music.apple.com/us/album/1708308989"), PlaylistLinks.parse("https://music.apple.com/us/album/1989-taylors-version/1708308989"))
+    }
+
+    @Test fun spotifyShort() = assertEquals(PlaylistLink.Short("https://spotify.link/AbC123xyz"), PlaylistLinks.parse("listen https://spotify.link/AbC123xyz"))
 
     @Test fun nonsense() {
         assertNull(PlaylistLinks.parse(""))

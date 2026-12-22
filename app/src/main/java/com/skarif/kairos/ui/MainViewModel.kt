@@ -538,6 +538,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val historyFlow: StateFlow<History> = combine(events, songById, favorites, tasteExcluded) { ev, byId, favs, ex -> history(ev, byId, favs, ex) }
         .flowOn(Dispatchers.Default).always(History(emptyList(), emptyList(), Taste(emptyMap(), emptyMap(), emptySet(), emptyMap())))
 
+    // Before [mixes]: it starts at once, and may be done before a later line of this class has run.
+    private val _mixesReady = MutableStateFlow(false)
+
     /**
      * Auto playlists. The first four show on Home; all of them are under Playlists, Smart.
      *
@@ -637,7 +640,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         ) + artistMixes + genreMixes
     }.flowOn(Dispatchers.Default).distinctUntilChanged().onEach { _mixesReady.value = true }.always(emptyList())
 
-    private val _mixesReady = MutableStateFlow(false)
     /** False until mixes have been worked out once, so Home doesn't flash its empty message. */
     val mixesReady: StateFlow<Boolean> = _mixesReady.asStateFlow()
 
@@ -733,7 +735,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Checked that it reads back before it replaces anything: a half-made file is worse than none. */
     private suspend fun backupJson(): String =
-        backup.export(ct.db.songs().observeAll().first(), playlistCovers.value, appVersionName(), onlineUi.likesJson()).also { backup.preview(it) }
+        backup.export(ct.db.songs().observeAll().first(), playlistCovers.value, appVersionName(), onlineUi.likesJson(), Backup.Extras(onlineUi.downloadsForBackup(), podcast.toJson(), onlineUi.importedFrom())).also { backup.preview(it) }
 
     /** Writes a backup file (favourites, playlists, history, settings) to where you picked. */
     fun backupTo(uri: Uri) {
@@ -801,7 +803,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             runCatching {
                 backup.restore(pending.json, ct.db.songs().observeAll().first(), hasCover = { _covers.value.containsKey(it) }, saveCover = { id, bytes ->
                     writeCover(id, bytes)
-                }, parts = parts, mergeLikes = onlineUi::mergeLikes).also { _covers.value = readCovers() }
+                }, parts = parts, mergeLikes = onlineUi::mergeLikes, mergePodcasts = podcast::merge, setImportedFrom = onlineUi::setImportedFrom).also { _covers.value = readCovers() }
             }.onSuccess { r -> _restoreResult.value = r }
                 .onFailure { toast("Couldn't restore, nothing was changed: ${it.message ?: "not a Kairos backup"}") }
             _backupBusy.value = false
@@ -1211,6 +1213,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val onlineUi = OnlineFeatures(app, ct, viewModelScope, seen = { l -> l.forEach { seenOnline[it.id] = it } },
         offline = offlineFlow,
         notify = { notify(it) },
+        saveCover = { id, bytes -> writeCover(id, bytes) },
         onSavedToPhone = {
             // Android reads a new file's length a moment after it's written; scanning at once found
             // it with no duration, the short-clip filter dropped it, and it never showed in Library.

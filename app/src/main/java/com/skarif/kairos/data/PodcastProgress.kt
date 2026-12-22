@@ -5,6 +5,8 @@ import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** Per podcast episode: where you stopped, the moments you bookmarked, and whether you finished it. */
 class PodcastProgress(context: Context) {
@@ -58,5 +60,37 @@ class PodcastProgress(context: Context) {
         val l = _marks.value[id].orEmpty() - ms
         _marks.value = _marks.value + (id to l)
         prefs.edit { putString("marks:$id", l.joinToString(",")) }
+    }
+
+    /** Everything here, for a backup; null when there is nothing. Episode ids are made from their address, so they are the same on every phone. */
+    fun toJson(): JSONObject? {
+        val o = JSONObject()
+        prefs.all.forEach { (k, v) ->
+            when {
+                k.startsWith("pos:") || k.startsWith("at:") -> o.put(k, v as Long)
+                k.startsWith("marks:") -> (v as? String)?.takeIf { it.isNotEmpty() }?.let { o.put(k, it) }
+            }
+        }
+        if (_played.value.isNotEmpty()) o.put("played", JSONArray(_played.value.map { it.toString() }))
+        return o.takeIf { it.length() > 0 }
+    }
+
+    /** Adds a backup's: the place listened to last wins, bookmarks are joined, finished stays finished. */
+    fun merge(o: JSONObject) {
+        val done = o.optJSONArray("played")?.let { a -> (0 until a.length()).mapNotNull { a.optString(it).toLongOrNull() } }.orEmpty()
+        _played.value = _played.value + done
+        prefs.edit {
+            putStringSet("played", _played.value.mapTo(HashSet()) { it.toString() })
+            o.keys().asSequence().filter { it.startsWith("at:") }.forEach { k ->
+                val id = k.removePrefix("at:")
+                if (o.getLong(k) > prefs.getLong(k, 0) && o.has("pos:$id")) { putLong(k, o.getLong(k)); putLong("pos:$id", o.getLong("pos:$id")) }
+            }
+            o.keys().asSequence().filter { it.startsWith("marks:") }.forEach { k ->
+                val all = (prefs.getString(k, "").orEmpty().split(',') + o.getString(k).split(',')).mapNotNull { it.toLongOrNull() }.distinct().sorted()
+                putString(k, all.joinToString(","))
+            }
+        }
+        _marks.value = emptyMap()
+        _resume.value = readResume()
     }
 }

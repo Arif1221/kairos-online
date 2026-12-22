@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.components.Segmented
 import com.skarif.kairos.ui.components.DoodleTitle
 import com.skarif.kairos.ui.components.depth
 import androidx.compose.foundation.layout.size
@@ -89,6 +90,7 @@ fun StatsScreen(
     val st by vm.stats.collectAsStateWithLifecycle()
     val range by vm.statsRange.collectAsStateWithLifecycle()
     var story by rememberSaveable { mutableStateOf(false) }
+    var tab by rememberSaveable { mutableStateOf(0) }
     val rangeName = when (range) {
         StatsRange.WEEK -> "week"; StatsRange.MONTH -> "month"
         StatsRange.YEAR -> "year"; StatsRange.ALL -> "time with Kairos"
@@ -167,7 +169,9 @@ fun StatsScreen(
                     inset = 0.dp,
                 )
             }
-            if (st.top.isNotEmpty()) Column(
+            // One part at a time under the chart, not one long page.
+            if (st.plays > 0) Segmented(listOf("Overview", "Songs", "Artists"), tab, { tab = it }, Modifier.fillMaxWidth())
+            if (tab == 1 && st.top.isNotEmpty()) Column(
                 Modifier.staggerIn(1, offsetY = 18.dp).fillMaxWidth().cardSurface(Radius.card, cardBg)
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -203,9 +207,8 @@ fun StatsScreen(
                 }
             }
 
-            if (st.plays > 0) Text("OVERVIEW", Modifier.padding(top = 4.dp), style = T.kicker, color = c.muted)
             // One grid: the same gap between rows as between columns.
-            if (st.plays > 0) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (tab == 0 && st.plays > 0) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.staggerIn(2, offsetY = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StatTile("PLAYS", num(st.plays), Modifier.weight(1f))
                     StatTile("SONGS", num(st.uniqueSongs), Modifier.weight(1f))
@@ -220,9 +223,9 @@ fun StatsScreen(
                 }
             }
 
-            if (st.topArtists.isNotEmpty()) {
+            if (tab == 2 && st.topArtists.isNotEmpty()) {
                 Column(
-                    Modifier.staggerIn(5, offsetY = 18.dp).fillMaxWidth().cardSurface(Radius.card, cardBg)
+                    Modifier.staggerIn(1, offsetY = 18.dp).fillMaxWidth().cardSurface(Radius.card, cardBg)
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
@@ -244,7 +247,7 @@ fun StatsScreen(
                     }
                 }
             }
-            recap?.let { Box(Modifier.staggerIn(6, offsetY = 18.dp)) { RecapCard(vm, it) } }
+            if (tab == 0 || st.plays == 0) recap?.let { Box(Modifier.staggerIn(5, offsetY = 18.dp)) { RecapCard(vm, it) } }
             Text("Stats update while you listen.", style = T.small, color = c.muted)
             }
         }

@@ -17,8 +17,6 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 import com.skarif.kairos.data.KnobStyle
@@ -186,13 +184,8 @@ internal fun seekTheme(style: SeekStyle): SeekTheme = when (style) {
     SeekStyle.AURORA -> SeekTheme(listOf(Color(0xFF04122B), Color(0xFF07304A), Color(0xFF0A4D5E)), Color(0xFF2EF2D0), Color(0xFF1BC9B5), Color(0xFFC9FFF3))
     SeekStyle.STARRY -> SeekTheme(listOf(Color(0xFF070E4A), Color(0xFF1537A8), Color(0xFF2F6FEA)), Color(0xFF5AA2FF), Color(0xFF3B82F6), Color(0xFFD8E8FF))
     SeekStyle.FIREFLY -> SeekTheme(listOf(Color(0xFF03141A), Color(0xFF08302A), Color(0xFF0E4A2A)), Color(0xFF7CFF3A), Color(0xFF4CC21E), Color(0xFFE6FFC8))
-    SeekStyle.COASTAL -> SeekTheme(listOf(Color(0xFF1B2F7C), Color(0xFFD9625A), Color(0xFFFF9A5C), Color(0xFF0B2A6B), Color(0xFF1E7FD0)), Color(0xFF3BB4FF), Color(0xFF1F7FE0), Color(0xFFE0F6FF))
     SeekStyle.DESERT -> SeekTheme(listOf(Color(0xFF140A18), Color(0xFF5A2A18), Color(0xFFC8661E)), Color(0xFFFFA43C), Color(0xFFE8872A), Color(0xFFFFE3B0))
-    SeekStyle.RUINS -> SeekTheme(listOf(Color(0xFF0A1A33), Color(0xFF123A52), Color(0xFF1C4A5C)), Color(0xFF9CD8FF), Color(0xFF4E9AC8), Color(0xFFEAF8FF))
-    SeekStyle.HIGHWAY -> SeekTheme(listOf(Color(0xFF1A0838), Color(0xFF5A1480), Color(0xFFA81FB0)), Color(0xFFFF3DD0), Color(0xFFC02AD8), Color(0xFFFFD0F8))
-    SeekStyle.RAINY -> SeekTheme(listOf(Color(0xFF070E26), Color(0xFF14204F), Color(0xFF1C2A5C)), Color(0xFF8C7CFF), Color(0xFF5B6CE0), Color(0xFFDCE0FF))
     SeekStyle.WINTER -> SeekTheme(listOf(Color(0xFF0B1B58), Color(0xFF2F58B8), Color(0xFF6C98E0)), Color(0xFF9FD0FF), Color(0xFF6FA8F0), Color(0xFFF0F8FF))
-    SeekStyle.FIREWORKS -> SeekTheme(listOf(Color(0xFF0A0A38), Color(0xFF281462), Color(0xFF3A1A78)), Color(0xFFB06CFF), Color(0xFF8F4CF0), Color(0xFFF0DCFF))
     else -> SeekTheme(listOf(Color(0xFF06133A), Color(0xFF0B2E78), Color(0xFF0E3C8F)), Color(0xFF42B8FF), Color(0xFF2C8BFF), Color(0xFFD0F0FF)) // WAVE
 }
 
@@ -277,13 +270,8 @@ internal fun DrawScope.drawThemeScene(style: SeekStyle, th: SeekTheme, f: SceneF
         SeekStyle.STARRY -> sceneStarry(th, t, amp, f, path, compact)
         SeekStyle.WAVE -> sceneWaves(th, t, amp, f, path, compact)
         SeekStyle.FIREFLY -> sceneFirefly(th, t, amp, f, path, compact)
-        SeekStyle.COASTAL -> sceneCoastal(th, t, amp, f, path, compact)
         SeekStyle.DESERT -> sceneDesert(th, t, amp, f, path, compact)
-        SeekStyle.RUINS -> sceneRuins(th, t, amp, f, path, compact)
-        SeekStyle.HIGHWAY -> sceneHighway(th, t, amp, f, path, compact)
-        SeekStyle.RAINY -> sceneRainy(th, t, amp, f, path, compact)
         SeekStyle.WINTER -> sceneWinter(th, t, amp, f, path, compact)
-        SeekStyle.FIREWORKS -> sceneFireworks(th, t, amp, f, path, compact)
         else -> sceneWaves(th, t, amp, f, path, compact)
     }
 }
@@ -471,53 +459,6 @@ private fun DrawScope.sceneFirefly(th: SeekTheme, t: Float, amp: Float, f: Scene
 }
 
 // ---------------------------------------------------------------------------------------------
-// 10 Coastal Tide: sunset over the sea, a curling wave
-// ---------------------------------------------------------------------------------------------
-
-private fun DrawScope.sceneCoastal(th: SeekTheme, t: Float, amp: Float, f: SceneField, path: Path, compact: Boolean) {
-    val w = size.width
-    val h = size.height
-    val horizon = h * 0.50f
-    // The sky above the horizon, and the sea below it.
-    drawRect(Brush.verticalGradient(listOf(Color(0xFF1B2F7C), Color(0xFFD9625A), Color(0xFFFF9A5C)), startY = 0f, endY = horizon), Offset.Zero, Size(w, horizon))
-    drawRect(Brush.verticalGradient(listOf(Color(0xFF123A8A), Color(0xFF0B2A6B), Color(0xFF1E7FD0)), startY = horizon, endY = h), Offset(0f, horizon), Size(w, h - horizon))
-    ridge(path, Color(0xFF3A2A6A), floatArrayOf(0f, 0.50f, 0.06f, 0.42f, 0.16f, 0.48f, 0.24f, 0.40f, 0.34f, 0.50f, 1f, 0.50f))
-    // The sun and its path on the water.
-    val sc = Offset(w * 0.62f, horizon - h * 0.03f)
-    glow(sc, h * 0.7f, Color(0x88FFB04A))
-    drawCircle(Color(0xFFFFD27A), h * 0.12f, sc)
-    for (i in 0 until 7) {
-        val y = horizon + h * 0.03f + i * h * 0.055f
-        val wd = h * (0.05f + 0.025f * i) * (1f + 0.3f * sin(t * 2f + i))
-        drawRoundRect(Color(0xFFFFB04A).copy(alpha = 0.55f - 0.06f * i), Offset(sc.x - wd, y), Size(wd * 2f, h * 0.018f), CornerRadius(h * 0.01f))
-    }
-    // Swell lines on the sea.
-    for (layer in 0 until 2) {
-        fillWave(
-            path, horizon + h * (0.14f + 0.12f * layer), h * 0.03f * amp, TAU / (h * (2.4f - 0.4f * layer)), t * (1.0f + 0.3f * layer) * (if (layer == 0) 1f else -1f),
-            Brush.verticalGradient(listOf(Color(0x551E8AE8), Color(0x110B2A6B)), startY = horizon, endY = h),
-            edge = Color(0x66BFE8FF), edgeW = 1.dp.toPx(),
-        )
-    }
-    // The big wave on the right: it rises, curls over to the left, and breaks into foam.
-    translate(top = sin(t * 0.9f) * h * 0.025f) {
-        path.reset()
-        path.moveTo(w * 0.66f, h * 1.05f)
-        path.cubicTo(w * 0.76f, h * 0.85f, w * 0.82f, h * 0.35f, w * 0.95f, h * 0.24f)
-        path.cubicTo(w * 0.92f, h * 0.20f, w * 0.84f, h * 0.28f, w * 0.86f, h * 0.40f)
-        path.cubicTo(w * 0.90f, h * 0.36f, w * 0.93f, h * 0.46f, w * 0.97f, h * 0.62f)
-        path.lineTo(w, h * 1.05f)
-        path.close()
-        drawPath(path, Brush.verticalGradient(listOf(Color(0xFF9AE8FF), Color(0xFF1EA8E8), Color(0xFF0B5FC0)), startY = h * 0.22f, endY = h))
-        for (i in 0 until 7) {
-            val a = i * 0.9f
-            drawCircle(Color.White.copy(alpha = 0.85f), h * (0.025f + 0.012f * sin(a + t)), Offset(w * (0.86f + 0.012f * i), h * (0.25f + 0.024f * i)))
-        }
-        drawCircle(Color.White.copy(alpha = 0.7f), h * 0.04f, Offset(w * 0.92f, h * 0.24f))
-    }
-}
-
-// ---------------------------------------------------------------------------------------------
 // 11 Desert Dunes: golden dunes under a crescent moon
 // ---------------------------------------------------------------------------------------------
 
@@ -549,155 +490,6 @@ private fun DrawScope.sceneDesert(th: SeekTheme, t: Float, amp: Float, f: SceneF
         val y = h * (0.45f + 0.35f * f.y[i])
         drawCircle(Color(0xFFFFD890).copy(alpha = 0.35f * sin(fract(f.x[i] + t * 0.03f * (0.5f + f.v[i])) * PI_F)), h * 0.01f, Offset(x, y))
     }
-}
-
-// ---------------------------------------------------------------------------------------------
-// 12 Ancient Ruins: arches with lit windows, a full moon, drifting mist
-// ---------------------------------------------------------------------------------------------
-
-private fun DrawScope.arch(cx: Float, baseY: Float, aw: Float, ah: Float, stone: Color, lit: Float) {
-    val pw = aw * 0.22f
-    drawRect(stone, Offset(cx - aw / 2f - pw, baseY - ah), Size(pw, ah))
-    drawRect(stone, Offset(cx + aw / 2f, baseY - ah), Size(pw, ah))
-    drawRoundRect(Brush.verticalGradient(listOf(Color(0xFFFFC060).copy(alpha = lit), Color(0xFFFF8A30).copy(alpha = lit * 0.6f)), startY = baseY - ah, endY = baseY), Offset(cx - aw / 2f, baseY - ah * 0.8f), Size(aw, ah * 0.8f), CornerRadius(aw / 2f))
-    drawArc(stone, 180f, 180f, false, Offset(cx - aw / 2f - pw, baseY - ah - aw / 2f - pw), Size(aw + pw * 2f, aw + pw * 2f), style = Stroke(width = pw))
-}
-
-private fun DrawScope.sceneRuins(th: SeekTheme, t: Float, amp: Float, f: SceneField, path: Path, compact: Boolean) {
-    val w = size.width
-    val h = size.height
-    stars(f, t, if (compact) 4 else 8, Color.White, 0.4f, 0.007f)
-    val mc = Offset(w * 0.86f, h * 0.30f)
-    val mr = h * 0.17f
-    glow(mc, mr * 3f, Color(0x558CC8FF))
-    drawCircle(Color(0xFFEAF4FF), mr, mc)
-    drawCircle(Color(0x228AA8D8), mr * 0.25f, Offset(mc.x - mr * 0.3f, mc.y - mr * 0.1f))
-    ridge(path, Color(0xFF0E2A44), floatArrayOf(0f, 0.70f, 0.20f, 0.60f, 0.45f, 0.72f, 0.70f, 0.58f, 1f, 0.68f))
-    val stone = Color(0xFF0A1A2A)
-    val flicker = 0.80f + 0.20f * sin(t * 3f)
-    arch(w * 0.10f, h * 0.88f, h * 0.20f, h * 0.45f, stone, flicker)
-    arch(w * 0.40f, h * 0.88f, h * 0.24f, h * 0.55f, stone, 0.85f + 0.15f * sin(t * 2.3f + 1f))
-    arch(w * 0.66f, h * 0.88f, h * 0.16f, h * 0.38f, stone, 0.80f + 0.20f * sin(t * 3.4f + 2f))
-    drawRect(stone, Offset(w * 0.20f, h * 0.55f), Size(h * 0.06f, h * 0.33f))
-    drawRect(stone, Offset(w * 0.55f, h * 0.50f), Size(h * 0.06f, h * 0.38f))
-    // Ivy on the stones.
-    for (i in 0 until (if (compact) 4 else 9)) {
-        drawCircle(Color(0xFF1C5A3A).copy(alpha = 0.85f), h * (0.025f + 0.02f * f.s[i]), Offset(w * (0.04f + 0.13f * i), h * (0.45f + 0.30f * f.y[i])))
-    }
-    // Mist rolling across.
-    for (k in 0 until 3) {
-        val cx = fract(0.1f + k * 0.35f + t * 0.010f * (1f + k * 0.4f)) * (w + h * 2f) - h
-        drawOval(Color(0xFFBFE0F0).copy(alpha = 0.14f), Offset(cx, h * (0.62f + 0.07f * k)), Size(h * 1.2f, h * 0.16f))
-    }
-    fillWave(path, h * 0.88f, h * 0.03f * amp, TAU / (h * 3f), t * 0.8f, SolidColor(Color(0x66A8D8F0)))
-}
-
-// ---------------------------------------------------------------------------------------------
-// 13 Neon Highway: a skyline, a sports car, speed lines
-// ---------------------------------------------------------------------------------------------
-
-private fun DrawScope.sceneHighway(th: SeekTheme, t: Float, amp: Float, f: SceneField, path: Path, compact: Boolean) {
-    val w = size.width
-    val h = size.height
-    glow(Offset(w * 0.25f, h * 0.62f), h * 1.3f, Color(0x66FF3DD0))
-    // The skyline on the left, windows lit pink and amber.
-    for (i in 0 until 12) {
-        val bx = (0.01f + 0.032f * i) * w * 1.6f
-        val bw = h * (0.10f + 0.07f * f.s[i])
-        val bh = h * (0.22f + 0.38f * f.v[i])
-        drawRect(Color(0xFF14062E), Offset(bx, h * 0.76f - bh), Size(bw, bh))
-        if (!compact) for (j in 0 until 3) {
-            val on = sin(f.ph[i] * 3f + j * 2f + t * 0.3f) > -0.2f
-            if (on) drawRect(if ((i + j) % 2 == 0) Color(0xFFFF6AE0) else Color(0xFFFFC860), Offset(bx + bw * 0.2f, h * 0.76f - bh + bh * (0.15f + 0.25f * j)), Size(bw * 0.18f, h * 0.025f))
-        }
-    }
-    // Speed lines streaming left.
-    for (i in 0 until (if (compact) 6 else 12)) {
-        val u = fract(f.x[i] - t * (0.30f + 0.5f * f.v[i]))
-        val x = u * (w + h)
-        val y = h * (0.24f + 0.50f * f.y[i])
-        val c = if (i % 3 == 0) Color(0xFF6AE8FF) else Color(0xFFFF5AE0)
-        drawLine(
-            Brush.horizontalGradient(listOf(Color.Transparent, c.copy(alpha = 0.8f)), startX = x - h * 1.2f, endX = x),
-            Offset(x - h * 1.2f, y), Offset(x, y), strokeWidth = h * 0.014f, cap = StrokeCap.Round,
-        )
-    }
-    // The car, bobbing a little on the road.
-    val cw = h * 1.5f
-    val ch = h * 0.42f
-    val ox = w - cw - h * 0.10f
-    val oy = h * 0.76f - ch + sin(t * 4f) * h * 0.004f
-    glow(Offset(ox + cw * 0.5f, oy + ch * 0.95f), cw * 0.75f, Color(0x88FF3DD0))
-    withTransform({ translate(ox, oy) }) {
-        path.reset()
-        path.moveTo(0f, ch * 0.74f)
-        path.lineTo(cw * 0.02f, ch * 0.50f)
-        path.cubicTo(cw * 0.15f, ch * 0.42f, cw * 0.28f, ch * 0.38f, cw * 0.36f, ch * 0.22f)
-        path.cubicTo(cw * 0.45f, ch * 0.0f, cw * 0.62f, ch * 0.0f, cw * 0.72f, ch * 0.20f)
-        path.cubicTo(cw * 0.82f, ch * 0.32f, cw * 0.95f, ch * 0.42f, cw, ch * 0.58f)
-        path.lineTo(cw, ch * 0.74f)
-        path.close()
-        drawPath(path, Brush.verticalGradient(listOf(Color(0xFF9A3CD0), Color(0xFF3A1070)), startY = 0f, endY = ch))
-        path.reset()
-        path.moveTo(cw * 0.40f, ch * 0.26f)
-        path.cubicTo(cw * 0.46f, ch * 0.08f, cw * 0.60f, ch * 0.08f, cw * 0.67f, ch * 0.24f)
-        path.lineTo(cw * 0.60f, ch * 0.40f)
-        path.lineTo(cw * 0.38f, ch * 0.40f)
-        path.close()
-        drawPath(path, Color(0xFF1A0838))
-        drawLine(Color(0xFFFFB0F0), Offset(cw * 0.04f, ch * 0.52f), Offset(cw * 0.96f, ch * 0.60f), strokeWidth = ch * 0.04f, cap = StrokeCap.Round)
-        drawCircle(Color(0xFFFFE0A0), ch * 0.05f, Offset(cw * 0.985f, ch * 0.62f))
-        drawCircle(Color(0xFFFF3030), ch * 0.045f, Offset(cw * 0.015f, ch * 0.56f))
-        for (wx in floatArrayOf(0.22f, 0.78f)) {
-            drawCircle(Color(0xFF0A0418), ch * 0.17f, Offset(cw * wx, ch * 0.76f))
-            drawCircle(Color(0xFFFF6AE0), ch * 0.17f, Offset(cw * wx, ch * 0.76f), style = Stroke(width = ch * 0.03f))
-        }
-    }
-    drawRect(Color(0xFF0A0420), Offset(0f, h * 0.82f), Size(w, h * 0.18f))
-    drawLine(Color(0xFFFF3DD0).copy(alpha = 0.7f), Offset(0f, h * 0.82f), Offset(w, h * 0.82f), strokeWidth = 1.5.dp.toPx())
-}
-
-// ---------------------------------------------------------------------------------------------
-// 14 Rainy Window: city bokeh behind wet glass
-// ---------------------------------------------------------------------------------------------
-
-private fun DrawScope.sceneRainy(th: SeekTheme, t: Float, amp: Float, f: SceneField, path: Path, compact: Boolean) {
-    val w = size.width
-    val h = size.height
-    // Blocks of the far city, with a few lit windows.
-    for (i in 0 until 14) {
-        val bx = f.x[i] * w
-        val bw = h * (0.12f + 0.10f * f.s[i])
-        val bh = h * (0.30f + 0.35f * f.v[i])
-        drawRect(Color(0xFF0C1538), Offset(bx, h * 0.80f - bh), Size(bw, bh))
-    }
-    // Out-of-focus lights: soft discs in warm tones.
-    val warm = arrayOf(Color(0xFFFFB04A), Color(0xFFFFD27A), Color(0xFFFF7A3A), Color(0xFFFFF0C0), Color(0xFF7ACBFF))
-    for (i in 0 until (if (compact) 10 else 22)) {
-        val c = Offset(f.x[i] * w, h * (0.36f + 0.46f * f.y[i]))
-        val r = h * (0.05f + 0.06f * f.s[i])
-        val flick = 0.75f + 0.25f * sin(t * (0.8f + f.v[i]) + f.ph[i])
-        glow(c, r * 2.2f, warm[i % 5].copy(alpha = 0.35f * flick))
-        drawCircle(warm[i % 5].copy(alpha = 0.75f * flick), r * 0.5f, c)
-    }
-    // The window frame at both sides.
-    val frame = Color(0xFF050A1C)
-    drawRect(frame, Offset(w * 0.10f, 0f), Size(h * 0.16f, h))
-    drawRect(frame, Offset(w * 0.90f - h * 0.16f, 0f), Size(h * 0.16f, h))
-    // Rain running down the glass, slanting a little.
-    for (i in 0 until (if (compact) 12 else 26)) {
-        val yy = fract(f.y[i] + t * (0.30f + 0.40f * f.v[i])) * h * 1.4f - h * 0.2f
-        val xx = f.x[(i + 5) % f.size] * w + yy * 0.12f
-        drawLine(Color(0xFFCFE0FF).copy(alpha = 0.18f + 0.25f * f.s[i]), Offset(xx, yy), Offset(xx - h * 0.03f, yy - h * 0.22f), strokeWidth = h * 0.008f, cap = StrokeCap.Round)
-    }
-    // A few drops creeping down.
-    for (i in 0 until (if (compact) 3 else 7)) {
-        val yy = fract(f.y[i] * 3f + t * 0.05f * (0.5f + f.v[i])) * h
-        val xx = f.x[i + 8] * w + sin(yy / h * 12f + f.ph[i]) * h * 0.012f
-        drawCircle(Color.White.copy(alpha = 0.55f), h * 0.014f, Offset(xx, yy))
-        drawCircle(Color(0xFFFFD27A).copy(alpha = 0.35f), h * 0.025f, Offset(xx, yy))
-    }
-    fillWave(path, h * 0.88f, h * 0.03f * amp, TAU / (h * 3f), t * 0.8f, SolidColor(Color(0x445B6CE0)))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -740,45 +532,6 @@ private fun DrawScope.sceneWinter(th: SeekTheme, t: Float, amp: Float, f: SceneF
         drawCircle(Color.White.copy(alpha = 0.55f + 0.40f * f.s[i]), h * (0.008f + 0.010f * f.s[i]), Offset(xx, yy * h))
     }
     fillWave(path, h * 0.90f, h * 0.03f * amp, TAU / (h * 3f), t * 0.8f, SolidColor(Color(0x669FD0FF)))
-}
-
-// ---------------------------------------------------------------------------------------------
-// 17 Festival Fireworks: bursts over a river, mirrored in the water
-// ---------------------------------------------------------------------------------------------
-
-private fun DrawScope.sceneFireworks(th: SeekTheme, t: Float, amp: Float, f: SceneField, path: Path, compact: Boolean) {
-    val w = size.width
-    val h = size.height
-    stars(f, t, if (compact) 4 else 9, Color(0xFFE8DCFF), 0.4f, 0.007f)
-    val water = h * 0.66f
-    for (i in 0 until 14) {
-        val bw = h * (0.06f + 0.06f * f.s[i])
-        val bh = h * (0.03f + 0.08f * f.v[i])
-        drawRect(Color(0xFF140A3A), Offset(f.x[i] * w, water - bh), Size(bw, bh))
-    }
-    drawRect(Brush.verticalGradient(listOf(Color(0xFF1A1060), Color(0xFF0A0A3A)), startY = water, endY = h), Offset(0f, water), Size(w, h - water))
-    val cx = floatArrayOf(0.10f, 0.28f, 0.44f, 0.62f, 0.80f, 0.93f)
-    val cy = floatArrayOf(0.34f, 0.28f, 0.40f, 0.30f, 0.38f, 0.26f)
-    val cols = arrayOf(Color(0xFF4D7CFF), Color(0xFFFF4DB8), Color(0xFFFFB03A), Color(0xFFB07CFF), Color(0xFFFF5A5A), Color(0xFF4DE0FF))
-    for (k in 0 until (if (compact) 4 else 6)) {
-        val u = fract(t / (3.6f + 0.5f * k) + k * 0.17f)
-        if (u >= 0.75f) continue
-        val e = u / 0.75f
-        val rad = h * (0.30f + 0.08f * (k % 3)) * (1f - (1f - e) * (1f - e))
-        val a = (1f - e * e).coerceIn(0f, 1f)
-        val c = Offset(cx[k] * w, cy[k] * h)
-        glow(c, rad * 1.2f + 1f, cols[k].copy(alpha = 0.20f * a))
-        val rays = if (compact) 10 else 18
-        for (j in 0 until rays) {
-            val ang = TAU * j / rays + k
-            val dx = cos(ang)
-            val dy = sin(ang) + 0.25f * e
-            drawLine(cols[k].copy(alpha = a * 0.8f), Offset(c.x + dx * rad * 0.78f, c.y + dy * rad * 0.78f), Offset(c.x + dx * rad, c.y + dy * rad), strokeWidth = h * 0.012f, cap = StrokeCap.Round)
-            drawCircle(Color.White.copy(alpha = a), h * 0.014f, Offset(c.x + dx * rad, c.y + dy * rad))
-        }
-        drawLine(cols[k].copy(alpha = a * 0.35f), Offset(c.x, water + h * 0.02f), Offset(c.x, h * 0.96f), strokeWidth = h * 0.05f, cap = StrokeCap.Round)
-    }
-    drawLine(Color(0x88B06CFF), Offset(0f, water), Offset(w, water), strokeWidth = 1.dp.toPx())
 }
 
 // ---------------------------------------------------------------------------------------------
