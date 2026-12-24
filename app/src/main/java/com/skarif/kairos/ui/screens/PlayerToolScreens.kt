@@ -4,7 +4,6 @@ import com.skarif.kairos.data.REVERBS
 import com.skarif.kairos.online.isStream
 import com.skarif.kairos.ui.components.HeroCard
 import androidx.compose.foundation.border
-import com.skarif.kairos.ui.components.liquidGlass
 import androidx.compose.animation.togetherWith
 import com.skarif.kairos.ui.theme.Shapes
 import androidx.compose.foundation.clickable
@@ -310,16 +309,15 @@ fun QueuePane(vm: MainViewModel, onBack: () -> Unit, onSaveAsPlaylist: () -> Uni
             }
 
             // Pinned: the current song stays on screen however far you scroll.
-            // Kairos: an album-colour card. Meadow: liquid glass with dark words. Midnight: an outline on black.
+            // Kairos: an album-colour card (Lime: its lime). Midnight: an outline on black.
             val template = P.style.template
-            val pinFg = when (template) { com.skarif.kairos.data.AppTemplate.MEADOW, com.skarif.kairos.data.AppTemplate.MIDNIGHT -> c.text; else -> c.onAccent }
-            val pinInk = when (template) { com.skarif.kairos.data.AppTemplate.MEADOW -> c.text; com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.Black; else -> c.accent }
-            val pinFill = when (template) { com.skarif.kairos.data.AppTemplate.MEADOW -> Color.White; com.skarif.kairos.data.AppTemplate.MIDNIGHT -> c.text; else -> c.onAccent }
+            val pinFg = when (template) { com.skarif.kairos.data.AppTemplate.MIDNIGHT -> c.text; else -> c.onAccent }
+            val pinInk = when (template) { com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.Black; else -> c.accent }
+            val pinFill = when (template) { com.skarif.kairos.data.AppTemplate.MIDNIGHT -> c.text; else -> c.onAccent }
             Column(
                 Modifier.padding(horizontal = 18.dp).fillMaxWidth()
                     .then(
                         when (template) {
-                            com.skarif.kairos.data.AppTemplate.MEADOW -> Modifier.liquidGlass(Shapes.card, Color.White.copy(alpha = 0.3f))
                             com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Modifier.clip(Shapes.card).border(1.dp, Color.White.copy(alpha = 0.22f), Shapes.card)
                             else -> Modifier.clip(Shapes.card).background(c.accent)
                         },
@@ -339,7 +337,7 @@ fun QueuePane(vm: MainViewModel, onBack: () -> Unit, onSaveAsPlaylist: () -> Uni
                     }
                     CircleButton(
                         if (now.isPlaying) Ic.Pause else Ic.Play, if (now.isPlaying) "Pause" else "Play", vm::toggle,
-                        size = 48.dp, container = pinFill, content = pinInk,
+                        size = 48.dp, container = pinFill, content = pinInk, solid = true,
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -354,7 +352,7 @@ fun QueuePane(vm: MainViewModel, onBack: () -> Unit, onSaveAsPlaylist: () -> Uni
                         when (now.repeatMode) { Player.REPEAT_MODE_ALL -> "Repeat all, on"; Player.REPEAT_MODE_ONE -> "Repeat one, on"; else -> "Repeat, off" },
                         vm::cycleRepeat, size = 40.dp, iconSize = 18.dp,
                         container = if (now.repeatMode != Player.REPEAT_MODE_OFF) on else on.copy(alpha = 0.14f),
-                        content = if (now.repeatMode != Player.REPEAT_MODE_OFF) c.accent else on,
+                        content = if (now.repeatMode != Player.REPEAT_MODE_OFF) pinInk else on,
                     )
                 }
             }
@@ -414,7 +412,7 @@ fun QueuePane(vm: MainViewModel, onBack: () -> Unit, onSaveAsPlaylist: () -> Uni
                                         if (drag.key == rowKey) {
                                             translationY = drag.offset
                                             scaleX = 1.03f; scaleY = 1.03f
-                                            shadowElevation = 12.dp.toPx(); shape = RoundedCornerShape(22.dp)
+                                            shadowElevation = 12.dp.toPx(); shape = Shapes.item
                                         } else {
                                             translationY = shift
                                         }
@@ -428,7 +426,7 @@ fun QueuePane(vm: MainViewModel, onBack: () -> Unit, onSaveAsPlaylist: () -> Uni
                                     Row(
                                         Modifier.fillMaxWidth()
                                             .pressScale(press, 0.97f)
-                                            .clip(RoundedCornerShape(22.dp))
+                                            .clip(Shapes.item)
                                             // Lifted: solid underneath, so the rows it passes over don't show through its text.
                                             .then(if (drag.key == rowKey) Modifier.background(c.sheet.copy(alpha = 1f)) else Modifier)
                                             .background(if (playing) c.tint else c.card.copy(alpha = if (played) 0.4f else 0.8f))

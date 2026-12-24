@@ -27,7 +27,7 @@ Kairos Music plays the music already on your phone (MP3, FLAC, M4A/AAC, OGG, Opu
 </p>
 <p align="center">
   <img src="docs/screenshots/online.webp" width="23%" alt="Settings, Online: streaming quality, video quality and data saver on mobile data" />
-  <img src="docs/screenshots/templates.webp" width="23%" alt="Templates: a whole look in one tap — Kairos, Meadow and Midnight" />
+  <img src="docs/screenshots/templates.webp" width="23%" alt="Templates: a whole look in one tap" />
   <img src="docs/screenshots/seekbar.webp" width="23%" alt="Seekbar settings: the Starry Horizon scene, reactive animation and album-colour options" />
 </p>
 <p align="center"><sub>Kairos Music on Android.</sub></p>
@@ -75,7 +75,7 @@ Kairos Music plays the music already on your phone (MP3, FLAC, M4A/AAC, OGG, Opu
 - Vinyl mode for the player, an edge glow with each new song, and a "Kairos moment" when the chorus hits
 - Light, dark and pure-black themes
 - Frosted-glass dock, mini player and title bar that blur the page under them (real blur on Android 12+; older versions get a plain, more opaque bar)
-- Four templates, each a whole look in one tap: Kairos, Meadow, Midnight and Mono; then every part tunable on its own
+- Five templates, each a whole look in one tap: Kairos, Lime, Midnight, Mono and Stage; then every part tunable on its own
 - A Downloads page with pause and resume, Wi-Fi only, retry, search, sorting, sizes, multi-select and a "Free up space" helper
 - The Seekbar Collection: 7 animated, hand-drawn seek bar scenes (Sakura Flow, Aurora Drift, Starry Horizon, Minimal Wave+, Firefly Grove, Desert Dunes, Winter Snow), 4 simple ones (Ribbon, Strings, Melody, Pulse), 6 playful ones that react to how you drag (Balloon, Liquid, Yarn, Vine, Comet, Dominoes), a plain Line and the original Classic Bars, plus an Animation setting (Still, Calm, Normal, Lively)
 - Backgrounds: Blur (Soft, Fractal glass, Frosted, Textured glass, Rain or Smoke), Gradient, Artwork, your own image, Aurora or Solid

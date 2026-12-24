@@ -51,7 +51,7 @@ Tick these on a real phone. Each was added recently, and code checks alone don't
 - [ ] Check for updates (Settings main page) reports the state
 
 **Look**
-- [ ] Each template (Kairos, Meadow, Midnight, Mono): Home, a playlist, the player, the side menu, a pop-up
+- [ ] Each template (Kairos, Lime, Midnight, Mono, Stage): Home, a playlist, the player, the side menu, a pop-up
 - [ ] Blur background, light and dark: the cover's shapes and colours show, nothing milky
 - [ ] Share one lyric line and several: the cover fills the card, no border
 - [ ] Fresh install (or clear data): onboarding is three steps (Welcome, Your style, Your music), pick a template, scan

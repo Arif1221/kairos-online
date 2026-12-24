@@ -1,7 +1,7 @@
 package com.skarif.kairos.ui.components
 
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.graphics.drawscope.clipPath
+import android.os.Build
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.asImageBitmap
@@ -424,30 +424,30 @@ fun ScreenBackground(modifier: Modifier = Modifier, content: @Composable BoxScop
     val source = rememberGraphicsLayer()
     val frost = rememberGraphicsLayer()
     val glass = remember(source, frost) { GlassState(source, frost) }
-    // Liquid glass on this page bends the background, so the background goes into a layer it can read.
-    val liquid = P.style.template == com.skarif.kairos.data.AppTemplate.MEADOW
-    val bgLayer = rememberGraphicsLayer()
-    val backdropLayer = remember(bgLayer) { BackdropLayer(bgLayer) }
-    Box(modifier.fillMaxSize().then(if (liquid) Modifier.onGloballyPositioned { backdropLayer.origin = it.positionInRoot() } else Modifier)) {
+    Box(modifier.fillMaxSize()) {
         // Offscreen: the backdrop is rendered into its own texture and only re-rendered when it
         // changes (motion tick, new cover). Without it Android re-executes all of its full-screen
         // draws on every frame of anything on top, such as a scrolling list, even while it is still.
-        if (liquid) Box(
-            Modifier.matchParentSize().drawWithContent {
-                bgLayer.record { this@drawWithContent.drawContent() }
-                drawLayer(bgLayer)
-            }.backdrop(),
-        )
-        else Box(Modifier.matchParentSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.backdrop())
+        Box(Modifier.matchParentSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.backdrop())
         val openedAt = remember { android.os.SystemClock.uptimeMillis() }
-        CompositionLocalProvider(LocalGlass provides glass, LocalBackdropLayer provides if (liquid) backdropLayer else null, com.skarif.kairos.ui.motion.LocalPageOpenedAt provides openedAt) {
+        CompositionLocalProvider(LocalGlass provides glass, com.skarif.kairos.ui.motion.LocalPageOpenedAt provides openedAt) {
             // The page is recorded into a layer only while the small title bar is showing (it is the
             // only thing that reads it). While hidden the page draws straight, as before the glass bar.
             Box(
                 Modifier.matchParentSize().drawWithContent {
                     if (glass.title != null && glass.showBar) {
                         source.record { this@drawWithContent.drawContent() }
-                        drawLayer(source)
+                        // Not under the bar itself: the sharp page showed through the glass, so a heading passing
+                        // beneath stayed readable behind the title. The bar draws its own blurred copy there.
+                        val h = glass.barHeight
+                        if (h <= 0 || Build.VERSION.SDK_INT < 31) drawLayer(source)
+                        else {
+                            val r = androidx.compose.ui.geometry.CornerRadius(28.dp.toPx())
+                            val bar = androidx.compose.ui.graphics.Path().apply {
+                                addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, size.width, h.toFloat(), bottomLeftCornerRadius = r, bottomRightCornerRadius = r))
+                            }
+                            clipPath(bar, androidx.compose.ui.graphics.ClipOp.Difference) { drawLayer(source) }
+                        }
                     } else drawContent()
                 },
                 content = content,
@@ -703,7 +703,12 @@ private fun DrawScope.drawOrbit(t: CoverTints, alpha: Float, time: Float, dark: 
 }
 
 /** A small tile of random grain: light specks in the dark theme, dark ones in the light theme. */
-private fun grainTile(dark: Boolean): ImageBitmap {
+private fun grainTile(dark: Boolean): ImageBitmap = if (dark) grainOnDark else grainOnLight
+// Made once and kept (36 KB each): every page that opened made its own again.
+private val grainOnDark by lazy { bakeGrain(true) }
+private val grainOnLight by lazy { bakeGrain(false) }
+
+private fun bakeGrain(dark: Boolean): ImageBitmap {
     val side = 96
     val px = IntArray(side * side)
     val rnd = java.util.Random(7)
@@ -856,12 +861,16 @@ internal fun limitHues(img: ImageBitmap, tints: CoverTints): ImageBitmap {
 }
 
 private fun dotTile(step: Int, radius: Float, color: Color): ImageBitmap {
+    lastDots?.let { (k, tile) -> if (k == Triple(step, radius, color)) return tile }
     val bmp = Bitmap.createBitmap(step, step, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bmp)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = android.graphics.Color.argb((color.alpha * 255).toInt(), (color.red * 255).toInt(), (color.green * 255).toInt(), (color.blue * 255).toInt()) }
     canvas.drawCircle(step / 2f, step / 2f, radius, paint)
-    return bmp.asImageBitmap()
+    return bmp.asImageBitmap().also { lastDots = Triple(step, radius, color) to it }
 }
+
+/** The dots drawn last: the same for every page until the theme changes. */
+private var lastDots: Pair<Triple<Int, Float, Color>, ImageBitmap>? = null
 
 /** Dark theme: the brightest a cover pixel may be (HSV value, 0..1). Lower for deeper, calmer colour. */
 private const val DARK_CEILING = 0.86f

@@ -93,7 +93,7 @@ internal fun BigShelf(vm: MainViewModel, title: String, songs: List<SongEntity>,
                     Box(Modifier.align(Alignment.Center).requiredSize(250.dp)) { ItemArt(vm, OnlineItem.Track(s), 250.dp, corner = 0.dp) }
                     Row(
                         Modifier.align(Alignment.BottomCenter).padding(8.dp).fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp)).background(Color(0x52141020))
+                            .clip(RoundedCornerShape(18.dp)).background(Color(0x99141020))
                             .padding(horizontal = 12.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

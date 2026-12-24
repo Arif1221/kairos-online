@@ -1,7 +1,7 @@
 package com.skarif.kairos.ui.screens
 
+import androidx.compose.ui.semantics.liveRegion
 import com.skarif.kairos.ui.components.depth
-import com.skarif.kairos.ui.components.glassLight
 import com.skarif.kairos.ui.components.frosted
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawBehind
@@ -175,16 +175,15 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
     }
 
     val template = P.style.template
-    val meadow = template == com.skarif.kairos.data.AppTemplate.MEADOW
     val midnight = template == com.skarif.kairos.data.AppTemplate.MIDNIGHT
     val mono = template == com.skarif.kairos.data.AppTemplate.MONO
 
     @Composable
     fun DrawerRow(item: DrawerItem) {
         val here = item.route == current
-        // Where you are: Kairos tints the row; Meadow lifts it as a glass pill; Midnight only lights the words.
+        // Where you are: Kairos tints the row; Midnight only lights the words.
         val rowBg by animateColorAsState(
-            when { !here -> Color.Transparent; meadow -> Color.White.copy(alpha = 0.5f); midnight -> Color.Transparent; mono -> c.chip; else -> c.accent.copy(alpha = 0.14f) },
+            when { !here -> Color.Transparent; midnight -> Color.Transparent; mono -> c.chip; else -> c.accent.copy(alpha = 0.14f) },
             tween(200), label = "drawerRow",
         )
         val press = remember { MutableInteractionSource() }
@@ -193,9 +192,8 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
                 .fillMaxWidth()
                 .height(44.dp)
                 .pressScale(press, 0.97f)
-                .clip(if (meadow) CircleShape else Shapes.small)
+                .clip(Shapes.small)
                 .background(rowBg)
-                .then(if (meadow && here) Modifier.border(1.dp, c.line, CircleShape) else Modifier)
                 .selectable(here, interactionSource = press, indication = ripple(), role = Role.Button) {
                     close { onNavigate(item.route) }
                 }
@@ -210,7 +208,7 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
                 item.label, Modifier.weight(1f),
                 style = T.label.copy(fontWeight = if (template != com.skarif.kairos.data.AppTemplate.KAIROS) (if (here) FontWeight.SemiBold else FontWeight.Normal) else if (here) FontWeight.ExtraBold else FontWeight.SemiBold),
                 // On its tinted row the accent word was hard to read; the icon keeps the colour.
-                color = if (here && (meadow || midnight || mono)) c.accent else c.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = if (here && (midnight || mono)) c.accent else c.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             item.badge?.let { b ->
                 Text(
@@ -237,17 +235,16 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
                 .drawBehind { drawRect(Color(0x80000000), alpha = shownFraction()) }
                 .clickable(interactionSource = null, indication = null, onClickLabel = "Close menu") { close() },
         )
-        // Meadow: a floating pane of liquid glass with a margin round it. Midnight: a black panel with a
+        // Midnight: a black panel with a
         // thin edge. Kairos: the page-coloured panel with rounded outer corners.
         // Mono: a white sheet with small corners.
-        val panelShape = if (meadow) RoundedCornerShape(36.dp) else if (mono) RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp) else RoundedCornerShape(topEnd = 32.dp, bottomEnd = 32.dp)
+        val panelShape = if (mono) RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp) else RoundedCornerShape(topEnd = 32.dp, bottomEnd = 32.dp)
         Column(
             Modifier
-                .then(if (meadow) Modifier.statusBarsPadding().navigationBarsPadding().padding(10.dp) else Modifier)
                 .fillMaxHeight()
                 .width(drawerW)
                 .graphicsLayer {
-                    translationX = -(widthPx + if (meadow) 20.dp.toPx() else 40.dp.toPx()) * (1f - shownFraction()) // the extra keeps its shadow off-screen too
+                    translationX = -(widthPx + 40.dp.toPx()) * (1f - shownFraction()) // the extra keeps its shadow off-screen too
                     // A fixed depth: the shadow slides in with the panel. Scaling it with the slide made the
                     // phone rebuild the tall panel's shadow on every frame.
                     shadowElevation = (if (midnight) 0.dp else 18.dp).toPx()
@@ -275,7 +272,6 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
                 }
                 .then(
                     when {
-                        meadow -> Modifier.frosted(panelShape, Color(0xFFF3F5EF), blur = 12.dp, lift = -0.3f, lens = 1.08f, active = { open.value > 0.999f && dragPx == 0f }).glassLight(panelShape, c.dark)
                         midnight -> Modifier.background(Color(0xFF07060A)).drawBehind { drawLine(Color.White.copy(alpha = 0.12f), Offset(size.width - 0.5f, 0f), Offset(size.width - 0.5f, size.height), 1f) }
                         mono -> Modifier.background(c.card)
                         // The blur is redrawn every frame the panel moves, which made the slide stutter: it slides on a
@@ -283,7 +279,7 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
                         else -> Modifier.frosted(panelShape, c.bg, blur = 56.dp, lift = 0.08f, edge = false, active = { open.value > 0.999f && dragPx == 0f })
                     },
                 )
-                .then(if (meadow) Modifier else Modifier.statusBarsPadding().navigationBarsPadding()),
+                .statusBarsPadding().navigationBarsPadding(),
         ) {
             // ---- Who and what
             Column(Modifier.padding(start = 18.dp, end = 14.dp, top = 12.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -304,22 +300,6 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
                     val src = if (song.volume == ONLINE_VOLUME) "Online" else "On this phone"
                     val media = if (videoActive) "Video" else "Audio"
                     when {
-                        // Meadow: the cover as a photo card, the song on it in white, a white play pill.
-                        meadow -> Box(
-                            Modifier.arrive(1).fillMaxWidth().height(150.dp).clip(RoundedCornerShape(28.dp))
-                                .cardClick("Open now playing") { close { onNavigate("now") } },
-                        ) {
-                            val cover = rememberCover(vm, song)
-                            cover?.let { androidx.compose.foundation.Image(it, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
-                            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Transparent, 0.4f to Color.Transparent, 1f to Color(0xA6000000))))
-                            Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(song.title, style = T.rowTitle, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("$media · $src", style = T.small, color = Color.White.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                                CircleButton(if (isPlaying) Ic.Pause else Ic.Play, if (isPlaying) "Pause" else "Play", vm::toggle, size = 42.dp, container = Color.White, content = Color(0xFF161915), iconSize = 18.dp)
-                            }
-                        }
                         // Midnight: the cover as a round disc, thin words, an outlined play button.
                         midnight -> Row(
                             Modifier.arrive(1).fillMaxWidth().cardClick("Open now playing") { close { onNavigate("now") } }.padding(vertical = 6.dp),
@@ -370,18 +350,32 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
                 Group(listening, 3)
             }
             // ---- Always in reach: Settings and the theme
+            // Said here, not in the message bar: that sits under the open menu.
+            var whyFixed by remember { mutableStateOf(false) }
             Box(Modifier.fillMaxWidth().height(c.hairlineWidth).background(c.hairlineSoft))
+            val only = settings.look.template.takeIf { it.dark != null }
+            androidx.compose.animation.AnimatedVisibility(whyFixed && only != null) {
+                Text(
+                    "${only?.label} is always ${if (only?.dark == false) "light" else "dark"}. Pick another template in Settings to change it.",
+                    Modifier.padding(start = 20.dp, end = 16.dp, top = 10.dp).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
+                    style = T.small, color = c.muted,
+                )
+            }
             Row(
                 Modifier.arrive(5).padding(start = 8.dp, end = 14.dp, top = 8.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.weight(1f)) { DrawerRow(DrawerItem("Settings", "settings", Ic.Settings)) }
-                val dark = when (settings.themeMode) { ThemeMode.DARK -> true; ThemeMode.LIGHT -> false; else -> c.dark }
+                // A template made for one mode stays in it: the button says why instead of switching.
+                val dark = only?.dark ?: when (settings.themeMode) { ThemeMode.DARK -> true; ThemeMode.LIGHT -> false; else -> c.dark }
                 val next = when (settings.themeMode) { ThemeMode.LIGHT -> ThemeMode.DARK; ThemeMode.DARK -> ThemeMode.SYSTEM; else -> ThemeMode.LIGHT }
                 // One button cycles Light → Dark → Auto; the label says what you're on.
                 Row(
                     Modifier.clip(CircleShape).background(c.chip)
-                        .clickable(role = Role.Button, onClickLabel = "Switch theme") { vm.updateSettings { it.copy(themeMode = next) } }
+                        .clickable(role = Role.Button, onClickLabel = if (only != null) "Why the theme is fixed" else "Switch theme") {
+                            if (only != null) whyFixed = !whyFixed
+                            else vm.updateSettings { it.copy(themeMode = next) }
+                        }
                         .padding(horizontal = 12.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -389,7 +383,7 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
                         Icon(if (d) Ic.Moon else Ic.Sun, null, tint = c.text, modifier = Modifier.size(16.dp))
                     }
                     Text(
-                        when (settings.themeMode) { ThemeMode.LIGHT -> "Light"; ThemeMode.DARK -> "Dark"; else -> "Auto" },
+                        if (only != null) (if (only.dark == true) "Dark" else "Light") else when (settings.themeMode) { ThemeMode.LIGHT -> "Light"; ThemeMode.DARK -> "Dark"; else -> "Auto" },
                         style = T.smallStrong, color = c.text,
                     )
                 }

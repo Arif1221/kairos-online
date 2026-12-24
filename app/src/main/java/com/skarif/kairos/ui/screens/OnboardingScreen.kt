@@ -112,7 +112,6 @@ import com.skarif.kairos.ui.components.MadeBy
 import com.skarif.kairos.ui.components.KairosLogo
 
 import com.skarif.kairos.data.AppTemplate
-import com.skarif.kairos.ui.components.liquidGlass
 import com.skarif.kairos.ui.components.drawPreview
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.drawscope.scale
@@ -133,9 +132,9 @@ private val STEP_NAMES = listOf("Welcome", "Your style", "Your music")
 /**
  * First run: three short steps you can go back through, then finding your songs. Everything finer (colours, font,
  * player layout) is left to Settings, so setup asks only what changes the first look.
- * 1. Welcome: the template's own hero (Kairos a turning record, Meadow a floating glass disc, Midnight
+ * 1. Welcome: the template's own hero (Kairos a turning record, Midnight
  *    an orbit), the headline and three things Kairos does.
- * 2. Your style: Kairos, Meadow or Midnight, shown big and applied live, so the rest of setup is
+ * 2. Your style: every template, shown big and applied live, so the rest of setup is
  *    already in the chosen look.
  * 3. Your music: what the permission is for, then the permission (or Android's settings if refused).
  * Then the scan, counting up, and into the library.
@@ -291,7 +290,7 @@ private fun Modifier.rise(enter: Animatable<Float, *>, k: Int): Modifier = graph
     translationY = (1f - t) * 24.dp.toPx()
 }
 
-/** The progress marker in the template's own style: Kairos dots, Meadow dots on glass, Midnight thin lines. */
+/** The progress marker in the template's own style: Kairos dots, Midnight thin lines. */
 @Composable
 private fun StepProgress(shown: Int, modifier: Modifier) {
     val c = P.colors
@@ -303,15 +302,12 @@ private fun StepProgress(shown: Int, modifier: Modifier) {
             }
         }
         else -> Box(modifier, contentAlignment = Alignment.CenterStart) {
-            val meadow = P.style.template == AppTemplate.MEADOW
             Row(
-                (if (meadow) Modifier.liquidGlass(CircleShape).padding(horizontal = 12.dp, vertical = 9.dp) else Modifier),
                 horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
                 repeat(STEPS) { i ->
                     val w by animateDpAsState(if (i == shown) 26.dp else 8.dp, Motion.spatial(), label = "dot")
-                    val on = if (meadow) c.text else c.accent
-                    val col by animateColorAsState(if (i <= shown) on else c.line, tween(250), label = "dotC")
+                    val col by animateColorAsState(if (i <= shown) c.accent else c.line, tween(250), label = "dotC")
                     Box(Modifier.width(w).height(8.dp).clip(CircleShape).background(col))
                 }
             }
@@ -336,7 +332,6 @@ private fun WelcomeStep(online: String?) {
         ) {
             val heroMod = Modifier.align(Alignment.CenterHorizontally).size(hero).rise(enter, 0)
             when (template) {
-                AppTemplate.MEADOW -> GlassHero(heroMod)
                 AppTemplate.MIDNIGHT -> OrbitHero(heroMod)
                 // Mono: a flat square paper tile with the mark, like its reference's cover.
                 AppTemplate.MONO -> Box(heroMod.clip(Shapes.tiny).background(c.chip), contentAlignment = Alignment.Center) {
@@ -380,43 +375,17 @@ private fun Highlight(icon: ImageVector, text: String) {
     }
 }
 
-/** A small icon in the template's chip: Kairos filled accent, Meadow glass, Midnight an outline. */
+/** A small icon in the template's chip: Kairos filled accent, Midnight an outline. */
 @Composable
 private fun IconChip(icon: ImageVector, size: androidx.compose.ui.unit.Dp) {
     val c = P.colors
     when (P.style.template) {
-        AppTemplate.MEADOW -> Box(Modifier.size(size).liquidGlass(CircleShape, Color.White.copy(alpha = 0.30f)), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = c.text, modifier = Modifier.size(size * 0.5f))
-        }
         AppTemplate.MIDNIGHT -> Box(Modifier.size(size).clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = c.text, modifier = Modifier.size(size * 0.5f))
         }
         else -> Box(Modifier.size(size).clip(Shapes.art).background(c.accent), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = c.onAccent, modifier = Modifier.size(size * 0.5f))
         }
-    }
-}
-
-/** Meadow's hero: the logo in a round pane of liquid glass, floating gently over a pool of colour. */
-@Composable
-private fun GlassHero(modifier: Modifier) {
-    val c = P.colors
-    val t = rememberClock()
-    BoxWithConstraints(
-        modifier.drawBehind {
-            val r = size.minDimension / 2
-            val drift = Offset(cos(t * 0.6f) * r * 0.18f, sin(t * 0.8f) * r * 0.14f)
-            drawCircle(Brush.radialGradient(listOf(c.accent.copy(alpha = 0.55f), Color.Transparent), center + drift, r * 1.1f), r * 1.1f, center + drift)
-            drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.7f), Color.Transparent), center - drift, r * 0.8f), r * 0.8f, center - drift)
-        },
-        contentAlignment = Alignment.Center,
-    ) {
-        val side = minOf(maxWidth, maxHeight) * 0.78f
-        Box(
-            Modifier.size(side).graphicsLayer { translationY = sin(t * 1.1f) * 6.dp.toPx() }
-                .liquidGlass(CircleShape, Color.White.copy(alpha = 0.22f)),
-            contentAlignment = Alignment.Center,
-        ) { KairosLogo(side * 0.62f) }
     }
 }
 
@@ -568,7 +537,7 @@ private fun StyleOption(t: AppTemplate, on: Boolean, onClick: () -> Unit) {
             Text(
                 when (t) {
                     AppTemplate.KAIROS -> "Warm and bold, coloured by each album. Light or dark."
-                    AppTemplate.MEADOW -> "Bright and airy: the cover fills the page, liquid glass buttons."
+                    AppTemplate.LIME -> "Near-black and lime: a round cover in its own light, pastel cards."
                     AppTemplate.MIDNIGHT -> "Black and calm: a round cover in a ring, thin type, a glow."
                     AppTemplate.MONO -> "Black, white and grey: a square cover, a thin line, flat and quiet."
                     AppTemplate.STAGE -> "Charcoal and white: huge condensed headings, pictures edge to edge."
@@ -686,7 +655,6 @@ private fun ScanStep(scan: ScanState) {
                         drawCircle(Brush.radialGradient(listOf(c.accent.copy(alpha = 0.35f), Color.Transparent), center, r), r, center)
                         drawCircle(Color.White.copy(alpha = 0.5f), r * 0.8f, center, style = Stroke(1.5.dp.toPx()))
                     }
-                    AppTemplate.MEADOW -> drawCircle(Color.White.copy(alpha = 0.55f), r * 0.8f, center)
                     else -> drawCircle(c.accent, r * 0.8f, center)
                 }
             },

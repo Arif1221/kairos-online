@@ -427,7 +427,8 @@ internal fun RightNowCard(
         DayPart.NIGHT -> 0f
     }
     // The time of day sets the hue's mood, the album pulls it towards its own colour.
-    val accent = lerp(sky, c.accent, 0.5f)
+    // Mono has no colour, so neither does its card: a grey scene, darker at night.
+    val accent = if (P.style.template == com.skarif.kairos.data.AppTemplate.MONO) lerp(Color(0xFF3A3A3A), Color(0xFF9A9A9A), lift) else lerp(sky, c.accent, 0.5f)
     val motion = settings.seekMotion
     // Nothing to animate while the full player covers Home.
     val ctrl = LocalPlayer.current

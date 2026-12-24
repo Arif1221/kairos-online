@@ -28,6 +28,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -94,7 +97,7 @@ fun CollectionHero(
 ) {
     when (P.style.template) {
         com.skarif.kairos.data.AppTemplate.MONO -> { MonoHero(title, subtitle, onBack, modifier, onMore, moreLabel, kicker, topCenter, art); return }
-        com.skarif.kairos.data.AppTemplate.MEADOW -> { MeadowHero(title, subtitle, onBack, modifier, onMore, moreLabel, kicker, topCenter, art); return }
+        com.skarif.kairos.data.AppTemplate.LIME -> { LimeHero(title, subtitle, onBack, modifier, onMore, moreLabel, kicker, topCenter, art); return }
         com.skarif.kairos.data.AppTemplate.MIDNIGHT -> { MidnightHero(title, subtitle, onBack, modifier, onMore, moreLabel, kicker, topCenter, art); return }
         com.skarif.kairos.data.AppTemplate.STAGE -> { StageHero(title, subtitle, onBack, modifier, onMore, moreLabel, kicker, topCenter, art); return }
         else -> Unit
@@ -162,32 +165,42 @@ fun HeroKicker(text: String) {
 }
 
 /**
- * Meadow's collection header, photo-led like its player: the cover fills a tall top and melts into
- * the misty page, glass buttons on it, the title in light dark type on the faded part.
+ * Lime's collection header, after its player: a lilac light in the page's top corner, round charcoal
+ * buttons, the cover as a rounded square in the middle, and the title centred under it.
  */
 @Composable
-private fun MeadowHero(
+private fun LimeHero(
     title: String, subtitle: String, onBack: () -> Unit, modifier: Modifier, onMore: (() -> Unit)?, moreLabel: String,
     kicker: @Composable ColumnScope.() -> Unit, topCenter: @Composable () -> Unit, art: @Composable BoxScope.() -> Unit,
 ) {
     val c = P.colors
-    Box(modifier.fillMaxWidth().height(440.dp)) {
-        Box(Modifier.fillMaxWidth().height(360.dp).background(c.chip), content = art)
-        Box(Modifier.fillMaxWidth().height(260.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(Color.Transparent, c.bg.copy(alpha = 0.85f), c.bg))))
+    Column(modifier.fillMaxWidth().limeAurora(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             CircleButton(Ic.Back, "Back", onBack)
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { topCenter() }
             if (onMore != null) CircleButton(Ic.More, moreLabel, onMore) else Spacer(Modifier.size(52.dp))
         }
-        Column(Modifier.align(Alignment.BottomStart).padding(start = 22.dp, end = 22.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(Modifier.padding(top = 10.dp).size(230.dp).clip(RoundedCornerShape(32.dp)).background(c.card), content = art)
+        Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             kicker()
             Text(
                 title, Modifier.semantics { heading() },
-                style = T.h1.copy(fontSize = 34.sp, lineHeight = 38.sp, fontWeight = FontWeight.Normal), color = c.text,
-                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                style = T.h1.copy(fontSize = 26.sp, lineHeight = 32.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+                color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
             if (subtitle.isNotEmpty()) Text(subtitle, style = T.small, color = c.muted)
         }
+    }
+}
+
+/** The pink and violet light in the top left corner of Lime's Home and collection pages. */
+internal fun Modifier.limeAurora(): Modifier = drawBehind {
+    fun glow(color: Color, x: Float, y: Float, r: Float) =
+        drawCircle(Brush.radialGradient(listOf(color, color.copy(alpha = 0f)), Offset(x, y), r), r, Offset(x, y))
+    clipRect {
+        glow(Color(0xCC2F3486), 0f, 90.dp.toPx(), 250.dp.toPx())
+        glow(Color(0xD9C63E92), size.width * 0.42f, (-10).dp.toPx(), 170.dp.toPx())
+        glow(Color(0xB3D9C9FF), 0f, (-20).dp.toPx(), 150.dp.toPx())
     }
 }
 

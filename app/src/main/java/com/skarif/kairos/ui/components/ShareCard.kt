@@ -45,13 +45,13 @@ object ShareCard {
         subtitle: String,
         /** Lyrics: a quote card, the image is the card itself (see lyricsCard). */
         lyrics: Boolean = false,
-        /** The app's template: the card is drawn in its look (Kairos dark blur, Meadow milky light, Midnight black glow, Mono flat paper). */
+        /** The app's template: the card is drawn in its look (Kairos dark blur, Midnight black glow, Mono flat paper). */
         template: com.skarif.kairos.data.AppTemplate = com.skarif.kairos.data.AppTemplate.KAIROS,
         /** Lyrics: where the first shared line starts, shown in the card's corner (null = the app's name). */
         timeMs: Long? = null,
     ): Bitmap {
         val t = template
-        fg = when (t) { com.skarif.kairos.data.AppTemplate.MEADOW -> 0xFF161915.toInt(); com.skarif.kairos.data.AppTemplate.MONO -> 0xFF111111.toInt(); else -> 0xFFFFFFFF.toInt() }
+        fg = when (t) { com.skarif.kairos.data.AppTemplate.MONO -> 0xFF111111.toInt(); else -> 0xFFFFFFFF.toInt() }
         corner = if (t == com.skarif.kairos.data.AppTemplate.MONO) 4f else 26f
         @Suppress("NAME_SHADOWING")
         val accent = if (t == com.skarif.kairos.data.AppTemplate.MONO) fg else accent
@@ -61,7 +61,7 @@ object ShareCard {
         val cv = Canvas(out)
 
         // Background: the cover, blurred (same blur as the app's backdrop), darkened toward the bottom.
-        // Mono: flat paper. Midnight: black with the album colour glowing from the top. Meadow: the blur under a milky wash.
+        // Mono: flat paper. Midnight: black with the album colour glowing from the top.
         cv.drawColor(when (t) { com.skarif.kairos.data.AppTemplate.MONO -> 0xFFEEEEEE.toInt(); com.skarif.kairos.data.AppTemplate.MIDNIGHT -> 0xFF000000.toInt(); else -> 0xFF111112.toInt() })
         if (t == com.skarif.kairos.data.AppTemplate.MIDNIGHT) {
             cv.drawRect(0f, 0f, W.toFloat(), H.toFloat(), Paint().apply {
@@ -74,11 +74,8 @@ object ShareCard {
             val dst = RectF((W - side) / 2, (H - side) / 2, (W + side) / 2, (H + side) / 2)
             cv.drawBitmap(blurred, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
         }
-        if (t == com.skarif.kairos.data.AppTemplate.KAIROS) cv.drawRect(0f, 0f, W.toFloat(), H.toFloat(), Paint().apply {
+        if (t == com.skarif.kairos.data.AppTemplate.KAIROS || t == com.skarif.kairos.data.AppTemplate.LIME) cv.drawRect(0f, 0f, W.toFloat(), H.toFloat(), Paint().apply {
             shader = LinearGradient(0f, 0f, 0f, H.toFloat(), 0x33000000, 0xCC000000.toInt(), Shader.TileMode.CLAMP)
-        })
-        if (t == com.skarif.kairos.data.AppTemplate.MEADOW) cv.drawRect(0f, 0f, W.toFloat(), H.toFloat(), Paint().apply {
-            shader = LinearGradient(0f, 0f, 0f, H.toFloat(), 0x80F2F4EE.toInt(), 0xE6F2F4EE.toInt(), Shader.TileMode.CLAMP)
         })
 
         val pad = 84f

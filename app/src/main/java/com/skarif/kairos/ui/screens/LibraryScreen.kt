@@ -92,6 +92,8 @@ import com.skarif.kairos.ui.components.CompactTitleBar
 import com.skarif.kairos.ui.components.Ic
 import com.skarif.kairos.ui.components.Pill
 import com.skarif.kairos.ui.components.ActionRow
+import com.skarif.kairos.ui.components.ActionSheet
+import com.skarif.kairos.ui.components.SheetAction
 import com.skarif.kairos.ui.components.ScreenBackground
 import com.skarif.kairos.ui.theme.mixedHeadline
 import com.skarif.kairos.ui.components.cardClick
@@ -177,6 +179,8 @@ fun LibraryScreen(
     // No tab row any more: the Library lists songs; albums and artists have their own pages.
     val tab = LibTab.SONGS
     val stage = P.style.template == com.skarif.kairos.data.AppTemplate.STAGE
+    val lime = P.style.template == com.skarif.kairos.data.AppTemplate.LIME
+    var limeMenu by remember { mutableStateOf(false) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var actionsFor by remember { mutableStateOf<SongEntity?>(null) }
     var creating by remember { mutableStateOf(false) }
@@ -252,6 +256,18 @@ fun LibraryScreen(
     actionsFor?.let { s ->
         SongActionsDialog(vm, s, onOpenAlbum, onSelect = { picked.clear(); picked.add(s.id); selecting = true }) { actionsFor = null }
     }
+    if (limeMenu) ActionSheet(
+        title = "My Music", subtitle = countLabel(allSongs.size, "song"),
+        quick = listOf(
+            SheetAction("Search", Ic.Search) { searchOpen = true },
+            SheetAction("Sort", Ic.Sort, onClick = onSort),
+        ),
+        groups = listOf(listOf(
+            SheetAction("New playlist", Ic.Plus) { creating = true },
+            SheetAction("Music folders", Ic.Folder, onClick = onFolders),
+        )),
+        onDismiss = { limeMenu = false },
+    )
     if (creating) {
         var name by remember { mutableStateOf("") }
         KairosDialog(
@@ -297,6 +313,21 @@ fun LibraryScreen(
                     }
                     if (searchOpen || filter.isNotBlank()) SearchField(filter, { filter = it }, "Search your library", Modifier.fillMaxWidth(), height = 48.dp)
                 }
+            } else if (lime) item(span = { GridItemSpan(maxLineSpan) }, key = "header") {
+                Column {
+                    TabHeader(
+                        "My Music",
+                        left = { chipCol -> CircleButton(Ic.Menu, "Menu", onMenu, container = chipCol, content = fg) },
+                        right = { chipCol -> CircleButton(Ic.More, "Search, sort and more", { limeMenu = true }, container = chipCol, content = fg) },
+                        pull = { 0f },
+                    ) {
+                        if (searchOpen || filter.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SearchField(filter, { filter = it }, "Search your music", Modifier.weight(1f), height = 48.dp)
+                            CircleButton(Ic.Close, "Close search", { searchOpen = false; filter = "" }, size = 48.dp)
+                        }
+                    }
+                    LimeLibraryChips(vm, onOpenCollection, onPlaylists, onDownloads, onOpenAlbums, onOpenArtists, onRadio, onPodcasts)
+                }
             } else item(span = { GridItemSpan(maxLineSpan) }, key = "header") {
                 TabHeader(
                     "Your library",
@@ -329,8 +360,11 @@ fun LibraryScreen(
                 Column {
                 // The reference layout: grouped tile sections, then Recently played. Inside this
                 // item so the A-Z scroller's item count (HEADER_ITEMS) stays the same.
-                LibrarySections(vm, onOpenCollection, onPlaylists, onDownloads, onRadio, onPodcasts, motion)
-                if (stage) {
+                if (!lime) LibrarySections(vm, onOpenCollection, onPlaylists, onDownloads, onRadio, onPodcasts, motion)
+                if (lime) {
+                    if (filter.isBlank()) LimeLibraryLists(vm, onOpenCollection, onDownloads, onOpenNowPlaying)
+                    if (hasLocal) Text("Songs", Modifier.padding(start = 18.dp, top = 22.dp, bottom = 6.dp).semantics { heading() }, style = T.h2, color = c.text)
+                } else if (stage) {
                     // Stage: the kinds as chips (Songs is this page), then the count and a white Shuffle pill.
                     Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 18.dp, end = 18.dp, top = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Pill("Songs", {}, selected = true, small = true)
@@ -524,6 +558,15 @@ fun LibraryScreen(
                 )
             }
         }
+        // Lime: the small floating pill of its reference, over the list: next song, and shuffle everything.
+        // With no music on the phone it shuffles what your lists hold.
+        val mixes by vm.mixes.collectAsStateWithLifecycle()
+        val pool = remember(lime, shownSongs, mixes) { if (!lime) emptyList() else shownSongs.ifEmpty { mixes.flatMap { it.songs }.distinctBy { it.id } } }
+        if (lime && !selecting && pool.isNotEmpty()) LimeQuickPill(
+            onNext = if (nowSongId != null) vm::next else null,
+            onShuffle = { vm.shuffleAll(pool); onOpenNowPlaying() },
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = (if (nowSongId != null) 180.dp else 98.dp) + navBarBottom()),
+        )
         AnimatedVisibility(
             selecting, Modifier.align(Alignment.BottomCenter),
             enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut(),
@@ -648,11 +691,11 @@ private fun LibrarySections(
     val monoList = P.style.template == com.skarif.kairos.data.AppTemplate.MONO
     if (P.style.template == com.skarif.kairos.data.AppTemplate.MIDNIGHT || monoList) {
         Column(
-            if (monoList) Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp).clip(Shapes.small).background(c.card).padding(vertical = 4.dp)
+            if (monoList) Modifier.padding(start = 18.dp, end = 18.dp, top = 10.dp).clip(Shapes.small).background(c.card).padding(vertical = 4.dp)
             else Modifier.padding(top = 10.dp),
         ) {
             tiles.forEachIndexed { i, t ->
-                if (i > 0) HorizontalDivider(Modifier.padding(start = 72.dp), thickness = 0.5.dp, color = c.line)
+                if (i > 0) HorizontalDivider(Modifier.padding(start = 72.dp, end = 18.dp), thickness = 0.5.dp, color = c.line)
                 Row(
                     Modifier.fillMaxWidth().cardClick("Open ${t.label}", onClick = t.go).padding(horizontal = 18.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -666,10 +709,8 @@ private fun LibrarySections(
         return
     }
     val templated = P.style.template != com.skarif.kairos.data.AppTemplate.KAIROS
-    val meadowTiles = P.style.template == com.skarif.kairos.data.AppTemplate.MEADOW
     @Composable
     fun Tile(i: Int, t: LibraryTileData, modifier: Modifier) {
-        // Meadow: a photo tile, the list's cover filling it, the name in white on a soft shade and a glass badge.
         // Stage: a plain dark tile with a thin edge, the icon on top, the name in condensed capitals and the count.
         if (P.style.template == com.skarif.kairos.data.AppTemplate.STAGE) {
             Column(
@@ -682,21 +723,6 @@ private fun LibrarySections(
                 Column {
                     Text(t.label.uppercase(), style = T.kicker.copy(fontSize = 21.sp, lineHeight = 21.sp), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(t.count, style = T.small.copy(fontFeatureSettings = "tnum"), color = c.muted, maxLines = 1)
-                }
-            }
-            return
-        }
-        if (meadowTiles) {
-            Box(
-                modifier.staggerIn(i, offsetY = 14.dp, startScale = 0.94f, motion = motion).height(120.dp)
-                    .cardClick("Open ${t.label}", onClick = t.go).clip(Shapes.medium).background(c.chip),
-            ) {
-                if (t.art != null) SongArt(vm, t.art, 240.dp, Modifier.align(Alignment.Center), corner = 0.dp)
-                if (t.art != null) Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.35f to Color.Transparent, 1f to Color(0x8C000000))))
-                Box(Modifier.align(Alignment.TopStart).padding(10.dp)) { IconBadge(t.icon) }
-                Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 14.dp, vertical = 10.dp)) {
-                    Text(t.label, style = T.rowTitle, color = if (t.art != null) Color.White else c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(t.count, style = T.small.copy(fontFeatureSettings = "tnum"), color = if (t.art != null) Color.White.copy(alpha = 0.85f) else c.muted, maxLines = 1)
                 }
             }
             return
@@ -750,8 +776,7 @@ private fun LibrarySections(
         tiles.chunked(2).forEachIndexed { rowIndex, row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEachIndexed { colIndex, t -> Tile(rowIndex * 2 + colIndex, t, Modifier.weight(1f)) }
-                // An odd last tile fills its row, so there is no hole beside it. Meadow's photo tile is too short to be that wide.
-                if (row.size == 1 && meadowTiles) Spacer(Modifier.weight(1f))
+                // An odd last tile fills its row, so there is no hole beside it.
             }
         }
     }

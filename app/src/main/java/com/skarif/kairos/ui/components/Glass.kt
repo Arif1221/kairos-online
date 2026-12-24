@@ -70,36 +70,17 @@ internal fun DrawScope.drawFrost(
     app: GraphicsLayer, frost: GraphicsLayer,
     srcLeft: Float, srcTop: Float, dstLeft: Float, dstTop: Float,
     w: Float, h: Float, blurPx: Float,
-    /**
-     * Above 1: Meadow's liquid glass. Android 13+ bends the content near the pane's edges with a real
-     * lens shader ([setLiquidLens], shaped by [radius]); Android 12 magnifies it evenly instead.
-     */
-    lens: Float = 1f,
-    /** Corner radius of the pane in px, for the lens shader. */
-    radius: Float = 0f,
 ) {
     if (w < 1f || h < 1f) return
-    val shaderLens = lens > 1f && Build.VERSION.SDK_INT >= 33
-    if (lens == 1f) {
-        // Plain frost: blur a copy at 1/FROST_SCALE size and stretch it back. The blur hides the lower
-        // resolution, and the GPU fills 1/16 of the pixels. This runs on every frame that anything under
-        // the glass moves (scrolling, a page sliding in, the sidebar), and at full size it overran 120 Hz frames.
-        val k = FROST_SCALE
-        frost.setBlur(blurPx / k)
-        frost.record(IntSize(ceil(w / k).toInt(), ceil(h / k).toInt())) {
-            scale(1f / k, 1f / k, pivot = Offset.Zero) { translate(-srcLeft, -srcTop) { drawLayer(app) } }
-        }
-        translate(dstLeft, dstTop) { scale(k, k, pivot = Offset.Zero) { drawLayer(frost) } }
-        return
+    // Blur a copy at 1/FROST_SCALE size and stretch it back. The blur hides the lower
+    // resolution, and the GPU fills 1/16 of the pixels. This runs on every frame that anything under
+    // the glass moves (scrolling, a page sliding in, the sidebar), and at full size it overran 120 Hz frames.
+    val k = FROST_SCALE
+    frost.setBlur(blurPx / k)
+    frost.record(IntSize(ceil(w / k).toInt(), ceil(h / k).toInt())) {
+        scale(1f / k, 1f / k, pivot = Offset.Zero) { translate(-srcLeft, -srcTop) { drawLayer(app) } }
     }
-    // Same settings as last frame: keep the effect (setting a new one makes the layer re-validate).
-    if (shaderLens) frost.setLiquidLens(blurPx, w.toInt().toFloat(), h.toInt().toFloat(), radius, density, (lens - 1f) * 3f)
-    else frost.setBlur(blurPx)
-    frost.record(IntSize(w.toInt(), h.toInt())) {
-        if (shaderLens) translate(-srcLeft, -srcTop) { drawLayer(app) }
-        else scale(lens, lens, pivot = Offset(w / 2f, h / 2f)) { translate(-srcLeft, -srcTop) { drawLayer(app) } }
-    }
-    translate(dstLeft, dstTop) { drawLayer(frost) }
+    translate(dstLeft, dstTop) { scale(k, k, pivot = Offset.Zero) { drawLayer(frost) } }
 }
 
 /** How much smaller the plain frost is blurred than it is shown (see [drawFrost]). */
@@ -135,8 +116,6 @@ fun frostTint(base: Color, real: Boolean, lift: Float = 0f): Color {
 @Composable
 fun Modifier.frosted(
     shape: Shape, base: Color, blur: Dp = 22.dp, lift: Float = 0f, edge: Boolean = true,
-    /** Above 1: liquid glass, the content under it magnified like a lens. */
-    lens: Float = 1f,
     /** Read while drawing; false skips the blur (the bar is moving or fading away) and draws a firmer tint. */
     active: () -> Boolean = { true },
 ): Modifier {
@@ -153,7 +132,7 @@ fun Modifier.frosted(
         .clip(shape)
         .drawBehind {
             if (active()) {
-                drawFrost(app, frost, origin.x, origin.y, 0f, 0f, size.width, size.height, blur.toPx(), lens, cornerPx(shape))
+                drawFrost(app, frost, origin.x, origin.y, 0f, 0f, size.width, size.height, blur.toPx())
                 drawRect(tint)
             } else drawRect(tint.copy(alpha = 0.95f))
         }
@@ -175,17 +154,6 @@ fun Modifier.glassBar(shape: Shape): Modifier {
     return this.depth(shape).clip(shape).background(fill).border(0.5.dp, edge, shape)
 }
 
-/**
- * The page's background as a layer (recorded by ScreenBackground), with where that page sits on the
- * screen, so glass on the page can bend and blur the background under it without ever sampling
- * itself (which would loop).
- */
-class BackdropLayer(val layer: GraphicsLayer) {
-    var origin by mutableStateOf(Offset.Zero)
-}
-
-val LocalBackdropLayer = staticCompositionLocalOf<BackdropLayer?> { null }
-
 /** Corner radius of [shape] at this size, in px (0 for shapes that aren't a rounded rectangle). */
 internal fun DrawScope.cornerPx(shape: Shape): Float = when (val o = shape.createOutline(size, layoutDirection, this)) {
     is Outline.Rounded -> o.roundRect.topLeftCornerRadius.x
@@ -193,42 +161,26 @@ internal fun DrawScope.cornerPx(shape: Shape): Float = when (val o = shape.creat
 }
 
 /**
- * Liquid glass (Meadow): a clear, thick pane rather than a milky one, over the page background.
- *  - Android 13+: the background is blurred and then bent by a lens shader ([setLiquidLens]): it bends
- *    inward near the edges, splits slightly into colour at the rim, and a highlight follows the shape.
- *  - Android 12: blurred and magnified evenly, with a painted sheen (no real bending).
- *  - Below 12, or with no page background (inside the player, pop-ups): tint and highlights only; on
- *    13+ the highlight still follows the shape.
+ * A clear, thick pane of glass over the Photo player's cover: a light tint and highlights. On
+ * Android 13+ the highlight follows the shape; older versions get a painted sheen.
  */
 @Composable
 fun Modifier.liquidGlass(
     shape: Shape,
     tint: Color = Color.White.copy(alpha = 0.14f),
-    blur: Dp = 16.dp,
-    /** How much the pane magnifies what's under it. */
-    lens: Float = 1.12f,
 ): Modifier {
-    val bg = LocalBackdropLayer.current
-    val real = bg != null && Build.VERSION.SDK_INT >= 31
-    val frost = rememberGraphicsLayer()
-    var origin by remember { mutableStateOf(Offset.Zero) }
     val dark = P.colors.dark
     val shader = Build.VERSION.SDK_INT >= 33
-    val spec = remember { if (shader && !real) specularShader() else null }
+    val spec = remember { if (shader) specularShader() else null }
     return this
-        .then(if (real) Modifier.onGloballyPositioned { origin = it.positionInRoot() } else Modifier)
         .clip(shape)
         .drawBehind {
-            if (real && bg != null) {
-                val src = origin - bg.origin
-                drawFrost(bg.layer, frost, src.x, src.y, 0f, 0f, size.width, size.height, blur.toPx(), lens, cornerPx(shape))
-            }
-            drawRect(if (real) tint else tint.copy(alpha = (tint.alpha + 0.3f).coerceAtMost(0.9f)))
+            drawRect(tint.copy(alpha = (tint.alpha + 0.3f).coerceAtMost(0.9f)))
             if (spec != null && Build.VERSION.SDK_INT >= 33) {
                 spec.setSpecularPane(size.width, size.height, cornerPx(shape), density, dark)
                 drawRect(ShaderBrush(spec))
             }
-            // Light on the glass: the lens shader already lights the rim on 13+; older versions get a painted sheen from the top left.
+            // Light on the glass: the shader already lights the rim on 13+; older versions get a painted sheen from the top left.
             if (!shader) drawRect(Brush.linearGradient(
                 0f to Color.White.copy(alpha = if (dark) 0.14f else 0.30f), 0.42f to Color.Transparent,
                 start = Offset(0f, 0f), end = Offset(size.width * 0.7f, size.height),

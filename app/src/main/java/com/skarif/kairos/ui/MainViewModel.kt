@@ -1,5 +1,7 @@
 package com.skarif.kairos.ui
 
+import com.skarif.kairos.data.AppTemplate
+import com.skarif.kairos.data.PreviousLook
 import com.skarif.kairos.util.runCatchingCancellable
 import com.skarif.kairos.online.isStream
 import com.skarif.kairos.online.isRadio
@@ -877,7 +879,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         out += FolderBackup(name, DocumentsContract.buildDocumentUriUsingTree(treeUri, c.getString(0)), c.getLong(2), c.getLong(3))
                     }
                 }
-                out.sortedByDescending { it.name }
+                // By date, not by name: ones made by hand are named differently.
+                out.sortedByDescending { it.modified }
             }.getOrDefault(emptyList())
         }
     }
@@ -903,6 +906,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }.onFailure { toast("Couldn't make the backup: ${it.message}") }
             _backupBusy.value = false
         }
+    }
+
+    /** One line for the Settings list. */
+    fun backupSummary(last: Long, auto: Boolean): String = when {
+        last == 0L -> "Not backed up yet"
+        else -> "Last backup " + android.text.format.DateUtils.getRelativeTimeSpanString(last, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS).toString().replaceFirstChar { it.lowercase() } +
+            if (auto) ", automatic" else ""
     }
 
     private fun runAutoBackup(force: Boolean) {
@@ -2026,6 +2036,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updateSettings(change: (Settings) -> Settings) {
         viewModelScope.launch { ct.settings.update(change) }
+    }
+
+    /** A template, with the way back: Undo now, or "Go back" on the Templates page later. */
+    fun pickTemplate(t: AppTemplate) {
+        val before = settings.value
+        if (t.applyTo(before) == before) return
+        updateSettings { PreviousLook.pick(t, it) }
+        notify(if (before.look.template == t) "${t.label} is back to how it ships" else "${t.label} is on", undo = ::previousLook)
+    }
+    /** Back to the look before the last template change. */
+    fun previousLook() = updateSettings { PreviousLook.restore(it) }
+
+    init {
+        // A template that kept crashing was replaced at start (see SettingsStore.leaveCrashingLook): say so, once.
+        viewModelScope.launch {
+            val s = settings.first { PreviousLook.shouldTell(it) }
+            notify("${PreviousLook.template(s)?.label ?: "That template"} kept crashing, so your previous look is back", durationMs = 8_000)
+            ct.settings.update(PreviousLook::told)
+        }
     }
 
     /** Listens waiting to be sent to ListenBrainz. */

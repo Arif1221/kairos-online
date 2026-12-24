@@ -32,8 +32,10 @@ enum class VisualizerStyle(val label: String) { OFF("Off"), BARS("Bars"), MIRROR
 enum class PlayerLayout(val label: String) { CLASSIC("Classic"), CARD("Card"),
     /** A round cover inside a frosted glass ring that shows the progress, the neighbours peeking in (Midnight). */
     ORBIT("Orbit"),
-    /** The cover fills the screen and melts into its colour, with the title, glass volume and glass buttons over it (Meadow). */
-    PHOTO("Photo") }
+    /** The cover fills the screen and melts into its colour, with the title, glass volume and glass buttons over it. */
+    PHOTO("Photo"),
+    /** A big round cover on its own blurred light, the title and three lyric lines centred under it (Lime). */
+    SPOTLIGHT("Spotlight") }
 
 /** Name of the saved background picture inside the app's private files folder. */
 const val BACKGROUND_IMAGE_FILE = "background.jpg"
@@ -314,7 +316,7 @@ data class Look(
                 bgColor = o.optDouble("bgColor", d.bgColor.toDouble()).toFloat().coerceIn(0f, MAX_BG_COLOR),
                 haptics = o.optBoolean("haptics", d.haptics),
                 libraryColumns = o.optInt("libraryColumns", d.libraryColumns).coerceIn(MIN_LIBRARY_COLUMNS, MAX_LIBRARY_COLUMNS),
-                template = AppTemplate.entries.firstOrNull { it.name == o.optString("template") } ?: d.template,
+                template = AppTemplate.parse(o.optString("template")) ?: d.template,
             ).let { l -> if (l.startTab in l.hiddenTabs) l.copy(startTab = AppTab.HOME) else l }
         }
     }

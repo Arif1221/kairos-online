@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.components.Tip
 import com.skarif.kairos.ui.components.DoodleTitle
 import androidx.compose.animation.core.animateDpAsState
 import com.skarif.kairos.ui.motion.Motion
@@ -12,7 +13,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideInVertically
 import androidx.activity.compose.BackHandler
-import com.skarif.kairos.ui.components.liquidGlass
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.draw.shadow
 import com.skarif.kairos.ui.components.ShelfRow
@@ -173,9 +173,13 @@ fun SearchField(
     val c = P.colors
     val focus = focusRequester ?: remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
+    // Mono: small corners, like its buttons.
+    val square = P.style.template == com.skarif.kairos.data.AppTemplate.MONO
+    val shape = if (square) RoundedCornerShape(8.dp) else RoundedCornerShape(height / 2)
+    val midnight = P.style.template == com.skarif.kairos.data.AppTemplate.MIDNIGHT
     Row(
-        modifier.fillMaxWidth().height(height).depth(RoundedCornerShape(height / 2), 8.dp).clip(RoundedCornerShape(height / 2)).background(container)
-            .border(c.hairlineWidth, c.hairlineSoft, RoundedCornerShape(height / 2))
+        modifier.fillMaxWidth().height(height).depth(shape, 8.dp).clip(shape).background(container)
+            .border(c.hairlineWidth, c.hairlineSoft, shape)
             // Tapping anywhere on the pill (not just the text) starts typing.
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { focus.requestFocus() }
             .padding(start = 20.dp, end = 8.dp),
@@ -192,8 +196,8 @@ fun SearchField(
             )
         }
         if (value.isNotEmpty()) CircleButton(Ic.Close, "Clear", { onChange("") }, size = height - 16.dp, container = c.tint)
-        else Box(Modifier.size(height - 16.dp).clip(CircleShape).background(c.accent), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = c.onAccent, modifier = Modifier.size(20.dp))
+        else Box(Modifier.size(height - 16.dp).clip(if (square) RoundedCornerShape(5.dp) else CircleShape).background(if (midnight) c.ink else c.accent), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = if (midnight) c.inkFg else c.onAccent, modifier = Modifier.size(20.dp))
         }
     }
 }
@@ -368,9 +372,9 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
                         HintCard(
                             "search", "One search for everything",
                             listOf(
-                                "Type to search $onlineName (Online) or the music on this phone (Offline).",
-                                "Once you type, the Offline / Online switch at the top picks where to look; it is the same switch as on artist and album pages.",
-                                "Tap a song to play it with a radio after it. Hold it for more.",
+                                Tip(Ic.Search, "Online or on this phone", "Pick with the switch at the top"),
+                                Tip(Ic.Radio, "Tap a song", "It plays, with similar songs after it"),
+                                Tip(Ic.More, "Hold a song", "Queue it, save it or add it to a playlist"),
                             ),
                             inset = 0.dp,
                         )
@@ -509,21 +513,16 @@ fun RemoteCoverTile(vm: MainViewModel, art: String?, key: String, kicker: String
 private fun CoverTileFrame(key: String, kicker: String, title: String, onLongClick: (() -> Unit)?, onClick: () -> Unit, art: @Composable BoxScope.() -> Unit) {
     val c = P.colors
     when (P.style.template) {
-        // Meadow: a tall photo card, the name in light type on the picture over a glass chip.
-        com.skarif.kairos.data.AppTemplate.MEADOW -> {
-            val shape = Shapes.card
-            Box(
-                Modifier.fillMaxWidth().height(250.dp).sharedCard("col-$key", shape)
-                    .cardClick("Open $title", onLongClick = onLongClick, onClick = onClick).clip(shape).background(c.chip),
+        // Lime: a rounded cover, the name and "By artist" under it.
+        com.skarif.kairos.data.AppTemplate.LIME -> {
+            Column(
+                Modifier.fillMaxWidth().cardClick("Open $title", onLongClick = onLongClick, onClick = onClick).padding(bottom = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                art()
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.55f to Color.Transparent, 1f to Color(0x8C000000))))
-                Column(Modifier.align(Alignment.BottomStart).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        kicker, style = T.small, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.liquidGlass(CircleShape).padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
-                    Text(title, style = T.title.copy(fontSize = 19.sp, lineHeight = 23.sp), color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Box(Modifier.fillMaxWidth().aspectRatio(1f).sharedCard("col-$key", Shapes.item).clip(Shapes.item).background(c.card), content = art)
+                Column(Modifier.padding(horizontal = 4.dp)) {
+                    Text(title, style = T.rowTitle, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(kicker, style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             return

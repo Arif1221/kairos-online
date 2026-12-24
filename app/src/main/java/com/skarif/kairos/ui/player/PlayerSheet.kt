@@ -359,8 +359,10 @@ fun PlayerSheet(
     val card = playerSettings.look.layout == PlayerLayout.CARD
     val orbit = playerSettings.look.layout == PlayerLayout.ORBIT
     val photo = playerSettings.look.layout == PlayerLayout.PHOTO
+    val spot = playerSettings.look.layout == PlayerLayout.SPOTLIGHT
     // Mono: the hero cover has square corners.
     val squareHero = P.style.template == com.skarif.kairos.data.AppTemplate.MONO || P.style.template == com.skarif.kairos.data.AppTemplate.STAGE
+    val roundThumb = P.style.template == com.skarif.kairos.data.AppTemplate.MIDNIGHT // round covers everywhere
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val clearPx = with(LocalDensity.current) { 56.dp.toPx() }
@@ -510,6 +512,8 @@ fun PlayerSheet(
         val hDp = h / density.density
         val orbitCoverPx = px(CoverLayout.orbitCoverDp(wDp, hDp))
         val orbitCentrePx = px(CoverLayout.orbitCentreDp(statusTop / density.density, wDp, hDp))
+        val spotCoverPx = px(CoverLayout.spotCoverDp(wDp, hDp))
+        val spotCentrePx = px(CoverLayout.spotCentreDp(statusTop / density.density, wDp, hDp))
         val slotPx = if (orbit) px(CoverLayout.orbitSlotDp(wDp)) else if (card) cardSidePx + px(CoverLayout.CARD_GAP_DP) else w
         ctrl.coverWidth = slotPx
         val miniH = px(76f)
@@ -524,6 +528,10 @@ fun PlayerSheet(
         fun pageTarget(page: PlayerPage) = when (page) {
             PlayerPage.MAIN ->
                 if (photo) Rect(0f, 0f, w, h * CoverLayout.PHOTO_SHARE)
+                else if (spot) {
+                    val r = spotCoverPx / 2f
+                    Rect(w / 2f - r, spotCentrePx - r, w / 2f + r, spotCentrePx + r)
+                }
                 else if (orbit) {
                     val r = orbitCoverPx / 2f
                     Rect(w / 2f - r, orbitCentrePx - r, w / 2f + r, orbitCentrePx + r)
@@ -537,17 +545,19 @@ fun PlayerSheet(
         }
         fun pageCorners(page: PlayerPage) = when (page) {
             PlayerPage.MAIN -> if (photo) Offset(0f, 0f)
+                else if (spot) Offset(spotCoverPx / 2f, spotCoverPx / 2f)
                 else if (orbit) Offset(orbitCoverPx / 2f, orbitCoverPx / 2f)
                 else if (card) Offset(px(CoverLayout.CARD_RADIUS_DP), px(CoverLayout.CARD_RADIUS_DP))
                 else Offset(0f, if (squareHero) 0f else px(46f)) // (top, bottom)
-            PlayerPage.LYRICS -> Offset(px(12f), px(12f))
-            PlayerPage.QUEUE -> Offset(px(18f), px(18f))
+            // The small cover on the other pages, in the template's own cover shape.
+            PlayerPage.LYRICS -> if (roundThumb) Offset(px(20f), px(20f)) else if (squareHero) Offset(px(4f), px(4f)) else Offset(px(12f), px(12f))
+            PlayerPage.QUEUE -> if (roundThumb) Offset(px(28f), px(28f)) else if (squareHero) Offset(px(6f), px(6f)) else Offset(px(18f), px(18f))
         }
         val pageRect = remember { Animatable(pageTarget(ctrl.page), Rect.VectorConverter) }
         val pageRadius = remember { Animatable(pageCorners(ctrl.page), Offset.VectorConverter) }
         // Keyed on everything the targets are measured from, Interface size (density) and the cover size included:
         // without them a size or layout change left the cover where the old layout had it.
-        LaunchedEffect(ctrl.page, w, h, card, orbit, photo, squareHero, ctrl.density, heroHeightPx, cardSidePx, statusTop) {
+        LaunchedEffect(ctrl.page, w, h, card, orbit, photo, spot, squareHero, ctrl.density, heroHeightPx, cardSidePx, statusTop) {
             launch { pageRect.animateTo(pageTarget(ctrl.page), Motion.sheet()) }
             launch { pageRadius.animateTo(pageCorners(ctrl.page), Motion.sheet()) }
         }
@@ -573,12 +583,10 @@ fun PlayerSheet(
         // (tint chosen from the cover, see frostTint); without one it stays the old near-opaque colour.
         val appLayer = LocalAppLayer.current
         val miniFrost = rememberGraphicsLayer()
-        // Meadow: liquid glass, clearer, with what's behind magnified like a lens.
-        val liquidMini = P.style.template == com.skarif.kairos.data.AppTemplate.MEADOW
         // Mono: a flat paper card, no frost.
         // Only Mono's mini player is a flat card; the rest, Stage included, are frosted glass.
         val flatMini = P.style.template == com.skarif.kairos.data.AppTemplate.MONO
-        val miniBg = if (flatMini) c.mini else if (appLayer != null) frostTint(c.mini, true, lift = if (liquidMini) -0.4f else 0f) else c.mini
+        val miniBg = if (flatMini) c.mini else if (appLayer != null) frostTint(c.mini, true) else c.mini
 
         // 1. The surface: a floating card when collapsed, the whole screen when open. It is drawn
         // full size and clipped to the sheet's shape, so the blurred backdrop inside is drawn once
@@ -600,7 +608,7 @@ fun PlayerSheet(
                     // Only the resting mini player is blurred: a growing sheet re-blurring each frame is what made opening lag.
                     if (p > 0.01f || flatMini) return@drawBehind
                     val r = sheetRect(p)
-                    drawFrost(appLayer, miniFrost, r.left, r.top, r.left, r.top, r.width, r.height, (if (liquidMini) 10.dp else 22.dp).toPx(), if (liquidMini) 1.14f else 1f, 30.dp.toPx())
+                    drawFrost(appLayer, miniFrost, r.left, r.top, r.left, r.top, r.width, r.height, 22.dp.toPx())
                 },
             )
             Box(
@@ -641,6 +649,15 @@ fun PlayerSheet(
                     .backdrop { ctrl.progress.value },
             )
         }
+        // Spotlight: the cover's own colours, blurred, light the top of the page and sink into it under the title.
+        if (spot) SpotGlow(
+            art,
+            Modifier.fillMaxWidth().height((hDp * CoverLayout.SPOT_GLOW_SHARE).dp).graphicsLayer {
+                val p = ctrl.progress.value
+                alpha = if (ctrl.page == PlayerPage.MAIN) ((p - 0.45f) / 0.55f).coerceIn(0f, 1f) else 0f
+                translationY = sheetRect(p).top - ctrl.mainScroll.value
+            },
+        )
         // Touch area and mini content, sized to the sheet.
         Box(
             Modifier
@@ -726,7 +743,7 @@ fun PlayerSheet(
                     .graphicsLayer {
                         val p = ctrl.progress.value
                         val corners = pageRadius.value
-                        val miniR = 16.dp.toPx()
+                        val miniR = (if (roundThumb) 30.dp else if (squareHero) 8.dp else 16.dp).toPx()
                         // Springs can overshoot a little; a corner radius must never go below zero.
                         val e = coverAttach(p)
                         val top = mix(miniR, corners.x, e).coerceAtLeast(0f)
@@ -889,6 +906,26 @@ fun PlayerSheet(
                 }
             }
         }
+    }
+}
+
+/** The song's cover as a soft light: blurred wide, a little dimmed for the white words on it, and gone at its foot. */
+@Composable
+private fun SpotGlow(art: android.graphics.Bitmap?, modifier: Modifier) {
+    val bg = P.colors.bg
+    val soft by androidx.compose.runtime.produceState<ImageBitmap?>(null, art) {
+        // Keeps the last song's light until the new one is ready, then crossfades.
+        if (art != null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            com.skarif.kairos.ui.components.smoothedUp(com.skarif.kairos.ui.components.blurredTiny(art, side = 24, radius = 2), 256)
+        }
+    }
+    Box(modifier) {
+        androidx.compose.animation.Crossfade(soft, animationSpec = tween(600), label = "spotGlow") { img ->
+            if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+        Box(Modifier.fillMaxSize().drawBehind {
+            drawRect(Brush.verticalGradient(0f to bg.copy(alpha = 0.30f), 0.35f to bg.copy(alpha = 0.34f), 0.72f to bg.copy(alpha = 0.82f), 1f to bg))
+        })
     }
 }
 

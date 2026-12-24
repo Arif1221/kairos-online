@@ -1,6 +1,5 @@
 package com.skarif.kairos
 
-import com.skarif.kairos.ui.components.glassLight
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.layout.size
 import com.skarif.kairos.ui.screens.SongArt
@@ -98,6 +97,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.height
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -882,7 +884,7 @@ private fun StageDock(route: String?, tabs: List<AppTab>, onTab: (String) -> Uni
         fun tab(r: String, icon: ImageVector, label: String) {
             val on = route == r
             // The open page: full white on a clear glass pill; the others step well back, so it reads at a glance.
-            val tint by androidx.compose.animation.animateColorAsState(if (on) c.text else c.text.copy(alpha = 0.4f), label = "stageTab")
+            val tint by androidx.compose.animation.animateColorAsState(if (on) c.text else c.text.copy(alpha = 0.62f), label = "stageTab")
             val pill by androidx.compose.animation.animateColorAsState(if (on) c.text.copy(alpha = 0.09f) else Color.Transparent, label = "stageTabBg")
             Column(
                 Modifier.weight(1f).heightIn(min = 60.dp).clip(RoundedCornerShape(14.dp)) // 60: the same height as the round dock, so the mini player sits where it always does
@@ -904,6 +906,32 @@ private fun StageDock(route: String?, tabs: List<AppTab>, onTab: (String) -> Uni
     }
 }
 
+/**
+ * Lime's dock: one wide charcoal glass pill with five plain icons, the open page's on a lime disc.
+ */
+@Composable
+private fun LimeDock(route: String?, tabs: List<AppTab>, onTab: (String) -> Unit, onNow: () -> Unit, modifier: Modifier, frostOn: () -> Boolean) {
+    val c = P.colors
+    val shape = RoundedCornerShape(50)
+    Row(
+        modifier.fillMaxWidth().padding(horizontal = 16.dp)
+            .frosted(shape, Color(0xFF3B3944), blur = 22.dp, lift = 0.04f, active = frostOn)
+            .padding(8.dp), // 60 + 2 * 8: the same height as the other docks, so the mini player sits where it always does
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        @Composable
+        fun tab(r: String, icon: ImageVector, label: String) {
+            val on = route == r
+            CircleButton(icon, label, { onTab(r) }, Modifier.semantics { selected = on }, size = 60.dp, container = if (on) c.accent else Color.Transparent, content = if (on) c.onAccent else c.text, iconSize = 24.dp)
+        }
+        tab("home", Ic.Home, "Home")
+        if (AppTab.LIBRARY in tabs) tab("library", Ic.Library, "Library")
+        CircleButton(Ic.Play, "Now playing", onNow, size = 60.dp, container = Color.Transparent, content = c.text, iconSize = 24.dp)
+        if (AppTab.STATS in tabs) tab("stats", Ic.Stats, "Statistics")
+        if (AppTab.SEARCH in tabs) tab("search", Ic.Search, "Search")
+    }
+}
+
 /** Design reference: the frosted circle dock with the coloured centre button. */
 @Composable
 private fun Dock(
@@ -915,11 +943,12 @@ private fun Dock(
     val c = P.colors
     val template = P.style.template
     if (template == com.skarif.kairos.data.AppTemplate.STAGE) { StageDock(route, tabs, onTab, onNow, modifier, frostOn); return }
+    if (template == com.skarif.kairos.data.AppTemplate.LIME) { LimeDock(route, tabs, onTab, onNow, modifier, frostOn); return }
     val idle = if (c.dark) Color(0x1FFFFFFF) else Color(0xB3FFFFFF)
-    // Each template's own dock: Kairos' grey frosted pill, Meadow's milky glass, Midnight's dark
+    // Each template's own dock: Kairos' grey frosted pill, Midnight's dark
     // glass.
     val dockBase = when (template) {
-        com.skarif.kairos.data.AppTemplate.MEADOW -> Color(0xFFF2F4EE)
+        com.skarif.kairos.data.AppTemplate.LIME -> Color(0xFF3B3944) // drawn by LimeDock
         com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color(0xFF16131C)
         com.skarif.kairos.data.AppTemplate.MONO -> c.card
         com.skarif.kairos.data.AppTemplate.STAGE -> Color(0xFF1C1C1E)
@@ -931,8 +960,7 @@ private fun Dock(
         modifier
             // Mono: a flat paper pill on a very soft shadow, no glass.
             .then(if (mono) Modifier.shadow(8.dp, dockShape, ambientColor = Color.Black.copy(alpha = 0.10f), spotColor = Color.Black.copy(alpha = 0.12f)).clip(dockShape).background(dockBase) else Modifier
-            .frosted(dockShape, dockBase, blur = if (template == com.skarif.kairos.data.AppTemplate.MEADOW) 10.dp else 22.dp, lift = if (template == com.skarif.kairos.data.AppTemplate.MEADOW) -0.45f else -0.10f, active = frostOn, lens = if (template == com.skarif.kairos.data.AppTemplate.MEADOW) 1.14f else 1f))
-            .then(if (template == com.skarif.kairos.data.AppTemplate.MEADOW) Modifier.glassLight(dockShape, c.dark) else Modifier)
+            .frosted(dockShape, dockBase, blur = 22.dp, lift = -0.10f, active = frostOn))
             .padding(8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -942,16 +970,19 @@ private fun Dock(
             val on = route == r
             CircleButton(
                 icon, label, { onTab(r) },
+                // Midnight: a point of the album colour under the open page's icon.
+                if (on && template == com.skarif.kairos.data.AppTemplate.MIDNIGHT) Modifier.drawBehind { drawCircle(c.accent, 2.5.dp.toPx(), androidx.compose.ui.geometry.Offset(size.width / 2f, size.height - 7.dp.toPx())) } else Modifier,
                 container = when {
                     template == com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.Transparent
-                    mono -> if (on) c.ink else Color.Transparent
-                    on -> if (c.dark) c.ink else Color.White
+                    // A grey disc, not a second black one beside the play button.
+                    mono -> if (on) c.ink.copy(alpha = 0.12f) else Color.Transparent
+                    on -> c.ink // light too: white on near-white didn't say where you are
                     else -> idle
                 },
                 content = when (template) {
                     com.skarif.kairos.data.AppTemplate.MIDNIGHT -> if (on) Color.White else Color.White.copy(alpha = 0.55f)
-                    com.skarif.kairos.data.AppTemplate.MONO -> if (on) c.inkFg else c.muted
-                    else -> if (on || !c.dark) Color(0xFF151515) else c.text
+                    com.skarif.kairos.data.AppTemplate.MONO -> if (on) c.text else c.muted
+                    else -> if (on) c.inkFg else if (!c.dark) Color(0xFF151515) else c.text
                 },
             )
         }
@@ -959,15 +990,19 @@ private fun Dock(
         tab("home", Ic.Home, "Home")
         if (AppTab.LIBRARY in tabs) tab("library", Ic.Library, "Library")
         if (orb != null) Box(
-            Modifier.size(60.dp).drawBehind { drawCircle(c.accent.copy(alpha = 0.5f), size.minDimension * 0.6f) }
+            Modifier.size(60.dp).semantics { contentDescription = "Now playing" }.drawBehind {
+                // A glow that fades out, not a flat disc behind the cover.
+                val r = size.minDimension * 0.78f
+                drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(0.55f to c.accent.copy(alpha = 0.55f), 1f to Color.Transparent, center = center, radius = r), r)
+            }
                 .clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
                 .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Now playing", onClick = onNow),
         ) { orb() }
         else CircleButton(
             Ic.Play, "Now playing", onNow, size = 60.dp,
-            // Meadow and Stage: a white button; Kairos and Midnight: the album colour.
-            container = when (template) { com.skarif.kairos.data.AppTemplate.MEADOW, com.skarif.kairos.data.AppTemplate.STAGE -> Color.White; else -> c.accent },
-            content = when (template) { com.skarif.kairos.data.AppTemplate.MEADOW -> Color(0xFF161915); com.skarif.kairos.data.AppTemplate.STAGE -> Color(0xFF111111); else -> c.onAccent },
+            // Stage: a white button; Kairos and Midnight: the album colour.
+            container = when (template) { com.skarif.kairos.data.AppTemplate.STAGE -> Color.White; else -> c.accent },
+            content = when (template) { com.skarif.kairos.data.AppTemplate.STAGE -> Color(0xFF111111); else -> c.onAccent },
             iconSize = 22.dp,
         )
         if (AppTab.STATS in tabs) tab("stats", Ic.Stats, "Statistics")

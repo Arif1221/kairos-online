@@ -1,5 +1,7 @@
 package com.skarif.kairos.ui.screens
 
+import kotlin.math.pow
+import androidx.compose.ui.graphics.compositeOver
 import com.skarif.kairos.ui.components.soundDoodle
 import com.skarif.kairos.online.isStream
 import com.skarif.kairos.online.isRadio
@@ -228,15 +230,17 @@ fun SongRow(
 private fun SongRowContent(song: SongEntity, playing: Boolean, vm: MainViewModel, number: Int?, onLongClick: (() -> Unit)?, onClick: () -> Unit, selected: Boolean? = null, sayOnline: Boolean = true, note: String? = null) {
     val c = P.colors
     // The highlight and its text colours ease in and out as the song starts and stops.
-    // The playing song: Kairos fills it with the album colour; Meadow lifts it as milky glass;
+    // The playing song: Kairos fills it with the album colour; Lime only lights its title and its play disc;
     // Midnight only lights its title in the album colour, on black.
     val template = P.style.template
     // Mono: the reference's "Up next" rows: a small square cover, a bold title, a grey artist, the length; the playing one is a light grey band.
     val mono = template == com.skarif.kairos.data.AppTemplate.MONO
     // Stage: no band; the playing row keeps its colours and shows three small white bars for its length.
     val stage = template == com.skarif.kairos.data.AppTemplate.STAGE
-    val playFg = when (template) { com.skarif.kairos.data.AppTemplate.MIDNIGHT -> c.accent; com.skarif.kairos.data.AppTemplate.MEADOW, com.skarif.kairos.data.AppTemplate.MONO, com.skarif.kairos.data.AppTemplate.STAGE -> c.text; else -> c.onAccent }
-    val playBg = when (template) { com.skarif.kairos.data.AppTemplate.MIDNIGHT, com.skarif.kairos.data.AppTemplate.STAGE -> Color.Transparent; com.skarif.kairos.data.AppTemplate.MEADOW -> Color.White.copy(alpha = 0.7f); com.skarif.kairos.data.AppTemplate.MONO -> c.chip; else -> c.accent }
+    // Lime: a big rounded cover, "By artist", and a round play disc instead of the length, like its reference's My Music.
+    val lime = template == com.skarif.kairos.data.AppTemplate.LIME
+    val playFg = when (template) { com.skarif.kairos.data.AppTemplate.MIDNIGHT, com.skarif.kairos.data.AppTemplate.LIME -> c.accent; com.skarif.kairos.data.AppTemplate.MONO, com.skarif.kairos.data.AppTemplate.STAGE -> c.text; else -> c.onAccent }
+    val playBg = when (template) { com.skarif.kairos.data.AppTemplate.MIDNIGHT, com.skarif.kairos.data.AppTemplate.STAGE, com.skarif.kairos.data.AppTemplate.LIME -> Color.Transparent; com.skarif.kairos.data.AppTemplate.MONO -> c.chip; else -> c.accent }
     val fg by animateColorAsState(if (playing) playFg else c.text, tween(260), label = "rowFg")
     val sub by animateColorAsState(if (playing) playFg.copy(alpha = 0.8f) else c.muted, tween(260), label = "rowSub")
     val rowBg by animateColorAsState(if (playing) playBg else playBg.copy(alpha = 0f), tween(260), label = "rowBg")
@@ -274,7 +278,7 @@ private fun SongRowContent(song: SongEntity, playing: Boolean, vm: MainViewModel
         } else if (number != null) {
             Text("$number", Modifier.width(26.dp).padding(start = 6.dp), style = T.small.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"), color = fg, maxLines = 1)
         } else {
-            if (mono) SongArt(vm, song, 44.dp, corner = 2.dp) else SongArt(vm, song, 52.dp)
+            if (lime) SongArt(vm, song, 64.dp, corner = 16.dp) else if (mono) SongArt(vm, song, 44.dp, corner = 2.dp) else SongArt(vm, song, 52.dp)
         }
         Column(Modifier.weight(1f)) {
             Text(song.title, style = if (mono) T.rowTitle.copy(fontWeight = FontWeight.Bold) else T.title, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -285,17 +289,19 @@ private fun SongRowContent(song: SongEntity, playing: Boolean, vm: MainViewModel
                 song.isStream -> "Podcast"
                 else -> (if (sayOnline) "Online · " else "") + if (song.album == "YouTube") "Video" else "Audio"
             }
-            Text(
+            if (lime) Text(byLine(song.artist, listOfNotNull(tag, note).joinToString(" · ")), style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            else Text(
                 listOfNotNull(song.artist, tag, note).joinToString(" · "),
                 style = T.small, color = sub, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
         if (stage && playing) Row(Modifier.height(16.dp).semantics { contentDescription = "Playing" }, horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.Bottom) {
             listOf(9.dp, 16.dp, 6.dp).forEach { h -> Box(Modifier.width(3.dp).height(h).clip(androidx.compose.foundation.shape.RoundedCornerShape(1.dp)).background(c.text)) }
-        } else if (!song.isRadio) Text(formatTime(song.durationMs), style = T.num, color = if (playing) fg else c.muted)
+        } else if (!song.isRadio && !lime) Text(formatTime(song.durationMs), style = T.num, color = if (playing) fg else c.muted)
         if (song.volume == ONLINE_VOLUME && vm.onlineName != null && !song.isStream) {
             DownloadButton(vm, song, 36.dp, content = if (playing) fg else c.muted)
         }
+        if (lime && selected == null) PlayDisc(playing)
     }
 }
 
@@ -450,9 +456,13 @@ fun Modifier.liveMarquee(): Modifier =
 /**
  * Playback position that moves every frame while playing. The player reports it every 200 ms;
  * in between it is extrapolated from the frame clock, so anything driven by it glides.
+ *
+ * [step] (ms) is the smallest move worth showing. A progress line crosses a few pixels a second: redrawing the
+ * player 60 or 120 times a second for it cost half a CPU core and showed nothing. Give such a line
+ * [quarterPixelMs]; leave 0 (every frame) for what really moves, like word by word lyrics.
  */
 @Composable
-fun rememberLivePosition(vm: MainViewModel): State<Long> {
+fun rememberLivePosition(vm: MainViewModel, step: Long = 0L): State<Long> {
     // Nothing here is read during composition except "playing" and "visible": the position (five
     // reports a second) is only read inside effects and by whoever draws with the returned State.
     // Reading it here used to recompose the caller (the whole lyrics list) on every report.
@@ -461,7 +471,7 @@ fun rememberLivePosition(vm: MainViewModel): State<Long> {
     // The player is built ahead of time while hidden; don't run a per-frame clock for it then.
     val visible = LocalPlayerVisible.current.value
     val initial = remember { androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { reported.value } }
-    return produceState(initial, playing, visible) {
+    return produceState(initial, playing, visible, step) {
         if (!playing || !visible) {
             snapshotFlow { reported.value }.collect { value = it }
             return@produceState
@@ -476,24 +486,34 @@ fun rememberLivePosition(vm: MainViewModel): State<Long> {
         var seen = reported.value
         var seenAt = last
         while (true) {
+            // Asleep between steps instead of waking on every refresh. At most 50 ms, so a seek still lands at once.
+            if (step > 24) delay(step.coerceAtMost(50L) - 8)
             withFrameNanos { t: Long ->
+                val frames = if (step > 24) (t - last) / 16_666_667.0 else 1.0
                 shown += (t - last) / 1_000_000.0
                 last = t
                 val r = reported.value
                 if (r != seen) { seen = r; seenAt = t }
                 val truth = seen + (t - seenAt) / 1_000_000.0
                 val err = truth - shown
-                shown = if (abs(err) > 500) truth else shown + err * 0.06
-                value = shown.toLong()
+                shown = if (abs(err) > 500) truth else shown + err * (1 - 0.94.pow(frames))
+                if (abs(shown - value) >= step) value = shown.toLong()
             }
         }
     }
 }
 
+/** How long the song takes to move a line [length] screens wide by a quarter of a pixel: less can't be seen. */
+@Composable
+fun quarterPixelMs(durationMs: Long, length: Float = 1f): Long {
+    val px = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.coerceAtLeast(1) * length
+    return (durationMs / (4f * px)).toLong().coerceIn(0L, 100L)
+}
+
 /** Seek bar that reads the playback position itself, so only it redraws 5 times a second. Which look it has is Settings > Seekbar. */
 @Composable
 fun LiveWaveformSeek(vm: MainViewModel, durationMs: Long, seed: Long, modifier: Modifier = Modifier, barsHeight: Dp = 66.dp, bars: Int = 26, seekCap: Dp = Dp.Unspecified, timesInside: Boolean = false) {
-    val pos = rememberLivePosition(vm)
+    val pos = rememberLivePosition(vm, quarterPixelMs(durationMs))
     val now by vm.now.collectAsStateWithLifecycle()
     // The bars move only while playing *and* on screen; otherwise their frame clock stops.
     val visible = LocalPlayerVisible.current.value
@@ -533,7 +553,7 @@ fun LiveBadge(color: Color = P.colors.accent) {
 /** Mono: a thin line with a small dot, laid on the cover's bottom edge. Tap or drag to seek. */
 @Composable
 fun MonoSeek(vm: MainViewModel, durationMs: Long, modifier: Modifier = Modifier) {
-    val pos = rememberLivePosition(vm)
+    val pos = rememberLivePosition(vm, quarterPixelMs(durationMs))
     val c = P.colors
     val dur = durationMs.coerceAtLeast(1L)
     var drag by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Float?>(null) }
@@ -553,6 +573,7 @@ fun MonoSeek(vm: MainViewModel, durationMs: Long, modifier: Modifier = Modifier)
                     onDragCancel = { drag = null },
                 ) { ch, dx -> ch.consume(); drag = ((drag ?: 0f) + dx / size.width).coerceIn(0f, 1f) }
             }
+            .graphicsLayer { } // its own layer: a step redraws this line, not the page around it
             .drawBehind {
                 val f = drag ?: (pos.value.toFloat() / dur).coerceIn(0f, 1f)
                 val y = size.height / 2f
@@ -745,12 +766,12 @@ fun NoticeBar(vm: MainViewModel, modifier: Modifier = Modifier) {
 @Composable
 private fun NoticeContent(vm: MainViewModel, m: Notice, life: Animatable<Float, *>, onHold: (Boolean) -> Unit) {
     val c = P.colors
-    // The template's own message bar (Meadow milky pill, Midnight dark glass pill, Lavender white card).
+    // The template's own message bar (Lime and Midnight a dark pill, Lavender a white card).
     val toastLook = P.style.surfaces
-    // Kairos: the mini player's glass. On the old black bar a dark album colour made Undo unreadable.
+    // Solid in every template: it comes up over lists and headings, and through glass their words mixed with its own.
+    val toastBg = (toastLook?.toast ?: c.sheet).compositeOver(c.sheet).copy(alpha = 1f)
     val toastFg = toastLook?.toastFg ?: c.text
     val toastShape = if (toastLook?.pillToast == true) CircleShape else Shapes.item
-    val player = LocalPlayer.current
     val scope = rememberCoroutineScope()
     val dragX = remember(m.group) { Animatable(0f) }
     val density = LocalDensity.current
@@ -763,11 +784,7 @@ private fun NoticeContent(vm: MainViewModel, m: Notice, life: Animatable<Float, 
                 alpha = 1f - (kotlin.math.abs(dragX.value) / far).coerceIn(0f, 0.9f)
             }
             .depth(toastShape, 16.dp)
-            .then(
-                if (toastLook != null) Modifier.clip(toastShape).background(toastLook.toast)
-                // Over the open player there is no page to blur: a firm tint instead.
-                else Modifier.frosted(toastShape, c.panel, lift = 0.08f, active = { player.progress.value == 0f }),
-            )
+            .clip(toastShape).background(toastBg).border(1.dp, toastFg.copy(alpha = 0.1f), toastShape)
             .pointerInput(m.group) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -830,9 +847,9 @@ private fun NoticeContent(vm: MainViewModel, m: Notice, life: Animatable<Float, 
             if (undo != null) {
                 Text(
                     "Undo",
-                    Modifier.clip(CircleShape).clickable(role = Role.Button) { undo(); vm.dismissNotice(m.id) }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    style = T.label, color = c.accent,
+                    Modifier.clip(CircleShape).background(toastFg.copy(alpha = 0.1f)).clickable(role = Role.Button) { undo(); vm.dismissNotice(m.id) }
+                        .padding(horizontal = 16.dp, vertical = 11.dp),
+                    style = T.label, color = toastFg,
                 )
             } else Spacer(Modifier.width(10.dp))
         }

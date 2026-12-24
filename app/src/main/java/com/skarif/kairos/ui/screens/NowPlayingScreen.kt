@@ -116,6 +116,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skarif.kairos.data.db.formatLabel
@@ -369,6 +370,22 @@ fun NowPlayingPane(
                 },
                 controls = { transport(ControlStyle.GLYPH) },
             )
+        } else if (settings.look.layout == PlayerLayout.SPOTLIGHT) {
+            SpotFirstPage(
+                vm, ctrl, s, fit.pageDp, liked, onSkip, hasPrev, hasNext, onLyrics, onQueue,
+                onMenu = { menu = true },
+                onArtist = {
+                    val all = splitArtists(s.artist)
+                    if (all.size == 1) onOpenCollection("artist:${all.first()}") else menu = true
+                },
+                toggle = {
+                    if (showToggle) ModeToggle(
+                        videoState, wantsVideo,
+                        onSelect = { video -> if (video) ctrl.vinyl = false; vm.setVideo(video) },
+                        onUnavailable = { st -> videoHelp = st },
+                    )
+                },
+            )
         } else if (settings.look.layout == PlayerLayout.PHOTO) {
             PhotoFirstPage(
                 vm, ctrl, s, fit.pageDp, liked, from, onSkip, hasPrev, hasNext, onLyrics, onQueue,
@@ -453,8 +470,8 @@ fun NowPlayingPane(
                 }
                 if (stage && !wantsVideo) Box(
                     Modifier.fillMaxWidth().height(130.dp).align(Alignment.BottomCenter)
-                        // A see-through shade at the foot, so the facts read on a pale cover and the blur carries on below.
-                        .background(Brush.verticalGradient(0f to Color.Transparent, 0.5f to (if (c.dark) Color.Black else Color.White).copy(alpha = 0.32f), 1f to (if (c.dark) Color.Black else Color.White).copy(alpha = 0.5f))),
+                        // The picture sinks into the page at its foot, so the facts read on any cover and there is no hard seam.
+                        .background(Brush.verticalGradient(0f to Color.Transparent, 0.55f to c.bg.copy(alpha = if (c.dark) 0.42f else 0.55f), 1f to c.bg.copy(alpha = if (c.dark) 0.62f else 0.92f))),
                 )
                 if (stage) StageStats(vm, s, Modifier.align(Alignment.BottomCenter))
                 if (!wantsVideo && !card && !mono && !stage) Box(
@@ -1156,7 +1173,7 @@ private fun OrbitIcon(icon: ImageVector, description: String, modifier: Modifier
 
 /**
  * The frosted glass ring round the cover. Its arc is the song's progress, starting at the bottom and
- * running clockwise, with the time under it. Drag along the ring to seek; swipe the cover sideways to
+ * running clockwise, with the time under the ring. Drag along the ring to seek; swipe the cover sideways to
  * change song.
  */
 @Composable
@@ -1167,16 +1184,17 @@ private fun OrbitRing(
     val c = P.colors
     val now by vm.now.collectAsStateWithLifecycle()
     val duration = (now.durationMs.takeIf { it > 0 } ?: s.durationMs).coerceAtLeast(1L)
-    val position = rememberLivePosition(vm)
+    val position = rememberLivePosition(vm, quarterPixelMs(duration, length = 2.5f))
     // While a finger drags the ring: where it is (0..1); the song jumps there on release.
     var scrub by remember { mutableStateOf<Float?>(null) }
     val shown by remember(duration) { derivedStateOf { scrub?.let { (it * duration).toLong() } ?: position.value } }
     val seconds by remember { derivedStateOf { shown / 1000 } }
     val arcTop = lerp(c.accent, Color.White, 0.55f)
     val density = LocalDensity.current
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
     Box(Modifier.fillMaxWidth().height(ringDp.dp), contentAlignment = Alignment.Center) {
         Canvas(
-            Modifier.size(ringDp.dp).pointerInput(duration) {
+            Modifier.size(ringDp.dp).graphicsLayer { }.pointerInput(duration) {
                 val outer = size.width / 2f
                 val inner = with(density) { coverDp.dp.toPx() } / 2f
                 val centre = Offset(size.width / 2f, size.height / 2f)
@@ -1250,10 +1268,12 @@ private fun OrbitRing(
                 )
             },
         )
-        Text(
-            if (s.isRadio) "LIVE" else formatTime(seconds * 1000), style = T.num.copy(fontSize = 13.sp), color = c.text.copy(alpha = 0.9f),
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = ((ringDp - coverDp) / 4f - 9f).coerceAtLeast(0f).dp),
-        )
+    }
+        // Under the ring, not on it: there it sat on top of the progress arc. Now with the song's length too.
+        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(if (s.isRadio) "LIVE" else formatTime(seconds * 1000), style = T.num.copy(fontSize = 14.sp), color = c.text)
+            if (!s.isRadio) Text("/ " + formatTime(duration), style = T.num.copy(fontSize = 14.sp), color = c.muted)
+        }
     }
 }
 
@@ -1275,7 +1295,10 @@ private fun OrbitDock(
         // The cover as a glowing orb: tap to pause or play.
         val now by vm.now.collectAsStateWithLifecycle()
         Box(
-            Modifier.size(50.dp).drawBehind { drawCircle(c.accent.copy(alpha = 0.45f), size.minDimension * 0.62f) }
+            Modifier.size(50.dp).semantics { contentDescription = if (now.isPlaying) "Pause" else "Play" }.drawBehind {
+                val r = size.minDimension * 0.78f
+                drawCircle(Brush.radialGradient(0.55f to c.accent.copy(alpha = 0.5f), 1f to Color.Transparent, center = center, radius = r), r)
+            }
                 .clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
                 .clickable(role = Role.Button, onClickLabel = if (now.isPlaying) "Pause" else "Play") { vm.toggle() },
         ) { SongArt(vm, s, 50.dp, corner = 25.dp) }
@@ -1309,7 +1332,7 @@ internal fun SkipTwenty(forward: Boolean, seconds: Int = 20, tint: Color = P.col
 
 
 /**
- * The Photo player (the Meadow template), after its reference: the cover fills the screen and melts
+ * The Photo player: the cover fills the screen and melts
  * into its own colour toward the bottom; over it, glass round buttons, a glass chip saying where the
  * music comes from, the title in large light type, a glass volume pill, a thin progress line and
  * glass 10-second skips around a white play button. Everything over the picture is white.
@@ -1328,7 +1351,7 @@ private fun PhotoFirstPage(
     val navDp = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
     val now by vm.now.collectAsStateWithLifecycle()
     val duration = (now.durationMs.takeIf { it > 0 } ?: s.durationMs).coerceAtLeast(1L)
-    val position = rememberLivePosition(vm)
+    val position = rememberLivePosition(vm, quarterPixelMs(duration))
     // The album colour, deepened so white text reads on it, is what the picture melts into.
     val melt = lerp(base.accent, Color.Black, 0.25f)
     CompositionLocalProvider(LocalPlayerColors provides c) {
@@ -1592,8 +1615,8 @@ private fun StageStats(vm: MainViewModel, s: SongEntity, modifier: Modifier = Mo
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             facts.forEach { (icon, text) ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Icon(icon, null, tint = c.muted, modifier = Modifier.size(15.dp))
-                    Text(text, style = T.small.copy(fontFeatureSettings = "tnum"), color = c.muted, maxLines = 1)
+                    Icon(icon, null, tint = c.text, modifier = Modifier.size(15.dp))
+                    Text(text, style = T.small.copy(fontFeatureSettings = "tnum"), color = c.text, maxLines = 1)
                 }
             }
         }

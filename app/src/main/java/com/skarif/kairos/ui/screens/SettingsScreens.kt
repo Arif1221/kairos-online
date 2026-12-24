@@ -365,7 +365,9 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 }
                 HubGroup {
                     HubRow(Ic.Library, "Library", "${java.text.NumberFormat.getIntegerInstance().format(songs.size)} songs, ${playlists.size} playlists, folders") { page = "library" }
-                    HubRow(Ic.Folder, "Backup and data", "Backup, restore, history, performance log") { page = "backup" }
+                    val lastBackup by vm.lastBackup.collectAsStateWithLifecycle()
+                    val autoBackup by vm.autoBackupFolder.collectAsStateWithLifecycle()
+                    HubRow(Ic.Folder, "Backup and data", vm.backupSummary(lastBackup, autoBackup != null)) { page = "backup" }
                 }
                 HubGroup {
                     val u by vm.onlineUi.update.collectAsStateWithLifecycle()
@@ -409,7 +411,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
             }
 
             if (pg == "templates") {
-                TemplatesPage(s) { t -> vm.updateSettings { t.applyTo(it) } }
+                TemplatesPage(s, onApply = vm::pickTemplate, onGoBack = vm::previousLook)
             }
 
             if (pg == "appearance") {
@@ -425,8 +427,9 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     })
                 }
                 Gate(
-                    !s.look.systemColor && tpl != AppTemplate.MONO,
-                    if (tpl == AppTemplate.MONO) "Mono is black, white and grey only. Switch template in Templates to pick a colour."
+                    !s.look.systemColor && tpl != AppTemplate.MONO && tpl != AppTemplate.STAGE && tpl != AppTemplate.LIME,
+                    if (tpl == AppTemplate.MONO || tpl == AppTemplate.STAGE) "${tpl.label} is black and white; colour comes only from the pictures. Switch template in Templates to pick a colour."
+                    else if (tpl == AppTemplate.LIME) "Lime always uses its own lime. Switch template in Templates to pick a colour."
                     else "System colours is on, so the colour comes from your wallpaper.",
                 ) {
                 Text("Colour", Modifier.settingAnchor("Colour"), style = T.title, color = c.text)
@@ -479,17 +482,17 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                     Text("The app tunes this colour a little so it stays readable in the light and dark theme.", style = T.small, color = c.muted)
                 }
                 }
-                // Mono has no colour at all, so its style and source would change nothing.
-                Gate(tpl != AppTemplate.MONO, null) {
+                // Mono and Stage have no colour and Lime only its own, so the style and source would change nothing.
+                Gate(tpl != AppTemplate.MONO && tpl != AppTemplate.STAGE && tpl != AppTemplate.LIME, null) {
                 ChoiceRow("Colour style", ColorStyle.entries, s.look.colorStyle, { it.label }) { st -> vm.updateSettings { it.copy(look = it.look.copy(colorStyle = st)) } }
                 Text(s.look.colorStyle.blurb + ", whichever colour is used.", style = T.small, color = c.muted)
                 ToggleRow(
                     "System colours", s.look.systemColor, { v -> vm.updateSettings { it.copy(look = it.look.copy(systemColor = v)) } },
                     if (Build.VERSION.SDK_INT >= 31) "Takes the accent from your wallpaper (Material You), over the choice above" else "Needs Android 12 or newer",
-                    enabled = Build.VERSION.SDK_INT >= 31 && tpl != AppTemplate.MONO,
+                    enabled = Build.VERSION.SDK_INT >= 31 && tpl != AppTemplate.MONO && tpl != AppTemplate.STAGE && tpl != AppTemplate.LIME,
                 )
                 }
-                // Meadow, Midnight and Mono paint their own page colours; only Kairos has a pure black variant.
+                // The other templates paint their own page colours; only Kairos has a pure black variant.
                 val darkPossible = s.themeMode != ThemeMode.LIGHT && tpl == AppTemplate.KAIROS
                 ToggleRow(
                     "Pure black in dark mode", s.pureBlack, { v -> vm.updateSettings { it.copy(pureBlack = v) } },
@@ -678,9 +681,9 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
             }
 
             if (pg == "player") {
-            val ownBar = s.look.layout == PlayerLayout.ORBIT || s.look.layout == PlayerLayout.PHOTO
+            val ownBar = s.look.layout == PlayerLayout.ORBIT || s.look.layout == PlayerLayout.PHOTO || s.look.layout == PlayerLayout.SPOTLIGHT
             val barWhy = if (s.look.layout == PlayerLayout.ORBIT) "The Orbit layout uses its ring as the seekbar, so these don't show in the player."
-                else "The Photo layout has its own thin seekbar, so these don't show in the player."
+                else "The ${s.look.layout.label} layout has its own thin seekbar, so these don't show in the player."
 
             if (tab == 0) Card(Modifier) {
                 SectionHeading("Seekbar")
@@ -765,7 +768,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
 
             if (tab == 1) Card(Modifier) {
                 SectionHeading("Buttons, layout and visualizer")
-                Gate(!ownBar, if (s.look.layout == PlayerLayout.ORBIT) "Orbit always uses thin outlined buttons." else "Photo uses glass buttons on the cover.") {
+                Gate(!ownBar, if (s.look.layout == PlayerLayout.ORBIT) "Orbit always uses thin outlined buttons." else if (s.look.layout == PlayerLayout.SPOTLIGHT) "Spotlight has its own round buttons." else "Photo uses glass buttons on the cover.") {
                     ChoiceRow("Playback buttons", ControlStyle.entries, s.look.controls, { it.label }) { cs -> vm.updateSettings { it.copy(look = it.look.copy(controls = cs)) } }
                 }
                 ChoiceRow("Now Playing layout", PlayerLayout.entries, s.look.layout, { it.label }) { l -> vm.updateSettings { it.copy(look = it.look.copy(layout = l)) } }
@@ -775,6 +778,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                         PlayerLayout.CLASSIC -> "The cover fills the top of the player with the album over it."
                         PlayerLayout.ORBIT -> "A round cover inside a frosted glass ring. The ring is the seekbar: drag along it. The next and previous covers peek in at the sides."
                         PlayerLayout.PHOTO -> "The cover fills the screen and melts into its colour at the bottom; the title, a glass volume pill and glass buttons sit over it."
+                        PlayerLayout.SPOTLIGHT -> "A big round cover on its own blurred light, the title and three lines of the lyrics centred under it, and a thin line to seek."
                     },
                     style = T.small, color = c.muted,
                 )
@@ -1624,8 +1628,8 @@ private fun MinSongLength(vm: MainViewModel, seconds: Int, hint: String) {
 
 
 /**
- * A settings row's icon, in each template's own way: Kairos' tinted circle, Meadow's glass circle
- * with a bright rim, Midnight's bare thin icon, Lavender's white tile on a soft shadow.
+ * A settings row's icon, in each template's own way: Kairos' tinted circle, Lime's flat
+ * charcoal disc, Midnight's bare thin icon, Lavender's white tile on a soft shadow.
  */
 @Composable
 internal fun IconBadge(icon: ImageVector) {
@@ -1635,8 +1639,8 @@ internal fun IconBadge(icon: ImageVector) {
         com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = c.text.copy(alpha = 0.8f), modifier = Modifier.size(22.dp))
         }
-        com.skarif.kairos.data.AppTemplate.MEADOW -> Box(
-            Modifier.size(40.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.55f)).border(1.dp, c.line, CircleShape),
+        com.skarif.kairos.data.AppTemplate.LIME -> Box(
+            Modifier.size(40.dp).clip(CircleShape).background(c.chip),
             contentAlignment = Alignment.Center,
         ) { Icon(icon, null, tint = c.text, modifier = Modifier.size(20.dp)) }
         // Mono: a thin grey icon on a light grey square.

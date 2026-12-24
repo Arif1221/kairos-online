@@ -25,6 +25,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.skarif.kairos.ui.theme.LocalPlayerColors
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -126,18 +128,24 @@ fun StatsScreen(
                 }
             }
             val cardBg = c.cardSoft
+            // Midnight: the chart is an outlined pane on black with only a breath of the album colour. Dark Mono and Stage: a
+            // dark card, since their accent is white: a white slab glared and hid the white pill on it. The others fill it.
+            val tpl = P.style.template
+            val quiet = tpl == com.skarif.kairos.data.AppTemplate.MIDNIGHT || c.dark && (tpl == com.skarif.kairos.data.AppTemplate.MONO || tpl == com.skarif.kairos.data.AppTemplate.STAGE)
+            val chart = if (quiet) c.copy(onAccent = c.text) else c
             Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(
-                Modifier.staggerIn(0, offsetY = 18.dp).fillMaxWidth().depth(Shapes.card).clip(Shapes.card).background(c.accent).padding(16.dp),
+                Modifier.staggerIn(0, offsetY = 18.dp).fillMaxWidth().depth(Shapes.card).clip(Shapes.card)
+                    .then(if (quiet) Modifier.background(c.card).background(c.accent.copy(alpha = if (tpl == com.skarif.kairos.data.AppTemplate.MIDNIGHT) 0.10f else 0f)).border(1.dp, c.line, Shapes.card) else Modifier.background(c.accent)).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("ACTIVITY", Modifier.weight(1f), style = T.kicker, color = c.onAccent.copy(alpha = 0.8f))
+                    Text("ACTIVITY", Modifier.weight(1f), style = T.kicker, color = chart.onAccent.copy(alpha = 0.8f))
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         StatsRange.entries.forEach { r ->
                             val on = r == range
                             val pillBg by animateColorAsState(if (on) Color.White else Color.White.copy(alpha = 0f), tween(200), label = "rangeBg")
-                            val pillFg by animateColorAsState(if (on) Color(0xFF151515) else c.onAccent, tween(200), label = "rangeFg")
+                            val pillFg by animateColorAsState(if (on) Color(0xFF151515) else chart.onAccent, tween(200), label = "rangeFg")
                             // 48 dp to tap, drawn as the 34 dp pill.
                             Box(
                                 Modifier.height(48.dp).selectable(on, role = Role.Tab) { vm.setStatsRange(r) },
@@ -153,14 +161,14 @@ fun StatsScreen(
                         }
                     }
                 }
-                HatchedBars(
+                CompositionLocalProvider(LocalPlayerColors provides chart) { HatchedBars(
                     values = st.bars.map { it.listenedMs.toFloat() / max },
                     labels = st.bars.map { it.label },
                     names = st.bars.map { it.name },
                     selected = selected,
                     tooltip = st.bars.getOrNull(selected)?.let { hoursText(it.listenedMs) },
                     onSelect = vm::selectBar,
-                )
+                ) }
             }
             if (st.plays == 0) {
                 EmptyState(
@@ -308,17 +316,6 @@ private fun StatTile(label: String, value: String, modifier: Modifier) {
                     Modifier.size(104.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.05f)).border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape),
                     contentAlignment = Alignment.Center,
                 ) { Text(value, style = T.big.copy(fontSize = 24.sp, lineHeight = 26.sp, fontFeatureSettings = "tnum"), color = c.text, maxLines = 1) }
-                Text(label, style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            return
-        }
-        // Meadow: a glass tile with a large light number.
-        com.skarif.kairos.data.AppTemplate.MEADOW -> {
-            Column(
-                modifier.clip(Shapes.card).background(Color.White.copy(alpha = 0.5f)).border(1.dp, c.line, Shapes.card).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(value, style = T.h1.copy(fontSize = 30.sp, lineHeight = 32.sp, fontFeatureSettings = "tnum"), color = c.text, maxLines = 1)
                 Text(label, style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             return

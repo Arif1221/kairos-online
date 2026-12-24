@@ -11,10 +11,10 @@ package com.skarif.kairos.data
  */
 enum class AppTemplate(val label: String, val blurb: String, val dark: Boolean?) {
     KAIROS("Kairos", "The app as it ships: warm neutrals, the album's colour, bold titles", null),
-    MEADOW(
-        "Meadow",
-        "Photo-led and airy: the cover fills the page, frosted glass buttons and chips, white pill actions, light type",
-        false,
+    LIME(
+        "Lime",
+        "Near-black with one lime accent: a round cover on its own blurred light, pastel cards, a dock with a lime disc",
+        true,
     ),
     MIDNIGHT(
         "Midnight",
@@ -31,6 +31,12 @@ enum class AppTemplate(val label: String, val blurb: String, val dark: Boolean?)
         "Charcoal and white (or paper and black in light mode): huge condensed headings, pictures edge to edge, a bar waveform to seek, pill actions",
         null, // both modes: see templatePalette's light Stage
     );
+
+    companion object {
+        /** A saved name. Meadow was replaced by Lime, so anyone on it lands there. */
+        fun parse(name: String?): AppTemplate? = if (name == "MEADOW") LIME else entries.firstOrNull { it.name == name }
+    }
+
     /** The settings this template sets. The user's other choices (lyrics, dock buttons, quality…) stay. */
     fun applyTo(s: Settings): Settings {
         // Leaving Stage drops its darker, softer blur so it doesn't carry over; your own blur settings are left alone.
@@ -51,13 +57,13 @@ enum class AppTemplate(val label: String, val blurb: String, val dark: Boolean?)
                 ),
                 themeMode = ThemeMode.SYSTEM, pureBlack = true, colorFromArt = true, seekStyle = SeekStyle.WAVE,
             )
-            MEADOW -> s.copy(
+            LIME -> s.copy(
                 look = l.copy(
-                    background = BackgroundMode.BLUR, layout = PlayerLayout.PHOTO, coverShape = CoverShape.ROUNDED,
-                    controls = ControlStyle.CIRCLE, font = AppFont.INTER, colorStyle = ColorStyle.NATURAL, frostedGlass = true,
-                    knob = KnobStyle.PILL, lyricsAlign = LyricsAlign.LEFT,
+                    background = BackgroundMode.SOLID, layout = PlayerLayout.SPOTLIGHT, coverShape = CoverShape.ROUNDED,
+                    controls = ControlStyle.CIRCLE, font = AppFont.JAKARTA, colorStyle = ColorStyle.NATURAL, frostedGlass = true,
+                    knob = KnobStyle.DOT, lyricsAlign = LyricsAlign.CENTER, visualizer = VisualizerStyle.OFF,
                 ),
-                themeMode = ThemeMode.LIGHT, pureBlack = false, colorFromArt = true, seekStyle = SeekStyle.AURORA,
+                themeMode = ThemeMode.DARK, pureBlack = false, colorFromArt = true, seekStyle = SeekStyle.LINE,
             )
             MIDNIGHT -> s.copy(
                 look = l.copy(
@@ -65,7 +71,7 @@ enum class AppTemplate(val label: String, val blurb: String, val dark: Boolean?)
                     controls = ControlStyle.GLYPH, font = AppFont.INTER, colorStyle = ColorStyle.VIVID, frostedGlass = true,
                     knob = KnobStyle.RING, lyricsAlign = LyricsAlign.CENTER,
                 ),
-                themeMode = ThemeMode.DARK, pureBlack = true, colorFromArt = true, seekStyle = SeekStyle.STARRY,
+                themeMode = ThemeMode.DARK, pureBlack = true, colorFromArt = true, seekStyle = SeekStyle.LINE,
             )
             MONO -> s.copy(
                 look = l.copy(

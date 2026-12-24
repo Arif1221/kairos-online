@@ -187,7 +187,7 @@ internal class KineticPlayer(
         // Each template's voice, as on the normal lyrics page: (light, word, key word).
         val (light, normal, heavy) = when (tpl) {
             AppTemplate.KAIROS -> Triple(FontWeight.Light, FontWeight.ExtraBold, FontWeight.Black)
-            AppTemplate.MEADOW -> Triple(FontWeight.Light, FontWeight.SemiBold, FontWeight.Bold)
+            AppTemplate.LIME -> Triple(FontWeight.Light, FontWeight.SemiBold, FontWeight.Bold)
             AppTemplate.MIDNIGHT -> Triple(FontWeight.ExtraLight, FontWeight.Normal, FontWeight.Medium)
             AppTemplate.MONO -> Triple(FontWeight.Light, FontWeight.Bold, FontWeight.Black)
             AppTemplate.STAGE -> Triple(FontWeight.Normal, FontWeight.Normal, FontWeight.Normal) // Bebas: one weight

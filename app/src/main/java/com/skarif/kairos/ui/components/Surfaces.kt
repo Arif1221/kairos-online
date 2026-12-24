@@ -13,7 +13,6 @@ import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.shadow
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
@@ -71,12 +70,8 @@ fun Modifier.cardSurface(radius: Dp = Radius.card, color: Color = P.colors.cardS
     // Lavender: cards float on a soft lilac shadow. Glass templates: a brighter edge, like light on glass.
     val lifted = if (st.softTiles) this.shadow(14.dp, shape, ambientColor = st.shadow.copy(alpha = 0.18f), spotColor = st.shadow.copy(alpha = 0.22f)) else this.depth(shape)
     val edge = if (st.glass) P.colors.line else P.colors.hairline
-    // Meadow: liquid glass for the app's own card surfaces (a colour of the caller's own stays solid).
-    if (st.template == com.skarif.kairos.data.AppTemplate.MEADOW && (color == P.colors.cardSoft || color == P.colors.card)) {
-        return lifted.liquidGlass(shape, Color.White.copy(alpha = 0.2f))
-    }
-    // Mono: flat paper, no outline.
-    if (st.template == com.skarif.kairos.data.AppTemplate.MONO) return lifted.clip(shape).background(color)
+    // Mono: flat paper, no outline. Lime: flat charcoal, no outline.
+    if (st.template == com.skarif.kairos.data.AppTemplate.MONO || st.template == com.skarif.kairos.data.AppTemplate.LIME) return lifted.clip(shape).background(color)
     if (st.glass) return lifted.clip(shape).background(color).border(P.colors.hairlineWidth, edge, shape)
     // Kairos: lit from above, a faint sheen in the fill and a brighter top edge fading into the hairline.
     val dark = P.colors.dark
@@ -104,6 +99,8 @@ fun Modifier.depth(shape: Shape, blur: Dp = 12.dp): Modifier {
         val pad = ceil(r * 2f + r / 3f)
         val w = ceil((size.width + 2f * pad) / DEPTH_SCALE).toInt().coerceAtLeast(1)
         val h = ceil((size.height + 2f * pad) / DEPTH_SCALE).toInt().coerceAtLeast(1)
+        // Rows and buttons of one size share one shadow: baking it again for each that scrolled in ran on the main thread.
+        val image = bakedShadows.getOrBake(BakedShadow(shape, size, layoutDirection, density, r, color)) {
         val path = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }.asAndroidPath()
         path.transform(android.graphics.Matrix().apply { setTranslate(pad, pad); postScale(1f / DEPTH_SCALE, 1f / DEPTH_SCALE) })
         val bitmap = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
@@ -115,12 +112,28 @@ fun Modifier.depth(shape: Shape, blur: Dp = 12.dp): Modifier {
                 setShadowLayer(r / DEPTH_SCALE, 0f, r / 3f / DEPTH_SCALE, color)
             })
         }
-        val image = bitmap.asImageBitmap()
+        bitmap.asImageBitmap()
+        }
         val at = IntOffset(-pad.toInt(), -pad.toInt())
         val shown = IntSize((w * DEPTH_SCALE).toInt(), (h * DEPTH_SCALE).toInt())
         onDrawBehind { drawImage(image, dstOffset = at, dstSize = shown, filterQuality = FilterQuality.Low) }
     }
 }
+
+/** What a baked shadow looks like depends on these and nothing else. */
+private data class BakedShadow(
+    val shape: Shape, val size: androidx.compose.ui.geometry.Size, val direction: androidx.compose.ui.unit.LayoutDirection,
+    val density: Float, val blur: Float, val color: Int,
+)
+
+/** The last shadows baked, up to 3 MB. Drawing is on the main thread only. */
+private val bakedShadows = object : android.util.LruCache<BakedShadow, androidx.compose.ui.graphics.ImageBitmap>(3 * 1024 * 1024) {
+    override fun sizeOf(key: BakedShadow, value: androidx.compose.ui.graphics.ImageBitmap) = value.width * value.height * 4
+}
+
+private inline fun android.util.LruCache<BakedShadow, androidx.compose.ui.graphics.ImageBitmap>.getOrBake(
+    key: BakedShadow, bake: () -> androidx.compose.ui.graphics.ImageBitmap,
+): androidx.compose.ui.graphics.ImageBitmap = get(key) ?: bake().also { put(key, it) }
 
 /** The baked shadow is this much smaller than shown; it is a blur, so stretching it back loses nothing. */
 private const val DEPTH_SCALE = 4f
@@ -155,16 +168,11 @@ fun SectionTitle(
             }
             return
         }
-        // Meadow: a large light title and a glass chip.
-        com.skarif.kairos.data.AppTemplate.MEADOW -> {
-            Row(modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(title, Modifier.weight(1f).semantics { heading() }, style = T.h2.copy(fontSize = 24.sp), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (action != null) Text(
-                    action,
-                    Modifier.padding(vertical = 8.dp).liquidGlass(CircleShape, Color.White.copy(alpha = 0.3f))
-                        .cardClick(action, onClick = onAction).padding(horizontal = 14.dp, vertical = 7.dp),
-                    style = T.small, color = c.text,
-                )
+        // Lime: a calm title and a plain grey "See all".
+        com.skarif.kairos.data.AppTemplate.LIME -> {
+            Row(modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (count != null) "$title  $count" else title, Modifier.weight(1f).semantics { heading() }, style = T.h2, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (action != null) Text(action, Modifier.cardClick(action, onClick = onAction).padding(horizontal = 6.dp, vertical = 15.dp), style = T.small, color = c.muted)
             }
             return
         }

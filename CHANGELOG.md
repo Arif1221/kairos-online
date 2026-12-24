@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+- A new app theme, Lime, replaces Meadow: near-black with one lime accent, pastel mix cards on Home, a round cover on its own blurred light with three lyric lines, My Music with chips, and a lime dock. If you were on Meadow you are moved to it
+- A new app icon: a real vinyl record with the glass K on its label
+- Smoother and lighter on the battery: while a song plays, progress lines redraw only when they have visibly moved, the seek bar no longer rebuilds itself on every frame, and button and card shadows are made once and shared
+- A new Now Playing layout, Spotlight, usable with any theme
+- Trying a template is safe: Undo right away, or go back to your previous look with all your changes in Settings > Templates. If a template crashes the app twice, your previous look returns by itself (Android 11 and up)
+- Settings > Templates is a stack of cards: swipe through them, read what each one sets, then use it
+- Tips are short rows with an icon, and messages like "Undo" sit on a solid bar, so page text no longer shows through
+- Backup shows what it holds at a glance. Restoring a backup keeps your present look in Settings > Templates, and the backups in your folder are listed newest first
+- Midnight and Lime stay dark whatever the theme switch says, and settings that a template ignores say so
+- Midnight: calmer album colour (white switches, an outlined Statistics chart, a soft glow in the dock), a dot under the open page, round covers in the mini player, and the time under the progress ring with the song's length
+- Mono: the queue's play button is visible again, the Home card is grey like the rest, and chips, search and switches share its small corners
+- Stage: song facts and cover titles read on any picture, and the player's cover sinks into the page
+- Kairos: the dock shows clearly which page is open in light mode
+- Headings no longer show through the small title bar while scrolling, and dark Mono and Stage have a dark Statistics chart
+
 ## 0.9.4.29 — 2026-12-22
 
 - Pages in parts instead of one long list: Home, Search, artist and genre pages, Statistics, Downloads and most Settings pages now have tabs. Searching Settings opens the right tab

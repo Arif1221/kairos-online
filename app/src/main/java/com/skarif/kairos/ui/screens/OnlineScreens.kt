@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.components.Tip
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.skarif.kairos.ui.components.DoodleTitle
 import com.skarif.kairos.ui.components.depth
@@ -205,24 +206,12 @@ private fun OnlineCard(vm: MainViewModel, item: OnlineItem, onLongClick: (() -> 
         onLongClickLabel = if (onLongClick != null) "More options" else null, onLongClick = onLongClick,
     )
     when (template) {
-        // Meadow: a tall photo card with the name on the picture.
-        com.skarif.kairos.data.AppTemplate.MEADOW -> if (!round) {
-            Box(Modifier.width(size).height(size * 1.25f).pressScale(interaction, 0.96f).clip(Shapes.card).background(c.chip).then(click)) {
-                ItemArt(vm, item, size * 1.25f, corner = 0.dp)
-                Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Transparent, 0.5f to Color.Transparent, 1f to Color(0x99000000))))
-                Column(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
-                    Text(item.title(), style = T.rowTitle, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(item.subtitle(), style = T.small, color = Color.White.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            return
-        }
         // Stage: a tall cover card, the name in condensed capitals and the artist on the picture's foot.
         com.skarif.kairos.data.AppTemplate.STAGE -> if (!round) {
             Box(Modifier.width(size).height(size * 1.18f).pressScale(interaction, 0.96f).clip(Shapes.small).background(c.card).then(click)) {
                 ItemArt(vm, item, size * 1.18f, corner = 0.dp)
-                // Only the bottom third darkens, enough for white type on a pale cover.
-                Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Transparent, 0.6f to Color.Transparent, 1f to Color(0x8C000000))))
+                // The foot darkens enough for white type on a pale cover, or on one with its own words there.
+                Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Transparent, 0.42f to Color.Transparent, 0.72f to Color(0xA6000000), 1f to Color(0xD9000000))))
                 Column(Modifier.align(Alignment.BottomStart).padding(start = 10.dp, end = 10.dp, bottom = 10.dp)) {
                     Text(item.title(), style = T.cardTitle, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(item.subtitle(), style = T.small, color = Color.White.copy(alpha = 0.9f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -370,10 +359,14 @@ private fun PicksShelf(vm: MainViewModel, shelf: Shelf, nowId: Long?, onSong: (S
                     group.forEachIndexed { row, s ->
                         val interaction = remember { MutableInteractionSource() }
                         val here = s.id == nowId
+                        // The playing one, as on every song list: Kairos fills the row; the others only light the words (Mono: a grey band).
+                        val tpl = P.style.template
+                        val hereBg = when (tpl) { com.skarif.kairos.data.AppTemplate.KAIROS -> c.accent; com.skarif.kairos.data.AppTemplate.MONO -> c.chip; else -> Color.Transparent }
+                        val hereFg = when (tpl) { com.skarif.kairos.data.AppTemplate.KAIROS -> c.onAccent; com.skarif.kairos.data.AppTemplate.MONO, com.skarif.kairos.data.AppTemplate.STAGE -> c.text; else -> c.accent }
                         Row(
                             Modifier.fillMaxWidth().pressScale(interaction, 0.97f)
                                 .clip(RoundedCornerShape(14.dp * com.skarif.kairos.ui.theme.Radius.scale))
-                                .background(animateColorAsState(if (here) c.accent else c.accent.copy(alpha = 0f), animTween(260), label = "pickBg").value)
+                                .background(animateColorAsState(if (here) hereBg else hereBg.copy(alpha = 0f), animTween(260), label = "pickBg").value)
                                 .combinedClickableCompat(interaction, "Play ${s.title}", { onSong(s) }) { onPlay(songs, col * 4 + row) }
                                 .padding(horizontal = 6.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -381,10 +374,11 @@ private fun PicksShelf(vm: MainViewModel, shelf: Shelf, nowId: Long?, onSong: (S
                         ) {
                             SongArt(vm, s, 52.dp, corner = 12.dp)
                             Column(Modifier.weight(1f)) {
-                                val fg = if (here) c.onAccent else c.text
+                                val fg = if (here) hereFg else c.text
                                 Text(s.title, style = T.rowTitle, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(s.artist, style = T.small, color = if (here) fg.copy(alpha = 0.8f) else c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
+                            if (here && tpl != com.skarif.kairos.data.AppTemplate.KAIROS) Icon(Ic.Wave, "Playing", tint = hereFg, modifier = Modifier.padding(end = 10.dp).size(18.dp))
                         }
                     }
                 }
@@ -495,8 +489,10 @@ fun ExploreScreen(
     }
     // Stage: its own top, like its reference (greeting row, TRENDING, ARTISTS, the big mix card).
     val stage = P.style.template == com.skarif.kairos.data.AppTemplate.STAGE
+    // Lime: its own top too (round cover and buttons, chips, the pastel cards, the top playlists).
+    val lime = P.style.template == com.skarif.kairos.data.AppTemplate.LIME
     val ready = state as? ExploreState.Ready
-    val trendShelf = if (stage) ready?.shelves?.let { sh ->
+    val trendShelf = if (stage || lime) ready?.shelves?.let { sh ->
         sh.firstOrNull { it.key == "charts" && it.items.isNotEmpty() } ?: sh.firstOrNull { it.style == ShelfStyle.CARDS && it.items.isNotEmpty() }
     } else null
     val artistShelf = if (stage) ready?.shelves?.firstOrNull { it.style == ShelfStyle.ARTISTS && it.items.isNotEmpty() } else null
@@ -528,6 +524,29 @@ fun ExploreScreen(
                     onSeeAll = { onShelf(it) },
                     onMix = { m -> if (m.key == "picks") onShelf("picks") else onOpenCollection(m.key) },
                     onPlayMix = { m -> play(m.songs, 0, m.title) },
+                ) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PillGroup(
+                            parts + EXPLORE_MOODS.indices, if (moodIndex >= 0) moodIndex else homeTab, chipName,
+                            { i -> if (i < 0) { homePart = i; if (moodIndex >= 0) o.selectMood(moodIndex) } else o.selectMood(i) },
+                        )
+                    }
+                }
+            } else if (lime) item(key = "header") {
+                val part = remember(hour) { when (hour) { in 5..11 -> "morning"; in 12..16 -> "afternoon"; in 17..21 -> "evening"; else -> "night" } }
+                val mainPage = moodIndex < 0 && homeTab == FOR_YOU
+                val cards = remember(mixes, heroMix) { (listOfNotNull(heroMix) + mixes).distinctBy { it.key }.filter { it.songs.isNotEmpty() }.take(8) }
+                LimeHomeTop(
+                    vm, part, if (mainPage) cards else emptyList(), trendShelf.takeIf { mainPage }, onMenu, onSearch,
+                    onOpenCollection = { k -> if (k == "picks") onShelf("picks") else onOpenCollection(k) },
+                    onPlayMix = { m -> play(m.songs, 0, m.title) },
+                    onItem = { item ->
+                        if (item is OnlineItem.Track) {
+                            val tracks = trendShelf?.items.orEmpty().filterIsInstance<OnlineItem.Track>().map { it.song }
+                            play(tracks, tracks.indexOf(item.song).coerceAtLeast(0), trendShelf?.title.orEmpty())
+                        } else openItem(item)
+                    },
+                    onSeeAll = { trendShelf?.let { onShelf(it.key) } },
                 ) {
                     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PillGroup(
@@ -569,7 +588,7 @@ fun ExploreScreen(
                     }
                 }
             }
-            if (!stage && moodIndex < 0 && homeTab == FOR_YOU && heroMix != null) item(key = "hero") {
+            if (!stage && !lime && moodIndex < 0 && homeTab == FOR_YOU && heroMix != null) item(key = "hero") {
                 RightNowCard(
                     vm, heroMix, heroPart, Modifier.staggerIn(0, offsetY = 20.dp, startScale = 0.96f, motion = settings.seekMotion).padding(horizontal = 18.dp),
                     onOpen = { if (heroMix.key == "picks") onShelf("picks") else onOpenCollection(heroMix.key) },
@@ -582,10 +601,11 @@ fun ExploreScreen(
                     if (hintClosed) return
                     item(key = "hint") {
                         HintCard(
-                            "home", "This is Home",
+                            "home", "Getting around Home",
                             listOf(
-                                "Quick picks, Jump back in and Made for you come from what you play, streamed or on this phone.",
-                                "The chips under the greeting open Your music, what is new, or one mood. Hold any song for more.",
+                                Tip(Ic.Music, "It learns from you", "These shelves follow what you play"),
+                                Tip(Ic.Sliders, "Chips at the top", "Your music, new releases or a mood"),
+                                Tip(Ic.More, "Hold any song", "Queue it, save it or add it to a playlist"),
                             ),
                         )
                     }
@@ -671,7 +691,7 @@ fun ExploreScreen(
                 yours()
             } else {
                 when (val st = state) {
-                    ExploreState.Loading -> { recent(); yours(); hint(); items(3, key = { "sk$it" }) { SkeletonShelf() } }
+                    ExploreState.Loading -> { recent(); if (!lime) yours(); hint(); items(3, key = { "sk$it" }) { SkeletonShelf() } }
                     is ExploreState.Failed -> {
                         // Nothing from the network to show: your own music fills the page.
                         recent()

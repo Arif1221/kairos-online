@@ -29,7 +29,7 @@ object SettingsIndex {
     }
 
     val entries: List<SettingEntry> = listOf(
-        e("Templates", TEMPLATES, "theme look style meadow midnight kairos design whole app preset reset"),
+        e("Templates", TEMPLATES, "theme look style lime midnight mono stage kairos design whole app preset reset"),
         e("Theme", APPEARANCE, "light dark system mode night day"),
         e("Accent colour", APPEARANCE, "color swatch album fixed custom hue", row = "Colour"),
         e("Colour style", APPEARANCE, "color palette vivid soft mono deep expressive warm cool saturation flavour"),

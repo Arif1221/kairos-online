@@ -31,8 +31,21 @@ object CoverLayout {
     /** How far apart the covers sit while swiping: the neighbours peek in at the screen's edges. */
     fun orbitSlotDp(widthDp: Float): Float = widthDp * 0.56f
 
-    /** Photo (the Meadow template): the cover's height, as a share of the screen. */
+    /** Photo: the cover's height, as a share of the screen. */
     const val PHOTO_SHARE = 0.86f
+
+    // ---- Spotlight (the Lime template): a plain bar, then one big round cover. ----
+    const val SPOT_BAR_DP = 52f
+    /** Between the status bar and the bar, and between the bar and the cover. */
+    const val SPOT_TOP_DP = 8f
+    const val SPOT_GAP_DP = 22f
+    /** How much of the page's height the cover's own blurred light covers. */
+    const val SPOT_GLOW_SHARE = 0.62f
+    /** Diameter of the round cover: 72% of the width, less on a short screen so everything under it fits. */
+    fun spotCoverDp(widthDp: Float, windowDp: Float): Float =
+        minOf(widthDp * 0.72f, windowDp * if (windowDp < 720f) 0.30f else 0.36f).coerceAtLeast(150f)
+    fun spotCentreDp(statusDp: Float, widthDp: Float, windowDp: Float): Float =
+        statusDp + SPOT_TOP_DP + SPOT_BAR_DP + SPOT_GAP_DP + spotCoverDp(widthDp, windowDp) / 2f
 
     /** Side of the square card: as wide as fits, but never taller than 42% of the screen. */
     fun cardSideDp(screenWidthDp: Float, screenHeightDp: Float): Float =

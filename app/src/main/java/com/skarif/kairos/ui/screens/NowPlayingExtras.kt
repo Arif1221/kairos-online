@@ -371,7 +371,7 @@ private fun InfoCard(
         Modifier.fillMaxWidth()
             .then(if (onClick != null) Modifier.pressScale(interaction, 0.98f) else Modifier)
             // Each template's own card: Midnight a flat section under a thin line, the others their card surface
-            // (Meadow glass, Mono flat paper); Kairos keeps its tinted card with a hairline.
+            // (Lime charcoal, Mono flat paper); Kairos keeps its tinted card with a hairline.
             .then(
                 when (template) {
                     com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Modifier.clip(shape).drawBehind { drawLine(c.line, androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Offset(size.width, 0f), 0.5.dp.toPx()) }

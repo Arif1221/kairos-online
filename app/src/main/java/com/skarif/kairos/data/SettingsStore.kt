@@ -154,6 +154,8 @@ data class Settings(
     val homeCardStyle: HomeCardStyle = HomeCardStyle.TIME_OF_DAY,
     /** Knob, buttons, seek bar height and the effects toggles. One json value; see [Look]. */
     val look: Look = Look(),
+    /** The look before the last template change (see [PreviousLook]). About this phone only, so it is not in backups. */
+    val previousLook: String? = null,
     /** Online build: no network use at all. Streaming, online search, lyrics fetching and update checks stop; the phone's music and downloads stay. */
     val offlineMode: Boolean = false,
     /**
@@ -333,7 +335,8 @@ fun minSongSecondsFrom(stored: Int?, legacySkipShort: Boolean?): Int =
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
 class SettingsStore(context: Context, scope: CoroutineScope) {
-    private val ds = context.applicationContext.dataStore
+    private val app = context.applicationContext
+    private val ds = app.dataStore
 
     private object K {
         val theme = stringPreferencesKey("theme")
@@ -346,6 +349,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         val seekMotion = stringPreferencesKey("seek_motion")
         val homeCardStyle = stringPreferencesKey("home_card_style")
         val look = stringPreferencesKey("look")
+        val previousLook = stringPreferencesKey("previous_look")
         val embedded = booleanPreferencesKey("lyrics_embedded")
         val offline = booleanPreferencesKey("offline_mode")
         val collectionSource = intPreferencesKey("collection_source")
@@ -453,7 +457,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
     suspend fun load(): Settings = read(ds.data.first())
 
     init {
-        scope.launch { applyNewDefaults() }
+        scope.launch { applyNewDefaults(); leaveCrashingLook() }
     }
 
     /**
@@ -491,7 +495,22 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
                 }
                 p[K.defaultsRound] = 5
             }
+            // Round 6: Meadow was replaced by Lime (AppTemplate.parse reads the old name as Lime). Set the rest of
+            // Lime's look too, or its page would keep Meadow's light mode and photo player.
+            if (round < 6) {
+                val s = read(p)
+                if (s.look.template == AppTemplate.LIME) write(p, AppTemplate.LIME.applyTo(s))
+                p[K.defaultsRound] = 6
+            }
         }
+    }
+
+    /** Safety net: a template that crashed the app twice soon after it was picked gives way to the look before it. */
+    private suspend fun leaveCrashingLook() {
+        val crashes = PreviousLook.recentCrashes(app)
+        if (crashes.size < PreviousLook.CRASHES) return
+        if (!PreviousLook.keepsCrashing(PreviousLook.pickedAt(load()), crashes)) return
+        update { s -> if (PreviousLook.keepsCrashing(PreviousLook.pickedAt(s), crashes)) PreviousLook.restore(s, afterCrash = true) else s }
     }
 
     private fun applyRound1(p: MutablePreferences) {
@@ -551,6 +570,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             seekMotion = enumOr(p[K.seekMotion], d.seekMotion),
             homeCardStyle = enumOr(p[K.homeCardStyle], d.homeCardStyle),
             look = Look.fromJson(p[K.look]),
+            previousLook = p[K.previousLook],
             offlineMode = p[K.offline] ?: d.offlineMode,
             collectionSource = p[K.collectionSource] ?: d.collectionSource,
             readEmbeddedLyrics = p[K.embedded] ?: d.readEmbeddedLyrics,
@@ -646,6 +666,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         p[K.seekMotion] = s.seekMotion.name
         p[K.homeCardStyle] = s.homeCardStyle.name
         p[K.look] = s.look.toJson()
+        if (s.previousLook != null) p[K.previousLook] = s.previousLook else p.remove(K.previousLook)
         p[K.offline] = s.offlineMode
         p[K.collectionSource] = s.collectionSource
         p[K.embedded] = s.readEmbeddedLyrics

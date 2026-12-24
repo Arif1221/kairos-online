@@ -215,9 +215,12 @@ fun CircleButton(
     modifier: Modifier = Modifier,
     size: Dp = 52.dp,
     // Dark theme: one step above the card, so a button on a card (or the page) still reads as a button.
-    container: Color = if (P.colors.dark) P.colors.chip else P.colors.card,
+    // Stage: clear glass in both themes, the same on every page.
+    container: Color = if (P.colors.dark || P.style.template == com.skarif.kairos.data.AppTemplate.STAGE) P.colors.chip else P.colors.card,
     content: Color = P.colors.text,
     iconSize: Dp = 20.dp,
+    /** Always filled: Mono otherwise draws a button in the card colour as a bare icon, which vanishes on its black cards. */
+    solid: Boolean = false,
 ) {
     val c = P.colors
     val interaction = remember { MutableInteractionSource() }
@@ -239,13 +242,12 @@ fun CircleButton(
             .pressScale(interaction)
             .then(if (st.softTiles && needsBorder) Modifier.shadow(10.dp, shape, ambientColor = st.shadow.copy(alpha = 0.16f), spotColor = st.shadow.copy(alpha = 0.20f)) else if (container.alpha > 0.5f) Modifier.depth(shape, 8.dp) else Modifier)
             .then(
-                // Meadow: liquid glass. Others: the fill and a hairline.
-                if (needsBorder && st.template == com.skarif.kairos.data.AppTemplate.MEADOW) Modifier.liquidGlass(shape)
-                // Mono: the app's own round buttons are bare thin icons, like the reference's.
-                else if (needsBorder && st.template == com.skarif.kairos.data.AppTemplate.MONO) Modifier.clip(shape)
+                // Mono: the app's own round buttons are bare thin icons, like the reference's. Lime: a flat disc, no
+                // outline. Others: the fill and a hairline.
+                if (needsBorder && !solid && st.template == com.skarif.kairos.data.AppTemplate.MONO) Modifier.clip(shape)
                 else Modifier.clip(shape).background(bg).then(
                     if (needsBorder && st.template == com.skarif.kairos.data.AppTemplate.STAGE) Modifier.border(1.dp, c.text.copy(alpha = 0.16f), shape)
-                    else if (needsBorder) Modifier.border(c.hairlineWidth, if (st.glass) c.line else c.hairlineSoft, shape) else Modifier,
+                    else if (needsBorder && st.template != com.skarif.kairos.data.AppTemplate.LIME) Modifier.border(c.hairlineWidth, if (st.glass) c.line else c.hairlineSoft, shape) else Modifier,
                 ),
             )
             .clickable(interactionSource = interaction, indication = ripple(), role = Role.Button) {
@@ -295,16 +297,13 @@ fun Pill(
     val c = P.colors
     val template = P.style.template
     val bg = when {
-        accent && template == com.skarif.kairos.data.AppTemplate.MEADOW -> Color.White
         accent && template == com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.White
         accent -> c.accent
         selected -> c.ink
         template == com.skarif.kairos.data.AppTemplate.MIDNIGHT || template == com.skarif.kairos.data.AppTemplate.STAGE -> Color.Transparent
-        template == com.skarif.kairos.data.AppTemplate.MEADOW -> Color.White.copy(alpha = 0.45f)
         else -> LocalPillContainer.current ?: if (c.dark) c.chip else c.card
     }
     val fg = when {
-        accent && template == com.skarif.kairos.data.AppTemplate.MEADOW -> Color(0xFF161915)
         accent && template == com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.Black
         accent -> c.onAccent
         selected -> c.inkFg
@@ -324,7 +323,6 @@ fun Pill(
         }
         wasSelected = selected
     }
-    val liquid = template == com.skarif.kairos.data.AppTemplate.MEADOW && !accent && !selected
     // Mono: small corners instead of a full pill.
     val pillShape = if (template == com.skarif.kairos.data.AppTemplate.MONO) RoundedCornerShape(8.dp) else RoundedCornerShape(50)
     Row(
@@ -333,13 +331,12 @@ fun Pill(
             .graphicsLayer { scaleX = pop.value; scaleY = pop.value }
             .pressScale(interaction, 0.96f)
             .then(if (bg.alpha > 0.5f) Modifier.depth(pillShape, if (small) 6.dp else 8.dp) else Modifier)
-            .then(if (liquid) Modifier.liquidGlass(pillShape) else Modifier)
             .clip(pillShape)
-            .background(if (liquid) Color.Transparent else bgA)
+            .background(bgA)
             .then(
-                if (!accent && !selected && !liquid) Modifier.border(
+                if (!accent && !selected && template != com.skarif.kairos.data.AppTemplate.LIME) Modifier.border(
                     if (template == com.skarif.kairos.data.AppTemplate.KAIROS) c.hairlineWidth else 1.dp,
-                    when (template) { com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.White.copy(alpha = 0.3f); com.skarif.kairos.data.AppTemplate.STAGE -> c.text.copy(alpha = 0.18f); com.skarif.kairos.data.AppTemplate.MEADOW -> c.line; else -> c.hairlineSoft },
+                    when (template) { com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.White.copy(alpha = 0.3f); com.skarif.kairos.data.AppTemplate.STAGE -> c.text.copy(alpha = 0.18f); else -> c.hairlineSoft },
                     pillShape,
                 ) else Modifier,
             )
@@ -395,8 +392,7 @@ fun PlayActionsRow(
     val c = P.colors
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         when (P.style.template) {
-            // Meadow: a white "Play now" pill. Midnight: a thin outlined pill on black.
-            com.skarif.kairos.data.AppTemplate.MEADOW -> Pill("Play now", onPlay, icon = Ic.Play, big = true, selected = true, modifier = Modifier.weight(1f))
+            // Midnight: a thin outlined pill on black.
             com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Row(
                 Modifier.weight(1f).height(52.dp).clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape)
                     .clickable(role = Role.Button, onClick = onPlay),
@@ -468,17 +464,13 @@ fun CoverAction(
 
 /**
  * The one big highlighted card on a tool page (the sleep timer's countdown, the equalizer's band):
- * Kairos fills it with the album colour; Meadow makes it liquid glass; Midnight an outline on black
+ * Kairos fills it with the album colour; Midnight an outline on black
  * with a faint glow of the album colour. [content] gets the colour for text on it.
  */
 @Composable
 fun HeroCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.(fg: Color) -> Unit) {
     val c = P.colors
     when (P.style.template) {
-        com.skarif.kairos.data.AppTemplate.MEADOW -> Column(
-            modifier.fillMaxWidth().liquidGlass(Shapes.card, Color.White.copy(alpha = 0.26f)).padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) { content(c.text) }
         com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Column(
             modifier.fillMaxWidth().clip(Shapes.card)
                 .background(Brush.radialGradient(listOf(c.accent.copy(alpha = 0.22f), Color.Transparent)))
@@ -535,6 +527,9 @@ fun WaveformSeek(
     val bars = if (stage) 110 else bars
     // Stage: hairline bars with spiky heights, like a real waveform; the others: even, chunky bars.
     val heights = remember(seed, bars) { val r = Random(seed); List(bars) { if (stage) 0.14f + 0.86f * r.nextFloat().pow(1.5f) else 0.25f + r.nextFloat() * 0.75f } }
+    // Reused by every frame's drawing, so a playing song makes no garbage.
+    val tops = remember(bars) { FloatArray(bars) }
+    val tall = remember(bars) { FloatArray(bars) }
     // New song: the bars grow up from the baseline one after another, left to right.
     val appear = remember { Animatable(0f) }
     LaunchedEffect(seed) { appear.snapTo(0f); appear.animateTo(1f, tween(700, easing = FastOutSlowInEasing)) }
@@ -542,7 +537,7 @@ fun WaveformSeek(
     val clock = produceState(0f, playing) {
         if (!playing) return@produceState
         val t0 = withFrameMillis { it } - (value * 1000).toLong()
-        while (true) withFrameMillis { t -> value = (t - t0) / 1000f }
+        while (true) withFrameMillis { t -> ((t - t0) / 1000f).let { if (it - value >= SCENE_STEP_NANOS / 1e9f) value = it } }
     }
     val motion by animateFloatAsState(if (playing) 1f else 0f, tween(600), label = "motion")
     // While scrubbing, the bar shows where your finger is and seeks once, when you let go.
@@ -551,6 +546,8 @@ fun WaveformSeek(
     val sway = rememberSeekSway(scrubState, enabled = true)
     val lens by animateFloatAsState(if (scrub != null) 1f else 0f, spring(dampingRatio = 0.7f, stiffness = 500f), label = "lens")
     fun frac(): Float = scrub ?: if (durationMs > 0) (position.value.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    // For screen readers: once a second is enough, and not on every frame.
+    val spoken by remember(position) { derivedStateOf { position.value / 1000 * 1000 } }
     val shownSec by remember(durationMs) {
         derivedStateOf { (scrub?.let { (it * durationMs).toLong() } ?: position.value) / 1000 }
     }
@@ -585,7 +582,7 @@ fun WaveformSeek(
                 }
                 .semantics {
                     contentDescription = "Seek bar"
-                    progressBarRangeInfo = ProgressBarRangeInfo(if (durationMs > 0) (position.value.toFloat() / durationMs).coerceIn(0f, 1f) else 0f, 0f..1f)
+                    progressBarRangeInfo = ProgressBarRangeInfo(if (durationMs > 0) (spoken.toFloat() / durationMs).coerceIn(0f, 1f) else 0f, 0f..1f)
                     setProgress { v -> onSeek((v * durationMs).toLong()); true }
                 },
         ) {
@@ -599,7 +596,7 @@ fun WaveformSeek(
                 val playedColor = if (stage) c.text else c.accent
                 val a = appear.value
                 val push = sway.value
-                val rects = heights.mapIndexed { i, h ->
+                heights.forEachIndexed { i, h ->
                     val left = i * (w + gap)
                     val cx = left + w / 2
                     val grow = ((a * 1.6f) - i.toFloat() / bars * 0.6f).coerceIn(0f, 1f)
@@ -614,11 +611,15 @@ fun WaveformSeek(
                     val bh = (size.height * h * scale * grow).coerceIn(w, size.height)
                     // Center-aligned bars look cleaner and more modern than bottom-aligned bars.
                     val top = if (stage) size.height - bh else (size.height - bh) / 2f // Stage: bars stand on the baseline
-                    RoundRect(left, top, left + w, top + bh, radius)
+                    tops[i] = top; tall[i] = bh
                 }
-                rects.forEach { r -> drawPath(Path().apply { addRoundRect(r) }, unplayedColor) }
+                for (i in 0 until bars) drawRoundRect(unplayedColor, Offset(i * (w + gap), tops[i]), Size(w, tall[i]), radius)
                 clipRect(right = playX) {
-                    rects.forEach { r -> drawPath(Path().apply { addRoundRect(r) }, playedColor) }
+                    for (i in 0 until bars) {
+                        val left = i * (w + gap)
+                        if (left >= playX) break
+                        drawRoundRect(playedColor, Offset(left, tops[i]), Size(w, tall[i]), radius)
+                    }
                 }
                 if (stage) return@Canvas // no playhead: the white bars show where you are
                 val ph = 3.dp.toPx()
@@ -732,7 +733,13 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
     // it's going (the same motion as the player's Audio | Video switch), instead of a colour swap.
     val at = remember { Animatable(selected.toFloat()) }
     LaunchedEffect(selected) { at.animateTo(selected.toFloat(), spring(dampingRatio = 0.72f, stiffness = 480f)) }
-    val accent = c.accent
+    // Midnight's switches are white, like its other pills: a whole slab of album colour is too loud on black.
+    val template = P.style.template
+    val midnight = template == com.skarif.kairos.data.AppTemplate.MIDNIGHT
+    val accent = if (midnight) c.ink else c.accent
+    val onAccent = if (midnight) c.inkFg else c.onAccent
+    // Follows the track's corners, so a square-cornered template has no round pill inside a square box.
+    val corner = (Radius.item - 4.dp).coerceIn(4.dp, 21.dp)
     Row(
         modifier
             .fillMaxWidth()
@@ -748,7 +755,7 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
                 val x = pos * (w + gap) - if (pos > selected) stretch else 0f
                 drawRoundRect(
                     accent, topLeft = Offset(x, inset), size = Size(w + stretch, size.height - inset * 2),
-                    cornerRadius = CornerRadius((size.height - inset * 2) / 2f),
+                    cornerRadius = CornerRadius(corner.toPx()),
                 )
             },
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -763,11 +770,11 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
                     .padding(vertical = 3.dp)
                     .height(42.dp)
                     .pressScale(press, 0.95f)
-                    .clip(Shapes.pill)
+                    .clip(RoundedCornerShape(corner))
                     .selectable(selected = on, interactionSource = press, indication = ripple(), role = Role.RadioButton) { onSelect(i) },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, style = T.label.copy(fontSize = 14.sp), color = animateColorAsState(if (on) c.onAccent else c.text, tween(220), label = "segT").value, maxLines = 1)
+                Text(label, style = if (template == com.skarif.kairos.data.AppTemplate.STAGE) T.kicker.copy(fontSize = 18.sp, lineHeight = 20.sp) else T.label.copy(fontSize = 14.sp), color = animateColorAsState(if (on) onAccent else c.text, tween(220), label = "segT").value, maxLines = 1)
             }
         }
     }
@@ -838,20 +845,23 @@ fun <T> PillGroup(
     val rest = LocalPillContainer.current ?: if (c.dark) c.chip else c.card
     val ink = c.ink
     val hair = c.hairlineSoft
-    val hairW = c.hairlineWidth
+    // Mono: the same small corners as its buttons.
+    val square = P.style.template == com.skarif.kairos.data.AppTemplate.MONO
+    fun androidx.compose.ui.graphics.drawscope.DrawScope.round(h: Float) = CornerRadius(if (square) 8.dp.toPx() else h / 2f)
+    val hairW = if (P.style.template == com.skarif.kairos.data.AppTemplate.LIME) 0.dp else c.hairlineWidth // Lime: flat chips
     Row(
         modifier.drawBehind {
             for ((k, b) in boxes) {
                 if (k >= options.size) continue
-                drawRoundRect(rest, topLeft = b.topLeft, size = b.size, cornerRadius = CornerRadius(b.height / 2f))
-                drawRoundRect(hair, topLeft = b.topLeft, size = b.size, cornerRadius = CornerRadius(b.height / 2f), style = androidx.compose.ui.graphics.drawscope.Stroke(hairW.toPx()))
+                drawRoundRect(rest, topLeft = b.topLeft, size = b.size, cornerRadius = round(b.height))
+                if (hairW > 0.dp) drawRoundRect(hair, topLeft = b.topLeft, size = b.size, cornerRadius = round(b.height), style = androidx.compose.ui.graphics.drawscope.Stroke(hairW.toPx()))
             }
             val t = target ?: return@drawBehind
             if (wide.value <= 0f) return@drawBehind
             val travel = abs(left.value - t.left)
             val stretch = (travel * 0.35f).coerceAtMost(t.height * 0.8f)
             val x = if (t.left > left.value) left.value else left.value - stretch
-            drawRoundRect(ink, topLeft = Offset(x, t.top), size = Size(wide.value + stretch, t.height), cornerRadius = CornerRadius(t.height / 2f))
+            drawRoundRect(ink, topLeft = Offset(x, t.top), size = Size(wide.value + stretch, t.height), cornerRadius = round(t.height))
         },
         horizontalArrangement = Arrangement.spacedBy(gap),
     ) {
@@ -865,7 +875,7 @@ fun <T> PillGroup(
                     .onPlaced { boxes[i] = androidx.compose.ui.geometry.Rect(it.positionInParent(), it.size.toSize()) }
                     .height(if (small) 34.dp else 44.dp)
                     .pressScale(press, 0.95f)
-                    .clip(RoundedCornerShape(50))
+                    .clip(if (square) RoundedCornerShape(8.dp) else RoundedCornerShape(50))
                     .selectable(selected = on, interactionSource = press, indication = ripple(), role = Role.Tab) { view.tick(); onSelect(o) }
                     .padding(horizontal = if (small) 14.dp else 18.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1096,6 +1106,8 @@ class GlassState(
     /** Null while the page has no small title bar. */
     var title by mutableStateOf<String?>(null)
     var showBar by mutableStateOf(false)
+    /** The bar's height in px while it shows, so the page isn't drawn sharp beneath it. */
+    var barHeight by mutableIntStateOf(0)
     /** What the bar shows in place of the centred title, for a page with buttons in it (Library). */
     var content by mutableStateOf<(@Composable () -> Unit)?>(null)
     /** Small buttons at the bar's two ends, the same ones the page's own header has. */
@@ -1205,6 +1217,7 @@ internal fun BoxScope.GlassTitleBar(glass: GlassState) {
     ) {
         Column(
             Modifier.fillMaxWidth()
+                .onSizeChanged { glass.barHeight = it.height }
                 .clip(shape)
                 .drawBehind {
                     if (blur) {
@@ -1353,8 +1366,7 @@ fun KairosDialog(
                 if (text != null) Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { text() }
                 FlowRow(
                     Modifier.fillMaxWidth(),
-                    // Meadow centres its buttons under the text, like its reference's pill actions.
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, if (st.template == com.skarif.kairos.data.AppTemplate.MEADOW) Alignment.CenterHorizontally else Alignment.End),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     dismissButton?.invoke()

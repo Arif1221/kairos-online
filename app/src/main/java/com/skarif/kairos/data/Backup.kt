@@ -456,6 +456,10 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
                     // Scrobbling needs the token, which is never in a backup: only kept on if it is already set up here.
                     scrobble = p.optBoolean("scrobble", n.scrobble) && n.listenBrainzToken.isNotBlank(),
                 )
+                // A backup from the Meadow days: that template is Lime now, so set the rest of Lime's look as well.
+                if (n.look.template == AppTemplate.LIME && n.themeMode != ThemeMode.DARK) n = AppTemplate.LIME.applyTo(n)
+                // The look on this phone is replaced: Settings > Templates can bring it back.
+                n = PreviousLook.keep(s, n)
             }
             n
         }

@@ -136,9 +136,9 @@ import com.skarif.kairos.data.db.contentUri
 
 // Follow the theme, like every other page: dark text on the light background, white on the dark one.
 private val Glass: Color @Composable get() = if (P.style.template == com.skarif.kairos.data.AppTemplate.MONO) Color.Transparent else if (P.colors.dark) Color(0x2EFFFFFF) else Color(0x66FFFFFF) // white, not black: a dark wash over a cover looks dirty
-/** The round buttons on the lyrics page: liquid glass in Meadow, bare icons in Midnight, the soft glass otherwise. */
+/** The round buttons on the lyrics page: flat discs in Lime, bare icons in Midnight, the soft glass otherwise. */
 private val ButtonGlass: Color @Composable get() = when (P.style.template) {
-    com.skarif.kairos.data.AppTemplate.MEADOW -> P.colors.chip
+    com.skarif.kairos.data.AppTemplate.LIME -> P.colors.chip
     com.skarif.kairos.data.AppTemplate.MIDNIGHT, com.skarif.kairos.data.AppTemplate.MONO -> Color.Transparent
     else -> Glass
 }
@@ -595,9 +595,9 @@ internal fun LyricsList(
                         // Rows about 1.24 times the type: tighter rows (52 / 40 sp) were shorter than the heavy font's
                         // own height, so a wrapped line's rows ran into each other.
                         lineHeight = (if (big) 57.sp else 42.sp) * (if (bg) 0.72f else 1f) * lyricsLook.lyricsScale,
-                        // Each template's voice: Kairos heavy, Meadow semi-bold, Midnight light and airy, Lavender bold.
+                        // Each template's voice: Kairos heavy, Lime semi-bold, Midnight light and airy, Lavender bold.
                         fontWeight = when (P.style.template) {
-                            com.skarif.kairos.data.AppTemplate.MEADOW -> if (bg) FontWeight.Medium else FontWeight.SemiBold
+                            com.skarif.kairos.data.AppTemplate.LIME -> if (bg) FontWeight.Medium else FontWeight.SemiBold
                             com.skarif.kairos.data.AppTemplate.MIDNIGHT -> if (bg) FontWeight.Light else FontWeight.Normal
                             com.skarif.kairos.data.AppTemplate.KAIROS -> if (bg) FontWeight.Bold else FontWeight.ExtraBold
                             com.skarif.kairos.data.AppTemplate.MONO -> if (bg) FontWeight.Medium else FontWeight.Bold

@@ -1,5 +1,13 @@
 package com.skarif.kairos.ui.components
 
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineStart
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.FloatState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import com.skarif.kairos.ui.theme.Shapes
 import androidx.compose.animation.core.animateFloatAsState
@@ -211,6 +219,9 @@ internal class SceneField(seed: Long, n: Int = 32) {
     }
 }
 
+/** Frames closer together than this are skipped by what drifts slowly: 60 a second on a 120 Hz screen, every one at 60 or 90 Hz. */
+internal const val SCENE_STEP_NANOS = 10_500_000L
+
 /** A soft pulse at [bpm]: 1 on the beat, easing in and out with no hard edge. */
 internal fun beatPulse(t: Float, bpm: Float): Float {
     val c = 0.5f + 0.5f * cos(TAU * fract(t * bpm / 120f))
@@ -218,7 +229,8 @@ internal fun beatPulse(t: Float, bpm: Float): Float {
 }
 
 /**
- * Seconds of scene motion. Steps every frame (so it stays smooth) and only while [active]; a [speed] of 0
+ * Seconds of scene motion. Steps every frame up to about 90 a second (every other one on 120 Hz screens: the drift is
+ * slow, and redrawing the scene twice as often only warmed the phone) and only while [active]; a [speed] of 0
  * freezes it. [pauseOnScroll] also holds it still while any list scrolls, like the page background does.
  */
 @Composable
@@ -230,7 +242,7 @@ internal fun rememberSceneClock(active: Boolean, speed: Float, pauseOnScroll: Bo
         while (true) {
             val now = withFrameNanos { it }
             // While a video is decoding, redraw the scene at ~30 fps: it frees GPU/CPU time for the video.
-            if (halfRate && now - last < 30_000_000L) continue
+            if (now - last < (if (halfRate) 30_000_000L else SCENE_STEP_NANOS)) continue
             if (pauseOnScroll && now - backdrop.lastScrollNanos < 250_000_000L) { last = now; continue }
             // A slow frame must not make the scene lurch ahead, so one step is capped.
             val dt = (now - last).coerceAtMost(40_000_000L)
@@ -678,6 +690,31 @@ internal fun SeekBarBody(
 // The seek bar
 // ---------------------------------------------------------------------------------------------
 
+/** Where the bar stands, 0..1: right on [position] while the song plays, 300 ms of glide after a jump of a second or more. */
+@Composable
+private fun rememberGlide(position: State<Long>, durationMs: Long): FloatState {
+    fun at() = if (durationMs > 0) (position.value.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    val shown = remember { mutableFloatStateOf(Snapshot.withoutReadObservation { at() }) }
+    LaunchedEffect(position, durationMs) {
+        var to = shown.floatValue
+        val behind = Animatable(0f)
+        var gliding: Job? = null
+        snapshotFlow { at() }.collect { f ->
+            if (abs(f - to) * durationMs > 1_000f) {
+                gliding?.cancel()
+                val gap = shown.floatValue - f
+                gliding = launch(start = CoroutineStart.UNDISPATCHED) {
+                    behind.snapTo(gap)
+                    behind.animateTo(0f, tween(300, easing = LinearEasing)) { shown.floatValue = to + value }
+                }
+            }
+            to = f
+            shown.floatValue = to + behind.value
+        }
+    }
+    return shown
+}
+
 /**
  * The player's seek bar as an animated scene. Same gestures as the bar waveform: tap to jump,
  * drag to scrub (a time bubble follows the finger; the song seeks once, on release).
@@ -712,18 +749,18 @@ fun SceneSeek(
     val field = remember(seed) { SceneField(seed) }
     val path = remember { Path() }
     val bpm = remember(seed) { 84f + (abs(seed) % 56L).toFloat() }
-    val clock = rememberSceneClock(playing, motion.speed, halfRate = halfRate)
+    // The plain line has nothing that moves on its own.
+    val clock = rememberSceneClock(playing && style != SeekStyle.LINE, motion.speed, halfRate = halfRate)
     val playK by animateFloatAsState(if (playing) 1f else 0f, tween(500), label = "scenePlay")
 
     val scrubState = remember { mutableStateOf<Float?>(null) }
     var scrub by scrubState
     val lens by animateFloatAsState(if (scrub != null) 1f else 0f, spring(dampingRatio = 0.7f, stiffness = 500f), label = "sceneLens")
-    // The position arrives a few times a second; gliding between updates keeps the knob from stepping.
-    val glide by animateFloatAsState(
-        if (durationMs > 0) (position.value.toFloat() / durationMs).coerceIn(0f, 1f) else 0f,
-        tween(300, easing = LinearEasing), label = "sceneGlide",
-    )
-    fun frac(): Float = scrub ?: glide
+    // Follows the position, and glides over a jump (a seek, a new song) instead of hopping. Kept out of composition:
+    // read here, the position rebuilt this whole bar and its semantics on every frame of a playing song.
+    val glide = rememberGlide(position, durationMs)
+    fun frac(): Float = scrub ?: glide.floatValue
+    val spoken by remember(position) { derivedStateOf { position.value / 1000 * 1000 } }
     val sway = rememberSeekSway(scrubState, enabled = style != SeekStyle.LINE && motion != SeekMotion.STILL)
     val shownSec by remember(durationMs) {
         derivedStateOf { (scrub?.let { (it * durationMs).toLong() } ?: position.value) / 1000 }
@@ -765,9 +802,9 @@ fun SceneSeek(
                 }
                 .semantics {
                     contentDescription = "Seek bar"
-                    progressBarRangeInfo = ProgressBarRangeInfo(if (durationMs > 0) (position.value.toFloat() / durationMs).coerceIn(0f, 1f) else 0f, 0f..1f)
+                    progressBarRangeInfo = ProgressBarRangeInfo(if (durationMs > 0) (spoken.toFloat() / durationMs).coerceIn(0f, 1f) else 0f, 0f..1f)
                     setProgress { v -> onSeek((v * durationMs).toLong()); true }
-                    stateDescription = "${formatTime(position.value)} of ${formatTime(durationMs)}"
+                    stateDescription = "${formatTime(spoken)} of ${formatTime(durationMs)}"
                     // TalkBack can't drag, so it gets 10-second steps.
                     customActions = listOf(
                         CustomAccessibilityAction("Back 10 seconds") { onSeek((position.value - 10_000).coerceAtLeast(0)); true },

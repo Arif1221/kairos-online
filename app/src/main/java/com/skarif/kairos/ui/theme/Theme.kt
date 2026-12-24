@@ -98,7 +98,7 @@ val LocalPlayerColors = staticCompositionLocalOf<PlayerColors> { error("PlayerTh
 @Immutable
 data class TemplateStyle(
     val template: AppTemplate = AppTemplate.KAIROS,
-    /** Cards, chips and round buttons are frosted glass: see-through, with a bright edge (Meadow, Midnight). */
+    /** Cards, chips and round buttons are frosted glass: see-through, with a bright edge (Midnight, Stage). */
     val glass: Boolean = false,
     /** Buttons are rounded squares and cards float on soft coloured shadows (Lavender). */
     val softTiles: Boolean = false,
@@ -121,7 +121,7 @@ data class TemplateSurfaces(
     val group: Color,
     val toast: Color,
     val toastFg: Color,
-    /** The message bar as a full pill (Meadow, Midnight) rather than a rounded card. */
+    /** The message bar as a full pill (Lime, Midnight, Stage) rather than a rounded card. */
     val pillToast: Boolean,
     /** Lift menus, pop-ups and the message bar on a soft coloured shadow (Lavender). */
     val softShadow: Boolean = false,
@@ -135,13 +135,13 @@ val LocalTemplateStyle = staticCompositionLocalOf { TemplateStyle() }
  */
 internal fun templatePalette(t: AppTemplate, dark: Boolean, accent: Color, onAccent: Color): PlayerColors? = when {
     t.dark != null && t.dark != dark -> null
-    t == AppTemplate.MEADOW -> PlayerColors(
-        // Sun-washed photo pages: misty sage page, milky glass surfaces, white pill actions with dark text.
-        bg = Color(0xFFE6E9E1), card = Color.White.copy(alpha = 0.58f), text = Color(0xFF161915), muted = Color(0xB8161915),
-        ink = Color.White, inkFg = Color(0xFF161915), veil = Color(0x66EEF1E8),
-        line = Color(0xB3FFFFFF), sheet = Color(0xFFEEF0EA),
-        panel = Color.White.copy(alpha = 0.46f), chip = Color.White.copy(alpha = 0.42f), mini = Color.White.copy(alpha = 0.72f),
-        dots = Color(0x1A7F7F7F), accent = accent, onAccent = onAccent, dark = false,
+    t == AppTemplate.LIME -> PlayerColors(
+        // Near-black with a breath of violet, flat charcoal chips, and lime for whatever is on.
+        bg = Color(0xFF09080F), card = Color(0xFF1A1922), text = Color(0xFFF7F6FA), muted = Color(0xA6F7F6FA),
+        ink = LimeAccent, inkFg = OnLime, veil = Color(0xB309080F),
+        line = Color(0x24FFFFFF), sheet = Color(0xFF14131B),
+        panel = Color(0xF209080F), chip = Color(0xFF201F29), mini = Color(0xFF24232D),
+        dots = Color.Transparent, accent = accent, onAccent = onAccent, dark = true,
     )
     t == AppTemplate.MIDNIGHT -> PlayerColors(
         // Black, with glass a step above it; light comes from the album colour glowing at the top.
@@ -184,6 +184,10 @@ internal fun templatePalette(t: AppTemplate, dark: Boolean, accent: Color, onAcc
     )
     else -> null
 }
+
+/** Lime's one accent, whatever is playing, and the ink that sits on it. */
+internal val LimeAccent = Color(0xFFC8DC50)
+internal val OnLime = Color(0xFF15170A)
 
 object P {
     val colors: PlayerColors
@@ -251,12 +255,12 @@ object T {
     var strong: FontWeight by mutableStateOf(FontWeight.ExtraBold)
 
     /**
-     * Each template has its own voice, not just its own colours: Kairos is bold, Meadow airy and
-     * regular, Midnight thin and quiet, Lavender soft and medium. [tone] picks the weights and sizes.
+     * Each template has its own voice, not just its own colours: Kairos is bold, Lime calm and
+     * medium, Midnight thin and quiet, Lavender soft and medium. [tone] picks the weights and sizes.
      */
     private class Styles(f: FontFamily, tone: AppTemplate) {
-        private fun w(kairos: Int, meadow: Int, midnight: Int, mono: Int) = FontWeight(
-            when (tone) { AppTemplate.KAIROS -> kairos; AppTemplate.MEADOW -> meadow; AppTemplate.MIDNIGHT -> midnight; AppTemplate.MONO -> mono; AppTemplate.STAGE -> meadow },
+        private fun w(kairos: Int, lime: Int, midnight: Int, mono: Int) = FontWeight(
+            when (tone) { AppTemplate.KAIROS -> kairos; AppTemplate.LIME -> lime; AppTemplate.MIDNIGHT -> midnight; AppTemplate.MONO -> mono; AppTemplate.STAGE -> lime },
         )
         val base = TextStyle(fontFamily = f)
         var h1 = base.copy(
@@ -331,7 +335,7 @@ object T {
 /** Corner radii, so cards, tiles and rows match across screens. */
 object Radius {
     /**
-     * Corner scale of the active template: Meadow's soft photo cards are rounder, Midnight's glass
+     * Corner scale of the active template: Midnight's glass
      * is tighter. Set by [PlayerTheme]; snapshot state, so every corner follows a template change.
      */
     var scale: Float by mutableStateOf(1f)
@@ -372,7 +376,8 @@ fun mixedHeadline(vararg parts: Pair<String, Boolean>): AnnotatedString = buildA
 
 @Composable
 fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable () -> Unit) {
-    val dark = when (settings.themeMode) {
+    // A template made for one mode is always in it, whatever the switch says: its layout in the other mode's colours is no look at all.
+    val dark = settings.look.template.dark ?: when (settings.themeMode) {
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
@@ -402,14 +407,16 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
     val mono = look.template == AppTemplate.MONO
     // Stage is white on charcoal (black on paper in the light mode): colour comes only from the pictures.
     val stage = look.template == AppTemplate.STAGE
-    val accent = if (mono || stage) (if (dark) Color(0xFFF2F2F2) else Color(0xFF111111)) else Color(tuned)
-    val onAccent = if (mono || stage) (if (dark) Color(0xFF111111) else Color.White) else Color(ArtworkRepository.onColorFor(tuned))
+    // Lime has one accent of its own, whatever is playing.
+    val lime = look.template == AppTemplate.LIME && dark
+    val accent = if (lime) LimeAccent else if (mono || stage) (if (dark) Color(0xFFF2F2F2) else Color(0xFF111111)) else Color(tuned)
+    val onAccent = if (lime) OnLime else if (mono || stage) (if (dark) Color(0xFF111111) else Color.White) else Color(ArtworkRepository.onColorFor(tuned))
 
     val template = look.template
     val templated = templatePalette(template, dark, accent, onAccent)
     val activeTemplate = if (templated != null) template else AppTemplate.KAIROS
     val strong = when (activeTemplate) {
-        AppTemplate.MEADOW -> FontWeight.SemiBold
+        AppTemplate.LIME -> FontWeight.SemiBold
         AppTemplate.MIDNIGHT -> FontWeight.Medium
         AppTemplate.MONO -> FontWeight.Bold
         AppTemplate.STAGE -> FontWeight.Normal // Bebas has one weight: no synthetic bold
@@ -417,14 +424,14 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
     }
     if (T.strong != strong) T.strong = strong
     if (T.tone != activeTemplate) T.tone = activeTemplate
-    val corner = when (activeTemplate) { AppTemplate.MEADOW -> 1.2f; AppTemplate.MIDNIGHT -> 0.8f; AppTemplate.MONO -> 0.4f; AppTemplate.STAGE -> 0.55f; else -> 1f }
+    val corner = when (activeTemplate) { AppTemplate.MIDNIGHT -> 0.8f; AppTemplate.MONO -> 0.4f; AppTemplate.STAGE -> 0.55f; else -> 1f }
     if (Radius.scale != corner) Radius.scale = corner
     val style = when (activeTemplate) {
-        AppTemplate.MEADOW -> TemplateStyle(
-            activeTemplate, glass = true,
+        AppTemplate.LIME -> TemplateStyle(
+            activeTemplate,
             surfaces = TemplateSurfaces(
-                scrim = Color(0x40161915), sheet = Color(0xF2F3F5EF), rim = Color.White.copy(alpha = 0.9f),
-                group = Color.White.copy(alpha = 0.7f), toast = Color.White.copy(alpha = 0.94f), toastFg = Color(0xFF161915), pillToast = true,
+                scrim = Color(0xA6000000), sheet = Color(0xFA14131B), rim = Color.White.copy(alpha = 0.08f),
+                group = Color.White.copy(alpha = 0.05f), toast = Color(0xF52B2A35), toastFg = Color(0xFFF7F6FA), pillToast = true,
             ),
         )
         AppTemplate.MIDNIGHT -> TemplateStyle(

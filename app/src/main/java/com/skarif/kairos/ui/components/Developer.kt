@@ -87,9 +87,9 @@ fun MadeBy(modifier: Modifier = Modifier) {
 @Composable
 fun KairosLogo(size: Dp, modifier: Modifier = Modifier) {
     androidx.compose.foundation.layout.Box(modifier.size(size).clip(CircleShape)) {
-        // The icon is drawn on a 108 grid with the mark in the middle 66: scale up so it fills the circle.
+        // The icon is drawn on a 108 grid and shows its middle 72: scale up so that fills the circle.
         val scale = Modifier.size(size).scale(108f / 72f)
-        Image(painterResource(R.drawable.ic_launcher_background), null, scale, contentScale = ContentScale.Crop)
-        Image(painterResource(R.drawable.ic_launcher_foreground), "Kairos Music", scale, contentScale = ContentScale.Fit)
+        Image(painterResource(R.mipmap.ic_launcher_glow), null, scale, contentScale = ContentScale.Crop)
+        Image(painterResource(R.mipmap.ic_launcher_art), "Kairos Music", scale, contentScale = ContentScale.Fit)
     }
 }

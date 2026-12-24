@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Kairos Music launcher icon: the onboarding's record. A black disc with fine grooves and two still
-     reflections, a pink arc of light round the label, and the label itself is the K mark on the
-     album-glow gradient (ic_launcher_background + ic_launcher_foreground, which the app also uses
-     as its in-app logo, so they stay as they were). -->
+<!-- The record of the opening animation: a black disc with fine grooves and two still reflections, a pink arc
+     of light round the label, and the K on the album glow. The launcher icon itself is a picture now
+     (mipmap ic_launcher_art over ic_launcher_glow) with its record at the same place and size (radius 31 of 108),
+     so the opening carries on from it. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
     <!-- shadow -->

@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.theme.Shapes
 import com.skarif.kairos.ui.components.Segmented
 import androidx.compose.runtime.LaunchedEffect
 import android.net.Uri
@@ -68,6 +69,16 @@ private fun StatusBadge(icon: ImageVector, tint: Color, size: Int = 44) {
     }
 }
 
+/** A number with its name under it. */
+@Composable
+private fun CountTile(label: String, n: Int, modifier: Modifier) {
+    val c = P.colors
+    Column(modifier.clip(Shapes.small).background(c.chip).padding(horizontal = 12.dp, vertical = 10.dp)) {
+        Text("%,d".format(n), style = T.h2, color = c.text, maxLines = 1)
+        Text(label, style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 /** A plain row inside a card: label left, value right. */
 @Composable
 private fun FactRow(label: String, value: String) {
@@ -89,6 +100,7 @@ fun BackupPage(vm: MainViewModel, onConfirmClear: () -> Unit) {
     val c = P.colors
     val favs by vm.favorites.collectAsStateWithLifecycle()
     val playlists by vm.playlists.collectAsStateWithLifecycle()
+    val plays by vm.playCounts.collectAsStateWithLifecycle()
     val last by vm.lastBackup.collectAsStateWithLifecycle()
     val busy by vm.backupBusy.collectAsStateWithLifecycle()
     val autoFolder by vm.autoBackupFolder.collectAsStateWithLifecycle()
@@ -112,7 +124,7 @@ fun BackupPage(vm: MainViewModel, onConfirmClear: () -> Unit) {
 
     // ---- Where you stand
     val age = if (last > 0) System.currentTimeMillis() - last else Long.MAX_VALUE
-    val hasData = favs.isNotEmpty() || playlists.isNotEmpty()
+    val hasData = favs.isNotEmpty() || playlists.isNotEmpty() || plays.isNotEmpty()
     val (icon, tint, headline) = when {
         last == 0L -> Triple(Ic.Info, if (hasData) c.accent else c.muted, "Not backed up yet")
         age > 30 * DAY_MS -> Triple(Ic.Clock, c.accent, "Last backup ${age / DAY_MS} days ago")
@@ -126,7 +138,7 @@ fun BackupPage(vm: MainViewModel, onConfirmClear: () -> Unit) {
                 Text(
                     when {
                         busy -> "Working…"
-                        last == 0L -> if (hasData) "Your playlists and favourites live only on this phone." else "Nothing to lose yet. Settings and history are saved too."
+                        last == 0L -> if (hasData) "Your playlists, favourites and history live only on this phone." else "Nothing to lose yet."
                         age > 30 * DAY_MS -> "Anything since then would be lost with this phone."
                         else -> dateTime(last)
                     },
@@ -135,10 +147,10 @@ fun BackupPage(vm: MainViewModel, onConfirmClear: () -> Unit) {
             }
         }
         if (busy) SmoothProgressBar(null, height = 6.dp)
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            FactRow("Favourites", "%,d".format(favs.size))
-            FactRow("Playlists", "%,d".format(playlists.size))
-            FactRow("Also saved", "History, lyrics fixes, hidden songs, settings")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CountTile("Favourites", favs.size, Modifier.weight(1f))
+            CountTile("Playlists", playlists.size, Modifier.weight(1f))
+            CountTile("Plays", plays.values.sum(), Modifier.weight(1f))
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill("Back up", { if (!busy) backupLauncher.launch("kairos-backup-${java.time.LocalDate.now()}.json") },
@@ -148,7 +160,7 @@ fun BackupPage(vm: MainViewModel, onConfirmClear: () -> Unit) {
         }
         Pill("Send to Drive, email or chat", { vm.shareBackup(ctx) }, Modifier.fillMaxWidth(), icon = Ic.Share)
         Text(
-            "One portable file. Restoring only adds: nothing you have now is deleted, and you choose what to bring back.",
+            "Also in the file: your look and settings, lyrics fixes, podcast places and the list of your downloads (not the songs themselves).",
             style = T.small, color = c.muted,
         )
     }
@@ -158,8 +170,7 @@ fun BackupPage(vm: MainViewModel, onConfirmClear: () -> Unit) {
         SectionHeading("Automatic backup")
         if (autoFolder == null) {
             Text(
-                "A dated backup goes to a folder you choose, as often as you like, and only the newest few are kept. " +
-                    "Pick a folder that syncs (Drive, Syncthing) and it survives losing this phone.",
+                "Saves itself to a folder you choose. Pick one that syncs, like Drive, and it survives losing this phone.",
                 style = T.small, color = c.muted,
             )
             Pill("Choose a folder", { pickAutoFolder.launch(null) }, icon = Ic.Folder, accent = true)
@@ -275,7 +286,10 @@ private fun RestoreDialogs(vm: MainViewModel) {
                     if (r.skippedPlaylists > 0) FactRow("Already here", "${r.skippedPlaylists}")
                     if (r.covers > 0) FactRow("Covers", "${r.covers}")
                     FactRow("Plays added", "%,d".format(r.plays))
-                    if (r.settingsRestored) FactRow("Settings", "Restored")
+                    if (r.settingsRestored) {
+                        FactRow("Settings", "Restored")
+                        Text("Prefer the look you had? It's in Settings > Templates.", style = T.small, color = c.muted)
+                    }
                     if (r.missingSongs > 0) {
                         Text(
                             "${r.missingSongs} ${if (r.missingSongs == 1) "song isn't" else "songs aren't"} on this phone, so they were left out:",
