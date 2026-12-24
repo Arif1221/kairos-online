@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.9.4.30 — 2026-12-24
 
+- Scenes to watch: a rainy window, a night drive, a campfire, northern lights, the deep sea and sky lanterns, in the cover's colours and moving with the music. They show where a song has no lyrics and on Now playing when nothing is; the picture button next to "Aa" has Lyrics only, Lyrics on a scene and Scene only, and which scene. Arrows switch scenes, one button makes them full page, and Settings > Lyrics > Scenes has the rest. They stop drawing when you pause
+- Fixed: the dock's play button said "Add some music first" when you only stream; it now plays from your Quick picks
 - A new app theme, Lime, replaces Meadow: near-black with one lime accent, pastel mix cards on Home, a round cover on its own blurred light with three lyric lines, My Music with chips, and a lime dock. If you were on Meadow you are moved to it
 - A new app icon: a real vinyl record with the glass K on its label
 - Smoother and lighter on the battery: while a song plays, progress lines redraw only when they have visibly moved, the seek bar no longer rebuilds itself on every frame, and button and card shadows are made once and shared
@@ -15,6 +17,7 @@
 - Mono: the queue's play button is visible again, the Home card is grey like the rest, and chips, search and switches share its small corners
 - Stage: song facts and cover titles read on any picture, and the player's cover sinks into the page
 - Kairos: the dock shows clearly which page is open in light mode
+- Narrow phones: the player's Audio/Video switch no longer writes "Video" down the screen, and Play on album and playlist pages is a round button instead of a cut-off word
 - Headings no longer show through the small title bar while scrolling, and dark Mono and Stage have a dark Statistics chart
 
 ## 0.9.4.29 — 2026-12-22

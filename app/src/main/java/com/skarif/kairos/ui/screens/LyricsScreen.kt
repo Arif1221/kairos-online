@@ -1,5 +1,14 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.scenes.SceneMenu
+import com.skarif.kairos.data.SceneMode
+import com.skarif.kairos.ui.theme.LocalPlayerColors
+import com.skarif.kairos.ui.scenes.rememberScenePick
+import com.skarif.kairos.ui.scenes.SceneOver
+import com.skarif.kairos.ui.scenes.Scene
+import com.skarif.kairos.ui.player.LocalPlayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.layout
 import com.skarif.kairos.ui.components.depth
@@ -157,7 +166,7 @@ private fun Modifier.panelGlass(): Modifier =
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCollapse: () -> Unit) {
-    val c = P.colors
+    val base = P.colors
     val song by vm.currentSong.collectAsStateWithLifecycle()
     val now by vm.now.collectAsStateWithLifecycle()
     val state by vm.lyrics.collectAsStateWithLifecycle()
@@ -194,8 +203,36 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
         ActivityResultContracts.OpenDocumentTree(),
     ) { uri -> if (uri != null) vm.grantLyricsFolderAndSave(uri) }
     val fromOnline = (state as? LyricsState.Ready)?.lyrics?.source == Lyrics.SOURCE_ONLINE
+    // ---- A scene to watch: picked with the picture button, or because this song has no words.
+    val wordless = remember(state) { (state as? LyricsState.Ready)?.lyrics?.let(::isWordless) == true }
+    val noWords = wordless || (state is LyricsState.None && !downloading)
+    val sceneMode = settings.look.sceneMode
+    /** The scene has the page to itself. */
+    val scene = sceneMode == SceneMode.ONLY || (settings.look.sceneNoLyrics && noWords)
+    /** The words lie over it. */
+    val behind = !scene && sceneMode == SceneMode.BEHIND
+    val fullScene = behind || (scene && big)
+    var sceneMenu by rememberSaveable { mutableStateOf(false) }
+    val pick = rememberScenePick(song?.id ?: 0L, settings.look) { id -> vm.updateSettings { it.copy(look = it.look.copy(scene = id)) } }
+    val player = LocalPlayer.current
+    DisposableEffect(fullScene) {
+        player.sceneTop = fullScene
+        onDispose { player.sceneTop = false }
+    }
+    // Over a full-page scene everything is white, whatever the theme.
+    val c = if (!fullScene) base else base.copy(
+        dark = true, text = Color.White, muted = Color.White.copy(alpha = 0.78f), chip = Color.White.copy(alpha = 0.18f),
+        ink = Color.White, inkFg = Color.Black, card = Color(0xFF1D1B25), sheet = Color(0xFF1D1B25),
+    )
+    CompositionLocalProvider(LocalPlayerColors provides c) {
     // The player's own background (the blurred cover) shows through, as on the main player.
-    Box(Modifier.fillMaxSize()    ) {
+    Box(Modifier.fillMaxSize()) {
+        if (fullScene) {
+            Scene(pick.id, now.isPlaying, settings.seekMotion.speed, Modifier.fillMaxSize(), visible = LocalPlayerVisible.current.value)
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.55f), 0.2f to Color.Transparent, 0.75f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.6f))))
+            // Words need a calmer picture than none.
+            if (behind) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.42f)))
+        }
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
@@ -218,7 +255,7 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
                     size = 44.dp, container = if (getPanel) c.ink else ButtonGlass, content = if (getPanel) c.inkFg else Fg,
                 )
                 // For plain lyrics too: they can be edited, and timed in the editor.
-                if (state is LyricsState.Ready && !big) {
+                if (state is LyricsState.Ready && !big && !scene) {
                     CircleButton(
                         if (options) Ic.Close else Ic.Sliders, if (options) "Hide lyrics options" else "Lyrics timing and editing", { options = !options; if (options) getPanel = false },
                         size = 44.dp, container = if (options) c.ink else ButtonGlass, content = if (options) c.inkFg else Fg,
@@ -232,7 +269,7 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
             }
 
             val ready = (state as? LyricsState.Ready)?.lyrics
-            AnimatedVisibility(options && !big && ready != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            AnimatedVisibility(options && !big && !scene && ready != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                 if (ready != null) LyricsTools(
                     vm, ready, offset, translated = translation != null,
                     onEdit = { editing = true; options = false },
@@ -245,7 +282,25 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
             // The fade sits on the lines themselves (see edgeFade), not this box, so the share and
             // video bars drawn over the lines stay fully solid.
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                when (val st = state) {
+                if (scene) {
+                    val offerFetch = !settings.fetchLyricsOnline && !settings.offlineMode
+                    // Why there are no words, and what to do about it. Nothing when you chose to watch.
+                    val say: @Composable () -> Unit = {
+                        if (noWords) {
+                            Text(if (wordless) "Just the music, no words" else "No lyrics for this song yet", style = T.label, color = Color.White, textAlign = TextAlign.Center)
+                            if (!wordless) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (offerFetch) ScenePill("Turn on fetching") { vm.updateSettings { it.copy(fetchLyricsOnline = true) } }
+                                ScenePill("Search") { getPanel = true; options = false; big = false }
+                                if (!offerFetch) ScenePill("Get time-synced") { vm.downloadLyrics(OnlineLyricsType.SYNCED) }
+                            }
+                        }
+                    }
+                    if (fullScene) SceneOver(pick, full = true, onFull = { big = false }, shade = false, top = say)
+                    else Box(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 4.dp).clip(Shapes.card)) {
+                        Scene(pick.id, now.isPlaying, settings.seekMotion.speed, Modifier.fillMaxSize(), visible = LocalPlayerVisible.current.value)
+                        SceneOver(pick, full = false, onFull = { big = true; getPanel = false; options = false }, top = say)
+                    }
+                } else when (val st = state) { // the menu lies over this, see below
                     LyricsState.Loading -> Message("Looking for lyrics…")
                     LyricsState.None -> if (downloading) Message("Searching $sourceNames…") else Column {
                         // Fetching is off: that is the likely reason, so offer it here. Turning it on looks this song up at once.
@@ -263,6 +318,20 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
                     }
                     is LyricsState.Ready -> if (settings.look.lyricsKinetic && st.lyrics.synced) Box(Modifier.fillMaxSize().edgeFade()) { KineticLyrics(vm, st.lyrics, offset, rememberLivePosition(vm)) }
                     else LyricsList(vm, st.lyrics, offset, c.accent, big, translation, romanized, settings.romanizationAsMain) { t -> vm.seekTo(t) }
+                }
+                // Over the page, not above it: pushing the page up would change the scene's size.
+                if (sceneMenu) Box(Modifier.matchParentSize().clickable(interactionSource = null, indication = null, onClickLabel = "Close the scene menu") { sceneMenu = false })
+                androidx.compose.animation.AnimatedVisibility(
+                    sceneMenu, Modifier.align(Alignment.BottomCenter).padding(horizontal = 18.dp),
+                    enter = fadeIn(tween(160)) + androidx.compose.animation.slideInVertically(Motion.snappy()) { it / 6 },
+                    exit = fadeOut(tween(120)) + androidx.compose.animation.slideOutVertically(tween(160)) { it / 8 },
+                ) {
+                    SceneMenu(
+                        settings.look, pick, modes = !(noWords && settings.look.sceneNoLyrics),
+                        onMode = { m -> big = false; vm.updateSettings { it.copy(look = it.look.copy(sceneMode = m)) } },
+                        onScene = { id -> pick.reset(); vm.updateSettings { it.copy(look = it.look.copy(scene = id)) } },
+                        Modifier.depth(Shapes.card),
+                    )
                 }
             }
 
@@ -283,7 +352,7 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
                     big -> LyricsMode.FOCUS
                     else -> LyricsMode.LINES
                 }
-                if (picking) ModePicker(mode, synced, settings.look.kineticStyle, { k ->
+                if (picking && !scene) ModePicker(mode, synced, settings.look.kineticStyle, { k ->
                     vm.updateSettings { it.copy(look = it.look.copy(kineticStyle = k)) }
                 }, { m ->
                     // Kinetic keeps the picker open, so a style can be chosen right away.
@@ -292,9 +361,20 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
                     if (big) { getPanel = false; options = false }
                     if ((m == LyricsMode.KINETIC) != settings.look.lyricsKinetic) vm.updateSettings { it.copy(look = it.look.copy(lyricsKinetic = m == LyricsMode.KINETIC)) }
                 }, { picking = false })
-                else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                else androidx.compose.foundation.layout.BoxWithConstraints {
+                    // Seven things in one row: the mode's name only where there is room for it, and less air on a narrow phone.
+                    val roomy = maxWidth >= 392.dp
+                    val narrow = maxWidth < 336.dp
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (narrow) 2.dp else 8.dp)) {
                     CircleButton(Ic.Queue, "Queue", onQueue, size = 48.dp, container = Glass, content = Fg)
-                    if (state is LyricsState.Ready) ModePill(mode) { picking = true }
+                    if (state is LyricsState.Ready && !scene) ModePill(mode, named = roomy || big, tight = narrow) { picking = true }
+                    // Stays down while its menu is open or a scene is on.
+                    val down = sceneMenu || scene || behind
+                    CircleButton(
+                        if (sceneMenu) Ic.Close else Ic.Scene, if (sceneMenu) "Close the scene menu" else "Lyrics or a scene",
+                        { sceneMenu = !sceneMenu; if (sceneMenu) { options = false; getPanel = false } },
+                        size = 48.dp, container = if (down) c.ink else Glass, content = if (down) c.inkFg else Fg,
+                    )
                     Box(Modifier.weight(1f))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (!big) CircleButton(Ic.Prev, "Previous song", vm::previous, size = 48.dp, container = Glass, content = Fg)
@@ -304,6 +384,7 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
                         )
                         if (!big) CircleButton(Ic.Next, "Next song", vm::next, size = 48.dp, container = Glass, content = Fg)
                     }
+                    }
                 }
             }
         }
@@ -312,6 +393,22 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
             LyricsEditorScreen(vm, (state as LyricsState.Ready).lyrics) { editing = false }
         }
     }
+    }
+}
+
+/** Some services mark a song without words by one word, or by timed lines with nothing in them. */
+internal fun isWordless(l: Lyrics): Boolean {
+    val words = l.lines.map { it.text.trim() }.filter { t -> t.any(Char::isLetterOrDigit) }
+    return words.isEmpty() || (words.size == 1 && words[0].trim { !it.isLetterOrDigit() }.equals("instrumental", ignoreCase = true))
+}
+
+/** A button on a scene: white on the picture in every theme. */
+@Composable
+private fun ScenePill(text: String, onClick: () -> Unit) {
+    Box(
+        Modifier.height(44.dp).clip(Shapes.pill).background(Color.White.copy(alpha = 0.2f)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, style = T.smallBold, color = Color.White, maxLines = 1) }
 }
 
 /**
@@ -830,7 +927,7 @@ private enum class LyricsMode(val label: String, val description: String) {
 
 /** The mode pill: "Aa" and the mode it is in, filled with the album's colour unless it is the plain lines. Tap to choose. */
 @Composable
-private fun ModePill(mode: LyricsMode, onClick: () -> Unit) {
+private fun ModePill(mode: LyricsMode, named: Boolean = true, tight: Boolean = false, onClick: () -> Unit) {
     val c = P.colors
     val on = mode != LyricsMode.LINES
     val bg by animateColorAsState(if (on) c.accent else Glass, tween(200), label = "modeBg")
@@ -839,11 +936,12 @@ private fun ModePill(mode: LyricsMode, onClick: () -> Unit) {
     Row(
         Modifier.height(48.dp).pressScale(press).clip(Shapes.pill).background(bg)
             .clickable(interactionSource = press, indication = ripple(), role = Role.Button, onClickLabel = "Choose how lyrics are shown", onClick = onClick)
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = if (tight) 12.dp else 16.dp)
+            .semantics { contentDescription = "Lyrics shown as ${mode.label}" },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text("Aa", style = T.title.copy(fontWeight = FontWeight.ExtraBold, fontSize = 17.sp), color = fg)
-        Text(mode.label, style = T.smallBold, color = fg)
+        if (named) Text(mode.label, style = T.smallBold, color = fg)
     }
 }
 

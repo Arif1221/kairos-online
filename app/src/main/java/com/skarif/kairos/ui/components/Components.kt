@@ -401,7 +401,11 @@ fun PlayActionsRow(
                 Icon(Ic.Play, null, tint = c.text, modifier = Modifier.size(18.dp))
                 Text("Play", style = T.label, color = c.text)
             }
-            else -> Pill("Play", onPlay, accent = true, big = true, icon = Ic.Play, modifier = Modifier.weight(1f))
+            // On a narrow phone with every button there, the word doesn't fit: a round Play then, not "P".
+            else -> androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f)) {
+                if (maxWidth < 112.dp) CircleButton(Ic.Play, "Play", onPlay, size = 56.dp, container = c.accent, content = c.onAccent)
+                else Pill("Play", onPlay, accent = true, big = true, icon = Ic.Play, modifier = Modifier.fillMaxWidth())
+            }
         }
         CircleButton(Ic.Shuffle, shuffleLabel, onShuffle, container = if (c.dark) c.chip else c.card, content = c.text)
         trailing()

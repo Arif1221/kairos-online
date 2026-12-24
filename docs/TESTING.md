@@ -13,6 +13,7 @@
 | Download | `DownloadPlanTest` | File size from the URL, pieces that cover the file exactly once, quality never below the setting |
 | Play (queue) | `QueueOpsTest` | Removing several queue rows, stable keys |
 | Widgets | `WidgetLayoutTest` | Widget layouts use only views Android allows; anything else shows "Can't load widget" |
+| Scenes | `ScenesTest` | Which scene a song gets, when a song counts as having no lyrics, and that every scene draws at any size |
 | Listen together | `TogetherTest` | Invite in chat text, encryption (wrong key, garbage), snapshot under 4 KB, guest load/seek/play/pause decisions, send throttle, relay lines and status codes |
 | Equalizer | `EqPresetsTest`, `KairosDspTest`, `EffectsTest` | Saved curves and per-output EQ; the played curve matches the drawn one, boosts never clip, flat is exact; reverb rooms, bass enhancer, loudness, crossfeed, width and balance |
 
@@ -52,6 +53,8 @@ Tick these on a real phone. Each was added recently, and code checks alone don't
 
 **Look**
 - [ ] Each template (Kairos, Lime, Midnight, Mono, Stage): Home, a playlist, the player, the side menu, a pop-up
+- [ ] A song with no lyrics › Lyrics: a scene in the cover's colours, moving smoothly; it stops when you pause. The picture button switches Lyrics only, Lyrics on a scene, Scene only, and the scene
+- [ ] Clear what is playing › menu › Watch a scene: arrows switch scenes; Play something for me starts music
 - [ ] Blur background, light and dark: the cover's shapes and colours show, nothing milky
 - [ ] Share one lyric line and several: the cover fills the card, no border
 - [ ] Fresh install (or clear data): onboarding is three steps (Welcome, Your style, Your music), pick a template, scan

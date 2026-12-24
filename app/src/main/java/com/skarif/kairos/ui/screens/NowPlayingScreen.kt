@@ -961,19 +961,22 @@ private fun ModeSegment(
         val t = rememberInfiniteTransition(label = "videoCheck")
         t.animateFloat(0.35f, 0.95f, infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "videoCheckAlpha").value
     } else 1f
+    // On a narrow phone both words don't fit beside the round buttons: the one not chosen is just its picture.
+    val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 392
+    val named = selected || !narrow
     val press = remember { MutableInteractionSource() }
     Row(
         modifier
             .then(PressScaleHolder.modifier(press, 0.92f))
             .clip(CircleShape)
             .selectable(selected = selected, interactionSource = press, indication = null, role = Role.Tab, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp)
+            .padding(horizontal = if (narrow) 11.dp else 14.dp, vertical = 7.dp)
             .graphicsLayer { alpha = shimmer },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Icon(icon, null, tint = fg, modifier = Modifier.size(15.dp))
-        Text(label, style = T.smallStrong, color = fg)
+        Icon(icon, if (named) null else label, tint = fg, modifier = Modifier.size(15.dp))
+        if (named) Text(label, style = T.smallStrong, color = fg, maxLines = 1, softWrap = false)
         // A video was found and isn't showing: an accent dot that sends out a few rings, then rests.
         val dot by animateFloatAsState(if (hint) 1f else 0f, spring(dampingRatio = 0.5f, stiffness = 600f), label = "videoDot")
         val ring = remember { Animatable(0f) }

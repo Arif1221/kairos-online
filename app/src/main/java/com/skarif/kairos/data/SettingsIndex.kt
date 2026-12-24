@@ -59,6 +59,7 @@ object SettingsIndex {
         e("Lyrics alignment", LYRICS, "left right centre center position", row = "Alignment"),
         e("Blur other lines", LYRICS, "progressive blur focus sharp soft lyrics"),
         e("Line animations", LYRICS, "animation motion reduce glide fade lyrics"),
+        e("Scenes", LYRICS, "animation watch picture no lyrics instrumental rain campfire northern lights aurora night drive deep sea jellyfish lanterns"),
         e("Auto-scroll", LYRICS, "follow scroll lyrics list stay"),
         e("Read embedded lyrics", LYRICS, "tags mp3 flac m4a"),
         e("Use .lrc files", LYRICS, "folder allow synced"),

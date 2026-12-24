@@ -15,20 +15,21 @@
 
 </div>
 
-> **Kairos Music** was called **Kairos Online** until this release; the repository, package (`com.skarif.kairos.online`) and `v*-online` release tags keep the old name, so updates install over it as before. The offline app (Play Store) is a separate project: [Arif1221/kairos](https://github.com/Arif1221/kairos).
+> **Kairos Music** used to be called **Kairos Online**; the repository, package (`com.skarif.kairos.online`) and `v*-online` release tags keep the old name, so updates install over it as before. The offline app (Play Store) is a separate project: [Arif1221/kairos](https://github.com/Arif1221/kairos).
 
 Kairos Music plays the music already on your phone (MP3, FLAC, M4A/AAC, OGG, Opus, WAV) and streams audio, or video for songs that have one, from YouTube Music and YouTube. No account, no ads, no tracking. It is built with Jetpack Compose and Media3 (ExoPlayer).
 
 <p align="center">
-  <img src="docs/screenshots/player.webp" width="23%" alt="Now playing: a video playing in the player, with the Audio/Video switch, Starry Horizon seekbar and volume slider" />
+  <img src="docs/screenshots/home.webp" width="23%" alt="Home in light mode: the page takes its colours from the cover that is playing, with Quick picks and the floating dock" />
+  <img src="docs/screenshots/player.webp" width="23%" alt="Now playing: the cover, the Minimal Wave+ seek bar, controls and the Audio/Video switch" />
   <img src="docs/screenshots/lyrics.webp" width="23%" alt="Lyrics: word-by-word synced lyrics in Focus view" />
-  <img src="docs/screenshots/search.webp" width="23%" alt="Online search: YouTube Music results with the Offline/Online switch" />
-  <img src="docs/screenshots/settings.webp" width="23%" alt="Settings: Make it yours — Online, Templates, Appearance, Player and Lyrics" />
+  <img src="docs/screenshots/scene.webp" width="23%" alt="A song with no lyrics shows a drawn scene: sky lanterns over a lake, in the colours of the cover" />
 </p>
 <p align="center">
-  <img src="docs/screenshots/online.webp" width="23%" alt="Settings, Online: streaming quality, video quality and data saver on mobile data" />
-  <img src="docs/screenshots/templates.webp" width="23%" alt="Templates: a whole look in one tap" />
-  <img src="docs/screenshots/seekbar.webp" width="23%" alt="Seekbar settings: the Starry Horizon scene, reactive animation and album-colour options" />
+  <img src="docs/screenshots/templates.webp" width="23%" alt="Settings, Templates: a stack of looks to swipe through and use in one tap" />
+  <img src="docs/screenshots/lime.webp" width="23%" alt="The Lime template: near-black with one lime accent, the cover round on its own blurred light" />
+  <img src="docs/screenshots/midnight.webp" width="23%" alt="The Midnight template: a round cover inside a progress ring" />
+  <img src="docs/screenshots/search.webp" width="23%" alt="Online search: YouTube Music results with the Offline/Online switch" />
 </p>
 <p align="center"><sub>Kairos Music on Android.</sub></p>
 
@@ -46,6 +47,7 @@ Kairos Music plays the music already on your phone (MP3, FLAC, M4A/AAC, OGG, Opu
 - Translate lyrics under the original (off by default; Google Translate) and show them in Latin letters for other scripts (on-device romanization)
 - **Lyrics editor** with three modes: fix words and nudge times; **Sync lines**, where you tap as each line starts (turns plain lyrics into synced ones); and **Sync words**, where you tap each word as it's sung for the karaoke fill (saved as enhanced LRC)
 - Three ways to show them: Lines, Focus, or Kinetic (big words on the beat, in five styles)
+- **Scenes to watch** where a song has no lyrics, or instead of them: a rainy window, a night drive, a campfire, northern lights, the deep sea and sky lanterns, in the cover's colours and moving with the music. The picture button next to "Aa" chooses Lyrics only, Lyrics on a scene or Scene only; they can fill the page, and stop drawing when you pause
 - Share one or several lines as a quote card over the album cover, or as a 9:16 video with the song's audio
 
 **Sound**
@@ -75,7 +77,7 @@ Kairos Music plays the music already on your phone (MP3, FLAC, M4A/AAC, OGG, Opu
 - Vinyl mode for the player, an edge glow with each new song, and a "Kairos moment" when the chorus hits
 - Light, dark and pure-black themes
 - Frosted-glass dock, mini player and title bar that blur the page under them (real blur on Android 12+; older versions get a plain, more opaque bar)
-- Five templates, each a whole look in one tap: Kairos, Lime, Midnight, Mono and Stage; then every part tunable on its own
+- Five templates, each a whole look in one tap: Kairos, Lime, Midnight, Mono and Stage; then every part tunable on its own. Trying one is safe: undo it, or go back to your previous look with all your changes
 - A Downloads page with pause and resume, Wi-Fi only, retry, search, sorting, sizes, multi-select and a "Free up space" helper
 - The Seekbar Collection: 7 animated, hand-drawn seek bar scenes (Sakura Flow, Aurora Drift, Starry Horizon, Minimal Wave+, Firefly Grove, Desert Dunes, Winter Snow), 4 simple ones (Ribbon, Strings, Melody, Pulse), 6 playful ones that react to how you drag (Balloon, Liquid, Yarn, Vine, Comet, Dominoes), a plain Line and the original Classic Bars, plus an Animation setting (Still, Calm, Normal, Lively)
 - Backgrounds: Blur (Soft, Fractal glass, Frosted, Textured glass, Rain or Smoke), Gradient, Artwork, your own image, Aurora or Solid
@@ -152,7 +154,7 @@ You need JDK 17 and the Android SDK (compile SDK 37), or an Android Studio versi
 git clone https://github.com/Arif1221/kairos-online.git
 cd kairos-online
 ./gradlew assembleOnlineDebug        # debug APK in app/build/outputs/apk/online/debug/
-./gradlew testOnlineDebugUnitTest    # unit tests (lyrics, library index, song and video matching, playlist import, content filters)
+./gradlew testOnlineDebugUnitTest    # unit tests (lyrics, scenes, library index, song and video matching, playlist import, content filters)
 ```
 
 Release builds are signed in CI with a key stored in GitHub secrets. Local release builds without that key are signed with your debug key, so they install on your own phone.
@@ -172,7 +174,7 @@ Release builds are signed in CI with a key stored in GitHub secrets. Local relea
 
 ```
 app/src/main/java/com/skarif/kairos/
-├── ui/          screens, player layer (PlayerSheet, VideoLayer), theme, motion tokens, components
+├── ui/          screens, player layer (PlayerSheet, VideoLayer), scenes, theme, motion tokens, components
 ├── playback/    PlaybackService, PlayerConnection, AudioEffects, BitPerfect, SleepTimer
 ├── data/        Room database, MediaScanner, SettingsStore, Lyrics and Artwork repositories, Backup
 ├── online/      shared online code: song and video matching, playlist import (Spotify, Deezer, links), content filters, self-update

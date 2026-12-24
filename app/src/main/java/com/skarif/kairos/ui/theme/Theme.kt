@@ -90,6 +90,8 @@ data class PlayerColors(
 }
 
 val LocalPlayerColors = staticCompositionLocalOf<PlayerColors> { error("PlayerTheme missing") }
+/** The colour of the cover that is playing, whatever accent the theme uses; null when there is none. */
+val LocalCoverColor = androidx.compose.runtime.staticCompositionLocalOf<Color?> { null }
 
 /**
  * Component tokens of the active [AppTemplate], beyond colour: how buttons and cards are built.
@@ -536,6 +538,7 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
             LocalDensity provides density,
             LocalCoverShape provides look.coverShape,
             LocalPlayerColors provides c,
+            LocalCoverColor provides album?.let { Color(it.accent) },
             LocalTemplateStyle provides style,
             LocalTextSelectionColors provides selection,
             LocalContentColor provides c.text,

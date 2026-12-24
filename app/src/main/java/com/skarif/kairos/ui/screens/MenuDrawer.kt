@@ -296,6 +296,8 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
                     Text("Music", Modifier.weight(1f), style = T.label, color = c.text)
                     SourceToggle(!settings.offlineMode, { on -> vm.setOfflineMode(!on) })
                 }
+                // Nothing loaded: the way to the scene on the empty Now playing.
+                if (cur == null && settings.look.sceneNoLyrics) Box(Modifier.arrive(1)) { DrawerRow(DrawerItem("Watch a scene", "now", Ic.Scene)) }
                 cur?.let { song ->
                     val src = if (song.volume == ONLINE_VOLUME) "Online" else "On this phone"
                     val media = if (videoActive) "Video" else "Audio"

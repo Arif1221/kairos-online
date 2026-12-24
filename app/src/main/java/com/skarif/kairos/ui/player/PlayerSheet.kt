@@ -202,6 +202,8 @@ class PlayerController(private val scope: CoroutineScope) {
     internal var pendingSkip = 0
     /** Video defaults to filling/cropping the cover; double-tap switches to fit-the-whole-frame. */
     var videoFill by mutableStateOf(true)
+    /** A full-page scene is showing: its sky is dark in every theme, so the status bar needs light icons. */
+    var sceneTop by mutableStateOf(false)
     /** Vinyl mode: the cover becomes a spinning record (long-press the cover). */
     var vinyl by mutableStateOf(false)
     /** The record's angle in degrees. Read only while drawing. */

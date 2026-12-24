@@ -1029,6 +1029,29 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 }
             }
 
+            if (tab == 0) Card(Modifier) {
+                SectionHeading("Scenes")
+                val lk = s.look
+                Text("A drawn picture that moves with the music, in the colours of the cover. It stands still when you pause.", style = T.small, color = c.muted)
+                androidx.compose.animation.AnimatedVisibility(lk.sceneNoLyrics || lk.sceneMode != com.skarif.kairos.data.SceneMode.LYRICS) {
+                    com.skarif.kairos.ui.scenes.Scene(
+                        lk.scene ?: com.skarif.kairos.ui.scenes.sceneOf(vm.currentSong.collectAsStateWithLifecycle().value?.id ?: 0L),
+                        playing = now.isPlaying, speed = s.seekMotion.speed, Modifier.fillMaxWidth().height(200.dp).clip(Shapes.art), idle = true,
+                    )
+                }
+                ToggleRow(
+                    "Where there are no lyrics", lk.sceneNoLyrics, { v -> vm.updateSettings { it.copy(look = it.look.copy(sceneNoLyrics = v)) } },
+                    "Also on Now playing when nothing is",
+                )
+                ChoiceRow("Songs with lyrics", com.skarif.kairos.data.SceneMode.entries, lk.sceneMode, { it.label }) { m ->
+                    vm.updateSettings { it.copy(look = it.look.copy(sceneMode = m)) }
+                }
+                Text("The picture button on the lyrics page has the same choices.", style = T.small, color = c.muted)
+                if (lk.sceneNoLyrics || lk.sceneMode != com.skarif.kairos.data.SceneMode.LYRICS) ChoiceRow("Scene", listOf(null) + com.skarif.kairos.data.SceneId.entries, lk.scene, { it?.label ?: "By song" }) { id ->
+                    vm.updateSettings { it.copy(look = it.look.copy(scene = id)) }
+                }
+            }
+
             }
 
             if (pg == "audio") {

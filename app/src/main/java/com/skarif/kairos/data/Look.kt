@@ -102,6 +102,14 @@ enum class KineticStyle(val label: String, val description: String) {
     }
 }
 
+/** The drawn scenes to watch instead of lyrics. The same six as in Kairos Music for desktop. */
+enum class SceneId(val label: String) {
+    RAIN("Rainy window"), DRIVE("Night drive"), FIRE("Campfire"), LIGHTS("Northern lights"), DEEP("Deep sea"), LANTERNS("Sky lanterns"),
+}
+
+/** Lyrics, a scene, or the words over the picture. */
+enum class SceneMode(val label: String) { LYRICS("Lyrics only"), BEHIND("Lyrics on a scene"), ONLY("Scene only") }
+
 /** The finish of the Blur background. Each is baked into the background picture once (see BlurEffects). */
 enum class BlurEffect(val label: String, val description: String) {
     SOFT("Soft", "The cover, softly blurred: calm and clean"),
@@ -175,6 +183,12 @@ data class Look(
     val lyricsAutoScroll: Boolean = true,
     /** Kinetic type: only the line being sung, set big, its words popping in on the beat like a lyric video. */
     val lyricsKinetic: Boolean = false,
+    /** The scene to watch (see ui/scenes); null: each song has its own. */
+    val scene: SceneId? = null,
+    /** A scene where a song has no lyrics, and on Now playing with nothing in it. */
+    val sceneNoLyrics: Boolean = true,
+    /** What the lyrics page shows for a song that has lyrics. */
+    val sceneMode: SceneMode = SceneMode.LYRICS,
     /** Which kinetic look: see [KineticStyle]. */
     val kineticStyle: KineticStyle = KineticStyle.STACK,
     /** Settings > Background > Veil: how much of the theme's wash covers the background. 1 = the built-in amount, 0 = none. */
@@ -231,6 +245,9 @@ data class Look(
         .put("lyricsAnimations", lyricsAnimations)
         .put("lyricsAutoScroll", lyricsAutoScroll)
         .put("lyricsKinetic", lyricsKinetic)
+        .put("scene", scene?.name ?: "")
+        .put("sceneNoLyrics", sceneNoLyrics)
+        .put("sceneMode", sceneMode.name)
         .put("kineticStyle", kineticStyle.name)
         .put("bgVeil", bgVeil.toDouble())
         .put("bgBlur", bgBlur.toDouble())
@@ -309,6 +326,9 @@ data class Look(
                 lyricsAnimations = o.optBoolean("lyricsAnimations", d.lyricsAnimations),
                 lyricsAutoScroll = o.optBoolean("lyricsAutoScroll", d.lyricsAutoScroll),
                 lyricsKinetic = o.optBoolean("lyricsKinetic", d.lyricsKinetic),
+                scene = SceneId.entries.firstOrNull { it.name == o.optString("scene") },
+                sceneNoLyrics = o.optBoolean("sceneNoLyrics", d.sceneNoLyrics),
+                sceneMode = SceneMode.entries.firstOrNull { it.name == o.optString("sceneMode") } ?: d.sceneMode,
                 kineticStyle = KineticStyle.parse(o.optString("kineticStyle")) ?: d.kineticStyle,
                 bgVeil = o.optDouble("bgVeil", d.bgVeil.toDouble()).toFloat().coerceIn(0f, MAX_BG_VEIL),
                 bgBlur = o.optDouble("bgBlur", d.bgBlur.toDouble()).toFloat().coerceIn(0f, 1f),

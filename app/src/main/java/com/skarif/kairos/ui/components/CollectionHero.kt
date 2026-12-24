@@ -291,8 +291,8 @@ private fun StageHero(
     Column(Modifier.fillMaxWidth()) {
         Box(modifier.fillMaxWidth().height(380.dp).background(c.card)) {
             art()
-            // The picture melts into the page at its foot, where the name sits: solid enough there to read on a pale picture.
-            Box(Modifier.fillMaxWidth().height(170.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(0f to Color.Transparent, 0.55f to (if (c.dark) Color.Black else Color.White).copy(alpha = 0.32f), 1f to (if (c.dark) Color.Black else Color.White).copy(alpha = 0.5f))))
+            // The picture melts into the page at its foot, where the name sits: solid enough behind two lines of it to read on any picture.
+            Box(Modifier.fillMaxWidth().height(240.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(0f to Color.Transparent, 0.4f to (if (c.dark) Color.Black else Color.White).copy(alpha = 0.6f), 1f to (if (c.dark) Color.Black else Color.White).copy(alpha = 0.85f))))
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 // The same rimmed glass buttons as the player's top bar.
                 val rim = Modifier.border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape)

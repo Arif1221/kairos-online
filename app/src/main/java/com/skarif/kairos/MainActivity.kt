@@ -284,7 +284,7 @@ private fun Activity.preferFastestRefresh() {
 private val TABS = Motion.TABS
 
 /** Screens whose top edge is dark in every theme. */
-private val DARK_TOP = setOf("collection/{key}", "online/artist/{id}?name={name}", "online/collection/{id}")
+private val DARK_TOP = setOf("nothing", "collection/{key}", "online/artist/{id}?name={name}", "online/collection/{id}")
 
 /** Bottom sheets opened over whatever is showing, including the player. */
 private enum class Tool { SLEEP, EQ, SORT, TOGETHER }
@@ -413,7 +413,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
         val windowBg = P.colors.bg.toArgb()
         // Until they scroll away: then the page is behind the icons, and that follows the theme.
         val coverGone by remember { derivedStateOf { player.mainScroll.value > player.coverWidth } }
-        val darkTop = darkUi || if (playerUp) player.page == PlayerPage.MAIN && !coverGone else route in DARK_TOP && !CoverTop.gone
+        val darkTop = darkUi || if (playerUp) (player.page == PlayerPage.MAIN && !coverGone) || (player.page == PlayerPage.LYRICS && player.sceneTop) else route in DARK_TOP && !CoverTop.gone
         if (!view.isInEditMode) {
             SideEffect {
                 val window = (view.context as Activity).window
@@ -671,6 +671,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                         onReplayOnboarding = { nav.navigate("onboarding") { popUpTo("settings") { inclusive = true } } },
                     )
                 }
+                screen("nothing") { com.skarif.kairos.ui.scenes.NothingPlayingScreen(vm, onBack = { nav.back() }, onPlay = dockPlay) }
                 screen("folders") { FoldersScreen(vm, onBack = { nav.back() }) }
             }
 
@@ -773,8 +774,8 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
             if (menuOpen) {
                 MenuDrawer(vm, current = route, onClose = { menuOpen = false }) { r ->
                     when (r) {
-                        "now" -> if (song != null) player.expand() else vm.notify("Play a song first")
-                        "queue" -> if (song != null) player.expand(PlayerPage.QUEUE) else vm.notify("Play a song first")
+                        "now" -> if (song != null) player.expand() else if (settings.look.sceneNoLyrics) nav.push("nothing") else vm.notify("Play a song first")
+                        "queue" -> if (song != null) player.expand(PlayerPage.QUEUE) else if (settings.look.sceneNoLyrics) nav.push("nothing") else vm.notify("Play a song first")
                         "eq" -> tool = Tool.EQ
                         "sleep" -> tool = Tool.SLEEP
                         "together" -> tool = Tool.TOGETHER

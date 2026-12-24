@@ -10,6 +10,7 @@ Kairos Music plays the songs on your phone and streams from YouTube Music and Yo
 • Karaoke-style lyrics that fill line by line as the song plays
 • Reads lyrics embedded in MP3, FLAC and M4A files, and .lrc files next to your songs
 • Tap a line to jump there; fix the timing per song
+• No lyrics? Watch a drawn scene in the cover's colours: rain, a night drive, a campfire, northern lights, the deep sea or sky lanterns
 
 <b>Sound</b>
 • Hi-res 32-bit output, and bit-perfect USB output on Android 14+
@@ -27,6 +28,7 @@ Kairos Music plays the songs on your phone and streams from YouTube Music and Yo
 <b>Design</b>
 • The app takes its colour from the album cover that is playing
 • Swipe the mini player up into the full player, and swipe the cover to change song
+• Five templates, each a whole look in one tap
 • Light, dark and pure-black themes
 
 Plays MP3, FLAC, M4A/AAC, OGG, Opus and WAV. Android 9 or newer.

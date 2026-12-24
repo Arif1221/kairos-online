@@ -62,6 +62,9 @@ object AudioLevels {
         return true
     }
 
+    /** The beat alone, 0..1: jumps on a hit and falls. 0 when there is no live audio. */
+    fun kick(nowNs: Long = System.nanoTime()): Float = pick(nowNs).let { if (it < 0) 0f else frames[it][BANDS + 1].coerceIn(0f, 1f) }
+
     /** Beat strength 0..1 for the Reactive seek bar, or -1 when there is no live audio (use the steady pulse). */
     fun beat(nowNs: Long = System.nanoTime()): Float {
         val i = pick(nowNs)

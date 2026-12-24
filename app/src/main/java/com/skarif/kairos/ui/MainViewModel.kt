@@ -1630,13 +1630,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Shuffle the whole library (or a big list), leaving out hidden and snoozed songs. */
     /**
      * The dock's play button with nothing loaded: something picked for you. The mix for this time of
-     * day when there is one, else your library shuffled by taste (Smart shuffle). False if the library is empty.
+     * day when there is one, else your library shuffled by taste (Smart shuffle), else the online Quick picks.
+     * False when there is nothing at all.
      */
     fun playForYou(): Boolean {
         val day = mixes.value.firstOrNull { it.key == "daylist" }?.songs.orEmpty()
         if (day.size >= 8) { shuffle(day, smart = true, from = mixes.value.first { it.key == "daylist" }.title); return true }
         val all = songs.value.filter { it.id !in blocked.value }
-        if (all.isEmpty()) return false
+        if (all.isEmpty()) {
+            // Someone who only streams has no songs here: Home's Quick picks, or any mix there is.
+            val picks = if (settings.value.offlineMode) emptyList() else
+                (onlineUi.explore.value as? com.skarif.kairos.ui.ExploreState.Ready)?.shelves?.firstOrNull { it.style == com.skarif.kairos.ui.ShelfStyle.PICKS }
+                    ?.items?.filterIsInstance<com.skarif.kairos.online.OnlineItem.Track>()?.map { it.song }.orEmpty().filter { it.id !in blocked.value }
+            if (picks.isNotEmpty()) { play(picks.shuffled(), 0, "Quick picks"); return true }
+            val mix = mixes.value.maxByOrNull { it.songs.size }?.takeIf { it.songs.isNotEmpty() } ?: return false
+            shuffle(mix.songs, smart = true, from = mix.title)
+            return true
+        }
         shuffle(all, smart = true, from = "Picked for you")
         return true
     }
