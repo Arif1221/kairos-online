@@ -14,7 +14,7 @@
 | Play (queue) | `QueueOpsTest` | Removing several queue rows, stable keys |
 | Widgets | `WidgetLayoutTest` | Widget layouts use only views Android allows; anything else shows "Can't load widget" |
 | Scenes | `ScenesTest` | Which scene a song gets, when a song counts as having no lyrics, and that every scene draws at any size, by day and by night. Live wallpapers need a real graphics chip: look at them on a phone |
-| Moods and Zen | `AmbientSoundsTest`, `EffectsTest` | Every sound loops without a seam and has its level, mixes survive saving, tones cut the highs, and Zen's timer keeps its time while paused |
+| Moods and Zen | `AmbientSoundsTest`, `EffectsTest` | Every sound is in the app and credited, no two moods read the same, mixes survive saving, tones cut the highs, and Zen's timer keeps its time while paused. That a sound loops without a gap: listen on a phone |
 | Listen together | `TogetherTest` | Invite in chat text, encryption (wrong key, garbage), snapshot under 4 KB, guest load/seek/play/pause decisions, send throttle, relay lines and status codes |
 | Equalizer | `EqPresetsTest`, `KairosDspTest`, `EffectsTest` | Saved curves and per-output EQ; the played curve matches the drawn one, boosts never clip, flat is exact; reverb rooms, bass enhancer, loudness, crossfeed, width and balance |
 
@@ -63,11 +63,11 @@ Tick these on a real phone. Each was added recently, and code checks alone don't
 
 **Sound**
 - [ ] Equalizer › Reverb: Large hall is clearly heard with the equalizer off; Off removes it; it survives a restart
-- [ ] Player › Moods (the moon) › Rainy day: rain under the song; it stops with the song. Lofi and Next room change the song itself, with no click
+- [ ] Player › Moods (the moon) › Rainy day: rain under the song; it stops with the song. Each mood changes the song too (Deep sea: underwater; Farm at dusk: an old radio), with no click; Off brings back the tone and reverb from before, and so does turning off "Scenes change the song". Blend at 10 and at 100: the song first, the sounds first
 - [ ] Menu › Zen, or the lotus on Home: the music pauses and the sounds play, also with the phone locked; a call pauses them; Close gives the music back. Timer 15 min, pause and play: the minutes left are kept
 
 **Wallpapers**
-- [ ] Settings › Scenes and moods › Background › Wallpaper, each of the six live ones: it moves while music plays and stands still when paused, in the light theme too (a day, not a pale night); its colours are the album's in the dark theme, and daylight with a hint of the album in the light one
+- [ ] Settings › Scenes and moods › Background › Wallpaper, each of the live ones: it moves while music plays and stands still when paused, in the light theme too (a day, not a pale night); silk, sky, sea and glass take the album's colours, places keep their own
 
 **Battery saver**
 - [ ] Turn on the phone's battery saver with Kairos open: a message says so once, the wallpaper, lyrics scenes and seek bar stand still, the dock and small title bar are plain and readable. Zen still moves. Turn it off: a message, and everything moves again

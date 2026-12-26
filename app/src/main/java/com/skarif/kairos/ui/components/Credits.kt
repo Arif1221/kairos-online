@@ -23,10 +23,10 @@ import com.skarif.kairos.ui.theme.T
 
 /** Something Kairos is built with or relies on, and its licence. */
 class Credit(val name: String, val by: String, val licence: String, val url: String, val onlineOnly: Boolean = false, val kind: Kind = Kind.LIBRARY) {
-    enum class Kind(val label: String) { LIBRARY("Built with"), FONT("Fonts"), SERVICE("Lyrics and music services") }
+    enum class Kind(val label: String, val note: String? = null) { LIBRARY("Built with"), FONT("Fonts"), SOUND("Sound recordings", "Cut, set to an even volume and made to loop for Kairos. Their authors don't endorse it."), SERVICE("Lyrics and music services") }
 }
 
-/** Everything Kairos uses, credited. Kept in step with gradle/libs.versions.toml and README's Credits. */
+/** Everything Kairos uses, credited. Kept in step with gradle/libs.versions.toml, README's Credits and, for the sounds, CREDITS.md. */
 val CREDITS = listOf(
     Credit("Kotlin and kotlinx.coroutines", "JetBrains", "Apache 2.0", "https://kotlinlang.org"),
     Credit("Jetpack Compose and Material 3", "Google, Android Open Source Project", "Apache 2.0", "https://developer.android.com/jetpack/compose"),
@@ -40,6 +40,32 @@ val CREDITS = listOf(
     Credit("Manrope font", "The Manrope Project Authors", "SIL Open Font License 1.1", "https://github.com/sharanda/manrope", kind = Credit.Kind.FONT),
     Credit("Rubik font", "The Rubik Project Authors", "SIL Open Font License 1.1", "https://github.com/googlefonts/rubik", kind = Credit.Kind.FONT),
     Credit("Plus Jakarta Sans font", "Tokotype", "SIL Open Font License 1.1", "https://github.com/tokotype/PlusJakartaSans", kind = Credit.Kind.FONT),
+    Credit("Rain: rain ambience", "alex36917", "CC BY 4.0", "https://freesound.org/people/alex36917/sounds/524605/", kind = Credit.Kind.SOUND),
+    Credit("Storm: Infinite Storm", "digifishmusic", "CC BY 4.0", "https://freesound.org/people/digifishmusic/sounds/41739/", kind = Credit.Kind.SOUND),
+    Credit("Waves: oceanwavescrushing", "Luftrum", "CC BY 4.0", "https://freesound.org/people/Luftrum/sounds/48412/", kind = Credit.Kind.SOUND),
+    Credit("Train: Trains of the Yamanote Line", "SDLx", "CC BY 3.0", "https://freesound.org/people/SDLx/sounds/259988/", kind = Credit.Kind.SOUND),
+    Credit("Tent rain: Regen in de tent", "Luc de Bruijn", "CC BY 3.0", "https://commons.wikimedia.org/wiki/File:Regen_in_de_tent_-_SoundCloud_-_luc_de_bruijn.ogg", kind = Credit.Kind.SOUND),
+    Credit("Thunder: rbh thunder storm", "RHumphries", "CC BY 3.0", "https://commons.wikimedia.org/wiki/File:Rhumphries_-_rbh-thunder-storm.ogg", kind = Credit.Kind.SOUND),
+    Credit("Stream: Stream", "gluckose", "CC0", "https://freesound.org/people/gluckose/sounds/333987/", kind = Credit.Kind.SOUND),
+    Credit("Birds: Morning in Shawnee Forest", "kvgarlic", "CC0", "https://freesound.org/people/kvgarlic/sounds/156826/", kind = Credit.Kind.SOUND),
+    Credit("Wind: Wind", "felix.blume", "CC0", "https://freesound.org/people/felix.blume/sounds/217506/", kind = Credit.Kind.SOUND),
+    Credit("Wind in pines: Wind_pine", "sinewave1kHz", "CC0", "https://freesound.org/s/202989/", kind = Credit.Kind.SOUND),
+    Credit("Boat ropes: Ambience_Sea_Boat_Night_Ropes_4", "Falcet", "CC0", "https://freesound.org/people/Falcet/sounds/439365/", kind = Credit.Kind.SOUND),
+    Credit("Plane cabin: Interior airplane", "ikbenraar", "CC0", "https://freesound.org/s/133496/", kind = Credit.Kind.SOUND),
+    Credit("Soft piano: Sleepy Upright Piano Seamless Loop", "Cody Bromley, for Blankie", "CC0", "https://freesound.org/people/blankie.rest/sounds/859607/", kind = Credit.Kind.SOUND),
+    Credit("Soft guitar: acoustic guitar in open D", "yunclas", "CC0", "https://freesound.org/s/653928/", kind = Credit.Kind.SOUND),
+    Credit("Warm pads: Couple' Morning", "ChristmasKrumble666", "CC0", "https://freesound.org/s/742808/", kind = Credit.Kind.SOUND),
+    Credit("Lofi beats: Laundry On The Wire", "Holizna", "CC0", "https://freemusicarchive.org/music/holiznacc0/lazy-summer-lofi-1/laundry-on-the-wiremp3/", kind = Credit.Kind.SOUND),
+    Credit("Brown noise: Brown Noise (Stereo)", "Blankie", "CC0", "https://blankie.rest/credits", kind = Credit.Kind.SOUND),
+    Credit("Green noise: Green Noise (Stereo)", "Blankie", "CC0", "https://blankie.rest/credits", kind = Credit.Kind.SOUND),
+    Credit("Crickets: Crickets Chirping At Night", "Lisa Redfern", "Public domain", "https://soundbible.com/2083-Crickets-Chirping-At-Night.html", kind = Credit.Kind.SOUND),
+    Credit("Café: Restaurant Ambiance", "stephan", "Public domain", "https://soundbible.com/1664-Restaurant-Ambiance.html", kind = Credit.Kind.SOUND),
+    Credit("Fire: Fireplace", "ezwa", "Public domain", "https://soundbible.com/1543-Fireplace.html", kind = Credit.Kind.SOUND),
+    Credit("Fire, second: Woodstove", "NPS & MSU Acoustic Atlas", "Public domain", "https://www.nps.gov/media/video/view.htm?id=1E69FA23-BC88-460E-8EFD-8D3BA8B06C53", kind = Credit.Kind.SOUND),
+    Credit("Window rain: Rain against the window", "cori", "Public domain", "https://commons.wikimedia.org/wiki/File:Rain_against_the_window.ogg", kind = Credit.Kind.SOUND),
+    Credit("Light rain: Rain on a veranda", "ezwa", "Public domain", "https://commons.wikimedia.org/wiki/File:Rain_on_a_veranda_and_t.ogg", kind = Credit.Kind.SOUND),
+    Credit("Thunder, second: Rain and thunder", "ezwa", "Public domain", "https://commons.wikimedia.org/wiki/File:Rain_and_thunder_%281%29.ogg", kind = Credit.Kind.SOUND),
+    Credit("Woodland: 20090610 0 ambience", "nille", "Public domain", "https://commons.wikimedia.org/wiki/File:20090610_0_ambience.ogg", kind = Credit.Kind.SOUND),
     Credit("LRCLIB", "Free, open lyrics database", "Free public API", "https://lrclib.net", kind = Credit.Kind.SERVICE),
     Credit("lrc.red", "Free timed lyrics catalogue", "Free public API", "https://lrc.red", kind = Credit.Kind.SERVICE),
     Credit("NetEase Cloud Music", "NetEase. Lyrics only, when switched on", "Public web API", "https://music.163.com", kind = Credit.Kind.SERVICE),
@@ -64,7 +90,7 @@ val CREDITS = listOf(
     Credit("YouTube Music and YouTube", "Google. Kairos is not affiliated with them", "Music, videos and lyrics", "https://music.youtube.com", onlineOnly = true, kind = Credit.Kind.SERVICE),
 )
 
-/** Settings: who made what Kairos is built on, in three groups. Each group opens on its own. */
+/** Settings: who made what Kairos is built on, in groups. Each group opens on its own. */
 @Composable
 fun CreditsCard(online: Boolean) {
     val c = P.colors
@@ -87,6 +113,7 @@ fun CreditsCard(online: Boolean) {
                 Text("${group.size}", style = T.num, color = c.muted)
                 Icon(Ic.Chevron, null, tint = c.muted, modifier = Modifier.padding(start = 8.dp).size(16.dp).rotate(if (expanded) 90f else 0f))
             }
+            if (expanded) kind.note?.let { Text(it, Modifier.padding(start = 10.dp), style = T.small, color = c.muted) }
             if (expanded) group.forEach { cr ->
                 Row(
                     Modifier.fillMaxWidth().cardClick("Open ${cr.name}") { runCatching { uri.openUri(cr.url) } }.padding(start = 10.dp, top = 6.dp, bottom = 6.dp),

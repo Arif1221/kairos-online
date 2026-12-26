@@ -1471,16 +1471,17 @@ private fun ZenCard(vm: MainViewModel) {
         Pill("Open Zen", { vm.zen.open() }, icon = Ic.Zen, accent = true)
         val gif = s.look.zenGif && com.skarif.kairos.ui.scenes.OwnGifs.has(com.skarif.kairos.data.SceneId.OWN_ZEN)
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            (ZEN_MOODS + null).chunked(3).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            (listOf<Pair<String, List<String?>>>("Yours" to listOf(null)) + com.skarif.kairos.playback.ZEN_KINDS).forEach { (kind, names) ->
+                Text(kind, style = T.small, color = c.muted)
+                names.chunked(3).forEach { row -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { name ->
                         if (name == null) com.skarif.kairos.ui.scenes.GifTile(com.skarif.kairos.data.SceneId.OWN_ZEN, gif, Modifier.weight(1f)) { vm.updateSettings { it.copy(look = it.look.copy(zenGif = true)) } }
                         else com.skarif.kairos.ui.scenes.PictureTile(name, com.skarif.kairos.ui.scenes.moodScene(name), !gif && name == s.zenMood, Modifier.weight(1f), own = true) {
-                            vm.updateSettings { it.copy(zenMood = name, zenMix = com.skarif.kairos.playback.MOODS.getValue(name).mix, look = it.look.copy(zenGif = false)) }
+                            vm.updateSettings { it.copy(zenMood = name, zenMix = com.skarif.kairos.playback.MOODS.getValue(name), look = it.look.copy(zenGif = false)) }
                         }
                     }
                     repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-                }
+                } }
             }
         }
     }

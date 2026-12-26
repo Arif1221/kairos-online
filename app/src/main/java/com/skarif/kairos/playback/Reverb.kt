@@ -60,6 +60,9 @@ class Reverb(private val rate: Int) {
     private val depth = 0.0006 * rate
 
     private var room = 0
+    /** The room to be in once this one has faded out. */
+    private var next = 0
+    private var nextWet = 0.0
     private var level = 0.0
     private var earlyLevel = 0.0
     private var dense = 0.0
@@ -68,7 +71,7 @@ class Reverb(private val rate: Int) {
     private val glide = 1 - exp(-1.0 / (0.03 * rate))
 
     /** Off and silent: nothing to add. */
-    val idle get() = room == 0 && wet == 0.0
+    val idle get() = room == 0 && next == 0 && wet == 0.0
 
     fun clear() {
         lines.forEach { it.fill(0f) }; preBuf.forEach { it.fill(0f) }; apBuf.forEach { it.fill(0f) }
@@ -77,18 +80,19 @@ class Reverb(private val rate: Int) {
 
     /** [preset] indexes REVERBS (0 = off); [amount] is 1 to 10. */
     fun set(preset: Int, amount: Int) {
-        val r = ROOMS.getOrNull(preset - 1)
-        if (r == null) { room = 0; wetTarget = 0.0; dryTarget = 1.0; return }
-        if (preset != room) {
-            room = preset
-            build(r)
-            clear()
-            wet = 0.0 // the new room fades in instead of starting with the old room's tail
-        }
+        next = if (preset in 1..ROOMS.size) preset else 0
         val x = amount.coerceIn(1, 10) / 10.0
-        wetTarget = 0.9 * x.pow(1.6)
+        nextWet = 0.9 * x.pow(1.6)
         // The dry part steps back as the room gets wetter, so the sum seldom reaches the limiter.
-        dryTarget = 1 - 0.45 * x
+        dryTarget = if (next == 0) 1.0 else 1 - 0.45 * x
+        enter()
+    }
+
+    /** Goes to [next] when the room before it is silent: its tail cut off would be a click. */
+    private fun enter() {
+        if (next != 0 && next != room && wet == 0.0) { build(ROOMS[next - 1]); clear(); room = next }
+        if (next == 0) room = 0
+        wetTarget = if (next != 0 && next == room) nextWet else 0.0
     }
 
     private fun build(r: Room) {
@@ -118,7 +122,8 @@ class Reverb(private val rate: Int) {
 
     /** Adds the reverb to interleaved mono or stereo samples in place. */
     fun process(x: FloatArray, from: Int, n: Int, channels: Int) {
-        if (idle && wetTarget == 0.0) return
+        if (room != next) enter()
+        if (idle) return
         val o = mix
         val preSize = preBuf[0].size
         // The drift is worked out at the block's ends and glided between them sample by sample: a step
@@ -241,6 +246,10 @@ class Reverb(private val rate: Int) {
             Room(size = 1.35, decay = 4.2, hf = 0.35, preMs = 45.0, early = 0.4, brightHz = 5000.0, dense = 0.0),
             // Plate: no walls, instantly dense, bright and shimmering.
             Room(size = 0.6, decay = 2.6, hf = 0.9, preMs = 0.5, early = 0.0, brightHz = 12000.0, dense = 0.4),
+            // Forest: no walls either, only the trunks, which scatter the sound and soon swallow it.
+            Room(size = 0.8, decay = 1.3, hf = 0.38, preMs = 9.0, early = 0.0, brightHz = 5500.0, dense = 0.15),
+            // Valley: the hills answer late, then a long soft tail.
+            Room(size = 2.0, decay = 4.4, hf = 0.3, preMs = 85.0, early = 0.55, brightHz = 4500.0, dense = 0.0),
         )
     }
 }

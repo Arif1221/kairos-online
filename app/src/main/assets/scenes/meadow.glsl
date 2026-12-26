@@ -1,37 +1,21 @@
-package com.skarif.kairos.ui.scenes
-
-import com.skarif.kairos.R
-
-/**
- * A photo that moves: flowers and grass in the wind, clouds that drift, a sun that breathes. And what no other scene has: a stave in the wind with flowers
- * for notes, and fireflies in the evening. Each file holds the photo in its left
- * two thirds; right of it the sky alone, and under that a map. As it was taken in Zen, an evening in the dark theme; [MEADOW_DAY] is a sunny print of it.
- */
-// Lazy: [LIVE] and [DAY] name these while their own files load, and made at once one of them would still be empty then.
-internal val MEADOW by lazy { meadow(R.drawable.scene_meadow) }
-internal val MEADOW_DAY by lazy { meadow(R.drawable.scene_meadow_day) }
-
-private fun meadow(photo: Int) = LiveScene(
-    // Only for a phone whose chip can't draw it: a wash from sky to grass.
-    ink(34, 60, 0, 48, 55, 0, 60, 50, 40, 16, 40, 0, 60, 50, 40, 90, 20, 0, 40, 50, 0),
-    ink(70, 70, 0, 80, 60, 0, 88, 50, 40, 74, 50, 0, 80, 50, 40, 97, 20, 0, 70, 50, 0),
-    """
-uniform highp sampler2D P; // the picture | the sky alone over a map: red in front of the sky, green how far it sways, blue petals
+// A photo that moves: flowers and grass in the wind, clouds that drift, a sun that breathes. And a stave in the wind with flowers for notes, and fireflies in the evening.
+// Its file holds the photo in the left two thirds; right of it the sky alone, and under that a map. An evening in the dark theme; by day a sunny print of it.
+uniform sampler2D P; // the picture | the sky alone over a map: red in front of the sky, green how far it sways, blue petals
 const vec2 WIND = vec2(.82, -.36);
-vec3 whole(vec2 q) { q = clamp(q, .003, .997); return texture(P, vec2(q.x / 1.5, q.y)).rgb; }
+vec3 print_(vec2 q) { q = clamp(q, .003, .997); return texture(P, vec2(q.x / 1.5, q.y)).rgb; }
 vec3 air(vec2 q) { q = clamp(q, .006, .994); return texture(P, vec2((2. + q.x) / 3., q.y * .5)).rgb; }
 vec3 map(vec2 q) { q = clamp(q, .006, .994); return texture(P, vec2((2. + q.x) / 3., .5 + q.y * .5)).rgb; }
 vec3 drift(vec2 q, float at) { // moves on, and starts again unseen while the other half of it shows
   float k = fract(at); return air(q - vec2(.12, -.035) * (k - .5)) * (1. - abs(2. * k - 1.));
 }
 // The wind carries the music: a stave of five fine threads crosses the sky, and flowers from the hill are its notes.
-float airway(float x) { return mix(.375 - .07 * x, .345 - .19 * x, A) + // in Zen it keeps clear of the clock
+float airway(float x) { return mix(.375 - .07 * x, .345 - .19 * x, step(.01, M)) + // in Zen it keeps clear of the clock
   .030 * sin(x * 6.3 - T * .45) + .012 * sin(x * 13. - T * .8 + 1.); }
 float gap(float x) { return .0135 * (1. + .28 * sin(x * 4. - T * .33)); }
 vec3 stave(vec3 c, vec2 q) {
   float mid = airway(q.x), wide = gap(q.x), v = (q.y - mid) / wide; if (abs(v) > 8.) return c;
   float there = smoothstep(.22, .55, noise(vec2(q.x * 2.1 - T * .22, 3.))), thread = abs(fract(v) - .5); thread = abs(.5 - thread) * wide; // to the nearest of the five
-  float steep = (airway(q.x + .01) - airway(q.x)) / .005625, soft = 1. / R.y; thread /= sqrt(1. + steep * steep);
+  float steep = (airway(q.x + .01) - airway(q.x)) / .005625, soft = 1. / S.y; thread /= sqrt(1. + steep * steep);
   float lines = smoothstep(2.6, 2.4, abs(v)) * (smoothstep(.0007 + soft, max(.0007 - soft, 0.), thread) * .75 + smoothstep(.006, .0, thread) * .16);
   c = mix(c, vec3(1., .97, .88), lines * (.35 + .65 * there) * (.8 + .2 * L));
   for (int i = -1; i <= 1; i++) {
@@ -48,8 +32,8 @@ vec3 stave(vec3 c, vec2 q) {
   return c;
 }
 vec3 scene(vec2 uv, vec2 p) {
-  float wide = R.x / R.y / .5625;
-  vec2 q = vec2(.48, .5) + (uv - .5) * min(vec2(wide, 1. / wide), 1.) * .93; q.y = 1. - q.y;
+  float wide = S.x / S.y / .5625;
+  vec2 q = vec2(.48, .5) + (gl_FragCoord.xy / S - .5) * min(vec2(wide, 1. / wide), 1.) * .93; q.y = 1. - q.y;
   vec2 hand = .007 * vec2(sin(T * .31), .6 * sin(T * .43 + 1.)); // held in a hand
   // wind comes in gusts that run up the hill
   float along = dot(q, vec2(.8, -1.)), gust = smoothstep(.2, .8, noise(vec2(along * 1.6 - T * .42, T * .07))), way = noise(q * vec2(5., 8.)) * 5.;
@@ -58,14 +42,14 @@ vec3 scene(vec2 uv, vec2 p) {
   g -= WIND * bend * near * (.018 * gust + (.009 + .014 * gust) * sin(T * 1.9 - along * 7. + way));
   g += vec2(.36, .46) * bend * .010 * sin(T * 1.3 + way * 1.7);
   g -= WIND * (1. - bend) * (.0024 + .0042 * gust) * sin(T * 3.1 - along * 24. + noise(q * vec2(34., 20.)) * 6.) * smoothstep(.3, .5, q.y);
-  vec3 m = map(g), hill = whole(g);
+  vec3 m = map(g), hill = print_(g);
   hill *= mix(.88 + .34 * gust * (.4 + m.b), .93 + .13 * gust, D); // light runs over the hill with it
   // sky
   vec2 s = q + hand * .4; s += .016 * (vec2(noise(s * 6. + T * .16), noise(s * 6. + 30. - T * .13)) - .5) * smoothstep(.62, .3, s.y);
   float at = T / 11.; vec3 sky = drift(s, at) + drift(s, at + .5);
-  vec3 dust = max(whole(q) - air(q) - .03, 0.) * smoothstep(.55, .4, q.y); // the scratches of the film come and go
+  vec3 dust = max(print_(q) - air(q) - .03, 0.) * smoothstep(.55, .4, q.y); // the scratches of the film come and go
   sky += dust * (.25 + 1.3 * smoothstep(.35, .7, noise(q * vec2(6., 9.) + floor(T * 3.) * 7.3)));
-  bool dusk = A > .5 && D < .5; if (!dusk) sky = stave(sky, q + hand * .55);
+  bool dusk = M > .0 && D < .5; if (!dusk) sky = stave(sky, q + hand * .55);
   vec3 c = mix(sky, hill * (1. + .22 * K * m.b), m.r);
   // the sun breathes, a little with the music, and its rays turn
   vec2 d = (q - vec2(-.02, .47)) * vec2(.5625, 1.); float far = length(d), turn = atan(d.y, d.x);
@@ -92,6 +76,3 @@ vec3 scene(vec2 uv, vec2 p) {
   }
   return clamp(c, 0., 1.);
 }
-""",
-    picture = photo,
-)

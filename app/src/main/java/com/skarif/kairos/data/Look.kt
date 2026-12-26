@@ -124,17 +124,29 @@ enum class SceneKind(val label: String) {
 /** The pictures that move: instead of lyrics, in Zen and behind the app. */
 enum class SceneId(val label: String, val kind: SceneKind = SceneKind.MUSIC, /** What it shows in the light theme. */ val byDay: String = label) {
     RAIN("Rainy window"), DRIVE("Night drive"), FIRE("Campfire"), LIGHTS("Northern lights"), DEEP("Deep sea"), LANTERNS("Sky lanterns"),
-    SILK("Silk", SceneKind.LIVE), AURORA("Northern sky", SceneKind.LIVE, "Mountain lake"), OCEAN("Moonlit sea", SceneKind.LIVE, "Sunny sea"),
-    NEBULA("Nebula", SceneKind.LIVE, "Above the clouds"), GLASS("Rain on glass", SceneKind.LIVE, "Sun and rain"), SNOW("Winter night", SceneKind.LIVE), MEADOW("Windy meadow", SceneKind.LIVE),
-    SATIN("Satin", SceneKind.STILL), RIBBONS("Ribbons", SceneKind.STILL), DUNES("Dunes", SceneKind.STILL), PETALS("Petals", SceneKind.STILL),
-    PAPER("Cut paper", SceneKind.STILL), GLOW("Soft glow", SceneKind.STILL), FLUTES("Ribbed glass", SceneKind.STILL),
+    GRAMOPHONE("Petal gramophone", SceneKind.LIVE), GROVE("Lantern stag", SceneKind.LIVE), ABOVE("Cloud whales", SceneKind.LIVE), CLIFF("Balloon cliff", SceneKind.LIVE),
+    RIBBON("Endless story", SceneKind.LIVE), MEADOW("Windy meadow", SceneKind.LIVE), SILK("Silk", SceneKind.LIVE),
+    AURORA("Northern sky", SceneKind.LIVE), OCEAN("Moonlit sea", SceneKind.LIVE), SNOW("Winter night", SceneKind.LIVE), DANDELION("Dandelion moon", SceneKind.LIVE),
+    CAFE("Carp café", SceneKind.LIVE), STUDY("Desk by the window", SceneKind.LIVE), CAMP("Tent in the rain", SceneKind.LIVE), THUNDER("Distant thunder", SceneKind.LIVE),
+    FARM("Record mill", SceneKind.LIVE), GLASS("Rain on glass", SceneKind.LIVE), NEBULA("Nebula", SceneKind.LIVE),
+    FIELD("Birdsong", SceneKind.STILL), SUNUP("Paper cranes", SceneKind.STILL), PRISM("The other sky", SceneKind.STILL),
+    SATIN("Satin", SceneKind.STILL), WAVES("Paper waves", SceneKind.STILL), BLOOM("Bloom", SceneKind.STILL), MARBLE("Marble", SceneKind.STILL),
+    SMOKE("Smoke", SceneKind.STILL), REEDED("Ribbed glass", SceneKind.STILL), DUNES("Dunes", SceneKind.STILL), AURA("Aura", SceneKind.STILL),
     TOWN("Night town", SceneKind.CRAYON, "Morning town"), SEA("Underwater", SceneKind.CRAYON), HILLS("Flower hills", SceneKind.CRAYON),
-    ROOM("Rainy room", SceneKind.PIXEL), TRAIN("Last train", SceneKind.PIXEL), COAST("Sunset coast", SceneKind.PIXEL),
-    FALLS("Waterfall", SceneKind.PIXEL), SHOP("Noodle shop", SceneKind.PIXEL),
+    ROOM("Rainy room", SceneKind.PIXEL), TRAIN("Last train", SceneKind.PIXEL), FALLS("Waterfall", SceneKind.PIXEL),
     OWN_LYRICS("Your GIF", SceneKind.OWN), OWN_APP("Your GIF", SceneKind.OWN), OWN_ZEN("Your GIF", SceneKind.OWN);
 
-    /** The one the light theme shows for it: winter is only a night. */
-    fun inDay() = if (this == SNOW) AURORA else this
+    /** The one the light theme shows for it: a night made pale is no day, so each night has a bright one that stands in. */
+    fun inDay() = when (this) {
+        AURORA, NEBULA -> RIBBON
+        OCEAN, THUNDER -> ABOVE
+        SNOW, GLASS -> SILK
+        DANDELION, FARM -> GRAMOPHONE
+        CAMP, STUDY -> GROVE
+        CAFE -> CLIFF
+        PRISM -> SUNUP
+        else -> this
+    }
 
     companion object {
         fun of(kind: SceneKind) = entries.filter { it.kind == kind }

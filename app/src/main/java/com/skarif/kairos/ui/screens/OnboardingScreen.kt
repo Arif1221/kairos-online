@@ -324,8 +324,8 @@ private class Claim(val scene: SceneId, val plain: String, val strong: String, v
 private fun claims(online: String?) = listOf(
     Claim(SceneId.AURORA, "Every song.\n", "Zero ads.", (if (online != null) "All of $online, and the songs on your phone." else "Every song on your phone.") + " No account. No tracking. No catch."),
     Claim(SceneId.LANTERNS, "Lyrics that\n", "sing along.", "Word by word, across the whole screen, over pictures that move with the music."),
-    Claim(SceneId.HILLS, "Every cover\n", "repaints it all.", "The whole app dresses in each album's colours. Live."),
-    Claim(SceneId.COAST, "Even silence\n", "sounds better.", "Zen mode: rain, waves, a fire, and somewhere to look while you do nothing."),
+    Claim(SceneId.SILK, "Every cover\n", "repaints it all.", "The whole app dresses in each album's colours. Live."),
+    Claim(SceneId.GROVE, "Even silence\n", "sounds better.", "Zen mode: rain, birds, a fire, a soft piano, and somewhere to look while you do nothing."),
 )
 
 /** What Kairos is proud of, one claim at a time, told like a story: it turns by itself, and at a tap or a swipe. */

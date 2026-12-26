@@ -1,6 +1,7 @@
 package com.skarif.kairos.ui.scenes
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.util.LruCache
 import androidx.compose.animation.animateContentSize
@@ -67,16 +68,27 @@ private data class Still(val id: SceneId, val inks: Pair<Int, Int?>, val day: Bo
 private val stills = LruCache<Still, ImageBitmap>(48)
 private val painting = Mutex() // one at a time: a page of them must not take every core
 
+/** The picture in the app of a scene that is [LiveScene.pictured], as tall as a phone. */
+internal fun pictureOf(id: SceneId, day: Boolean = false): Bitmap =
+    checkNotNull(sceneResources).assets.open("scenes/${id.name.lowercase()}${if (day) "-day" else ""}.webp").use(BitmapFactory::decodeStream)
+
+/** Its part to choose it by: without the sky and ground that only a tall page shows. */
+private fun tileOf(id: SceneId, day: Boolean): Bitmap = pictureOf(id, day).let { b ->
+    val high = b.width * 4 / 3
+    Bitmap.createBitmap(b, 0, ((b.height - high) * LIVE.getValue(id).low).toInt(), b.width, high)
+}
+
 /** One still picture of a scene, small, to choose it by. */
 @Composable
 private fun ScenePicture(id: SceneId, day: Boolean, own: Boolean, modifier: Modifier) {
+    @Suppress("NAME_SHADOWING") val id = if (day) id.inDay() else id
     val want = Still(id, if (own) ownColour(id) to null else sceneInks(), day, if (id.kind == SceneKind.OWN) OwnGifs.version else 0)
     val picture by produceState(stills[want], want) {
         value = stills[want] ?: painting.withLock {
             stills[want] ?: withContext(Painting) {
-                val b = Bitmap.createBitmap(162, 216, Bitmap.Config.ARGB_8888)
-                makeScene(id, 162f, 216f, want.inks.first, day, want.inks.second).draw(Canvas(b), 20f, 0f, ScenePulse())
-                b.asImageBitmap()
+                (if (LIVE[id]?.pictured(own) == true) tileOf(id, day) else Bitmap.createBitmap(162, 216, Bitmap.Config.ARGB_8888).also {
+                    makeScene(id, 162f, 216f, want.inks.first, day, want.inks.second).draw(Canvas(it), 20f, 0f, ScenePulse())
+                }).asImageBitmap()
             }.also { stills.put(want, it) }
         }
     }
@@ -139,18 +151,27 @@ private val TILE = 104.dp
 
 /** The picture of each mood: what Zen shows, and what the mood is chosen by. */
 fun moodScene(mood: String): SceneId = when (mood) {
+    "Study" -> SceneId.STUDY
+    "Late café" -> SceneId.CAFE
     "Lofi" -> SceneId.ROOM
-    "Study" -> SceneId.TOWN
-    "Fireside" -> SceneId.FIRE
-    "Seaside" -> SceneId.COAST
-    "Night camp" -> SceneId.AURORA
     "Night train" -> SceneId.TRAIN
-    "Deep forest" -> SceneId.FALLS
-    "Rainy day" -> SceneId.SHOP
-    "Storm" -> SceneId.RAIN
-    "Riverside" -> SceneId.HILLS
-    "Winter cabin" -> SceneId.SNOW
+    "Deep forest" -> SceneId.CAMP
+    "Storm" -> SceneId.THUNDER
+    "Golden wood" -> SceneId.GROVE
+    "Riverside" -> SceneId.FALLS
+    "Hilltop" -> SceneId.GRAMOPHONE
     "Windy meadow" -> SceneId.MEADOW
+    "Story hill" -> SceneId.RIBBON
+    "Farm at dusk" -> SceneId.FARM
+    "Cliff house" -> SceneId.CLIFF
+    "Above the clouds" -> SceneId.ABOVE
+    "Seaside" -> SceneId.OCEAN
+    "Deep sea" -> SceneId.DEEP
+    "River of lanterns" -> SceneId.LANTERNS
+    "Night camp" -> SceneId.AURORA
+    "Dandelion night" -> SceneId.DANDELION
+    "Fireside" -> SceneId.FIRE
+    "Winter cabin" -> SceneId.SNOW
     else -> SceneId.GLASS
 }
 
@@ -165,8 +186,6 @@ internal fun ownColour(id: SceneId): Int = when (id) {
     SceneId.ROOM -> 0xFF6A5AC8
     SceneId.TRAIN -> 0xFF4A62D0
     SceneId.FALLS -> 0xFF1F9A80
-    SceneId.COAST -> 0xFFE0705A
-    SceneId.SHOP -> 0xFF5A55C0
     SceneId.TOWN -> 0xFF2F5FC8
     SceneId.HILLS -> 0xFF3F9A5A
     else -> 0xFF4A62D0

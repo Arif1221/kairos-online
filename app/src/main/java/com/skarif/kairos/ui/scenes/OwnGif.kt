@@ -32,7 +32,7 @@ object OwnGifs {
     var version by mutableIntStateOf(0)
         private set
 
-    fun init(context: Context) { folder = context.filesDir; sceneResources = context.resources }
+    fun init(context: Context) { folder = context.filesDir; sceneResources = context.resources; sceneCache = File(context.cacheDir, SHEETS + File(context.packageCodePath).lastModified()) }
 
     fun file(id: SceneId): File? = folder?.let { File(it, "${id.name.lowercase()}.gif") }?.takeIf { it.isFile }
 

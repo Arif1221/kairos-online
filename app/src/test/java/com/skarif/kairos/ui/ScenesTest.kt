@@ -119,10 +119,20 @@ class ScenesTest {
 
     @Test fun aSongKeepsItsSceneAndEverySceneComesUp() {
         assertEquals(sceneOf(42), sceneOf(42))
-        assertEquals(SceneId.of(SceneKind.MUSIC).toSet(), (-200L..200L).map(::sceneOf).toSet())
+        assertEquals((SceneId.of(SceneKind.MUSIC) + SceneId.of(SceneKind.LIVE)).toSet(), (-500L..500L).map(::sceneOf).toSet())
         // Behind the app: never a music or pixel scene, they have no day.
         assertEquals(SceneId.entries.filter { it.kind == SceneKind.LIVE || it.kind == SceneKind.CRAYON }.toSet(), (-200L..200L).map(::wallpaperOf).toSet())
-        assertTrue("winter has no day", SceneId.entries.none { it.inDay() == SceneId.SNOW })
+        assertTrue("what stands in by day stays", SceneId.entries.all { it.inDay() == it.inDay().inDay() })
+    }
+
+    @Test fun everyLiveSceneIsInTheApp() {
+        fun there(name: String) = java.io.File("src/main/assets/scenes/$name").length() > 0
+        for (id in SceneId.of(SceneKind.LIVE) + SceneId.of(SceneKind.STILL)) {
+            val name = id.name.lowercase(); val scene = com.skarif.kairos.ui.scenes.LIVE.getValue(id)
+            assertTrue("$name.glsl", there("$name.glsl"))
+            if (scene.pictured(own = true)) assertTrue("$name.webp", there("$name.webp"))
+            if (scene.pictured(own = true) && id.inDay() == id) assertTrue("$name-day.webp", there("$name-day.webp"))
+        }
     }
 
     @Test fun theChoicesSurviveSaving() {

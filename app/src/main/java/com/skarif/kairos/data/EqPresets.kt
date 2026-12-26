@@ -11,8 +11,8 @@ const val EQ_MAX_CUSTOM = 12
 const val EQ_PREAMP_MIN = -12f
 const val EQ_PREAMP_MAX = 6f
 
-/** The reverbs, at the same numbers as Android's PresetReverb presets, so the saved number is sent as it is. */
-val REVERBS = listOf("Off", "Small room", "Medium room", "Large room", "Medium hall", "Large hall", "Plate")
+/** The reverbs. New ones go at the end: the number is what is saved. */
+val REVERBS = listOf("Off", "Small room", "Medium room", "Large room", "Medium hall", "Large hall", "Plate", "Forest", "Valley")
 
 /** The presets that come with the app, in the order they are shown. Bands: 31, 62, 125, 250, 500, 1k, 2k, 4k, 8k, 16k Hz. */
 val BUILTIN_EQ_PRESETS: Map<String, List<Float>> = linkedMapOf(

@@ -18,12 +18,14 @@ import kotlin.math.PI
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -174,21 +176,23 @@ internal class Kit(val w: Float, val h: Float, accent: Int, second: Int? = null,
         }
     }
 
+    /** A fir: branches that hang down, with their needles. */
     fun pine(g: Canvas, colour: Int, x: Float, y: Float, s: Float) = g.shape(colour) {
-        moveTo(x, y - s)
-        for (i in 1..4) {
-            val wide = s * 0.085f * i
-            lineTo(x + wide, y - s + (s * i) / 4.3f)
-            lineTo(x + wide * 0.5f, y - s + (s * i) / 4.3f - s * 0.02f)
+        fun odd(n: Int) = abs(sin(n * 12.9898f + x * 0.37f) * 43758.547f) % 1
+        val tiers = (s / 16).roundToInt().coerceIn(14, 30) // a big one is close by
+        addRect(x - s * 0.008f, y - s * 0.97f, x + s * 0.008f, y, Path.Direction.CW)
+        for (side in intArrayOf(-1, 1)) for (i in 0 until tiers) {
+            val k = i * 2 + (side + 1) / 2; val down = (i + 0.2f + odd(k) * 0.6f) / tiers; val from = y - s + down * s * 0.9f
+            val long = s * (0.02f + down * 0.27f) * (0.65f + odd(k + 50) * 0.5f); val hang = s * (0.014f + down * 0.026f); val needles = (long / 3).roundToInt().coerceIn(3, 40)
+            moveTo(x, from - s * 0.012f)
+            lineTo(x + side * long, from + long * 0.42f)
+            for (n in needles downTo 0) {
+                val at = n * long / needles
+                lineTo(x + side * at, from + at * 0.42f + hang * (0.5f + odd(k + n * 7) * 0.9f))
+                if (n > 0) lineTo(x + side * (at - long / needles * 0.5f), from + at * 0.4f + hang * 0.2f)
+            }
+            close()
         }
-        lineTo(x + s * 0.03f, y)
-        lineTo(x - s * 0.03f, y)
-        for (i in 4 downTo 1) {
-            val wide = s * 0.085f * i
-            lineTo(x - wide * 0.5f, y - s + (s * i) / 4.3f - s * 0.02f)
-            lineTo(x - wide, y - s + (s * i) / 4.3f)
-        }
-        close()
     }
 
     /** The height of a line of hills, -1..1; it joins up with itself after 1. */
@@ -248,11 +252,10 @@ internal fun makeScene(id: SceneId, w: Float, h: Float, accent: Int, day: Boolea
         SceneId.LIGHTS -> lights(k)
         SceneId.DEEP -> deep(k)
         SceneId.LANTERNS -> lanterns(k)
-        SceneId.SILK, SceneId.AURORA, SceneId.OCEAN, SceneId.NEBULA, SceneId.GLASS, SceneId.SNOW, SceneId.MEADOW -> LiveArt(DAY[id]?.takeIf { day } ?: LIVE.getValue(id), k, day)
-        SceneId.SATIN, SceneId.RIBBONS, SceneId.DUNES, SceneId.PETALS, SceneId.PAPER, SceneId.GLOW, SceneId.FLUTES -> LiveArt(STILL.getValue(id), k, day, still = true)
-        SceneId.ROOM, SceneId.TRAIN, SceneId.COAST, SceneId.FALLS, SceneId.SHOP -> pixelScene(id, k)
+        SceneId.ROOM, SceneId.TRAIN, SceneId.FALLS -> pixelScene(id, k)
         SceneId.TOWN, SceneId.SEA, SceneId.HILLS -> crayonScene(id, k, day)
         SceneId.OWN_LYRICS, SceneId.OWN_APP, SceneId.OWN_ZEN -> ownGif(id, w, h, day) ?: lanterns(k) // it is gone: a restored backup
+        else -> LiveArt(id, k, day)
     }
 }
 
@@ -500,12 +503,43 @@ private fun fire(o: Kit): SceneFrame = with(o) {
         wood(26, 15f, c(10f, 42f, -14f), ground - 1.5f * u)
         wood(13, 28f, c(6f, 40f, -18f), ground)
         wash(0f, ground, w, h - ground, 0f to c(9f, 36f, -10f), 1f to c(4f, 36f, -20f))
+        val deep = h - ground
+        repeat(2600) { // earth, needles and small stones; the ones near the fire are lit
+            val y = ground + r().pow(1.5f) * deep; val x = r() * w; val near = exp(-hypot((x - fx) / (24 * s), (y - fy) / (9 * s)))
+            val big = (0.1f + r().pow(4) * 0.5f) * u * (0.5f + (y - ground) / deep)
+            block(if (r() < 0.5f) rgba(0, 0, 0, 0.35f) else if (r() < 0.25f + near) rgba(255, 156, 82, 0.05f + near * 0.42f * r()) else c(18f, 30f, -8f, 0.5f), x, y, big * (1 + r() * 2.5f), big * 0.55f)
+        }
+        for (k in 0 until 6) repeat(200) { // grass, darker and taller the closer it is
+            val x = r() * w; val y = ground + deep * k / 5; val tall = (1.4f + k * 0.5f) * u * (0.4f + r() * 0.6f)
+            stroke(c(9f - k, 36f, -12f), 0.2f * u) { moveTo(x, y); lineTo(x + (r() - 0.5f) * tall * 0.7f, y - tall) }
+        }
+        repeat(420) { // blades that catch the light, fewer the further from the fire
+            val off = (r() + r() - 1) * 40 * s; val x = fx + off; val y = ground + r() * deep
+            stroke(rgba(255, 158, 78, 0.34f * (1 - abs(off) / (40 * s)) * r()), 0.16f * u) { moveTo(x, y); lineTo(x + (r() - 0.5f) * u, y - (0.6f + r() * 1.4f) * u) }
+        }
         // The tent, lit from inside.
         val tx = fx - 25 * s; val ty = ground + 1.4f * s
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         p.shader = LinearGradient(tx - 10 * s, 0f, tx + 12 * s, 0f, c(20f, 50f), c(52f, 70f, 8f), Shader.TileMode.CLAMP)
         path.rewind(); path.moveTo(tx - 11 * s, ty); path.lineTo(tx, ty - 14 * s); path.lineTo(tx + 11 * s, ty); path.close(); drawPath(path, p)
         shape(rgba(255, 206, 128, 1f)) { moveTo(tx - s, ty); lineTo(tx + 1.4f * s, ty - 11 * s); lineTo(tx + 6 * s, ty); close() }
+        // Its cloth: a weave, and folds that run down from the top.
+        save(); path.rewind(); path.moveTo(tx - 11 * s, ty); path.lineTo(tx, ty - 14 * s); path.lineTo(tx + 11 * s, ty); path.close(); clipPath(path)
+        repeat(40) {
+            val x = tx + (r() * 22 - 11) * s
+            stroke(if (r() < 0.5f) rgba(255, 226, 180, 0.05f + r() * 0.08f) else rgba(20, 8, 20, 0.08f + r() * 0.14f), (0.1f + r() * 0.5f) * s) { moveTo(tx, ty - 14 * s); quadTo((tx + x) / 2 + (r() - 0.5f) * 2 * s, ty - 6 * s, x, ty) }
+        }
+        for (i in 0 until 900) block(if (i % 2 == 1) rgba(255, 240, 210, 0.05f) else rgba(10, 4, 16, 0.09f), tx + (r() * 22 - 11) * s, ty - r() * 14 * s, 0.12f * s, 0.5f * s)
+        restore()
+        // Stones around the fire, lit from its side.
+        for (i in 0 until 11) {
+            val k = i / 11f * TAU; val x = fx + cos(k) * 9.6f * s; val y = fy + 1.2f * s + sin(k) * 2.4f * s; val big = (1 + r() * 0.6f) * s
+            p.shader = RadialGradient(x - cos(k) * big * 0.9f, y - big * 0.5f, big * 2, intArrayOf(rgba(236, 146, 84, 1f), rgba(124, 74, 54, 1f), c(12f, 20f, -8f), c(5f, 20f, -8f)), floatArrayOf(0f, 0.35f, 0.75f, 1f), Shader.TileMode.CLAMP)
+            path.rewind()
+            for (n in 0 until 9) { val at = n / 9f * TAU; val px = x + cos(at) * big * (1.05f + r() * 0.3f); val py = y + sin(at) * big * (0.7f + r() * 0.22f); if (n == 0) path.moveTo(px, py) else path.lineTo(px, py) }
+            path.close(); drawPath(path, p)
+            for (n in 0 until 16) block(if (n % 2 == 1) rgba(255, 206, 160, 0.14f) else rgba(0, 0, 0, 0.25f), x + (r() - 0.5f) * big * 1.6f, y + (r() - 0.5f) * big, 0.16f * s, 0.12f * s)
+        }
     }
     val hot = glow { rgba(255, 168, 74, it) }
     fun Canvas.tongue(x: Float, wide: Float, tall: Float, sway: Float, colour: Int) = shape(colour) {
@@ -515,6 +549,27 @@ private fun fire(o: Kit): SceneFrame = with(o) {
         quadTo(x, fy + wide * 0.4f, x - wide, fy)
         close()
     }
+    // The logs have bark, and embers in their cracks.
+    val logs = sheet(20 * s, 9 * s) {
+        translate(10 * s, 4.5f * s)
+        for (k in intArrayOf(-1, 1)) {
+            fun Canvas.along(from: Float, to: Float, off: Float, end: Float, colour: Int, wide: Float) = stroke(colour, wide * s, round = true) {
+                moveTo((-k * 7 + k * 12 * from + off * 0.25f * k) * s, (1.4f - 2.8f * from + off) * s); lineTo((-k * 7 + k * 12 * to + end * 0.25f * k) * s, (1.4f - 2.8f * to + end) * s)
+            }
+            along(0f, 1f, 0f, 0f, 0xFF120A09.toInt(), 2.2f); along(0f, 1f, -0.25f, -0.25f, 0xFF2A1710.toInt(), 1.5f); along(0f, 1f, -0.6f, -0.6f, 0xFF5A2F1A.toInt(), 0.6f)
+            repeat(70) {
+                val n = r() * 0.96f; val off = (r() - 0.5f) * 1.8f; val burns = abs(n - 0.55f) < 0.3f && r() < 0.4f
+                val ink = if (burns) rgba(255, (90 + r() * 90).toInt(), 30, 0.4f + r() * 0.5f) else if (r() < 0.6f) rgba(4, 2, 2, 0.7f) else rgba(150, 86, 50, 0.35f)
+                along(n, n + 0.04f + r() * 0.08f, off, off + (r() - 0.5f) * 0.2f, ink, 0.06f + r() * 0.14f)
+            }
+        }
+    }
+    // Flames are soft: they are drawn small, and stretched. Two in turn: the one on screen is never painted on.
+    val bw = 26 * s; val bh = 34 * s
+    val blazes = List(2) { sheet(bw / 2.6f + 1, bh / 2.6f + 1) {} }
+    val onto = blazes.map { b -> Canvas(b).apply { scale(b.width / bw, b.height / bh); translate(bw / 2 - fx, bh * 0.92f - fy) } }
+    val flames = RectF(fx - bw / 2, fy - bh * 0.92f, fx + bw / 2, fy + bh * 0.08f)
+    var turn = 0
     val sparks = ArrayList<Spark>()
     var owed = 0f; var felt = 0f
     val fur = 0xFF0C0910.toInt()
@@ -544,12 +599,21 @@ private fun fire(o: Kit): SceneFrame = with(o) {
             light(hot, fx, fy - 6 * s, (38 + 9 * wild + sin(t * 9) * 0.8f) * s, 0.4f * wild + 0.14f)
             light(hot, fx, fy + s, 34 * s, 0.4f * wild, 0.2f)
             adding(false)
-            for (k in intArrayOf(-1, 1)) stroke(0xFF1A0F0C.toInt(), 2.1f * s, round = true) { moveTo(fx - k * 7 * s, fy + 1.4f * s); lineTo(fx + k * 5 * s, fy - 1.4f * s) }
+            drawBitmap(logs, fx - 10 * s, fy - 4.5f * s, pic)
             adding(true)
             fun wave(k: Int, v: Float) = sin(t * v + k * 2.3f) + 0.5f * sin(t * v * 1.9f + k)
-            for (k in 0 until 5) tongue(fx + (k - 2) * 2.1f * s, (3.1f - abs(k - 2) * 0.5f) * s, (15 - abs(k - 2) * 3.6f) * s * wild * (0.82f + 0.16f * wave(k, 5.2f) + 0.24f * p.bands[k]), wave(k, 3.1f) * 1.5f * s, outer)
-            for (k in 0 until 3) tongue(fx + (k - 1) * 2 * s, 2.3f * s, (10.5f - abs(k - 1) * 2.8f) * s * wild * (0.84f + 0.18f * wave(k + 7, 6.4f)), wave(k + 3, 4f) * 1.1f * s, inner)
-            tongue(fx, 1.8f * s, 6 * s * wild * (0.9f + 0.1f * wave(2, 8f)), wave(5, 5f) * 0.5f * s, core)
+            turn = 1 - turn
+            blazes[turn].eraseColor(0)
+            with(onto[turn]) {
+                for (k in 0 until 5) tongue(fx + (k - 2) * 2.1f * s, (3.1f - abs(k - 2) * 0.5f) * s, (15 - abs(k - 2) * 3.6f) * s * wild * (0.82f + 0.16f * wave(k, 5.2f) + 0.24f * p.bands[k]), wave(k, 3.1f) * 1.5f * s, outer)
+                for (k in 0 until 7) { // licks that come loose and go out
+                    val up = (t * (0.7f + k % 3 * 0.17f) + k * 0.37f) % 1; val x = fx + (sin(k * 2.7f) * 3.4f * (1 - up) + wave(k, 2.6f) * 0.9f) * s; val big = (1 - up) * (1.1f + k % 2 * 0.5f) * s
+                    light(hot, x, fy - (5 + up * 15 * wild) * s, big * 1.5f, sin(up * TAU / 2) * 0.7f, 2.2f)
+                }
+                for (k in 0 until 3) tongue(fx + (k - 1) * 2 * s, 2.3f * s, (10.5f - abs(k - 1) * 2.8f) * s * wild * (0.84f + 0.18f * wave(k + 7, 6.4f)), wave(k + 3, 4f) * 1.1f * s, inner)
+                tongue(fx, 1.8f * s, 6 * s * wild * (0.9f + 0.1f * wave(2, 8f)), wave(5, 5f) * 0.5f * s, core)
+            }
+            drawBitmap(blazes[turn], null, flames, pic)
             owed += dt * (5 + 9 * p.level) + if (p.kick > felt + 0.12f) 6f else 0f
             felt = p.kick
             while (owed > 1) {

@@ -26,7 +26,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /*
- * Pixel-art loops, like the GIFs people play lofi to; the same five as in Kairos Music for desktop (its pixelArt.ts).
+ * Pixel-art loops, like the GIFs people play lofi to; as in Kairos Music for desktop (its pixelArt.ts).
  * Laid out 216 high, as there, but painted [FINE] times as fine, with soft light over it; what stands still is painted once, and a frame only
  * moves a few boxes on top of it. They were drawn for a wide window: an upright page shows the best part of one.
  */
@@ -45,9 +45,7 @@ internal fun pixelScene(id: SceneId, o: Kit): SceneFrame {
     val (least, left) = when (id) {
         SceneId.ROOM -> 170 to 0.66f
         SceneId.TRAIN -> 130 to 0.25f
-        SceneId.COAST -> 150 to 0.42f
-        SceneId.FALLS -> 160 to 0.55f
-        else -> 260 to 0.56f
+        else -> 160 to 0.55f
     }
     val seen = ceil(ROWS * o.w / o.h).toInt().coerceAtLeast(1)
     val wide = max(seen, least)
@@ -55,9 +53,7 @@ internal fun pixelScene(id: SceneId, o: Kit): SceneFrame {
     val frame = when (id) {
         SceneId.ROOM -> a.room()
         SceneId.TRAIN -> a.train()
-        SceneId.COAST -> a.coast()
-        SceneId.FALLS -> a.falls()
-        else -> a.shop()
+        else -> a.falls()
     }
     val from = ((wide - seen) * left).toInt()
     val src = Rect(from * FINE, 0, (from + seen) * FINE, ROWS * FINE)
@@ -132,9 +128,6 @@ private val CAT = listOf(
     "..xxxxxxxxxxxxxxxxxxxx",
     ".xxxxxxxxxxxxxxxxxxxxx",
 )
-private val CAT_UP = listOf("x.x....", "xxx....", "xex....", "xxxx...", ".xxxx..", ".xxxxx.", ".xxxxx.", ".xx.xx.")
-private val BOAT = listOf("......s.......", "......ss......", ".....zsss.....", "....zzssss....", "...zzzsssss...", "..zzzzssssss..", ".zzzzzsssssss.", "......m.......", "hhhhhhhhhhhhhh", ".hhhhhhhhhhhh.", "..hhhhhhhhhh..")
-private val NOODLE = listOf("r...r..ooo..ooo..dd...l....eee", "rr..r.o..o.o..o..d.d..l....e..", "r.r.r.o..o.o..o..d.d..l....ee.", "r..rr.o..o.o..o..d.d..l....e..", "r...r..oo...oo...dd...lll..eee").map { it.replace(Regex("[^.]"), "n") }
 
 private class Pixels(val W: Int, val H: Int, private val o: Kit) {
     private val Int.o get() = this@Pixels.o.own(this or (0xFF shl 24))
@@ -521,132 +514,6 @@ private class Pixels(val W: Int, val H: Int, private val o: Kit) {
 
     // ------------------------------------------------ the sun goes down over the sea
 
-    private fun cloud(seed: Long, w: Int, colours: IntArray) = picture(w, 20) { g ->
-        colours.forEachIndexed { i, colour ->
-            val r = Dice(seed)
-            for (k in 0 until 8) {
-                val s = sin(k / 7f * PI.toFloat())
-                val y = 14 + i * 2 - s * 4 * r()
-                g.disc(colour, 8 + k / 7f * (w - 17), y, max(1f, 3 + s * (3 + r() * 5) - i * 1.5f), 0.8f)
-            }
-        }
-        g.clear(0, 17, w, 3)
-    }
-
-    fun coast(): PixelFrame {
-        val sea = 122; val sand = H - 32; val sx = (W * 0.6f).roundToInt(); val sy = 104; val big = 40; val q = Dice(21)
-        val back = picture(W, H) { g ->
-            g.fade(0, 0, W, sea, c(13, 58, -46), c(24, 58, -34), c(38, 62, -14), c(54, 72, 8), c(68, 82, 26))
-            g.halo(0xFFD9A0.o, sx.toFloat(), sy.toFloat(), 92, 0.55f)
-            g.streaks(Dice(14), W, 62, 116, 16, 0xFFBE96.o(0.4f))
-            g.streaks(Dice(15), W, 88, 118, 9, c(40, 56, -24, 0.45f))
-            for (j in -big..big) {
-                val half = sqrt((big * big - j * j).toFloat()).roundToInt(); val down = (j + big) / (big * 2f)
-                if (down > 0.45f && (j + big) % 9 < (down - 0.4f) * 9) continue // the stripes of an evening sun
-                g.box(if (down < 0.3f) 0xFFF0B8.o else if (down < 0.55f) 0xFFD27A.o else if (down < 0.75f) 0xFFA964.o else 0xFF8468.o, sx - half, sy + j, half * 2 + 1)
-            }
-            g.ridge(c(30, 50, -22), (W * 0.44f).toInt(), sea) { x -> sea - (20 * max(0f, sin(x / W * 5.4f + 0.5f)) + 2 * sin(x / 11) + 4) * min(1f, 6 - x / (W * 0.44f / 6)) }
-            g.ridge(c(22, 50, -30), (W * 0.27f).toInt(), sea) { x -> sea - 14 * max(0f, cos(x / W * 5.9f)) }
-            g.fade(0, sea, W, H - sea, c(46, 60, 4), c(32, 58, -16), c(20, 56, -30), c(16, 56, -36))
-            g.box(0xFFE2A8.o, 0, sea, W)
-        }
-        val lx = (W * 0.16f).roundToInt()
-        val lighthouse = picture(W, H) { g ->
-            val rock = c(14, 40, -30); val iron = c(16, 40, -30)
-            g.box(rock, lx - 14, sea - 9, 30, 11)
-            g.box(rock, lx - 9, sea - 13, 20, 5)
-            for (j in 0 until 34) g.box(if (j / 7 % 2 == 1) 0xD8566A.o else 0xF4E4E0.o, lx - 3 - j / 16f, sea - 46f + j, 7 + j / 8f)
-            g.box(iron, lx - 5, sea - 48, 11, 2)
-            g.box(0xFFF3C0.o, lx - 2, sea - 54, 5, 6)
-            g.box(iron, lx - 4, sea - 56, 9, 2)
-            g.box(iron, lx - 1, sea - 59, 3, 3)
-        }
-        val palm = List(3) { lean ->
-            picture(110, 150) { g ->
-                val dark = c(8, 46, -40)
-                fun tip(k: Int) = 34 + (k / 100f).pow(2) * (24 + lean)
-                for (k in 0 until 100) g.box(if (k % 6 != 0) dark else c(16, 44, -30), tip(k), 148f - k, 5 - k / 40f)
-                val x = tip(100); val y = 48f
-                for (i in 0 until 9) {
-                    val a = -2.95f + i * 0.34f; val far = 34 + (i % 3) * 5
-                    for (k in 0 until far) {
-                        val px = x + 2 + cos(a) * k * 1.05f + lean * (k / 34f); val py = y + sin(a) * k * 0.72f + k * k / 62f
-                        g.box(dark, px, py, 2f, 2f)
-                        if (k > 3) for (n in 0..1) g.box(dark, px - 1 + n * 0.8f, py, DOT, max(1f, (6 + (k * 5 + n * 3) % 4) * sin(k.toFloat() / far * PI.toFloat())))
-                    }
-                }
-                g.disc(dark, x, y + 3, 3f)
-                g.disc(dark, x + 5, y + 4, 2f)
-            }
-        }
-        val things = picture(W, H) { g ->
-            // An umbrella, a chair with a towel, and a basket, dark against the sea.
-            val x = (W * 0.38f).roundToInt(); val y = H - 8; val dark = c(10, 46, -36)
-            for (k in 0 until 40) g.box(dark, x + k * 0.12f, y - k.toFloat(), 2f)
-            for (j in 0 until 13) {
-                val half = (sqrt(1 - ((12 - j) / 13f).pow(2)) * 27).roundToInt()
-                for (i in -half..half) {
-                    val pale = flr((i.toFloat() / max(1, half) * 27 + 27) / 9) % 2 == 1
-                    g.box(if (pale) (if (j < 4) 0xFFD9B0.o else 0xE9B08C.o) else if (j < 4) 0xE8606A.o else 0xA83F58.o, x + 5 + i, y - 51 + j)
-                }
-            }
-            for (k in 0 until 20) { g.box(dark, x + 12f + k, y - 3 - k * 0.28f, 1f, 2f); if (k < 13) g.box(0xE9B08C.o, x + 31 + k * 0.6f, y - 9f - k, 3f) }
-            g.box(dark, x + 15, y - 3, 1, 6)
-            g.box(dark, x + 30, y - 8, 1, 11)
-            g.box(0x8A5A4A.o, x - 16, y - 7, 11, 8)
-            g.box(0xB87A5A.o, x - 16, y - 7, 11, 2)
-            for ((a, b, col) in listOf(Triple(0.52f, 4, 0xFFD9B0.o), Triple(0.68f, 9, 0xE8606A.o), Triple(0.24f, 6, 0xFFD9B0.o), Triple(0.8f, 3, 0xFFE9D0.o))) { g.box(col, a * W, H - b.toFloat(), 3f, 2f); g.box(col, a * W + 1, H - b - 1f) }
-        }
-        val shades = intArrayOf(c(50, 56, -18), c(66, 66, 4), c(84, 76, 22))
-        class Cloud(val pic: Bitmap, val y: Float, val pace: Float, val at: Float)
-        val sky = listOf(Triple(70, 22, 1f), Triple(54, 44, 0.7f), Triple(90, 62, 1.2f), Triple(44, 14, 0.5f), Triple(62, 78, 0.8f)).mapIndexed { i, (w, y, pace) -> Cloud(cloud(i + 3L, w, shades), y.toFloat(), pace, q()) }
-        val glints = List(130) { Star(q() - 0.5f, q().pow(1.4f), q() * TAU) }
-        val gull = c(12, 40, -40)
-        return { g, t, p ->
-            g.put(back)
-            for (s in sky) g.put(s.pic, (s.at * (W + 100) + t * 2.6f * s.pace) % (W + 100) - 95, s.y)
-            g.put(lighthouse)
-            val beam = sin(t * 0.5f)
-            for (k in 4 until 74) if (mixed(k, k shr 1, 0.5f - k / 170f)) g.box(0xFFF4C8.o(0.6f), lx + k * beam, sea - 52 - k * 0.05f, 1f, 1 + k * abs(beam) / 14)
-            for (i in 0 until 4) {
-                val x = (t * 7 + i * 13) % (W * 1.5f) - 20; val y = 40 + i * 5 + sin(t * 0.6f + i) * 4; val wing = if (flr(t * 5 + i) % 4 < 2) 1 else -1
-                for (k in -3..3) g.box(gull, x + k, y - (if (abs(k) > 1) wing else 0) - (if (abs(k) > 2) wing else 0))
-            }
-            // The sun on the water: wide at the front, narrow at the back.
-            for (s in glints) {
-                val on = sin(t * 1.9f + s.at)
-                if (on < -0.2f) continue
-                val wide = (16 + s.y * 80) * (1 + p.kick * 0.2f)
-                g.box(if (s.y < 0.35f) 0xFFE2A0.o else if (on > 0.6f) 0xFFC98A.o else 0xF59A7A.o, sx + s.x * wide * 2, sea + 2 + s.y * (sand - sea), 2 + (1 + on) * (1 + s.y * 4))
-            }
-            for (i in 0 until 26) g.box(c(58, 60, 6, 0.5f), (i * 71 + t * (3 + i % 3)) % (W + 30) - 20, sea + 6f + (i * 23) % (sand - sea - 8), 6f + i % 5 * 2)
-            val sail = 0xFFF1E0.o; val shade = 0xF3C9B8.o; val hull = c(16, 46, -30)
-            g.sprite(BOAT, (t * 2.2f + W * 0.36f) % (W + 40) - 20, sea + 3f + (sin(t * 1.4f) * 1.2f).roundToInt()) { when (it) { 's' -> sail; 'z' -> shade; else -> hull } }
-            // The wave comes up the beach and draws back.
-            val up = sin(t * 0.55f) * 5
-            for (i in 0 until W) {
-                val x = i.toFloat(); val line = sand + 10 + sin(x / 41) * 4
-                val edge = sand + 5 - up + sin(x / 17 + t * 0.4f) * 2.5f + sin(x / 41) * 4
-                g.box(c(30, 44, 6), x, line + 1, 1f, 40f)
-                if (edge < line + 1) g.box(c(22, 40, 0), x, edge, 1f, 13f)
-                g.box(c(40, 44, 14), x, line + 6, 1f, 40f)
-                g.box(0xFFF6EC.o(0.85f), x, edge, 1f, if (sin(x * 1.7f) > 0.4f) 3f else 2f)
-            }
-            g.put(things)
-            val lean = 1 + (sin(t * 0.8f) * 1.2f).roundToInt()
-            g.put(palm[lean.coerceIn(0, 2)], (W * 0.9f - 70).roundToInt().toFloat(), 62f)
-            g.save()
-            g.scale(-1f, 1f)
-            g.put(palm[(2 - lean).coerceIn(0, 2)], -(W * 0.03f + 74).roundToInt().toFloat(), 84f)
-            g.restore()
-        }
-    }
-
-    // ------------------------------------------------ a waterfall in the woods, with fireflies
-
-    private class Thread(val at: Float, val pace: Float, val end: Int)
-    private class Fly(val x: Float, val y: Float, val at: Float, val pace: Float)
-
     private fun Canvas.tree(x: Int, y: Int, s: Int, dark: Int, light: Int) {
         box(dark, x - 1, y - 4, 3, 6)
         for (n in 0 until s * FINE) {
@@ -656,6 +523,9 @@ private class Pixels(val W: Int, val H: Int, private val o: Kit) {
             else if (n % 5 == 0) box(light, x + half * 0.2f, y - s + j, 1f, DOT)
         }
     }
+
+    private class Thread(val at: Float, val pace: Float, val end: Int)
+    private class Fly(val x: Float, val y: Float, val at: Float, val pace: Float)
 
     fun falls(): PixelFrame {
         val mid = (W * 0.56f).roundToInt(); val wide = (W * 0.12f).coerceIn(34f, 60f).roundToInt(); val lip = 46; val pool = 156; val q = Dice(33)
@@ -772,137 +642,6 @@ private class Pixels(val W: Int, val H: Int, private val o: Kit) {
                 if (on > 0.5f) g.box(0xFFE278.o(0.28f), x - 1, y - 1, 3f, 3f)
                 g.box(0xFFF0A0.o, x, y)
             }
-        }
-    }
-
-    // ------------------------------------------------ a noodle shop on a wet street
-
-    fun shop(): PixelFrame {
-        val road = 166; val q = Dice(17)
-        val copy = Bitmap.createBitmap(W * FINE, H * FINE, Bitmap.Config.ARGB_8888); val onCopy = Canvas(copy)
-        val w = 150; val x0 = (W * 0.58f - w / 2).roundToInt(); val top = 74
-        var far = emptyList<Light>(); var side = emptyList<Light>()
-        val dark = c(8, 30)
-        val back = picture(W, H) { g ->
-            g.fade(0, 0, W, road, c(7, 56, -30), c(12, 56, -20), c(20, 54, 0), c(28, 54, 16))
-            far = g.houses(q, -4, W, road, 70, 126, intArrayOf(c(13, 48, -10), c(15, 48, -4)), c(20, 48, 0))
-            val wall = intArrayOf(c(9, 44, -18), c(11, 44, -14))
-            side = g.houses(q, -10, x0 - 16, road, 84, 122, wall, c(17, 44, -8), 5) + g.houses(q, x0 + w + 8, W, road, 70, 112, wall, c(17, 44, -8), 5)
-            // No lit windows behind the pole, the machine and the shop.
-            side = side.filter { (it.x < x0 - 40 || it.x > x0 + w) && abs(it.x - W * 0.16f) > 7 }
-            far = far.filter { it.y < 52 && abs(it.x - W * 0.16f) > 5 }
-            g.halo(0xFF9A5A.o, x0 + w / 2f, 128f, 118, 0.42f)
-            // The shop.
-            g.box(c(15, 40, 6), x0, top - 22, w, road - top + 22)
-            g.box(c(24, 40, 10), x0, top - 22, w, 2)
-            for (j in top - 16 until top + 14 step 5) g.box(c(12, 40, 4), x0, j, w, 1)
-            g.fade(x0 + 8, top + 26, w - 50, 46, 0xE79A50.o, 0xD97F45.o, 0xB9603C.o)
-            for (i in 0 until 8) g.box(intArrayOf(0xB8523F.o, 0x7A4A5A.o, 0xE9D8B8.o)[i % 3], x0 + 14 + i * 11, top + 32, 6, 7)
-            g.box(0x8A4A3A.o, x0 + 10, top + 39, w - 54, 2)
-            g.box(c(20, 44, 12), x0 + 4, top + 66, w - 42, 26)
-            g.box(0xC9834F.o, x0 + 2, top + 64, w - 38, 3)
-            for (i in 0 until 6) g.box(c(14, 44, 10), x0 + 10 + i * 18, top + 72, 1, 18)
-            for (i in 0..3) { g.box(0xD8566A.o, x0 + 15 + i * 25, road - 14, 13, 3); g.box(dark, x0 + 20 + i * 25, road - 11, 2, 11) }
-            // The door.
-            g.box(0xFFCF86.o, x0 + w - 36, top + 30, 26, road - top - 30)
-            for (i in intArrayOf(0, 12, 24)) g.box(c(12, 40, 8), x0 + w - 36 + i, top + 30, 2, road - top - 30)
-            for (j in top + 30 until road step 15) g.box(c(12, 40, 8), x0 + w - 36, j, 26, 1)
-            // The striped roof.
-            for (i in 0 until w + 12) {
-                val red = i / 9 % 2 == 0; val dip = if (i % 9 == 0 || i % 9 == 8) 0 else 2
-                g.box(if (red) 0xD24B5A.o else 0xF3E6D4.o, x0 - 6 + i, top + 12, 1, 10 + dip)
-                g.box(if (red) 0x9C3348.o else 0xCDB9B0.o, x0 - 6 + i, top + 19, 1, 3 + dip)
-            }
-            // A machine with drinks.
-            val vx = x0 - 34
-            g.box(0x4F86C9.o, vx, road - 46, 24, 46)
-            g.box(0x79AEE6.o, vx, road - 46, 24, 2)
-            g.box(0xEAF6FF.o, vx + 3, road - 41, 18, 22)
-            val cans = intArrayOf(0xE0596A.o, 0x58A86A.o, 0xE8B04A.o, 0x5A6AD0.o, 0xC06AC0.o)
-            for (i in 0 until 10) g.box(cans[i * 3 % 5], vx + 4 + i % 5 * 3.4f, road - 38f + i / 5 * 10, 2f, 6f)
-            g.box(0x22304A.o, vx + 4, road - 12, 16, 6)
-            // A pole with wires.
-            val px = (W * 0.16f).roundToInt(); val pole = c(6, 34, -20)
-            g.box(pole, px, 22, 4, road - 22)
-            g.box(pole, px - 12, 30, 28, 2)
-            g.box(pole, px - 9, 40, 22, 2)
-            g.box(c(24, 30, 0), px + 4, 58, 8, 13)
-            for ((y, sag) in listOf(29 to 24, 39 to 17, 31 to 34)) for (x in 0 until W) g.box(pole, x.toFloat(), y + sag * (0.25f - ((x - px + W * 2) % (W * 0.8f) / (W * 0.8f) - 0.5f).pow(2)) * 2)
-            g.box(c(26, 24, 0), 0, road - 2, W, 2)
-            // A bicycle by the door.
-            val bx = x0 + w + 14; val frame = 0xE8B04A.o
-            for (k in intArrayOf(0, 19)) for (i in 0 until 24) g.box(c(50, 24, 10), bx + k + cos(i / 24f * TAU) * 6, road - 9 + sin(i / 24f * TAU) * 6)
-            for (k in 0..10) { g.box(frame, bx + k.toFloat(), road - 9 - k * 0.8f); g.box(frame, bx + 10 + k * 0.6f, road - 9 - k * 0.9f); g.box(frame, bx + 5 + k, road - 16); g.box(frame, bx + 19 - k * 0.3f, road - 9f - k) }
-            g.box(dark, bx + 2, road - 19, 6, 2)
-            g.box(dark, bx + 14, road - 20, 5, 1)
-        }
-        val tall = (W * 0.93f).roundToInt()
-        val wet = drops(9, 130)
-        val blue = 0x7FE6FF.o; val rose = 0xFF7F9C.o; val white = 0xE8DDD0.o; val night = 0x2A2030.o
-        return { g, t, p ->
-            g.put(back)
-            g.lit(side, t, 0.35f)
-            g.lit(far, t + 30, 0.3f)
-            // A tall sign on the next house.
-            g.box(c(6, 40, -10), tall - 2, 62, 13, 58)
-            g.box(0x7FE6FF.o(0.12f), tall - 8, 56, 25, 70)
-            for (i in 0 until 4) {
-                val on = if (flr(t * 1.5f) % 5 == i) 0xD8FBFF.o else if (i % 2 == 1) rose else blue; val y = 66 + i * 13
-                g.box(on, tall, y, 9, 1); g.box(on, tall + 4, y - 1, 1, 10); g.box(on, tall + 1, y + 4, 7, 1); g.box(on, tall, y + 8, if (i % 2 == 1) 9 else 4, 1)
-                if (i % 2 == 1) g.box(on, tall + 8, y, 1, 9)
-            }
-            // The sign: one tube is loose.
-            val off = t % 9 > 8.3f && flr(t * 14) % 2 == 1; val sx = x0 + 34; val sy = top - 16
-            g.box(c(7, 40, -10), sx - 4, sy - 3, 74, 22)
-            if (!off) g.box(0xFF6E8C.o(0.16f), sx - 7, sy - 6, 80, 28)
-            val pink = if (off) 0x6A3448.o else if (p.kick > 0.5f) 0xFFD0DA.o else rose
-            // A bowl, two sticks and three waves of steam in light tubes.
-            g.box(pink, sx + 2, sy + 7, 20, 2)
-            for (j in 0 until 7) { g.box(pink, sx + 3 + j * 0.9f, sy + 9f + j, 2f); g.box(pink, sx + 19 - j * 0.9f, sy + 9f + j, 2f) }
-            g.box(pink, sx + 8, sy + 15, 8, 2)
-            for (i in 0 until 3) for (j in 0 until 6) g.box(blue, sx + 6 + i * 5 + sin(j * 1.3f + flr(t * 4) * 1.6f) * 1.2f, sy + j - 1f)
-            g.sprite(NOODLE, sx + 30f, sy + 3f) { blue }
-            g.box(pink, sx + 30, sy + 12, 32, 1)
-            // The cook goes to and fro behind the counter.
-            val cx = (x0 + 34 + sin(t * 0.35f) * 24).roundToInt(); val bob = flr(t * 3) % 2
-            g.box(0x5A3348.o, cx, top + 46 + bob, 14, 18 - bob)
-            g.box(0xFFD9B8.o, cx + 3, top + 41 + bob, 8, 6)
-            for (i in intArrayOf(5, 8)) g.box(0x3A2030.o, cx + i, top + 43 + bob)
-            g.box(0xFFF6EA.o, cx + 2, top + 37 + bob, 10, 4)
-            g.box(0x5A3348.o, cx + (if (bob == 1) 12 else 13), top + 50, 7, 3)
-            for (i in 0..1) g.steam(x0 + 26f + i * 46, top + 62f, t + i * 3, 26f, 3f)
-            // Cloths over the counter.
-            for (i in 0 until 5) g.box(if (i % 2 == 1) 0x3F5FA8.o else 0x4A6FC0.o, x0 + 9 + i * 20, top + 24, 18, 8 + (sin(t * 1.5f + i) * 1.2f).roundToInt())
-            // Lanterns in the wind.
-            for (i in 0 until 3) {
-                val x = x0 + (if (i == 0) -2 else if (i == 1) w - 42 else w + 1) + (sin(t * 1.2f + i * 1.3f) * 1.6f).roundToInt(); val y = top + 26
-                g.box(0xFF7850.o(0.18f), x - 8, y - 4, 17, 22)
-                g.box(dark, x, y - 5, 1, 5)
-                g.disc(0xE8503F.o, x, y + 6, 5, 1.2f)
-                g.box(0xFFB070.o, x - 2, y + 2, 4, 9)
-                g.box(dark, x - 2, y, 5, 1)
-                g.box(dark, x - 2, y + 12, 5, 1)
-            }
-            // Someone goes home under an umbrella.
-            val go = ((t * 9) % (W * 1.7f) - 30).roundToInt(); val step = flr(t * 5) % 2
-            if (go < W + 20) {
-                g.box(0x3C3450.o, go + 4, road - 25, 9, 16)
-                g.box(0xE2B48E.o, go + 6, road - 31, 6, 6)
-                g.box(night, go + 5, road - 32, 7, 3)
-                g.box(0x22304A.o, go + (if (step == 1) 4 else 6), road - 9, 3, 9)
-                g.box(0x22304A.o, go + (if (step == 1) 10 else 8), road - 9, 3, 9 - step)
-                g.box(0xD9D2E0.o, go + 14, road - 41, 1, 22)
-                for (j in 0 until 8) { val half = (sqrt(1 - ((7 - j) / 8f).pow(2)) * 15).roundToInt(); g.box(if (j < 3) 0xFFD35A.o else 0xD99A35.o, go + 13 - half, road - 49 + j, half * 2 + 1) }
-            }
-            val kx = x0 - 52; val tail = if (sin(t * 1.6f) > 0) 1 else 0
-            g.sprite(CAT_UP, kx.toFloat(), road - 8f) { if (it == 'e' && t % 4 >= 0.15f) night else white }
-            g.box(white, kx + 6, road - 3 - tail * 2, 2 + tail, 2)
-            g.mirror(copy, onCopy, road, H - road, t, 2f, c(8, 50, -14, 0.5f), 1.3f)
-            for (i in 0 until 24) { // drops burst on the street
-                val k = (t * 1.7f + i * 0.41f) % 1; val a = sin(i * 57.3f + flr(t * 1.7f + i * 0.41f) * 9.1f) * 0.5f + 0.5f
-                if (k < 0.5f) g.box(c(84, 40, 0, 0.6f - k), a * W - k * 6, road + 4f + i * 11 % (H - road - 6), 1 + k * 12)
-            }
-            g.rain(wet, t, c(82, 40, 0, 0.4f), 0, 0, W, H, 7)
         }
     }
 }

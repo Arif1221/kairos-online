@@ -92,9 +92,9 @@ class BackupFlowTest {
     @Test fun moodsAndZenComeAlongAndADamagedMixIsCleaned() = runTest {
         val settings = SettingsStore(ctx, scope)
         val rain = mapOf(AmbientSound.RAIN to 60, AmbientSound.FIRE to 5)
-        settings.update { it.copy(songTone = SongTone.LOFI, moodMix = rain, zenMood = "Storm", zenMix = rain, zenVolume = 0.25f) }
+        settings.update { it.copy(songTone = SongTone.LOFI, moodMix = rain, zenMood = "Storm", zenMix = rain, zenVolume = 0.25f, moodBlend = 70, moodFeel = false, moodOwn = com.skarif.kairos.playback.Air(SongTone.SEA, 8, 3)) }
         val json = Backup(oldPhone, settings).export(emptyList(), appVersion = "test")
-        settings.update { it.copy(songTone = SongTone.NORMAL, moodMix = emptyMap(), zenMood = "Lofi", zenMix = emptyMap(), zenVolume = 1f) }
+        settings.update { it.copy(songTone = SongTone.NORMAL, moodMix = emptyMap(), zenMood = "Lofi", zenMix = emptyMap(), zenVolume = 1f, moodBlend = 50, moodFeel = true, moodOwn = null) }
         Backup(newPhone, settings).restore(json, emptyList())
         settings.settings.value.let {
             assertEquals(SongTone.LOFI, it.songTone)
@@ -102,6 +102,7 @@ class BackupFlowTest {
             assertEquals("Storm", it.zenMood)
             assertEquals(rain, it.zenMix)
             assertEquals(0.25f, it.zenVolume)
+            assertEquals(listOf(70, false, com.skarif.kairos.playback.Air(SongTone.SEA, 8, 3)), listOf(it.moodBlend, it.moodFeel, it.moodOwn))
         }
         // From a newer app, or damaged: what isn't known is left out, the rest stays.
         val odd = json.replace("RAIN:60,FIRE:5", "RAIN:900,WHALES:40,FIRE:-3").replace("\"Storm\"", "\"Moon base\"")

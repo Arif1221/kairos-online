@@ -63,7 +63,7 @@ class KairosZenWidget : AppWidgetProvider() {
 
         internal fun nextPlace(s: Settings): Settings {
             val name = ZEN_MOODS[(ZEN_MOODS.indexOf(s.zenMood) + 1) % ZEN_MOODS.size]
-            return s.copy(zenMood = name, zenMix = MOODS.getValue(name).mix, look = s.look.copy(zenGif = false))
+            return s.copy(zenMood = name, zenMix = MOODS.getValue(name), look = s.look.copy(zenGif = false))
         }
 
         /** Redraws when Zen starts, stops or changes place. The minutes tick by themselves (a Chronometer). */

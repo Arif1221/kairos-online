@@ -242,4 +242,4 @@ class ZenService : Service() {
 }
 
 /** The mood, or that it is a mix of your own. */
-fun zenName(mood: String, mix: Mix): String = if (MOODS[mood]?.mix == mix) mood else "Your mix"
+fun zenName(mood: String, mix: Mix): String = if (MOODS[mood] == mix) mood else "Your mix"

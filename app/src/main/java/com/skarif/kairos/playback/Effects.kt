@@ -232,17 +232,18 @@ internal class Stereo(private val rate: Int) {
 }
 
 /**
- * The song through an old tape (Lofi), or through the wall (Next room), see [SongTone].
+ * The song through something else, see [SongTone].
  * Lofi: no deep bass or bright highs, a warm soft clip, and a pitch that sways a little.
- * Next room: only what a wall lets through, ringing in the room it is heard in.
+ * Old radio: one small speaker, so there is no left or right. Next room: only what a wall lets through, ringing in the room it is heard in.
  * A change goes by way of the untouched song, so it never clicks.
  */
 internal class ToneShaper(private val rate: Int, private val channels: Int) {
-    private var tone = 0
-    private var target = 0
+    private var tone = SongTone.NORMAL
+    private var target = SongTone.NORMAL
     private var wet = 0.0
-    private val glide = 1.0 / (0.03 * rate)
-    private val high = Biquad(channels).apply { set(KairosDsp.HIGH_PASS, 90.0, 0.0, rate) }
+    private val glide = 1.0 / (0.1 * rate)
+    private val high = Biquad(channels)
+    private val mid = Biquad(channels)
     private val low = Biquad(channels)
     private val tape = Array(channels) { DoubleArray((0.02 * rate).toInt() + 2) }
     private var at = 0
@@ -251,26 +252,47 @@ internal class ToneShaper(private val rate: Int, private val channels: Int) {
     private val room by lazy { if (channels <= 2) Reverb(rate).apply { set(2, 6) } else null }
     private var block = FloatArray(0)
 
-    val idle get() = tone == 0 && target == 0
+    val idle get() = tone == SongTone.NORMAL && target == SongTone.NORMAL
 
-    fun set(t: Int) { target = t }
+    fun set(t: Int) { target = SongTone.entries[t] }
 
-    fun reset() { high.reset(); low.reset(); tape.forEach { it.fill(0.0) }; if (tone == 2) room?.clear() }
+    fun reset() { high.reset(); mid.reset(); low.reset(); tape.forEach { it.fill(0.0) }; if (tone == SongTone.NEXT_ROOM) room?.clear() }
 
     fun process(x: FloatArray, from: Int, n: Int) {
         if (idle) return
         if (tone != target && wet == 0.0) {
             tone = target
-            if (tone == 0) return
-            low.set(KairosDsp.LOW_PASS, if (tone == 1) 3400.0 else 480.0, 0.0, rate)
+            when (tone) {
+                SongTone.NORMAL -> return
+                SongTone.WARM -> { high.set(KairosDsp.LOW_SHELF, 210.0, 2.5, rate); mid.set(KairosDsp.HIGH_SHELF, 2600.0, -6.0, rate); cut(9500.0) }
+                SongTone.LOFI -> { high.set(KairosDsp.HIGH_PASS, 90.0, 0.0, rate); cut(3400.0) }
+                SongTone.RADIO -> { high.set(KairosDsp.HIGH_PASS, 170.0, 0.0, rate); mid.set(KairosDsp.BELL, 1100.0, 4.0, rate); cut(4300.0) }
+                SongTone.NEXT_ROOM -> cut(480.0)
+                SongTone.SEA -> cut(760.0)
+            }
             reset()
         }
         val size = n * channels
         if (block.size < size) block = FloatArray(size)
         x.copyInto(block, 0, from * channels, from * channels + size)
-        if (tone == 1) lofi(n) else {
-            for (s in 0 until n) for (c in 0 until channels) block[s * channels + c] = (low.run(block[s * channels + c].toDouble(), c) * 1.23).toFloat() // the reverb turns it down to 0.9
-            room?.process(block, 0, n, channels)
+        when (tone) {
+            SongTone.LOFI -> lofi(n)
+            SongTone.RADIO -> for (s in 0 until n) {
+                var m = 0.0
+                for (c in 0 until channels) m += block[s * channels + c]
+                val y = (low.run(tanh(mid.run(high.run(m / channels, 0), 0) * 1.2) / 1.2, 0) * 1.5).toFloat()
+                for (c in 0 until channels) block[s * channels + c] = y
+            }
+            SongTone.WARM -> each(n) { v, c -> low.run(mid.run(high.run(v, c), c), c) * 0.95 }
+            SongTone.SEA -> {
+                slow = (slow + 0.09 * n / rate) % 1.0
+                cut(760 + 260 * sin(2 * PI * slow))
+                each(n) { v, c -> low.run(v, c) * 1.1 }
+            }
+            else -> {
+                each(n) { v, c -> low.run(v, c) * 1.23 } // the reverb turns it down to 0.9
+                room?.process(block, 0, n, channels)
+            }
         }
         val to = if (tone == target) 1.0 else 0.0
         for (s in 0 until n) {
@@ -280,6 +302,12 @@ internal class ToneShaper(private val rate: Int, private val channels: Int) {
                 x[i] = (x[i] + (block[s * channels + c] - x[i]) * wet).toFloat()
             }
         }
+    }
+
+    private fun cut(hz: Double) = low.set(KairosDsp.LOW_PASS, minOf(hz, 0.45 * rate), 0.0, rate)
+
+    private inline fun each(n: Int, f: (Double, Int) -> Double) {
+        for (s in 0 until n) for (c in 0 until channels) { val i = s * channels + c; block[i] = f(block[i].toDouble(), c).toFloat() }
     }
 
     private fun lofi(n: Int) {
@@ -292,10 +320,10 @@ internal class ToneShaper(private val rate: Int, private val channels: Int) {
             val part = back - whole
             for (c in 0 until channels) {
                 val i = s * channels + c
-                tape[c][at] = tanh(high.run(block[i].toDouble(), c) * 1.6) / 1.6
+                tape[c][at] = tanh(high.run(block[i].toDouble(), c) * 1.1) / 1.1
                 val a = tape[c][(at - whole + len) % len]
                 val b = tape[c][(at - whole - 1 + len) % len]
-                block[i] = (low.run(a + (b - a) * part, c) * 1.12).toFloat()
+                block[i] = (low.run(a + (b - a) * part, c) * 1.25).toFloat()
             }
             at = (at + 1) % len
         }

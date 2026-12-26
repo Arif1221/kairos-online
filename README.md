@@ -53,8 +53,8 @@ Kairos Music plays the music already on your phone (MP3, FLAC, M4A/AAC, OGG, Opu
 **Sound**
 - Hi-res output (32-bit float) and bit-perfect USB output on Android 14+
 - Its own sound engine: 10-band equalizer that matches the curve you draw, bass and treble, 26 presets, a separate EQ per output, bass enhancer, loudness, stereo width, balance, crossfeed and room reverb
-- **Moods**: twelve sounds to play under your music (rain, thunder, waves, wind, fire, crickets, a train, vinyl crackle and more), as eleven one-tap moods or your own mix. They are made on the phone, so there is nothing to download, and they stay under the song: a quiet one gets a quieter rain. Song tones make the song itself sound Lofi or like it plays in the next room
-- **Zen**: the whole app gives way to a moving picture, a clock and those sounds, with a ring of light to breathe with and a timer that fades sound and picture out. The music waits and comes back afterwards; Zen keeps playing with the phone locked
+- **Moods**: real recordings to play under your music (rain on a window or a tent, waves, a stream, birds, pines in the wind, a fire, a café and more), as one-tap moods or your own mix. They are in the app, so there is nothing to download, and they stay under the song: a quiet one gets a quieter rain. Each mood also makes the song sound as if it played there: underwater in Deep sea, on an old radio in Farm at dusk, across a valley in Cliff house. Off brings your own sound back, a switch keeps only the sounds, Blend sets how loud they are against the song, and the tones (Warm, Lofi, Old radio, Next room, Underwater) and reverbs can be used by themselves
+- **Zen**: the whole app gives way to one of 22 places with its sounds, some with a soft piano, a guitar or lofi beats, and a clock, with a ring of light to breathe with and a timer that fades sound and picture out. The music waits and comes back afterwards; Zen keeps playing with the phone locked
 - A control panel over the player: moods, equalizer, effects, space, lyrics, sleep timer and background in one place
 - ReplayGain (track and album), gapless playback
 - Sleep timer that can fade out or stop at the end of the song
@@ -84,7 +84,7 @@ Kairos Music plays the music already on your phone (MP3, FLAC, M4A/AAC, OGG, Opu
 - A Downloads page with pause and resume, Wi-Fi only, retry, search, sorting, sizes, multi-select and a "Free up space" helper
 - The Seekbar Collection: 7 animated, hand-drawn seek bar scenes (Sakura Flow, Aurora Drift, Starry Horizon, Minimal Wave+, Firefly Grove, Desert Dunes, Winter Snow), 4 simple ones (Ribbon, Strings, Melody, Pulse), 6 playful ones that react to how you drag (Balloon, Liquid, Yarn, Vine, Comet, Dominoes), a plain Line and the original Classic Bars, plus an Animation setting (Still, Calm, Normal, Lively)
 - Backgrounds: Blur (Soft, Fractal glass, Frosted, Textured glass, Rain or Smoke), Gradient, Artwork, your own image, Aurora, Wallpaper or Solid
-- **Wallpapers that move** while music plays, in the album's two main colours: seven live ones drawn by the graphics chip (silk, northern sky, moonlit sea, nebula, rain on glass, winter night, and a photo of a windy meadow in its own colours) and three crayon drawings. The light theme shows the same places by day, in daylight colours with a hint of the album's: a mountain lake, a sunny sea, a sea of clouds (winter is only a night). Seven more stand still, like satin, ribbons, dunes and petals. Zen adds five pixel-art loops of its own. Choose one, or let each song have its own. Softly blurred behind the app and the lyrics, sharp and in their own colours in Zen, with a slider for how soft; they slow down when you pause and stand still in battery saver. Everything of this kind, with the moods and Zen, is in Settings › Scenes and moods and in the menu
+- **Wallpapers that move** while music plays: 18 live ones drawn by the graphics chip, and three crayon drawings. Some are in the album's two main colours (silk, northern sky, moonlit sea, nebula, rain on glass, winter night), others are places with a hint of them (a gramophone that plays petals, whales over the clouds, a lantern stag, a carp café, a photo of a windy meadow). In the light theme a bright one stands in for each night. Eleven more stand still, like satin, marble and dunes. Zen adds three pixel-art loops of its own. Choose one, or let each song have its own. Softly blurred behind the app and the lyrics, sharp and in their own colours in Zen, with a slider for how soft; they slow down when you pause and stand still in battery saver. Everything of this kind, with the moods and Zen, is in Settings › Scenes and moods and in the menu
 - Five resizable home-screen widgets: Now playing, Music controls, Lyrics and Vinyl, with a seek bar you tap to jump (Android doesn't let widgets be dragged), and Zen, which starts its sounds and moves to the next place
 - A Home card that follows the time of day or matches your seek bar
 
@@ -245,7 +245,7 @@ Kairos Music is built with these, and thanks everyone behind them:
 | Spotify, Apple Music and Deezer: song names of imported playlists and opened links | Their owners (Kairos is not affiliated) | Public web pages and APIs |
 | YouTube Music and YouTube | Google (Kairos is not affiliated) | Content source |
 
-The same list is in the app under Settings > Credits.
+The sounds in Moods and Zen are recordings by many people: each is named, with its licence, in [CREDITS.md](CREDITS.md). The same lists are in the app under Settings > Credits.
 
 ## License
 

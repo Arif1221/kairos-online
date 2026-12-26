@@ -28,6 +28,10 @@ import com.skarif.kairos.playback.MOODS
 import com.skarif.kairos.playback.Mix
 import com.skarif.kairos.playback.SongFade
 import com.skarif.kairos.playback.SongTone
+import com.skarif.kairos.playback.Air
+import com.skarif.kairos.playback.decodeAir
+import com.skarif.kairos.playback.encodeAir
+import com.skarif.kairos.playback.withMood
 import com.skarif.kairos.playback.ZEN_MOOD
 import com.skarif.kairos.playback.decodeMix
 import com.skarif.kairos.playback.encodeMix
@@ -229,13 +233,18 @@ data class Settings(
     val stereoWidth: Int = 10,
     /** Balance -10 (left) to 10 (right). */
     val balance: Int = 0,
-    /** The song as it is, like an old tape, or through the wall. */
     val songTone: SongTone = SongTone.NORMAL,
     /** The sounds mixed with the music; empty is off. */
     val moodMix: Mix = emptyMap(),
+    /** How loud they are against the song, 10 to 100; 50 is even. */
+    val moodBlend: Int = 50,
+    /** A mood changes the song too: its tone and its reverb. */
+    val moodFeel: Boolean = true,
+    /** How the song sounded before a mood changed it, see [withMood]. */
+    val moodOwn: Air? = null,
     /** Zen mode: a name in [MOODS] (it picks the picture), its sounds, and how loud they are, 0 to 1. */
     val zenMood: String = ZEN_MOOD,
-    val zenMix: Mix = MOODS.getValue(ZEN_MOOD).mix,
+    val zenMix: Mix = MOODS.getValue(ZEN_MOOD),
     val zenVolume: Float = 0.7f,
     /** Each output (speaker, headphones, Bluetooth, USB) keeps its own equalizer. */
     val eqPerOutput: Boolean = false,
@@ -407,6 +416,9 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         val balance = intPreferencesKey("balance")
         val songTone = stringPreferencesKey("song_tone")
         val moodMix = stringPreferencesKey("mood_mix")
+        val moodBlend = intPreferencesKey("mood_blend")
+        val moodFeel = booleanPreferencesKey("mood_feel")
+        val moodOwn = stringPreferencesKey("mood_own")
         val zenMood = stringPreferencesKey("zen_mood")
         val zenMix = stringPreferencesKey("zen_mix")
         val zenVolume = floatPreferencesKey("zen_volume")
@@ -652,6 +664,9 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             balance = (p[K.balance] ?: d.balance).coerceIn(-10, 10),
             songTone = enumOr(p[K.songTone], d.songTone),
             moodMix = p[K.moodMix]?.let(::decodeMix) ?: d.moodMix,
+            moodBlend = (p[K.moodBlend] ?: d.moodBlend).coerceIn(10, 100),
+            moodFeel = p[K.moodFeel] ?: d.moodFeel,
+            moodOwn = decodeAir(p[K.moodOwn]),
             zenMood = p[K.zenMood]?.takeIf(::isZenMood) ?: d.zenMood,
             zenMix = p[K.zenMix]?.let(::decodeMix) ?: d.zenMix,
             zenVolume = (p[K.zenVolume] ?: d.zenVolume).coerceIn(0f, 1f),
@@ -752,6 +767,9 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         p[K.balance] = s.balance.coerceIn(-10, 10)
         p[K.songTone] = s.songTone.name
         p[K.moodMix] = encodeMix(s.moodMix)
+        p[K.moodBlend] = s.moodBlend.coerceIn(10, 100)
+        p[K.moodFeel] = s.moodFeel
+        p[K.moodOwn] = encodeAir(s.moodOwn)
         p[K.zenMood] = s.zenMood
         p[K.zenMix] = encodeMix(s.zenMix)
         p[K.zenVolume] = s.zenVolume.coerceIn(0f, 1f)

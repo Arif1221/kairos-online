@@ -69,7 +69,7 @@ class KairosDspTest {
 
     @Test fun roomsGrowWithSizeAndTheirTailsFade() {
         val rate = 48000
-        val energies = (1..6).map { room ->
+        val energies = (1..com.skarif.kairos.data.REVERBS.lastIndex).map { room ->
             val rv = Reverb(rate)
             rv.set(room, 6)
             val n = rate * 6

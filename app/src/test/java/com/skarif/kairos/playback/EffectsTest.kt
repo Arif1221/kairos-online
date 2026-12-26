@@ -60,12 +60,12 @@ class EffectsTest {
     }
 
     @Test fun tonesTakeTheHighsAndBitPerfectTakesNone() {
-        for (t in listOf(SongTone.LOFI, SongTone.NEXT_ROOM)) {
+        for (t in SongTone.entries - SongTone.NORMAL) {
             val p = DspParams(tone = t.ordinal)
             // A room rings differently at each pitch and in each ear, so look at the middle as a whole.
             val middle = listOf(150.0, 220.0, 300.0, 400.0).flatMap { hz -> run(p, tone(hz, 0.3, 0.3)).let { listOf(levelAt(it, 0, hz), levelAt(it, 1, hz)) } }.average()
             assertEquals("$t keeps the middle", 20 * log10(0.3), middle, 3.0)
-            assertTrue("$t is dull", levelAt(run(p, tone(9000.0, 0.3, 0.3)), 0, 9000.0) < 20 * log10(0.3) - 14)
+            assertTrue("$t is dull", levelAt(run(p, tone(9000.0, 0.3, 0.3)), 0, 9000.0) < 20 * log10(0.3) - when (t) { SongTone.WARM -> 6; SongTone.RADIO -> 9; else -> 14 })
             val x = tone(300.0, 0.5, 0.2)
             val y = run(p.copy(bypass = true), x.copyOf())
             val lag = KairosDsp(rate, 2).latency * 2
@@ -75,14 +75,14 @@ class EffectsTest {
 
     @Test fun switchingTonesNeverClicks() {
         val dsp = KairosDsp(rate, 2)
-        val x = tone(200.0, 0.4, 0.4)
+        val x = tone(200.0, 0.4, 0.4).let { it + it }
         val out = FloatArray(x.size)
-        val part = rate / 4 * 2
-        for (k in 0 until 4) {
-            KairosDsp.params = DspParams(tone = listOf(0, 1, 2, 0)[k])
+        val part = rate * 2 / 8 * 2
+        for (k in 0 until 8) {
+            KairosDsp.params = DspParams(tone = listOf(0, 1, 2, 3, 4, 5, 0, 1)[k], reverb = listOf(0, 5, 8, 8, 2, 7, 0, 7)[k])
             val b = x.copyOfRange(k * part, (k + 1) * part); dsp.process(b, part / 2); b.copyInto(out, k * part)
         }
-        assertTrue((2 until rate).maxOf { abs(out[it * 2] - out[it * 2 - 2]) } < 0.03f)
+        assertTrue((2 until rate * 2 - 4).maxOf { abs(out[it * 2] - out[it * 2 - 2]) } < 0.03f)
     }
 
     @Test fun everythingOffIsExact() {

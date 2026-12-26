@@ -9,44 +9,54 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.opengl.EGL14
 import android.opengl.EGLConfig
-import android.opengl.GLES30
+import android.opengl.GLES30.*
 import android.opengl.GLUtils
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
-import androidx.core.graphics.ColorUtils
+import com.skarif.kairos.data.SceneId
+import com.skarif.kairos.data.SceneKind
+import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.channels.FileChannel
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.min
 import kotlin.math.sqrt
 
-/** Where the photos of [LiveScene.picture] are; set as the app starts. */
+/** Where the shaders and photos of [LiveScene] are; set as the app starts. */
 @Volatile internal var sceneResources: Resources? = null
+
+/** Where painted sheets are kept, so a phone needs its second or two for each only once. An update has new ones: the name has its time. */
+@Volatile internal var sceneCache: File? = null
+internal const val SHEETS = "scenes-"
+
+/** How much of the album's colours a place with colours of its own takes on. */
+internal const val ALBUM_HINT = 0.22f
 
 /**
  * A live wallpaper: the graphics chip works it out dot by dot on a thread of its own, and a frame only shows the
- * newest picture. Without a chip that can, it is a still wash of the scene's colours. [still]: painted once, in full detail.
+ * newest picture. Without a chip that can, it is a still wash of the scene's colours. A still one is painted once, in full detail.
  */
-internal class LiveArt(private val scene: LiveScene, private val o: Kit, private val day: Boolean, still: Boolean = false) : SceneFrame {
-    private val inks = if (!day) scene.night.map { (l, s, turn) -> o.c(l, s, turn) } else scene.day.map { (l, s, turn) ->
-        // Silk by day was nearly white: deeper, unless the cover is grey, which would only get gloomy.
-        var light = if (still) l else l * 1.1f - 10
-        light += (100 - light) * 0.35f * (1 - o.rich)
+internal class LiveArt(id: SceneId, private val o: Kit, private val day: Boolean) : SceneFrame {
+    private val scene = LIVE.getValue(id)
+    private val still = id.kind == SceneKind.STILL
+    private val inks = scene.colours.map { (l, s, turn) ->
+        if (!day) return@map o.c(l, s, turn)
+        var light = 58 + l * 0.4f
+        light += (100 - light) * 0.35f * (1 - o.rich) // a grey cover would only get gloomy
         // A blue is darker to the eye than a yellow of the same lightness, and dark words lie on it.
-        while (light < 97 && Color.luminance(o.day(light, s * 0.95f, turn)) < DAY_FLOOR) light++
-        o.day(light, s * 0.95f, turn)
-    }.mapIndexed { i, album ->
-        var c = scene.real?.let { ColorUtils.blendARGB(it[i], album, ALBUM_HINT) } ?: album
-        while (Color.luminance(c) < DAY_FLOOR) c = ColorUtils.blendARGB(c, Color.WHITE, 0.03f)
-        c
+        while (light < 97 && Color.luminance(o.day(light, s * 1.1f, turn)) < DAY_FLOOR) light++
+        o.day(light, s * 1.1f, turn)
     }
-    private val colours = parts(inks)
-    private val lamp = parts(listOf(o.rgba(255, 190, 96, 1f)))
-    private fun parts(of: List<Int>) = FloatArray(of.size * 3) { i -> val c = of[i / 3]; when (i % 3) { 0 -> Color.red(c); 1 -> Color.green(c); else -> Color.blue(c) } / 255f }
-    private val k = min(1f, sqrt((if (still) STILL_MOST else if (scene.picture != 0) PHOTO_MOST else MOST) / (o.w * o.h)))
+    private val look = Chip.Look(
+        id, scene, still, day, FloatArray(inks.size * 3) { i -> val c = inks[i / 3]; when (i % 3) { 0 -> Color.red(c); 1 -> Color.green(c); else -> Color.blue(c) } / 255f },
+        if (o.album && (scene.place || scene.photo != null)) ALBUM_HINT else 0f, keep = scene.place || !o.album,
+    )
+    private val k = min(1f, sqrt((if (still) STILL_MOST else if (scene.photo != null) PHOTO_MOST else if (scene.place) PLACE_MOST else MOST) / (o.w * o.h)))
     @Volatile private var w = (o.w * k).toInt().coerceAtLeast(1)
     @Volatile private var h = (o.h * k).toInt().coerceAtLeast(1)
 
@@ -68,7 +78,7 @@ internal class LiveArt(private val scene: LiveScene, private val o: Kit, private
         val since = began - last; last = began
         val moved = t - lastT; lastT = t
         val into = spare?.takeIf { it.width == w && it.height == h } ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        if (!Chip.draw(scene, into, t, level, kick, day, colours, lamp, o.album)) return
+        if (!Chip.draw(look, into, t, level, kick)) return
         spare = shown
         shown = into
         // A slow chip gets fewer dots rather than a picture that stutters.
@@ -100,6 +110,8 @@ internal class LiveArt(private val scene: LiveScene, private val o: Kit, private
     private companion object {
         const val MOST = 3e5f
         const val STILL_MOST = 1.3e6f
+        /** Most of a place is on its sheets, so its frames are quick. */
+        const val PLACE_MOST = 4.5e5f
         /** A photo shows it sooner when it has few dots. */
         const val PHOTO_MOST = 3.6e5f
         /** The least light of a colour by day: black words on it stay well readable. */
@@ -119,54 +131,153 @@ internal fun keepsUp(took: Long, since: Long, moved: Float) = took < 20 || took 
 
 /** OpenGL without a window. Only for the wallpaper thread. */
 private object Chip {
+    /** A scene in its colours. [hint]: how much of the album is in one that has its own. [keep]: it will come again just like this, so its sheets are saved. */
+    class Look(val id: SceneId, val scene: LiveScene, val still: Boolean, val day: Boolean, val colours: FloatArray, val hint: Float, val keep: Boolean)
+
+    /** What the sheets of a scene were painted for. */
+    private data class Sheets(val id: SceneId, val w: Int, val h: Int, val day: Boolean, val colours: List<Float>)
+    private enum class Part { MAIN, SHEET, BITS }
+
     private const val TAG = "KairosWallpaper"
+    /** Sheets kept: the one on screen, the one before it, and what is chosen from. */
+    private const val KEEP = 4
+    /** A sheet can take the chip a second. In strips, so that the page gets its turn in between. */
+    private const val STRIPS = 32
+    /** Bytes of saved sheets; past that the ones not seen for longest go. */
+    private const val SAVED = 64L shl 20
     private var ready = false
-    private var broken = false
-    private val programs = HashMap<LiveScene, Int>()
+    /** The ones this chip can't draw: another may still work. */
+    private val broken = HashSet<SceneId>()
+    private val programs = HashMap<Pair<LiveScene, Part>, Int>()
     private val photos = HashMap<Int, Int>()
+    private val sheets = LinkedHashMap<Sheets, IntArray>(8, 0.75f, true)
     private var target = 0 to 0
     private var pixels: ByteBuffer = ByteBuffer.allocate(0)
+    private var page = 0
+    private var easel = 0
+    private var buffer = 0
 
-    fun draw(scene: LiveScene, into: Bitmap, t: Float, level: Float, kick: Float, day: Boolean, colours: FloatArray, lamp: FloatArray, album: Boolean): Boolean {
-        if (broken) return false
+    fun draw(look: Look, into: Bitmap, t: Float, level: Float, kick: Float): Boolean {
+        if (look.id in broken) return false
         try {
             if (!ready) start()
             val w = into.width; val h = into.height
             if (target != w to h) {
-                GLES30.glRenderbufferStorage(GLES30.GL_RENDERBUFFER, GLES30.GL_RGBA8, w, h)
-                GLES30.glFramebufferRenderbuffer(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_RENDERBUFFER, buffer)
-                check(GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) == GLES30.GL_FRAMEBUFFER_COMPLETE) { "no picture of $w x $h" }
+                glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, w, h)
+                glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, buffer)
+                check(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) { "no picture of $w x $h" }
                 pixels = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder())
                 target = w to h
             }
-            val all = programs.getOrPut(scene) { build(scene) }
-            fun at(name: String) = GLES30.glGetUniformLocation(all, name)
-            GLES30.glViewport(0, 0, w, h)
-            GLES30.glUseProgram(all)
-            if (scene.picture != 0) GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, photos.getOrPut(scene.picture) { photo(scene.picture) })
-            GLES30.glUniform2f(at("R"), w.toFloat(), h.toFloat())
-            GLES30.glUniform1f(at("T"), t)
-            GLES30.glUniform1f(at("L"), level)
-            GLES30.glUniform1f(at("K"), kick)
-            GLES30.glUniform1f(at("D"), if (day) 1f else 0f)
-            GLES30.glUniform3fv(at("C"), 7, colours, 0)
-            GLES30.glUniform3fv(at("G"), 1, lamp, 0)
-            GLES30.glUniform1f(at("A"), if (album) 1f else 0f)
-            GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
+            val scene = look.scene
+            val v = view(scene, w, h)
+            // The size of the whole scene, in dots as large as those of the picture.
+            val high = h / (2 * v[3]); val wide = high * 2 * maxOf(EDGE, v[2])
+            fun use(part: Part, dotsW: Int): Int {
+                val all = programs.getOrPut(scene to part) { build(look, part) }
+                fun at(name: String) = glGetUniformLocation(all, name)
+                glUseProgram(all)
+                glUniform2f(at("R"), wide, high); glUniform2f(at("S"), dotsW.toFloat(), h.toFloat()); glUniform4fv(at("V"), 1, v, 0)
+                glUniform1f(at("T"), t); glUniform1f(at("L"), level); glUniform1f(at("K"), kick); glUniform1f(at("D"), if (look.day) 1f else 0f); glUniform1f(at("M"), look.hint)
+                glUniform3fv(at("C"), 7, look.colours, 0)
+                glUniform1i(at("A"), 0); glUniform1i(at("B"), 1); glUniform1i(at("P"), 2)
+                return all
+            }
+            if (scene.sheets > 0) {
+                val key = Sheets(look.id, w, h, look.day && !scene.place, if (scene.place) emptyList() else look.colours.asList())
+                val made = sheets[key] ?: IntArray(scene.sheets) { n ->
+                    val sheetW = ceil(wide).toInt()
+                    // Only what is seen of it, and a little more: it sways.
+                    val margin = sheetW * 0.03f
+                    val from = if (n == 1 && scene.rolls) 0 else (((v[0] - v[2]) / (wide / high) + 0.5f) * sheetW - margin).toInt().coerceAtLeast(0)
+                    val to = if (n == 1 && scene.rolls) sheetW else ceil(((v[0] + v[2]) / (wide / high) + 0.5f) * sheetW + margin).toInt().coerceAtMost(sheetW)
+                    val file = if (look.keep) sceneCache?.let { File(it, "${look.id}-$n-$w-$h-${key.day}-${key.colours.hashCode()}") } else null
+                    paint(n, sheetW, h, from, to, file) { glUniform1i(glGetUniformLocation(use(Part.SHEET, sheetW), "N"), n) }
+                }.also {
+                    sheets[key] = it
+                    if (sheets.size > KEEP) sheets.entries.first().let { (old, them) -> glDeleteTextures(them.size, them, 0); sheets.remove(old) }
+                }
+                made.forEachIndexed { i, id -> glActiveTexture(GL_TEXTURE0 + i); glBindTexture(GL_TEXTURE_2D, id) }
+            }
+            scene.photo?.let { (night, day) ->
+                val res = if (look.day) day else night
+                glActiveTexture(GL_TEXTURE2)
+                glBindTexture(GL_TEXTURE_2D, photos.getOrPut(res) { photo(res) })
+            }
+            glViewport(0, 0, w, h)
+            use(Part.MAIN, w)
+            glDrawArrays(GL_TRIANGLES, 0, 3)
+            if (scene.bits > 0) {
+                use(Part.BITS, w)
+                glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+                glColorMask(true, true, true, false) // what flies is see-through, the picture isn't
+                glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, scene.bits)
+                glDisable(GL_BLEND); glColorMask(true, true, true, true)
+            }
             pixels.rewind()
-            GLES30.glReadPixels(0, 0, w, h, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, pixels)
-            val error = GLES30.glGetError()
-            check(error == GLES30.GL_NO_ERROR && pixels.get(3).toInt() != 0) { "nothing drawn, error $error" }
+            glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, pixels)
+            val error = glGetError()
+            check(error == GL_NO_ERROR && pixels.get(3).toInt() != 0) { "nothing drawn, error $error" }
             into.copyPixelsFromBuffer(pixels)
             return true
         } catch (e: Throwable) { // no such chip, or its driver gave up: the last picture stays
-            Log.w(TAG, "No live wallpaper", e)
-            broken = true
+            Log.w(TAG, "No live wallpaper: ${look.id}", e)
+            broken += look.id
             return false
         }
     }
 
-    private var buffer = 0
+    /** What is seen of a scene in a picture of [w] by [h]: its middle, and half its width and height. */
+    private fun view(scene: LiveScene, w: Int, h: Int): FloatArray {
+        val shape = w / h.toFloat()
+        val zoom = (scene.wide / shape).coerceIn(1f, MOST_SKY)
+        val half = shape * zoom / 2
+        val edge = maxOf(EDGE, half)
+        return floatArrayOf(scene.at.coerceIn(half - edge, edge - half), 0.5f + (zoom - 1) * (scene.low - 0.5f), half, zoom / 2)
+    }
+    /** Half the width of a scene, on the desktop's 16 by 9. */
+    private const val EDGE = 8 / 9f
+    private const val MOST_SKY = 1.6f
+
+    /** Paints sheet [n], from column [from] to [to], or takes it from [saved]. */
+    private fun paint(n: Int, w: Int, h: Int, from: Int, to: Int, saved: File?, use: () -> Unit): Int {
+        val id = texture(if (n == 1) GL_REPEAT else GL_CLAMP_TO_EDGE)
+        glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, w, h)
+        val bytes = (to - from) * h * 4
+        if (saved != null && saved.length() == bytes.toLong()) {
+            val all = saved.inputStream().channel.use { it.map(FileChannel.MapMode.READ_ONLY, 0, bytes.toLong()) }
+            glTexSubImage2D(GL_TEXTURE_2D, 0, from, 0, to - from, h, GL_RGBA, GL_UNSIGNED_BYTE, all)
+            saved.setLastModified(System.currentTimeMillis())
+            return id
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, easel)
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, id, 0)
+        try {
+            check(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) { "no sheet of $w x $h" }
+            // The code reads both sheets, also while one is painted: then from an empty place.
+            for (i in 0..1) { glActiveTexture(GL_TEXTURE0 + i); glBindTexture(GL_TEXTURE_2D, 0) }
+            glViewport(0, 0, w, h)
+            use()
+            glEnable(GL_SCISSOR_TEST)
+            for (i in 0 until STRIPS) {
+                val y = h * i / STRIPS
+                glScissor(from, y, to - from, h * (i + 1) / STRIPS - y)
+                glDrawArrays(GL_TRIANGLES, 0, 3)
+                glFinish()
+            }
+            if (saved != null) runCatching { // a full phone only means it is painted again next time
+                val all = ByteBuffer.allocateDirect(bytes)
+                glReadPixels(from, 0, to - from, h, GL_RGBA, GL_UNSIGNED_BYTE, all)
+                val folder = saved.parentFile!!.apply { mkdirs() }
+                val part = File(folder, "part")
+                part.outputStream().channel.use { out -> while (all.hasRemaining()) out.write(all) }
+                part.renameTo(saved)
+                var room = SAVED
+                folder.listFiles().orEmpty().sortedByDescending { it.lastModified() }.forEach { room -= it.length(); if (room < 0) it.delete() }
+            }
+        } finally { glDisable(GL_SCISSOR_TEST); glBindFramebuffer(GL_FRAMEBUFFER, page) }
+        return id
+    }
 
     private fun start() {
         val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
@@ -182,39 +293,55 @@ private object Chip {
         val context = EGL14.eglCreateContext(display, config[0], EGL14.EGL_NO_CONTEXT, if (yields) intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, 0x3100, 0x3103, EGL14.EGL_NONE) else intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE), 0)
         val surface = EGL14.eglCreatePbufferSurface(display, config[0], intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0)
         check(EGL14.eglMakeCurrent(display, surface, surface, context)) { "no context" }
-        val id = IntArray(1)
-        GLES30.glGenFramebuffers(1, id, 0); GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, id[0])
-        GLES30.glGenRenderbuffers(1, id, 0); GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER, id[0])
+        val id = IntArray(2)
+        glGenFramebuffers(2, id, 0); page = id[0]; easel = id[1]
+        glBindFramebuffer(GL_FRAMEBUFFER, page)
+        glGenRenderbuffers(1, id, 0); glBindRenderbuffer(GL_RENDERBUFFER, id[0])
         buffer = id[0]
+        sceneCache?.let { now -> now.parentFile?.listFiles { f -> f.name.startsWith(SHEETS) && f != now }?.forEach { it.deleteRecursively() } }
         ready = true
+    }
+
+    private fun texture(across: Int): Int {
+        val id = IntArray(1)
+        glGenTextures(1, id, 0); glBindTexture(GL_TEXTURE_2D, id[0])
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, across); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+        for (size in listOf(GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER)) glTexParameteri(GL_TEXTURE_2D, size, GL_LINEAR)
+        return id[0]
     }
 
     private fun photo(res: Int): Int {
         val pic = checkNotNull(BitmapFactory.decodeResource(sceneResources, res, BitmapFactory.Options().apply { inScaled = false })) { "no photo" }
-        val id = IntArray(1)
-        GLES30.glGenTextures(1, id, 0); GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, id[0])
-        for (side in listOf(GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_TEXTURE_WRAP_T)) GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, side, GLES30.GL_CLAMP_TO_EDGE)
-        for (size in listOf(GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_TEXTURE_MAG_FILTER)) GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, size, GLES30.GL_LINEAR)
-        GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, pic, 0)
+        val id = texture(GL_CLAMP_TO_EDGE)
+        GLUtils.texImage2D(GL_TEXTURE_2D, 0, pic, 0)
         pic.recycle()
-        return id[0]
+        return id
     }
 
-    private fun build(scene: LiveScene): Int {
-        val all = GLES30.glCreateProgram()
-        for ((kind, code) in listOf(GLES30.GL_VERTEX_SHADER to CORNERS, GLES30.GL_FRAGMENT_SHADER to LIVE_HEAD + scene.code + LIVE_TAIL)) {
-            val part = GLES30.glCreateShader(kind)
-            GLES30.glShaderSource(part, code)
-            GLES30.glCompileShader(part)
-            val ok = IntArray(1)
-            GLES30.glGetShaderiv(part, GLES30.GL_COMPILE_STATUS, ok, 0)
-            check(ok[0] != 0) { GLES30.glGetShaderInfoLog(part) }
-            GLES30.glAttachShader(all, part)
+    private fun build(look: Look, part: Part): Int {
+        fun file(name: String) = checkNotNull(sceneResources).assets.open("scenes/$name.glsl").use { it.reader().readText() }
+        val place = look.scene.place
+        val head = "#version 300 es\n" + (if (place) "#define PLACE\n" else "") + file("head") + (if (place) file("place") else "") + file(look.id.name.lowercase())
+        val all = glCreateProgram()
+        val codes = when (part) {
+            Part.MAIN -> CORNERS to head + file("look") + file(if (look.still) "still" else "main")
+            Part.SHEET -> CORNERS to head + file("sheet")
+            Part.BITS -> head + file("spot") to head + file("look") + file("bit")
         }
-        GLES30.glLinkProgram(all)
+        for ((kind, code) in listOf(GL_VERTEX_SHADER to codes.first, GL_FRAGMENT_SHADER to codes.second)) {
+            val shader = glCreateShader(kind)
+            glShaderSource(shader, code)
+            glCompileShader(shader)
+            val ok = IntArray(1)
+            glGetShaderiv(shader, GL_COMPILE_STATUS, ok, 0)
+            check(ok[0] != 0) { "${look.id} $part: ${glGetShaderInfoLog(shader)}" }
+            glAttachShader(all, shader)
+            glDeleteShader(shader)
+        }
+        glLinkProgram(all)
         val ok = IntArray(1)
-        GLES30.glGetProgramiv(all, GLES30.GL_LINK_STATUS, ok, 0)
-        check(ok[0] != 0) { GLES30.glGetProgramInfoLog(all) }
+        glGetProgramiv(all, GL_LINK_STATUS, ok, 0)
+        check(ok[0] != 0) { "${look.id} $part: ${glGetProgramInfoLog(all)}" }
         return all
     }
 

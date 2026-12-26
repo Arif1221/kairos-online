@@ -14,6 +14,8 @@ import org.json.JSONObject
 import android.util.Base64
 import com.skarif.kairos.playback.SongFade
 import com.skarif.kairos.playback.SongTone
+import com.skarif.kairos.playback.decodeAir
+import com.skarif.kairos.playback.encodeAir
 import com.skarif.kairos.playback.decodeMix
 import com.skarif.kairos.playback.encodeMix
 import com.skarif.kairos.playback.isZenMood
@@ -155,6 +157,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
             .put("eqBass", s.eqBass.toDouble()).put("eqTreble", s.eqTreble.toDouble()).put("reverbAmount", s.reverbAmount)
             .put("loudness", s.loudness).put("crossfeed", s.crossfeed).put("stereoWidth", s.stereoWidth).put("balance", s.balance)
             .put("songTone", s.songTone.name).put("moodMix", encodeMix(s.moodMix))
+            .put("moodBlend", s.moodBlend).put("moodFeel", s.moodFeel).put("moodOwn", encodeAir(s.moodOwn))
             .put("zenMood", s.zenMood).put("zenMix", encodeMix(s.zenMix)).put("zenVolume", s.zenVolume.toDouble())
             .put("eqPerOutput", s.eqPerOutput).put("eqOutput", s.eqOutput).put("eqByOutput", encodeEqByOutput(s.eqByOutput)).put("resumeQueue", s.resumeQueue).put("keepScreenOn", s.keepScreenOn.name)
             .put("ignoreArticles", s.ignoreArticles).put("playlistsOrder", s.playlistsOrder.name)
@@ -414,6 +417,9 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
                     balance = p.optInt("balance", n.balance).coerceIn(-10, 10),
                     songTone = enum("songTone", SongTone.entries.toTypedArray(), n.songTone),
                     moodMix = if (p.has("moodMix")) decodeMix(p.optString("moodMix")) else n.moodMix,
+                    moodBlend = p.optInt("moodBlend", n.moodBlend).coerceIn(10, 100),
+                    moodFeel = p.optBoolean("moodFeel", n.moodFeel),
+                    moodOwn = decodeAir(p.optString("moodOwn")),
                     zenMood = p.optString("zenMood").takeIf(::isZenMood) ?: n.zenMood,
                     zenMix = if (p.has("zenMix")) decodeMix(p.optString("zenMix")) else n.zenMix,
                     zenVolume = p.optDouble("zenVolume", n.zenVolume.toDouble()).toFloat().coerceIn(0f, 1f),

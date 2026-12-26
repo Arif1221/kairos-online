@@ -100,7 +100,8 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skarif.kairos.data.KeepScreenOn
 import com.skarif.kairos.playback.MOODS
-import com.skarif.kairos.playback.isZenMood
+import com.skarif.kairos.playback.ZEN_KINDS
+import com.skarif.kairos.playback.heard
 import com.skarif.kairos.playback.with
 import com.skarif.kairos.playback.zenName
 import com.skarif.kairos.ui.MainViewModel
@@ -124,7 +125,7 @@ import java.util.Locale
 internal const val REST_MS = 3_500L
 /** And Zen's panel, which has more to look through. */
 private const val PANEL_MS = 6_000L
-internal val ZEN_MOODS = MOODS.keys.filter(::isZenMood)
+internal val ZEN_MOODS = ZEN_KINDS.flatMap { it.second }
 
 /** The status and navigation bars, there or not; they come back when this leaves. */
 @Composable
@@ -216,7 +217,7 @@ fun ZenScreen(vm: MainViewModel) {
     val greeting = !s.look.zenSeen
     fun greeted() { shown = true; touched++; vm.updateSettings { it.copy(look = it.look.copy(zenSeen = true)) } }
     fun mood(name: String) {
-        vm.updateSettings { it.copy(zenMood = name, zenMix = MOODS.getValue(name).mix, look = it.look.copy(zenGif = false)) }
+        vm.updateSettings { it.copy(zenMood = name, zenMix = MOODS.getValue(name), look = it.look.copy(zenGif = false)) }
         vm.zen.play()
     }
     val turn by rememberUpdatedState { by: Int -> if (tab == 0 || !shown) mood(ZEN_MOODS[(ZEN_MOODS.indexOf(s.zenMood) + by).mod(ZEN_MOODS.size)]) }
@@ -291,7 +292,7 @@ fun ZenScreen(vm: MainViewModel) {
                                 Column(Modifier.weight(1f)) {
                                     AnimatedContent(name, transitionSpec = { fadeIn(tween(400, 100)) togetherWith fadeOut(tween(200)) }, label = "mood") { Text(it, style = T.h2, color = c.text, maxLines = 1) }
                                     Text(
-                                        when { making -> "Making the sound"; !zen.going -> "Paused"; left > 0 -> "Fades out in $left min"; else -> "Plays until you stop it" },
+                                        when { making -> "Getting the sound ready"; !zen.going -> "Paused"; left > 0 -> "Fades out in $left min"; s.zenMix.isEmpty() -> "Silent"; else -> heard(s.zenMix) },
                                         style = T.small, color = c.muted, maxLines = 1,
                                     )
                                 }
@@ -311,7 +312,7 @@ fun ZenScreen(vm: MainViewModel) {
                                                 )
                                             }
                                         }
-                                        Mixer(s.zenMix) { id, v -> vm.updateSettings { it.copy(zenMix = it.zenMix.with(id, v)) } }
+                                        Mixer(s.zenMix, music = true) { id, v -> vm.updateSettings { it.copy(zenMix = it.zenMix.with(id, v)) } }
                                     }
                                     2 -> Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                         Text(Breath.entries.getOrNull(breath)?.hint ?: "Follow a ring of light. Stop if you feel dizzy", style = T.small, color = c.muted)

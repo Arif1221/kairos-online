@@ -162,6 +162,13 @@ internal class SceneRun {
     private companion object { const val BEAT = 60f / 96f }
 }
 
+/** What is seen of a scene until it is painted. [dim]: under words it will be darker. */
+private class StillPicture(id: SceneId, dim: Boolean) {
+    private val b = pictureOf(id)
+    private val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG).apply { if (dim) colorFilter = android.graphics.LightingColorFilter(0x999999, 0) }
+    val made = SceneRun.Made({ g, _, _, _ -> g.drawBitmap(b, 0f, 0f, paint) }, b.width.toFloat(), b.height.toFloat())
+}
+
 /**
  * A drawn scene that moves with the music, in the colours of the cover. While the music is paused it goes on slowly; in battery saver it
  * is a still picture that asks for no frames at all, and in Zen, where it is what one came for, it goes slowly. Soft ([blur], 0 to 1) under words and buttons; only Zen shows it sharp. With [idle] (nothing to play) it goes on by itself.
@@ -176,7 +183,8 @@ fun Scene(id: SceneId, playing: Boolean, speed: Float, modifier: Modifier = Modi
     val gif = if (id.kind == SceneKind.OWN) OwnGifs.version else 0
     LaunchedEffect(id, size, inks, gif) {
         if (size.width == 0 || size.height == 0) return@LaunchedEffect
-        if (run.made != null) delay(SETTLE_MS) // a panel sliding or a quick run of arrows: paint once, for where it ends
+        if (run.made == null && LIVE[id]?.pictured(own = colour != null) == true) withContext(Painting) { runCatching { StillPicture(id, dim = colour == null) }.getOrNull() }?.let { run.show(it.made); run.fade = 1f; made++ }
+        else if (run.made != null) delay(SETTLE_MS) // a panel sliding or a quick run of arrows: paint once, for where it ends
         val scale = sqrt(size.width.toFloat() * size.height / MOST).coerceAtLeast(1f)
         val w = size.width / scale; val h = size.height / scale
         val frame = withContext(Painting) { makeScene(id, w, h, inks.first, second = inks.second) }
@@ -238,7 +246,7 @@ fun Scene(id: SceneId, playing: Boolean, speed: Float, modifier: Modifier = Modi
 }
 
 /** Each song keeps its own scene. */
-internal fun sceneOf(songId: Long): SceneId = keptBy(songId, SceneId.of(SceneKind.MUSIC)) // as before the others came, so no song's scene changes
+internal fun sceneOf(songId: Long): SceneId = keptBy(songId, SceneId.of(SceneKind.MUSIC) + SceneId.of(SceneKind.LIVE))
 
 /** And its own wallpaper: one of those that move. */
 internal fun wallpaperOf(songId: Long): SceneId = keptBy(songId, SceneId.of(SceneKind.LIVE) + SceneId.of(SceneKind.CRAYON))

@@ -3,9 +3,9 @@
 ## 0.9.4.31 — 2027-01-01
 
 - Happy New Year! Thank you for listening with Kairos, and sorry for so many updates in such a short time
-- Zen: the music rests and the app gives way to a moving picture, a clock and sounds like rain, waves or a campfire. A ring of light to breathe with, a timer that fades sound and picture out, and a widget. It's the lotus on Home
-- Moods: rain, wind, a crackling fire and more under any song, as one-tap moods or your own mix, and tones that make the song sound Lofi or like it plays in the next room. All made on the phone, nothing to download
-- Backgrounds that move, in the album's colours: silk, northern sky, moonlit sea, nebula, rain on glass, winter night, a windy meadow and three crayon drawings. The light theme shows the same places by day. Or still ones, like satin and petals
+- Zen: the music rests and the app gives way to one of 22 places, a clock and its sounds, like rain, birds, waves or a soft piano. A ring of light to breathe with, a timer that fades sound and picture out, and a widget. It's the lotus on Home
+- Moods: real recordings of rain, wind, birds, a crackling fire and more under any song, as one-tap moods or your own mix. A mood also makes the song sound as if it played there, like underwater or on an old radio, or only adds its sounds if you prefer. Blend sets how loud the sounds are, and there are five tones and two new reverbs, Forest and Valley, to use by themselves. They come with the app, nothing to download. Who recorded them is in Settings > Credits
+- Backgrounds that move: a gramophone that plays petals, whales over the clouds, a lantern stag, a windy meadow, silk, northern sky and more, with bright ones for the light theme. Or still ones, like satin and marble
 - Your own GIF behind the app, under the lyrics or in Zen
 - You choose how soft the background and the lyrics scenes are
 - Lyrics: a bigger line, softer motion, centred to begin with, and a full-screen button that clears everything else away

@@ -829,7 +829,7 @@ fun ControlPanel(vm: MainViewModel, start: PanelTab, onBack: () -> Unit) {
                             }
                         }
                         Text(
-                            "The echo of a place, from a small room to a concert hall. Works even with the equalizer off.",
+                            "The echo of a place, from a small room to a concert hall or a valley. Works even with the equalizer off.",
                             style = T.small, color = c.muted,
                         )
                     }

@@ -1,7 +1,6 @@
 package com.skarif.kairos.ui.screens
 
 import androidx.compose.animation.core.LinearEasing
-import com.skarif.kairos.playback.moodName
 import com.skarif.kairos.online.ListenTogether
 import androidx.compose.ui.graphics.BlendMode
 import com.skarif.kairos.online.isStream
@@ -346,7 +345,7 @@ fun NowPlayingPane(
             )
     }
     val orbit = settings.look.layout == PlayerLayout.ORBIT
-    val mood = moodName(settings.songTone, settings.moodMix) != "Off"
+    val mood = settings.moodMix.isNotEmpty() || settings.songTone != com.skarif.kairos.playback.SongTone.NORMAL
     // Scrolled: the cards fade out under the clock instead of running through it. At the top it costs nothing.
     val scrolled by remember(ctrl) { derivedStateOf { ctrl.mainScroll.value > 0 } }
     val clock = WindowInsets.statusBars

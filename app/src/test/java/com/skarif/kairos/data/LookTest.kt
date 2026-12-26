@@ -42,7 +42,7 @@ class LookTest {
         assertEquals("so is a pixel scene for the lyrics", null, Look.fromJson("""{"scene":"TRAIN"}""").scene)
         assertEquals(null, Look.fromJson("""{"wallpaper":"RAIN"}""").wallpaper)
         assertEquals(null, Look.fromJson("""{"wallpaper":"NOPE"}""").wallpaper)
-        assertEquals(SceneId.PETALS, Look.fromJson(Look(wallpaper = SceneId.PETALS).toJson()).wallpaper)
+        assertEquals(SceneId.MARBLE, Look.fromJson(Look(wallpaper = SceneId.MARBLE).toJson()).wallpaper)
         assertEquals("the still ones only lie behind the app", null, Look.fromJson("""{"scene":"PETALS"}""").scene)
         assertEquals("one's own GIF stays in its own place", SceneId.OWN_APP, Look.fromJson(Look(wallpaper = SceneId.OWN_APP).toJson()).wallpaper)
         assertEquals(SceneId.OWN_LYRICS, Look.fromJson(Look(scene = SceneId.OWN_LYRICS).toJson()).scene)
