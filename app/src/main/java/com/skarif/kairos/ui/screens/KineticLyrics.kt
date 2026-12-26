@@ -265,7 +265,7 @@ internal fun KineticLyrics(vm: MainViewModel, lyrics: Lyrics, offsetMs: Long, po
     val current by remember(lyrics, offsetMs) { derivedStateOf { lyrics.shownAt(position.value - offsetMs) } }
     val tpl = P.style.template
     val c = P.colors
-    val ink = Ink(c.text, c.accent)
+    val ink = Ink(c.text) { c.accent }
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val layoutRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -289,7 +289,7 @@ internal fun KineticLyrics(vm: MainViewModel, lyrics: Lyrics, offsetMs: Long, po
         val maxW = (constraints.maxWidth - 2 * pad).coerceAtLeast(1f)
         val maxH = constraints.maxHeight * 0.66f
         val base = 40.sp * look.lyricsScale
-        val player = remember(lyrics, maxW, maxH, base, tpl, family, look.lyricsAlign, layoutRtl, look.kineticStyle, ink.text, ink.accent, motion) {
+        val player = remember(lyrics, maxW, maxH, base, tpl, family, look.lyricsAlign, layoutRtl, look.kineticStyle, c, motion) {
             KineticPlayer(lyrics, measurer, density, tpl, look.kineticStyle, family, base, look.lyricsAlign, ink, motion, pad, maxW, maxH)
         }
         val text = lyrics.lines.getOrNull(current)?.text.orEmpty()
@@ -336,7 +336,10 @@ private const val WAIT_ALPHA = 0.22f
 private const val HANDOVER_MS = 300L
 
 /** The colours: [text] for words, [accent] (the album colour) for the key word and Punch's flash. */
-internal class Ink(val text: Color, val accent: Color)
+/** The accent is read while drawing, so a new song's colour fades in without setting the words again. */
+internal class Ink(val text: Color, private val accentNow: () -> Color) {
+    val accent get() = accentNow()
+}
 
 private fun DrawScope.drawBlock(b: Block, pos: Long, pad: Float, maxW: Float, ink: Ink, motion: Boolean, out: Float, fade: Float) {
     if (b.style == KineticStyle.PUNCH) return drawPunch(b, pos, ink, motion, out, fade)
@@ -535,8 +538,8 @@ private fun KineticTile(style: KineticStyle, clock: State<Long>, motion: Boolean
         val pad = with(density) { 6.dp.toPx() }
         val maxW = (constraints.maxWidth - 2 * pad).coerceAtLeast(1f)
         val maxH = constraints.maxHeight * 0.8f
-        val player = remember(style, maxW, maxH, tpl, family, c.text, c.accent, motion) {
-            KineticPlayer(DEMO, measurer, density, tpl, style, family, 13.sp, LyricsAlign.CENTER, Ink(c.text, c.accent), motion, pad, maxW, maxH)
+        val player = remember(style, maxW, maxH, tpl, family, c, motion) {
+            KineticPlayer(DEMO, measurer, density, tpl, style, family, 13.sp, LyricsAlign.CENTER, Ink(c.text) { c.accent }, motion, pad, maxW, maxH)
         }
         Box(Modifier.fillMaxSize().drawBehind { with(player) { frame(clock.value) } })
     }

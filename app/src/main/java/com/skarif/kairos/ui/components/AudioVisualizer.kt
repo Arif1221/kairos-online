@@ -38,10 +38,14 @@ fun AudioVisualizer(style: VisualizerStyle, playing: Boolean, modifier: Modifier
     val shown = remember { FloatArray(AudioLevels.BANDS) }
     val target = remember { FloatArray(AudioLevels.BANDS) }
     // One tick per frame while playing; the last ticks after pausing let the bands settle down.
-    val tick = produceState(0, playing) {
+    val step = if (rememberBatterySaver()) BEAT_NANOS - 2_000_000 else SCENE_STEP_NANOS
+    val tick = produceState(0, playing, step) {
         var settle = 0
+        var last = 0L
         while (playing || settle < 40) {
-            withFrameNanos { it }
+            val now = withFrameNanos { it }
+            if (now - last < step) continue
+            last = now
             if (!playing) settle++
             val live = playing && AudioLevels.readBands(target)
             for (i in shown.indices) {

@@ -32,6 +32,7 @@ import com.skarif.kairos.data.db.FavoriteEntity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -110,35 +111,68 @@ class KairosWidget : AppWidgetProvider() {
         @Volatile private var line: String? = null
         @Volatile private var nextLine: String? = null
 
+        /** How many letters of [line] have been sung: the rest is dimmer. */
+        @Volatile private var lit = Int.MAX_VALUE
+
+        /** Which of the two words views shows the line; the other holds the one that leaves. */
+        @Volatile private var face = 0
+
         /**
-         * Moves the Lyrics widget to [text] (null = none yet), with [next] under it. Text only, as a
-         * partial update: no cover, no layout, so a line change costs one small binder call.
+         * Sets the Lyrics widget to [text] (null = none yet), with [next] under it and [sung] letters of it lit. Text only, as a
+         * partial update: no cover, no layout, so it costs one small binder call.
          */
-        fun pushLyrics(context: Context, text: String?, next: String?) {
-            line = text
-            nextLine = next
-            val ids = lyricsIds(context)
-            if (ids.isEmpty()) return
-            send(context, ids, WidgetPlan::lyrics, partial = true) { RemoteViews(context.packageName, it.res).apply { setLyrics(flip = true) } }
+        fun pushLyrics(context: Context, text: String?, next: String?, sung: Int = Int.MAX_VALUE) {
+            line = text; nextLine = next; lit = sung
+            sendLyrics(context) { setLyrics() }
         }
 
-        // Which face of the line flipper shows the current line, and the line it shows.
-        @Volatile private var face = 0
-        @Volatile private var shown: String? = null
-
-        /** [flip]: a new line goes on the hidden face and slides in; otherwise both faces just show it. */
-        private fun RemoteViews.setLyrics(flip: Boolean = false) {
-            val text = line ?: "\u266A"
-            if (flip && text != shown) {
-                face = 1 - face
-                setTextViewText(if (face == 0) R.id.widget_lyric else R.id.widget_lyric_b, text)
-            } else {
-                setTextViewText(R.id.widget_lyric, text)
-                setTextViewText(R.id.widget_lyric_b, text)
+        /**
+         * As [pushLyrics], but a new line glides up into place while the old one leaves. Drawn here step by step: Android replays
+         * a widget's last update on every tick of its seek bar, and an animation of its own, replayed each time, made the line blink.
+         */
+        suspend fun moveLyrics(context: Context, text: String?, next: String?, sung: () -> Int) {
+            val old = line
+            if (text == old) return pushLyrics(context, text, next, sung())
+            line = text; nextLine = next; face = 1 - face
+            for (step in 1..GLIDE_STEPS) {
+                lit = sung()
+                val left = 1f - step / GLIDE_STEPS.toFloat()
+                sendLyrics(context) { setLyrics(1f - left * left * left, old) }
+                if (step < GLIDE_STEPS) delay(GLIDE_STEP_MS)
             }
-            setDisplayedChild(R.id.widget_lyric_flip, face)
-            shown = text
+        }
+
+        private const val GLIDE_STEPS = 9
+        private const val GLIDE_STEP_MS = 33L
+        /** How far a line glides, in dp: the room the layout keeps above and below the words. */
+        private const val GLIDE_DP = 6
+
+        private fun sendLyrics(context: Context, set: RemoteViews.() -> Unit) {
+            val ids = lyricsIds(context)
+            if (ids.isNotEmpty()) send(context, ids, WidgetPlan::lyrics, partial = true) { RemoteViews(context.packageName, it.res).apply(set) }
+        }
+
+        /** The line, [at] 0..1 of the way in; [old] is on its way out. */
+        private fun RemoteViews.setLyrics(at: Float = 1f, old: String? = null) {
+            val views = intArrayOf(R.id.widget_lyric, R.id.widget_lyric_b)
+            val room = 2 * GLIDE_DP * android.content.res.Resources.getSystem().displayMetrics.density
+            fun put(id: Int, text: String?, sung: Int, alpha: Float, /** 1 below its place, 0 in it, -1 above. */ off: Float) {
+                setTextViewText(id, if (alpha <= 0f) "" else words(text ?: "\u266A", sung, alpha))
+                // Above and below together stay the same, so the words keep their size while they move.
+                val top = (room / 2 * (1 + off)).toInt()
+                setViewPadding(id, 0, top, 0, room.toInt() - top)
+            }
+            put(views[face], line, lit, ((at - 0.25f) / 0.75f).coerceIn(0f, 1f), 1 - at)
+            put(views[1 - face], old, Int.MAX_VALUE, (1 - at / 0.6f).coerceIn(0f, 1f), -at)
             setTextViewText(R.id.widget_lyric_next, nextLine.orEmpty())
+        }
+
+        /** White as far as it is sung, dimmer after that. */
+        private fun words(text: String, sung: Int, alpha: Float) = android.text.SpannableString(text).apply {
+            val end = sung.coerceIn(0, text.length)
+            fun ink(from: Int, to: Int, a: Float) { if (from < to) setSpan(android.text.style.ForegroundColorSpan(android.graphics.Color.argb((255 * a * alpha).toInt(), 255, 255, 255)), from, to, 0) }
+            ink(0, end, 1f)
+            ink(end, text.length, 0.45f)
         }
 
         /** True when at least one widget is on the home screen (skip the work otherwise). */
@@ -277,15 +311,20 @@ class KairosWidget : AppWidgetProvider() {
          */
         private fun send(context: Context, ids: IntArray, plan: (Int, Int) -> WidgetPlan, partial: Boolean = false, build: (WidgetPlan) -> RemoteViews) {
             val manager = AppWidgetManager.getInstance(context)
-            // The launcher reports two sizes: narrow and tall (portrait), wide and short (landscape).
-            val wide = context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
             for (id in ids) {
-                val o = manager.getAppWidgetOptions(id)
-                val w = o.getInt(if (wide) AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH else AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).takeIf { it > 0 } ?: 250
-                val h = o.getInt(if (wide) AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT else AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT).takeIf { it > 0 } ?: 110
+                val (w, h) = size(context, manager, id)
                 val rv = build(plan(w, h))
                 if (partial) manager.partiallyUpdateAppWidget(id, rv) else manager.updateAppWidget(id, rv)
             }
+        }
+
+        /** Width and height in dp. The launcher reports two sizes: narrow and tall (portrait), wide and short (landscape). */
+        internal fun size(context: Context, manager: AppWidgetManager, id: Int): Pair<Int, Int> {
+            val wide = context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+            val o = manager.getAppWidgetOptions(id)
+            val w = o.getInt(if (wide) AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH else AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).takeIf { it > 0 } ?: 250
+            val h = o.getInt(if (wide) AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT else AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT).takeIf { it > 0 } ?: 110
+            return w to h
         }
 
         /** A media-button press sent to the playback service, as a headset button would. */

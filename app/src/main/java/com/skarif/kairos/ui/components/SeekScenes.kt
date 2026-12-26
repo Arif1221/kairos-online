@@ -222,6 +222,9 @@ internal class SceneField(seed: Long, n: Int = 32) {
 /** Frames closer together than this are skipped by what drifts slowly: 60 a second on a 120 Hz screen, every one at 60 or 90 Hz. */
 internal const val SCENE_STEP_NANOS = 10_500_000L
 
+/** About 30 a second, the same moments for all: things that move by themselves share these frames instead of each asking for its own. */
+internal const val BEAT_NANOS = 33_000_000L
+
 /** A soft pulse at [bpm]: 1 on the beat, easing in and out with no hard edge. */
 internal fun beatPulse(t: Float, bpm: Float): Float {
     val c = 0.5f + 0.5f * cos(TAU * fract(t * bpm / 120f))
@@ -231,18 +234,19 @@ internal fun beatPulse(t: Float, bpm: Float): Float {
 /**
  * Seconds of scene motion. Steps every frame up to about 90 a second (every other one on 120 Hz screens: the drift is
  * slow, and redrawing the scene twice as often only warmed the phone) and only while [active]; a [speed] of 0
- * freezes it. [pauseOnScroll] also holds it still while any list scrolls, like the page background does.
+ * freezes it, and so does battery saver. [pauseOnScroll] also holds it still while any list scrolls, like the page background does.
  */
 @Composable
 internal fun rememberSceneClock(active: Boolean, speed: Float, pauseOnScroll: Boolean = false, halfRate: Boolean = false): State<Float> {
     val backdrop = LocalBackdrop.current
+    @Suppress("NAME_SHADOWING") val active = active && !rememberBatterySaver()
     return produceState(3.2f, active, speed, pauseOnScroll, halfRate) {
         if (!active || speed <= 0f) return@produceState
         var last = withFrameNanos { it }
         while (true) {
             val now = withFrameNanos { it }
             // While a video is decoding, redraw the scene at ~30 fps: it frees GPU/CPU time for the video.
-            if (now - last < (if (halfRate) 30_000_000L else SCENE_STEP_NANOS)) continue
+            if (if (halfRate) now / BEAT_NANOS == last / BEAT_NANOS else now - last < SCENE_STEP_NANOS) continue
             if (pauseOnScroll && now - backdrop.lastScrollNanos < 250_000_000L) { last = now; continue }
             // A slow frame must not make the scene lurch ahead, so one step is capped.
             val dt = (now - last).coerceAtMost(40_000_000L)
@@ -735,8 +739,6 @@ fun SceneSeek(
     knob: KnobStyle = KnobStyle.GLOW, knobScale: Float = 1f,
     edgeDp: Float = Look.DEFAULT_EDGE_DP,
     sync: SeekSync = SeekSync.OFF,
-    /** The times inside the bar, at its two ends, instead of under it, so the bar can sit close to what's below. */
-    timesInside: Boolean = false,
 ) {
     val c = P.colors
     // Reactive: listen to the music only while this bar is moving, so nothing is analysed otherwise.
@@ -790,7 +792,7 @@ fun SceneSeek(
         Box(
             m
                 .fillMaxWidth()
-                .height(if (compact) 42.dp else height)
+                .height(if (compact) 44.dp else height) // compact: a slim bar, still easy to hit
                 .onSizeChanged { widthPx = it.width }
                 .pointerInput(durationMs) { detectTapGestures { if (durationMs > 0) onSeek((xToFrac(it.x) * durationMs).toLong()) } }
                 .pointerInput(durationMs) {
@@ -814,7 +816,7 @@ fun SceneSeek(
         ) {
             SeekBarBody(
                 style, palette, field, path, clock, motion.amp, bpm,
-                playK = { playK }, frac = { frac() }, lens = { lens }, compact = compact, knob = knob, knobScale = knobScale, edgeDp = edgeDp, reactive = reactive, sync = sync, modifier = Modifier.fillMaxSize(),
+                playK = { playK }, frac = { frac() }, lens = { lens }, compact = compact, knob = knob, knobScale = knobScale, edgeDp = edgeDp, reactive = reactive, sync = sync, modifier = if (compact) Modifier.align(Alignment.Center).fillMaxWidth().height(24.dp) else Modifier.fillMaxSize(),
                 sway = { sway.value }, timeText = ::bubble,
             )
             // The Balloon is its own bubble.
@@ -851,12 +853,11 @@ fun SceneSeek(
                 .padding(horizontal = 6.dp, vertical = 2.dp),
         )
     }
-    if (timesInside && !compact) Box(modifier.fillMaxWidth()) {
-        bar(Modifier)
-        // Centred on the bar's height, at its two ends.
-        elapsed(Modifier.align(Alignment.CenterStart).padding(start = 16.dp))
-        remaining(Modifier.align(Alignment.CenterEnd).padding(end = 10.dp))
-    } else Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (compact) Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        elapsed(Modifier.padding(start = 6.dp))
+        bar(Modifier.weight(1f))
+        remaining(Modifier)
+    } else Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         bar(Modifier)
         // No end padding: the right-hand time brings its own 6 dp for tapping.
         // Both by baseline: the minus sign is from a fallback font and the right one has a tap padding.

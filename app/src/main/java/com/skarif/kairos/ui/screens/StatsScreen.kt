@@ -24,6 +24,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.Composable
 import com.skarif.kairos.ui.theme.LocalPlayerColors
 import androidx.compose.runtime.CompositionLocalProvider
@@ -131,12 +133,15 @@ fun StatsScreen(
             // Midnight: the chart is an outlined pane on black with only a breath of the album colour. Dark Mono and Stage: a
             // dark card, since their accent is white: a white slab glared and hid the white pill on it. The others fill it.
             val tpl = P.style.template
+            // Kairos: a card like the others, with only the bars in the album colour: a whole slab of it shouted over the page.
+            val calm = tpl == com.skarif.kairos.data.AppTemplate.KAIROS
             val quiet = tpl == com.skarif.kairos.data.AppTemplate.MIDNIGHT || c.dark && (tpl == com.skarif.kairos.data.AppTemplate.MONO || tpl == com.skarif.kairos.data.AppTemplate.STAGE)
-            val chart = if (quiet) c.copy(onAccent = c.text) else c
+            val chart = if (quiet || calm) c.copy(paint = remember(c) { derivedStateOf { com.skarif.kairos.ui.theme.Paint(c.accent, c.text) } }) else c
             Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(
-                Modifier.staggerIn(0, offsetY = 18.dp).fillMaxWidth().depth(Shapes.card).clip(Shapes.card)
-                    .then(if (quiet) Modifier.background(c.card).background(c.accent.copy(alpha = if (tpl == com.skarif.kairos.data.AppTemplate.MIDNIGHT) 0.10f else 0f)).border(1.dp, c.line, Shapes.card) else Modifier.background(c.accent)).padding(16.dp),
+                Modifier.staggerIn(0, offsetY = 18.dp).fillMaxWidth()
+                    .then(if (calm) Modifier.cardSurface(Radius.card, cardBg) else Modifier.depth(Shapes.card).clip(Shapes.card))
+                    .then(if (calm) Modifier else if (quiet) Modifier.background(c.card).background(c.accent.copy(alpha = if (tpl == com.skarif.kairos.data.AppTemplate.MIDNIGHT) 0.10f else 0f)).border(1.dp, c.line, Shapes.card) else Modifier.background(c.accent)).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -144,8 +149,8 @@ fun StatsScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         StatsRange.entries.forEach { r ->
                             val on = r == range
-                            val pillBg by animateColorAsState(if (on) Color.White else Color.White.copy(alpha = 0f), tween(200), label = "rangeBg")
-                            val pillFg by animateColorAsState(if (on) Color(0xFF151515) else chart.onAccent, tween(200), label = "rangeFg")
+                            val pillBg by animateColorAsState((if (calm) c.accent else Color.White).let { if (on) it else it.copy(alpha = 0f) }, tween(200), label = "rangeBg")
+                            val pillFg by animateColorAsState(if (!on) chart.onAccent else if (calm) c.onAccent else Color(0xFF151515), tween(200), label = "rangeFg")
                             // 48 dp to tap, drawn as the 34 dp pill.
                             Box(
                                 Modifier.height(48.dp).selectable(on, role = Role.Tab) { vm.setStatsRange(r) },
@@ -168,6 +173,7 @@ fun StatsScreen(
                     selected = selected,
                     tooltip = st.bars.getOrNull(selected)?.let { hoursText(it.listenedMs) },
                     onSelect = vm::selectBar,
+                    bars = if (calm) c.accent else chart.onAccent,
                 ) }
             }
             if (st.plays == 0) {
@@ -178,7 +184,7 @@ fun StatsScreen(
                 )
             }
             // One part at a time under the chart, not one long page.
-            if (st.plays > 0) Segmented(listOf("Overview", "Songs", "Artists"), tab, { tab = it }, Modifier.fillMaxWidth())
+            if (st.plays > 0) Segmented(listOf("Overview", "Songs", "Artists"), tab, { tab = it }, Modifier.fillMaxWidth(), track = com.skarif.kairos.ui.components.frostFill())
             if (tab == 1 && st.top.isNotEmpty()) Column(
                 Modifier.staggerIn(1, offsetY = 18.dp).fillMaxWidth().cardSurface(Radius.card, cardBg)
                     .padding(16.dp),
@@ -268,40 +274,41 @@ fun StatsScreen(
 private fun RecapCard(vm: MainViewModel, r: Recap) {
     val c = P.colors
     val month = Month.of(r.topMonth).getDisplayName(TextStyle.FULL, Locale.getDefault())
+    val calm = P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS
+    val ink = if (calm) c.text else c.inkFg
     Column(
-        Modifier.fillMaxWidth().depth(Shapes.card).clip(Shapes.card).background(c.ink).padding(20.dp),
+        (if (calm) Modifier.fillMaxWidth().cardSurface() else Modifier.fillMaxWidth().depth(Shapes.card).clip(Shapes.card).background(c.ink)).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text("Your ${r.year} in music", style = T.smallBold, color = c.inkFg.copy(alpha = 0.7f))
-        Text("${num(r.minutes.toInt())} ${if (r.minutes == 1L) "minute" else "minutes"}", style = T.big.copy(fontSize = 36.sp, lineHeight = 38.sp), color = c.inkFg)
+        Text("Your ${r.year} in music", style = T.smallBold, color = ink.copy(alpha = 0.7f))
+        Text("${num(r.minutes.toInt())} ${if (r.minutes == 1L) "minute" else "minutes"}", style = T.big.copy(fontSize = 36.sp, lineHeight = 38.sp), color = ink)
         Text(
             "${countLabel(r.plays, "play")} of ${countLabel(r.songs, "song")} by ${countLabel(r.artists, "artist")}" +
                 (if (r.newArtists > 0) ", ${r.newArtists} of them new to you" else "") + ". You listened most in $month.",
-            style = T.body, color = c.inkFg.copy(alpha = 0.85f),
+            style = T.body, color = ink.copy(alpha = 0.85f),
         )
-        r.topArtists.firstOrNull()?.let { (name, _) -> RecapLine("Top artist", name) }
-        r.topGenre?.let { RecapLine("Top genre", it) }
-        Text("Top songs", style = T.smallBold, color = c.inkFg.copy(alpha = 0.7f))
+        r.topArtists.firstOrNull()?.let { (name, _) -> RecapLine("Top artist", name, ink) }
+        r.topGenre?.let { RecapLine("Top genre", it, ink) }
+        Text("Top songs", style = T.smallBold, color = ink.copy(alpha = 0.7f))
         r.topSongs.forEachIndexed { i, (song, ms) ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("${i + 1}", Modifier.width(18.dp), style = T.title, color = c.inkFg.copy(alpha = 0.6f))
+                Text("${i + 1}", Modifier.width(18.dp), style = T.title, color = ink.copy(alpha = 0.6f))
                 SongArt(vm, song, 44.dp, corner = 14.dp)
                 Column(Modifier.weight(1f)) {
-                    Text(song.title, style = T.title, color = c.inkFg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(song.artist, style = T.small, color = c.inkFg.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(song.title, style = T.title, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(song.artist, style = T.small, color = ink.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Text(hoursText(ms), style = T.small, color = c.inkFg)
+                Text(hoursText(ms), style = T.small, color = ink)
             }
         }
     }
 }
 
 @Composable
-private fun RecapLine(label: String, value: String) {
-    val c = P.colors
+private fun RecapLine(label: String, value: String, ink: Color) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f), style = T.body, color = c.inkFg.copy(alpha = 0.7f))
-        Text(value, style = T.title.copy(fontSize = 18.sp), color = c.inkFg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, Modifier.weight(1f), style = T.body, color = ink.copy(alpha = 0.7f))
+        Text(value, style = T.title.copy(fontSize = 18.sp), color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

@@ -132,7 +132,7 @@ fun shareSong(context: Context, song: SongEntity) {
 @Composable
 fun PlayerMenu(
     vm: MainViewModel, song: SongEntity, onOpenAlbum: (Long) -> Unit, onOpenArtist: (String) -> Unit,
-    onSleep: () -> Unit, onEqualizer: () -> Unit, onDismiss: () -> Unit,
+    onSleep: () -> Unit, onEqualizer: () -> Unit, onMoods: () -> Unit, onDismiss: () -> Unit,
 ) {
     var speed by remember { mutableStateOf(false) }
     var info by remember { mutableStateOf(false) }
@@ -188,6 +188,8 @@ fun PlayerMenu(
                 SheetAction("Playback speed", Ic.Speed, keepOpen = true) { speed = true },
                 SheetAction("Sleep timer", Ic.Clock) { onSleep() },
                 SheetAction("Equalizer", Ic.Sliders) { onEqualizer() },
+                SheetAction("Moods", Ic.Moon, subtitle = "Rain, fire and other sounds with your music") { onMoods() },
+                SheetAction("Zen", Ic.Zen, subtitle = "Only a scene and its sounds; the music waits") { vm.zen.open() },
                 SheetAction("Song info and credits", Ic.Info, keepOpen = true) { info = true },
                 SheetAction("Clear playing", Ic.Close, subtitle = "Stops and empties the queue") { vm.clearPlaying() },
             ),
@@ -199,25 +201,28 @@ fun PlayerMenu(
 @Composable
 fun SpeedDialog(vm: MainViewModel, onDismiss: () -> Unit) {
     val c = P.colors
-    val now by vm.now.collectAsStateWithLifecycle()
     KairosDialog(
         onDismissRequest = onDismiss,
         containerColor = c.sheet,
         title = { Text("Playback speed", style = T.h2, color = c.text) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                listOf(listOf(0.5f, 0.75f, 0.9f, 1f), listOf(1.1f, 1.25f, 1.5f, 2f)).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        row.forEach { v ->
-                            Pill(speedLabel(v), { vm.setSpeed(v) }, selected = abs(now.speed - v) < 0.01f, modifier = Modifier.weight(1f))
-                        }
-                    }
-                }
-                Text("Pitch changes with speed, like a record. 1× is normal.", style = T.small, color = c.muted)
-            }
-        },
+        text = { SpeedChoice(vm) },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done", color = c.text) } },
     )
+}
+
+@Composable
+internal fun SpeedChoice(vm: MainViewModel) {
+    val now by vm.now.collectAsStateWithLifecycle()
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        listOf(listOf(0.5f, 0.75f, 0.9f, 1f), listOf(1.1f, 1.25f, 1.5f, 2f)).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { v ->
+                    Pill(speedLabel(v), { vm.setSpeed(v) }, selected = abs(now.speed - v) < 0.01f, modifier = Modifier.weight(1f))
+                }
+            }
+        }
+        Text("Pitch changes with speed, like a record. 1× is normal.", style = T.small, color = P.colors.muted)
+    }
 }
 
 
@@ -282,7 +287,7 @@ fun JoinTogetherDialog(vm: MainViewModel, onDismiss: () -> Unit) {
                 OutlinedTextField(
                     text, { text = it; wrong = false }, textStyle = T.body.copy(color = c.text),
                     placeholder = { Text("Paste the invite", style = T.body, color = c.muted) },
-                    modifier = Modifier.fillMaxWidth(), shape = Shapes.item, maxLines = 4,
+                    modifier = Modifier.fillMaxWidth(), shape = Shapes.item, maxLines = 4, colors = fieldColors(),
                 )
                 Text(
                     if (wrong) "That isn't a Listen together invite" else "You'll hear what your friend plays. Anyone can play, pause, seek and skip.",

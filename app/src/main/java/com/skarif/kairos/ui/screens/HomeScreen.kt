@@ -161,7 +161,12 @@ fun HomeScreen(
             // The same header as Library, Search and Statistics.
             TabHeader(
                 "Home",
-                left = { chip -> CircleButton(Ic.Menu, "Menu", onMenu, container = chip, content = c.text) },
+                left = { chip ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CircleButton(Ic.Menu, "Menu", onMenu, container = chip, content = c.text)
+                        CircleButton(Ic.Zen, "Zen", { vm.zen.open() }, container = chip, content = c.text)
+                    }
+                },
                 right = { chip -> CircleButton(Ic.Search, "Search", onSearch, container = chip, content = c.text) },
                 pull = { 0f },
             ) {
@@ -354,7 +359,7 @@ fun HomeScreen(
             }
         }
         CompactTitleBar(
-            "Good $part", pastTitle,
+            "Good $part", { pastTitle },
             left = { BarButton(Ic.Menu, "Menu", onMenu) },
             right = { BarButton(Ic.Search, "Search", onSearch) },
         ) { scope.launch { scroll.animateScrollTo(0, Motion.sheet()) } }
@@ -428,7 +433,7 @@ internal fun RightNowCard(
     }
     // The time of day sets the hue's mood, the album pulls it towards its own colour.
     // Mono has no colour, so neither does its card: a grey scene, darker at night.
-    val accent = if (P.style.template == com.skarif.kairos.data.AppTemplate.MONO) lerp(Color(0xFF3A3A3A), Color(0xFF9A9A9A), lift) else lerp(sky, c.accent, 0.5f)
+    val accent = if (P.style.template == com.skarif.kairos.data.AppTemplate.MONO) lerp(Color(0xFF3A3A3A), Color(0xFF9A9A9A), lift) else lerp(sky, androidx.compose.animation.animateColorAsState(c.accent, androidx.compose.animation.core.tween(500), label = "cardAccent").value, 0.5f)
     val motion = settings.seekMotion
     // Nothing to animate while the full player covers Home.
     val ctrl = LocalPlayer.current

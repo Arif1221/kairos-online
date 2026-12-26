@@ -13,6 +13,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import android.util.Base64
 import com.skarif.kairos.playback.SongFade
+import com.skarif.kairos.playback.SongTone
+import com.skarif.kairos.playback.decodeMix
+import com.skarif.kairos.playback.encodeMix
+import com.skarif.kairos.playback.isZenMood
 import androidx.room.withTransaction
 import java.io.File
 
@@ -33,6 +37,16 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
         /** 2: playlists carry their custom cover. Version 1 files restore as before. */
         const val VERSION = 2
         const val MISSING_SAMPLE = 20
+        /** Files the settings point at, which would be missing on another phone: the background picture, the font and the GIFs. Only these names are ever written back. */
+        val OWN_FILES = listOf(BACKGROUND_IMAGE_FILE, CUSTOM_FONT_FILE, "own_app.gif", "own_lyrics.gif", "own_zen.gif")
+        /** All of them together. shortcut: the backup is one text held in memory, so big GIFs stay out; a zip when that isn't enough. */
+        const val MOST_OWN_BYTES = 12L * 1024 * 1024
+
+        /** The person's own files in [dir] that go along, and the ones too big to. */
+        fun ownFiles(dir: File): Pair<List<File>, List<File>> {
+            var room = MOST_OWN_BYTES
+            return OWN_FILES.map { File(dir, it) }.filter { it.isFile }.partition { f -> (f.length() <= room).also { if (it) room -= f.length() } }
+        }
     }
 
     data class Result(
@@ -58,6 +72,8 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
         val podcasts: JSONObject? = null,
         /** Playlist id -> the link it was imported from. */
         val importedFrom: Map<Long, String> = emptyMap(),
+        /** See [ownFiles]. */
+        val files: List<File> = emptyList(),
     )
 
     /**
@@ -71,7 +87,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
     /** What a backup file holds, read without changing anything: shown before the person confirms a restore. */
     data class Preview(
         val createdAt: Long, val appVersion: String, val songs: Int, val favourites: Int, val playlists: Int, val plays: Int, val covers: Int,
-        val hasSettings: Boolean = true, val editedLyrics: Int = 0, val downloads: Int = 0,
+        val hasSettings: Boolean = true, val editedLyrics: Int = 0, val downloads: Int = 0, val files: Int = 0,
     )
 
     /** Checks that [json] is a Kairos backup this version can read and counts what is in it. Throws with a plain message if not. */
@@ -85,7 +101,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
             root.optLong("createdAt"), root.optString("appVersion"), root.optJSONArray("songs")?.length() ?: 0,
             root.optJSONArray("favourites")?.length() ?: 0, lists?.length() ?: 0, root.optJSONArray("plays")?.length() ?: 0, covers,
             hasSettings = root.optJSONObject("settings") != null, editedLyrics = root.optJSONArray("editedLyrics")?.length() ?: 0,
-            downloads = root.optJSONArray("downloads")?.length() ?: 0,
+            downloads = root.optJSONArray("downloads")?.length() ?: 0, files = root.optJSONObject("files")?.length() ?: 0,
         )
     }
 
@@ -138,6 +154,8 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
             .put("virtualizer", s.virtualizer).put("reverb", s.reverb).put("eqPreamp", s.eqPreamp.toDouble()).put("eqPresets", eqPresetsToJson(s.eqPresets))
             .put("eqBass", s.eqBass.toDouble()).put("eqTreble", s.eqTreble.toDouble()).put("reverbAmount", s.reverbAmount)
             .put("loudness", s.loudness).put("crossfeed", s.crossfeed).put("stereoWidth", s.stereoWidth).put("balance", s.balance)
+            .put("songTone", s.songTone.name).put("moodMix", encodeMix(s.moodMix))
+            .put("zenMood", s.zenMood).put("zenMix", encodeMix(s.zenMix)).put("zenVolume", s.zenVolume.toDouble())
             .put("eqPerOutput", s.eqPerOutput).put("eqOutput", s.eqOutput).put("eqByOutput", encodeEqByOutput(s.eqByOutput)).put("resumeQueue", s.resumeQueue).put("keepScreenOn", s.keepScreenOn.name)
             .put("ignoreArticles", s.ignoreArticles).put("playlistsOrder", s.playlistsOrder.name)
             .put("minSongSeconds", s.minSongSeconds)
@@ -175,6 +193,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
             .put("hidden", refs(s.hiddenSongs)).put("snoozed", snoozed).put("tasteExcluded", refs(s.tasteExcluded)).put("settings", prefs)
             .put("likedOnline", likes) // left out when null
             .put("downloads", downloads).put("podcasts", extras.podcasts)
+            .put("files", JSONObject().apply { extras.files.forEach { put(it.name, Base64.encodeToString(it.readBytes(), Base64.NO_WRAP)) } })
             .toString()
     }
 
@@ -191,6 +210,8 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
         mergePodcasts: (JSONObject) -> Unit = {},
         /** A restored playlist and the link it was once imported from. */
         setImportedFrom: (Long, String) -> Unit = { _, _ -> },
+        /** One of [OWN_FILES] and what is in it; they come back with the settings. */
+        saveFile: (String, ByteArray) -> Unit = { _, _ -> },
     ): Result {
         val root = JSONObject(json)
         require(root.optString("app") == "Kairos") { "Not a Kairos backup" }
@@ -330,6 +351,10 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
             runCatching { saveCover(id, Base64.decode(enc, Base64.DEFAULT)) }.onSuccess { coverCount++ }
         }
 
+        if (parts.settings) root.optJSONObject("files")?.let { f ->
+            OWN_FILES.forEach { name -> f.optString(name).takeIf { it.isNotEmpty() }?.let { runCatching { saveFile(name, Base64.decode(it, Base64.DEFAULT)) } } }
+        }
+
         if (parts.library) root.optJSONObject("likedOnline")?.let(mergeLikes)
         importedFrom.forEach { (id, link) -> setImportedFrom(id, link) }
         if (parts.history) root.optJSONObject("podcasts")?.let(mergePodcasts)
@@ -387,6 +412,11 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
                     crossfeed = p.optInt("crossfeed", n.crossfeed).coerceIn(0, 3),
                     stereoWidth = p.optInt("stereoWidth", n.stereoWidth).coerceIn(0, 20),
                     balance = p.optInt("balance", n.balance).coerceIn(-10, 10),
+                    songTone = enum("songTone", SongTone.entries.toTypedArray(), n.songTone),
+                    moodMix = if (p.has("moodMix")) decodeMix(p.optString("moodMix")) else n.moodMix,
+                    zenMood = p.optString("zenMood").takeIf(::isZenMood) ?: n.zenMood,
+                    zenMix = if (p.has("zenMix")) decodeMix(p.optString("zenMix")) else n.zenMix,
+                    zenVolume = p.optDouble("zenVolume", n.zenVolume.toDouble()).toFloat().coerceIn(0f, 1f),
                     eqPerOutput = p.optBoolean("eqPerOutput", n.eqPerOutput),
                     eqOutput = p.optString("eqOutput", n.eqOutput),
                     eqByOutput = if (p.has("eqByOutput")) decodeEqByOutput(p.optString("eqByOutput")) else n.eqByOutput,

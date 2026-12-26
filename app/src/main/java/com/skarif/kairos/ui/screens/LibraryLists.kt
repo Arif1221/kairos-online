@@ -1,6 +1,7 @@
 package com.skarif.kairos.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import com.skarif.kairos.ui.components.listPanel
 import com.skarif.kairos.ui.theme.Shapes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -84,9 +85,11 @@ fun ArtistsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenCollection: (Stri
                 if (liked.isEmpty()) item(key = "empty-online") {
                     EmptyState(Ic.Person, "No liked artists", "Open an artist and tap Like to keep them here.")
                 }
-                items(liked, key = { "ol" + it.key }) { item ->
-                    OnlinePageRow(vm, item, onLongClick = { menuFor = item }) {
-                        nav.artist(if (item.id.startsWith("_:")) "_" else item.id, item.name)
+                itemsIndexed(liked, key = { _, it -> "ol" + it.key }) { i, item ->
+                    Box(Modifier.listPanel(i == 0, i == liked.lastIndex)) {
+                        OnlinePageRow(vm, item, onLongClick = { menuFor = item }) {
+                            nav.artist(if (item.id.startsWith("_:")) "_" else item.id, item.name)
+                        }
                     }
                 }
             } else {
@@ -97,7 +100,7 @@ fun ArtistsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenCollection: (Stri
                     val name = a.name
                     val list = a.songs
                     Row(
-                        Modifier.animateItem().staggerIn(ai, offsetY = 10.dp).fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)
+                        Modifier.animateItem().staggerIn(ai, offsetY = 10.dp).listPanel(ai == 0, ai == artists.lastIndex).fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)
                             .cardClick("Open $name", onLongClick = { menu("artist:$name") }) { onOpenCollection("artist:$name") }
                             .clip(Shapes.item).padding(8.dp),
                         verticalAlignment = Alignment.CenterVertically,

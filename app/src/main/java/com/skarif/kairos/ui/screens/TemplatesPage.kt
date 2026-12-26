@@ -55,13 +55,15 @@ fun TemplatesPage(s: Settings, onApply: (AppTemplate) -> Unit, onGoBack: () -> U
     val before = PreviousLook.template(s)
     if (before != null) Card(Modifier) {
         val crashed = PreviousLook.cameBackAfterCrash(s)
-        SectionHeading(if (crashed) "${before.label} kept crashing" else "Your previous look")
+        val calm = PreviousLook.wentCalm(s)
+        SectionHeading(if (calm) "Kairos kept closing" else if (crashed) "${before.label} kept crashing" else "Your previous look")
         Text(
-            if (crashed) "The app closed twice soon after you picked it, so the look you had before is back."
+            if (calm) "Moving backgrounds, lyrics scenes, the visualizer and glass blur are off, in case one of them was the cause."
+            else if (crashed) "The app closed twice soon after you picked it, so the look you had before is back."
             else "${before.label}, with every change you had made to it.",
             style = T.small, color = c.muted,
         )
-        Pill(if (crashed) "Try ${before.label} again" else "Go back to it", onGoBack, icon = Ic.Refresh)
+        Pill(if (calm) "Turn them on again" else if (crashed) "Try ${before.label} again" else "Go back to it", onGoBack, icon = Ic.Refresh)
     }
     Card(Modifier) {
         SectionHeading(if (inUse) "Your look now" else "What ${front.label} sets")

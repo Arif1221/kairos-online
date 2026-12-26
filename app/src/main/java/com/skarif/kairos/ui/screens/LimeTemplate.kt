@@ -147,6 +147,8 @@ internal fun LimeHomeTop(
                 contentAlignment = Alignment.Center,
             ) { cur?.let { SongArt(vm, it, 56.dp, corner = 28.dp) } ?: Icon(Ic.Menu, null, tint = c.text, modifier = Modifier.size(22.dp)) }
             Spacer(Modifier.weight(1f))
+            CircleButton(Ic.Zen, "Zen", { vm.zen.open() }, size = 48.dp)
+            Spacer(Modifier.width(10.dp))
             CircleButton(Ic.Search, "Search", onSearch, size = 48.dp)
             Spacer(Modifier.width(10.dp))
             CircleButton(Ic.Heart, "Favourites", { onOpenCollection("favourites") }, size = 48.dp)

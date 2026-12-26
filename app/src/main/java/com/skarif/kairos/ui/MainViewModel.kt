@@ -225,6 +225,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** What each radio station said it was playing while you listened, newest first (this run of the app). */
     val heard: StateFlow<Map<Long, List<String>>> = _heard.asStateFlow()
     val sleep: StateFlow<SleepState> = ct.sleep.state
+    val zen: com.skarif.kairos.playback.Zen get() = ct.zen
+    /** A mood's sound is being made for the first time. */
+    val soundMaking: StateFlow<Boolean> get() = ct.ambient.making
     /** Every song row: the library plus online songs that were played, saved or added (online flavor). */
     // Null until the database has answered, so screens can tell "still loading" from "no songs".
     private val dbSongs: StateFlow<List<SongEntity>?> = ct.db.songs().observeAll().always(null)
@@ -355,6 +358,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         .state(null)
 
     val artwork: StateFlow<Bitmap?> = songArt.map { it?.second }.state(null)
+
+    /** The song [artwork] belongs to: what is picked by song changes with the cover, not a moment before it. */
+    val artworkSong: StateFlow<Long> = songArt.map { it?.first?.id ?: 0L }.state(0L)
 
     /**
      * The last song's colours are remembered, so the app opens already in them. Starting in the
@@ -737,7 +743,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Checked that it reads back before it replaces anything: a half-made file is worse than none. */
     private suspend fun backupJson(): String =
-        backup.export(ct.db.songs().observeAll().first(), playlistCovers.value, appVersionName(), onlineUi.likesJson(), Backup.Extras(onlineUi.downloadsForBackup(), podcast.toJson(), onlineUi.importedFrom())).also { backup.preview(it) }
+        backup.export(ct.db.songs().observeAll().first(), playlistCovers.value, appVersionName(), onlineUi.likesJson(), Backup.Extras(onlineUi.downloadsForBackup(), podcast.toJson(), onlineUi.importedFrom(), Backup.ownFiles(getApplication<Application>().filesDir).first)).also { backup.preview(it) }
 
     /** Writes a backup file (favourites, playlists, history, settings) to where you picked. */
     fun backupTo(uri: Uri) {
@@ -747,7 +753,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val json = backupJson()
                 getApplication<Application>().contentResolver.openOutputStream(uri, "wt")!!.use { it.write(json.toByteArray()) }
                 markBackedUp(System.currentTimeMillis())
-            }.onSuccess { toast("Backup saved") }.onFailure { toast("Couldn't save the backup: ${it.message}") }
+            }.onSuccess { toast(if (Backup.ownFiles(getApplication<Application>().filesDir).second.isEmpty()) "Backup saved" else "Backup saved, without your biggest GIFs or font") }.onFailure { toast("Couldn't save the backup: ${it.message}") }
             _backupBusy.value = false
         }
     }
@@ -796,6 +802,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun cancelRestore() { _pendingRestore.value = null }
 
+    /** A picture, GIF or font out of a backup. The file may be damaged or not from here, so it must open as what it says it is. */
+    private fun restoreOwnFile(name: String, bytes: ByteArray) {
+        val dir = getApplication<Application>().filesDir
+        val part = File(dir, "$name.restore")
+        try {
+            part.writeBytes(bytes)
+            val good = when {
+                name == CUSTOM_FONT_FILE -> FontFile.looksLikeFont(bytes.copyOf(4))
+                name == BACKGROUND_IMAGE_FILE -> BitmapFactory.Options().apply { inJustDecodeBounds = true; BitmapFactory.decodeFile(part.path, this) }.outWidth > 0
+                else -> com.skarif.kairos.ui.scenes.OwnGifs.opens(part)
+            }
+            if (good) part.renameTo(File(dir, name))
+        } finally { part.delete() }
+    }
+
     fun confirmRestore(parts: Backup.Parts = Backup.Parts()) {
         val pending = _pendingRestore.value ?: return
         _pendingRestore.value = null
@@ -803,9 +824,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _backupBusy.value = true
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
+                val before = ct.settings.settings.value.look
                 backup.restore(pending.json, ct.db.songs().observeAll().first(), hasCover = { _covers.value.containsKey(it) }, saveCover = { id, bytes ->
                     writeCover(id, bytes)
-                }, parts = parts, mergeLikes = onlineUi::mergeLikes, mergePodcasts = podcast::merge, setImportedFrom = onlineUi::setImportedFrom).also { _covers.value = readCovers() }
+                }, parts = parts, mergeLikes = onlineUi::mergeLikes, mergePodcasts = podcast::merge, setImportedFrom = onlineUi::setImportedFrom, saveFile = ::restoreOwnFile).also {
+                    _covers.value = readCovers()
+                    // New numbers, so that what shows the picture, the font or a GIF reads it again.
+                    if (parts.settings) {
+                        ct.settings.update { s -> s.copy(look = s.look.copy(
+                            bgImageVersion = maxOf(before.bgImageVersion, s.look.bgImageVersion) + 1, fontVersion = maxOf(before.fontVersion, s.look.fontVersion) + 1,
+                        )) }
+                        com.skarif.kairos.ui.scenes.OwnGifs.reload()
+                    }
+                }
             }.onSuccess { r -> _restoreResult.value = r }
                 .onFailure { toast("Couldn't restore, nothing was changed: ${it.message ?: "not a Kairos backup"}") }
             _backupBusy.value = false
@@ -2055,6 +2086,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         updateSettings { PreviousLook.pick(t, it) }
         notify(if (before.look.template == t) "${t.label} is back to how it ships" else "${t.label} is on", undo = ::previousLook)
     }
+    /** Everything that moves by itself, off; turning it back on brings the look before it. */
+    fun setPowerSaving(on: Boolean) = updateSettings { s ->
+        val saving = com.skarif.kairos.data.LookPreset.POWER_SAVING
+        when {
+            on -> PreviousLook.keep(s, saving.applyTo(s))
+            PreviousLook.template(s) == s.look.template && !saving.matches(PreviousLook.restore(s)) -> PreviousLook.restore(s)
+            else -> s.look.template.applyTo(s).copy(seekMotion = com.skarif.kairos.data.SeekMotion.NORMAL)
+        }
+    }
     /** Back to the look before the last template change. */
     fun previousLook() = updateSettings { PreviousLook.restore(it) }
 
@@ -2062,7 +2102,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // A template that kept crashing was replaced at start (see SettingsStore.leaveCrashingLook): say so, once.
         viewModelScope.launch {
             val s = settings.first { PreviousLook.shouldTell(it) }
-            notify("${PreviousLook.template(s)?.label ?: "That template"} kept crashing, so your previous look is back", durationMs = 8_000)
+            notify(
+                if (PreviousLook.wentCalm(s)) "Kairos kept closing, so moving pictures are off for now"
+                else "${PreviousLook.template(s)?.label ?: "That template"} kept crashing, so your previous look is back",
+                durationMs = 8_000,
+            )
             ct.settings.update(PreviousLook::told)
         }
     }
@@ -2460,9 +2504,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (lastSong?.isStream == true) return@collect
                 if (lastSong != null && lastSong.isOnline) {
                     val inQueue = queued.mapTo(HashSet()) { it.id }
-                    val titles = queued.mapTo(HashSet()) { SongMatch.titleKey(it.title) }
-                    val online = onlineUi.radio(lastSong)
-                        .filter { it.id !in inQueue && it.id !in blocked.value && SongMatch.titleKey(it.title) !in titles }.take(15)
+                    val mix = onlineUi.radio(lastSong)
+                    // Off the main thread: comparing titles takes a tenth of a second, right as the song changes.
+                    val online = withContext(Dispatchers.Default) {
+                        val titles = queued.mapTo(HashSet()) { SongMatch.titleKey(it.title) }
+                        mix.filter { it.id !in inQueue && it.id !in blocked.value && SongMatch.titleKey(it.title) !in titles }.take(15)
+                    }
                     if (online.isNotEmpty()) { keepOnline(online); ct.player.append(online); return@collect }
                     // No connection, or no mix for it: go on with what is on this phone.
                 }

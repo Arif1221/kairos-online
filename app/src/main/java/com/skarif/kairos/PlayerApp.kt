@@ -12,8 +12,10 @@ import com.skarif.kairos.data.Romanizer
 import com.skarif.kairos.data.Scrobbler
 import com.skarif.kairos.data.SettingsStore
 import com.skarif.kairos.data.db.PlayerDatabase
+import com.skarif.kairos.playback.Ambient
 import com.skarif.kairos.playback.PlayerConnection
 import com.skarif.kairos.playback.SleepTimer
+import com.skarif.kairos.playback.Zen
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -45,6 +47,7 @@ class PlayerApp : Application() {
             previous?.uncaughtException(thread, error)
         }
         Flavor.online.init(this)
+        com.skarif.kairos.ui.scenes.OwnGifs.init(this)
         container = AppContainer(this)
         // Read the app font's weights off the main thread now, instead of one by one inside the first frames.
         container.scope.launch(Dispatchers.IO) { runCatching { createFontFamilyResolver(this@PlayerApp).preload(Urbanist) } }
@@ -81,11 +84,15 @@ class AppContainer(app: Application) {
     val artwork = ArtworkRepository(app, ::offline)
     val player = PlayerConnection(app, scope)
     val sleep = SleepTimer(player, scope)
+    /** Zen mode, and the sounds that play in it or beside the music. */
+    val zen = Zen(app, scope, player)
+    val ambient = Ambient(app, scope, settings.settings, zen.sound)
     /** Listen together: mirrors a host's player through the ntfy.sh relay, only while a session is on. */
     val together = ListenTogether(player, db, NtfyRelay(userAgent), scope)
 
     init {
         Flavor.online.setOfflineProvider(::offline)
+        com.skarif.kairos.widget.KairosZenWidget.follow(app, this)
         // Listens kept from an offline stretch go out soon after the app starts.
         scope.launch { delay(8_000); scrobbler.flush() }
     }

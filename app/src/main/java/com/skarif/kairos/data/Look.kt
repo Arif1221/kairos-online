@@ -69,6 +69,8 @@ enum class BackgroundMode(val label: String) {
     SOLID("Solid"),
     /** Two glowing orbs of the cover's colours circling each other, their light reflected from below. */
     AURORA("Aurora"),
+    /** A picture that moves while music plays, see [Look.wallpaper]. */
+    SCENE("Wallpaper"),
 }
 
 /** The four pages the dock opens. Home is the root of the back stack, so it can never be hidden. */
@@ -102,13 +104,42 @@ enum class KineticStyle(val label: String, val description: String) {
     }
 }
 
-/** The drawn scenes to watch instead of lyrics. The same six as in Kairos Music for desktop. */
-enum class SceneId(val label: String) {
+/** Goes up by one with a release that has something to show: "What's new" then opens once (see WhatsNew.kt). */
+const val NEWS = 3
+
+/** How a scene is made. [LIVE] and [CRAYON] can also lie behind the app, and [STILL] only does: it never moves. */
+enum class SceneKind(val label: String) {
+    MUSIC("Music"), STILL("Still"), LIVE("Live"), CRAYON("Crayon"), /** Only in Zen, by its mood. */ PIXEL("Pixel art"),
+    /** A GIF of one's own, one for each place. */ OWN("Yours");
+
+    companion object {
+        /** What can be picked for a song. */
+        val WITH_MUSIC = listOf(MUSIC, LIVE, CRAYON)
+
+        /** The others are always nights, and the app can be light. */
+        val BEHIND_APP = listOf(LIVE, STILL, CRAYON)
+    }
+}
+
+/** The pictures that move: instead of lyrics, in Zen and behind the app. */
+enum class SceneId(val label: String, val kind: SceneKind = SceneKind.MUSIC, /** What it shows in the light theme. */ val byDay: String = label) {
     RAIN("Rainy window"), DRIVE("Night drive"), FIRE("Campfire"), LIGHTS("Northern lights"), DEEP("Deep sea"), LANTERNS("Sky lanterns"),
+    SILK("Silk", SceneKind.LIVE), AURORA("Northern sky", SceneKind.LIVE, "Mountain lake"), OCEAN("Moonlit sea", SceneKind.LIVE, "Sunny sea"),
+    NEBULA("Nebula", SceneKind.LIVE, "Above the clouds"), GLASS("Rain on glass", SceneKind.LIVE, "Sun and rain"), SNOW("Winter night", SceneKind.LIVE, "Autumn valley"), MEADOW("Windy meadow", SceneKind.LIVE),
+    SATIN("Satin", SceneKind.STILL), RIBBONS("Ribbons", SceneKind.STILL), DUNES("Dunes", SceneKind.STILL), PETALS("Petals", SceneKind.STILL),
+    PAPER("Cut paper", SceneKind.STILL), GLOW("Soft glow", SceneKind.STILL), FLUTES("Ribbed glass", SceneKind.STILL),
+    TOWN("Night town", SceneKind.CRAYON, "Morning town"), SEA("Underwater", SceneKind.CRAYON), HILLS("Flower hills", SceneKind.CRAYON),
+    ROOM("Rainy room", SceneKind.PIXEL), TRAIN("Last train", SceneKind.PIXEL), COAST("Sunset coast", SceneKind.PIXEL),
+    FALLS("Waterfall", SceneKind.PIXEL), SHOP("Noodle shop", SceneKind.PIXEL),
+    OWN_LYRICS("Your GIF", SceneKind.OWN), OWN_APP("Your GIF", SceneKind.OWN), OWN_ZEN("Your GIF", SceneKind.OWN);
+
+    companion object {
+        fun of(kind: SceneKind) = entries.filter { it.kind == kind }
+    }
 }
 
 /** Lyrics, a scene, or the words over the picture. */
-enum class SceneMode(val label: String) { LYRICS("Lyrics only"), BEHIND("Lyrics on a scene"), ONLY("Scene only") }
+enum class SceneMode(val label: String) { LYRICS("Lyrics"), BEHIND("Both"), ONLY("Scene") }
 
 /** The finish of the Blur background. Each is baked into the background picture once (see BlurEffects). */
 enum class BlurEffect(val label: String, val description: String) {
@@ -205,6 +236,17 @@ data class Look(
     val libraryColumns: Int = DEFAULT_LIBRARY_COLUMNS,
     /** The whole-app template last applied (see [AppTemplate]); its colours and component styles follow it. */
     val template: AppTemplate = AppTemplate.KAIROS,
+    /** The picture of [BackgroundMode.SCENE]; null: each song has its own. */
+    val wallpaper: SceneId? = null,
+    /** How soft that picture is, 0 (sharp) to 1, in steps of 0.05; and a scene under the lyrics. */
+    val wallBlur: Float = DEFAULT_SCENE_BLUR,
+    val sceneBlur: Float = DEFAULT_SCENE_BLUR,
+    /** Zen shows a GIF of one's own instead of the mood's picture. */
+    val zenGif: Boolean = false,
+    /** Zen has been explained. */
+    val zenSeen: Boolean = false,
+    /** The last [NEWS] that was shown. */
+    val news: Int = 0,
 ) {
     /** The dock's buttons in order, without the ones turned off. */
     val dockTabs: List<AppTab> get() = AppTab.entries.filter { it !in hiddenTabs }
@@ -256,16 +298,25 @@ data class Look(
         .put("haptics", haptics)
         .put("libraryColumns", libraryColumns)
         .put("template", template.name)
+        .put("wallpaper", wallpaper?.name ?: BY_SONG)
+        .put("wallBlur", wallBlur.toDouble())
+        .put("sceneBlur", sceneBlur.toDouble())
+        .put("zenGif", zenGif)
+        .put("zenSeen", zenSeen)
+        .put("news", news)
         .toString()
 
     companion object {
+        /** Saved for a [wallpaper] left to each song. */
+        private const val BY_SONG = "SONG"
         const val MAX_BG_VEIL = 2f
         const val MAX_BG_COLOR = 2f
         /** A clear, premium Blur: a 94 px soft cover (see Backdrop's blurSide). */
         const val DEFAULT_BG_BLUR = 0.5f
-        const val DEFAULT_SEEK_HEIGHT = 64
+        const val DEFAULT_SCENE_BLUR = 0.1f
+        const val DEFAULT_SEEK_HEIGHT = 54
         const val DEFAULT_EDGE_DP = 1.5f
-        const val MIN_SEEK_HEIGHT = 48
+        const val MIN_SEEK_HEIGHT = 40
         const val MAX_SEEK_HEIGHT = 110
         const val MIN_KNOB_SCALE = 0.7f
         const val MAX_KNOB_SCALE = 1.6f
@@ -326,7 +377,7 @@ data class Look(
                 lyricsAnimations = o.optBoolean("lyricsAnimations", d.lyricsAnimations),
                 lyricsAutoScroll = o.optBoolean("lyricsAutoScroll", d.lyricsAutoScroll),
                 lyricsKinetic = o.optBoolean("lyricsKinetic", d.lyricsKinetic),
-                scene = SceneId.entries.firstOrNull { it.name == o.optString("scene") },
+                scene = SceneId.entries.firstOrNull { it.name == o.optString("scene") && (it.kind in SceneKind.WITH_MUSIC || it == SceneId.OWN_LYRICS) },
                 sceneNoLyrics = o.optBoolean("sceneNoLyrics", d.sceneNoLyrics),
                 sceneMode = SceneMode.entries.firstOrNull { it.name == o.optString("sceneMode") } ?: d.sceneMode,
                 kineticStyle = KineticStyle.parse(o.optString("kineticStyle")) ?: d.kineticStyle,
@@ -337,6 +388,12 @@ data class Look(
                 haptics = o.optBoolean("haptics", d.haptics),
                 libraryColumns = o.optInt("libraryColumns", d.libraryColumns).coerceIn(MIN_LIBRARY_COLUMNS, MAX_LIBRARY_COLUMNS),
                 template = AppTemplate.parse(o.optString("template")) ?: d.template,
+                wallpaper = if (o.optString("wallpaper") == BY_SONG) null else SceneId.entries.firstOrNull { it.name == o.optString("wallpaper") && (it.kind in SceneKind.BEHIND_APP || it == SceneId.OWN_APP) } ?: d.wallpaper,
+                wallBlur = o.optDouble("wallBlur", d.wallBlur.toDouble()).toFloat().coerceIn(0f, 1f),
+                sceneBlur = o.optDouble("sceneBlur", d.sceneBlur.toDouble()).toFloat().coerceIn(0f, 1f),
+                zenGif = o.optBoolean("zenGif", d.zenGif),
+                zenSeen = o.optBoolean("zenSeen", d.zenSeen),
+                news = o.optInt("news", d.news),
             ).let { l -> if (l.startTab in l.hiddenTabs) l.copy(startTab = AppTab.HOME) else l }
         }
     }
@@ -370,12 +427,12 @@ enum class LookPreset(
     ),
     MINIMAL(
         "Minimal", "A slim, calm seekbar, a small dot and plain buttons",
-        SeekStyle.WAVE, SeekMotion.CALM, KnobStyle.DOT, ControlStyle.MINIMAL, heightDp = 64, edgeDp = 1.2f,
+        SeekStyle.WAVE, SeekMotion.CALM, KnobStyle.DOT, ControlStyle.MINIMAL, edgeDp = 1.2f,
         visualizer = VisualizerStyle.OFF,
     ),
     POWER_SAVING(
         "Power saving", "Nothing moves on its own: a still seekbar, no visualizer, a still background and no glass blur",
-        SeekStyle.WAVE, SeekMotion.STILL, KnobStyle.DOT, ControlStyle.MINIMAL, heightDp = 64, edgeDp = 1.2f,
+        SeekStyle.WAVE, SeekMotion.STILL, KnobStyle.DOT, ControlStyle.MINIMAL, edgeDp = 1.2f,
         visualizer = VisualizerStyle.OFF, background = BackgroundMode.GRADIENT, reactiveGlow = false, frosted = false,
     );
 

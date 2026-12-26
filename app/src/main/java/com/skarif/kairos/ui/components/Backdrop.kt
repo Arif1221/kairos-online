@@ -1,5 +1,7 @@
 package com.skarif.kairos.ui.components
 
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.drawscope.clipPath
 import android.os.Build
 import androidx.compose.ui.graphics.BlendMode
@@ -26,6 +28,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.PI
 import kotlin.math.exp
+import kotlin.math.roundToInt
 import com.skarif.kairos.playback.AudioLevels
 import kotlin.math.sin
 import androidx.compose.runtime.remember
@@ -65,6 +68,16 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.unit.Velocity
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.platform.LocalWindowInfo
+import com.skarif.kairos.data.SceneId
+import com.skarif.kairos.data.SceneKind
+import com.skarif.kairos.ui.scenes.SceneRun
+import com.skarif.kairos.ui.scenes.makeScene
+import kotlin.math.ceil
 import java.io.File
 import kotlin.math.abs
 
@@ -95,6 +108,10 @@ import kotlin.math.abs
 /** The current and previous blurred covers, shared by every page and the player. */
 @Stable
 class BackdropState {
+    /** Something else fills the screen (Zen, a scene behind the lyrics): the wallpaper waits. */
+    var covered by mutableStateOf(false)
+    /** The player is open over the pages: they aren't drawn again for each step of a moving background. */
+    var pagesHidden by mutableStateOf(false)
     var current by mutableStateOf<ImageBitmap?>(null)
         internal set
     var previous by mutableStateOf<ImageBitmap?>(null)
@@ -126,6 +143,8 @@ class BackdropState {
         internal set
     var previousTints by mutableStateOf<CoverTints?>(null)
         internal set
+    /** The cover's first colour, fading over from the last song's. Read only while drawing. */
+    val tintNow: Color? get() = tints?.a?.let { to -> androidx.compose.ui.graphics.lerp(previousTints?.a ?: to, to, fade.value) }
     /** Average brightness of the current cover, 0 (black) to 1 (white). Frosted bars use it to pick their tint. */
     var luma by mutableFloatStateOf(0.5f)
         internal set
@@ -137,6 +156,11 @@ class BackdropState {
 
     /** How fast the motion clock runs, 0..1. Eases up on play and down on pause or scroll, never jumps. Plain field. */
     internal var speed = 0f
+
+    /** The newest picture of the [BackgroundMode.SCENE] wallpaper. Read only while drawing. */
+    internal var wall by mutableStateOf<ImageBitmap?>(null)
+    /** Settings > Background > Colour, for the wallpaper: the other looks have it baked in. */
+    internal var wallColor by mutableStateOf<ColorFilter?>(null)
 
     /** Bass pulse 0..1 for the Reactive glow. Read only while drawing. */
     internal var pulse by mutableFloatStateOf(0f)
@@ -197,7 +221,7 @@ private const val PULSE_ATTACK_S = 0.05f
 private const val PULSE_RELEASE_S = 0.30f
 private const val PULSE_GAIN = 0.5f
 
-/** The backdrop's motion clock steps at most this often (see [rememberBackdrop]). */
+/** The backdrop's motion clock steps at most this often (see [KeepBackdrop]). */
 private const val MOTION_STEP_NANOS = 40_000_000L
 
 /** The same while nothing is playing: the idle drift is slow enough that half the redraws look identical. */
@@ -234,10 +258,23 @@ private class DecodedPicture {
     fun clear() { key = null; bitmap = null }
 }
 
+/** Whether the phone is in battery saver. */
+@Composable
+internal fun rememberBatterySaver(): Boolean {
+    val context = LocalContext.current.applicationContext
+    val power = remember { context.getSystemService(android.os.PowerManager::class.java) }
+    return produceState(power.isPowerSaveMode) {
+        val told = object : android.content.BroadcastReceiver() { override fun onReceive(c: android.content.Context, i: android.content.Intent) { value = power.isPowerSaveMode } }
+        context.registerReceiver(told, android.content.IntentFilter(android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED))
+        value = power.isPowerSaveMode
+        awaitDispose { context.unregisterReceiver(told) }
+    }.value
+}
+
 /** Keeps [BackdropState] in step with the playing song's artwork. Call once, at the app root. */
 @Composable
-fun rememberBackdrop(
-    art: Bitmap?, enabled: Boolean, playing: Boolean = false, glow: Float = DEFAULT_BACKGROUND_GLOW,
+fun KeepBackdrop(
+    state: BackdropState, art: Bitmap?, enabled: Boolean, playing: Boolean = false, glow: Float = DEFAULT_BACKGROUND_GLOW,
     mode: BackgroundMode = BackgroundMode.BLUR,
     /** The saved background picture for [BackgroundMode.IMAGE]; [imageVersion] changes when it is replaced. */
     imageFile: File? = null, imageVersion: Int = 0,
@@ -246,15 +283,20 @@ fun rememberBackdrop(
     /** Settings > Background: veil multiplier, Blur-look blur 0..1, and saturation (1 = as built). */
     veil: Float = 1f, blur: Float = com.skarif.kairos.data.Look.DEFAULT_BG_BLUR, color: Float = 1f,
     effect: com.skarif.kairos.data.BlurEffect = com.skarif.kairos.data.BlurEffect.FROSTED,
-): BackdropState {
-    val state = remember { BackdropState() }
+    wallpaper: SceneId = SceneId.SILK, wallBlur: Float = com.skarif.kairos.data.Look.DEFAULT_SCENE_BLUR,
+) {
     val pictureCache = remember { DecodedPicture() }
     if (mode != BackgroundMode.IMAGE) pictureCache.clear() // don't hold it for other looks
     state.enabled = enabled
     state.glow = glow.coerceIn(0f, 1f)
     state.veil = veil.coerceAtLeast(0f)
     state.effect = effect
-    val dark = P.colors.dark
+    val c = P.colors
+    val dark = c.dark
+    val saver = rememberBatterySaver() // then it is a still picture
+    @Suppress("NAME_SHADOWING") val playing = playing && !saver
+    Wallpaper(state, wallpaper, on = enabled && mode == BackgroundMode.SCENE, playing, reactive, wallBlur, idle = if (saver) 0f else com.skarif.kairos.ui.scenes.IDLE_PACE)
+    LaunchedEffect(color) { state.wallColor = if (color == 1f) null else ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(color) }) }
     // The living background: ticks at about 30 fps while music plays (15 when paused), and the frame
     // clock stops when the app isn't visible, so this costs nothing in the background.
     LaunchedEffect(playing, enabled, art, mode, reactive) {
@@ -295,10 +337,11 @@ fun rememberBackdrop(
             if (live) AudioLevels.release()
         }
     }
-    LaunchedEffect(art, enabled, dark, mode, imageFile, imageVersion, blur, color, effect) {
+    val plain = if (mode == BackgroundMode.SCENE && art == null) c.accent else null // a song without a cover: the theme's colour, whenever that is known
+    LaunchedEffect(art, enabled, dark, mode, imageFile, imageVersion, blur, color, effect, plain) {
         // Tints are read from the plain blur; the colour boost is then baked into the bitmap once,
         // so drawing never runs a saturation filter over a full-screen texture again.
-        val built = if (!enabled || (art == null && mode != BackgroundMode.IMAGE && mode != BackgroundMode.SOLID)) null else withContext(Dispatchers.Default) {
+        val built = if (!enabled || (art == null && mode != BackgroundMode.IMAGE && mode != BackgroundMode.SOLID && mode != BackgroundMode.SCENE)) null else withContext(Dispatchers.Default) {
             // Light theme: lift the cover's brightness (keeping hue and saturation), so a dark cover
             // becomes a bright pastel instead of a muddy grey-purple under the pale veil.
             // Dark theme, the mirror image: a bright cover is brought down to a deep, rich tone (no neon),
@@ -325,6 +368,8 @@ fun rememberBackdrop(
                 }
                 // No picture to prepare: the page is the plain theme colour.
                 BackgroundMode.SOLID -> Built(ImageBitmap(1, 1), ambientTints(Color.Gray), 0.5f, BackgroundMode.SOLID)
+                // The picture itself is painted by [Wallpaper]; here only the colours it is painted in.
+                BackgroundMode.SCENE -> Built(ImageBitmap(1, 1), art?.let { coverTints(blurredTiny(it)) } ?: ambientTints(plain ?: c.accent), if (dark) 0.25f else 0.85f, BackgroundMode.SCENE)
                 // Only the cover's colours are read; the soft blobs are drawn live (see drawOrbit).
                 BackgroundMode.AURORA -> {
                     val tiny = blurredTiny(art!!)
@@ -412,7 +457,105 @@ fun rememberBackdrop(
         state.older = null
         state.previousBase = 1f
     }
-    return state
+}
+
+/** Rows of dots of the wallpaper: blurred it needs few, but with fewer than this the blur showed as blocks once it filled the screen. */
+private const val WALL_ROWS = 480
+private const val SHARP_ROWS = 960
+
+/**
+ * Paints the wallpaper that moves, softly blurred ([blur], 0 to 1) so that the page on it stays calm, once for all pages, off the main thread. While the
+ * music rests it moves on at the pace of [idle], and at 0 costs nothing. Thirty even steps a second: at half of that, or with steps of uneven length, it was seen to stutter.
+ */
+@Composable
+private fun Wallpaper(state: BackdropState, id: SceneId, on: Boolean, playing: Boolean, reactive: Boolean, blur: Float, idle: Float) {
+    val dark = P.colors.dark
+    val inks = sceneInks(state.tints)
+    val screen = LocalWindowInfo.current.containerSize
+    val run = remember(on) { SceneRun() }
+    var made by remember(on) { mutableIntStateOf(0) }
+    if (!on) { SideEffect { state.wall = null }; return }
+    if (screen.width == 0 || screen.height == 0) return
+    val gif = if (id.kind == SceneKind.OWN) com.skarif.kairos.ui.scenes.OwnGifs.version else 0
+    // One that never moves is painted once, so it can be sharp.
+    val still = id.kind == SceneKind.STILL
+    @Suppress("NAME_SHADOWING") val playing = playing && !still
+    @Suppress("NAME_SHADOWING") val idle = if (still) 0f else idle
+    val h = minOf(screen.height, if (still) 1600 else if (blur < 0.025f) SHARP_ROWS else WALL_ROWS)
+    // The crayons are full of strokes, and dark words got lost in them: a little softer by day.
+    // Counted in half rows, a step of the slider each.
+    val soft = ((blur * 20).roundToInt().let { if (it > 0 && !dark && id.kind == SceneKind.CRAYON) it + 2 else it } * h / WALL_ROWS.toFloat()).roundToInt()
+    val w = ceil(screen.width * h / screen.height.toFloat()).toInt()
+    LaunchedEffect(run, id, w, h, inks, dark, gif) {
+        // The song's colours arrive in steps (the cover, then its tints): paint once, for the last of them.
+        if (run.made != null) delay(300)
+        val frame = withContext(com.skarif.kairos.ui.scenes.Painting) { makeScene(id, w.toFloat(), h.toFloat(), inks.first, day = !dark, inks.second) }
+        run.show(SceneRun.Made(frame, w.toFloat(), h.toFloat()))
+        made++
+    }
+    LaunchedEffect(run, made, playing, reactive, w, h, soft, idle) {
+        if (made == 0) return@LaunchedEffect
+        val live = reactive && playing
+        if (live) AudioLevels.acquire()
+        try {
+            // Two in turn: the one on screen is never painted on.
+            val pages = List(2) { Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) }
+            val px = IntArray(if (soft == 0) 0 else w * h); val tmp = IntArray(px.size)
+            var tick = withFrameNanos { it }
+            /** The beat the last picture was for. */
+            var beat = tick / BEAT_NANOS
+            var n = 0
+            while (true) {
+                if (n > 0 && state.covered) { snapshotFlow { state.covered }.first { !it }; tick = withFrameNanos { it }; beat = tick / BEAT_NANOS }
+                // While a list scrolls, the eye is on it and the chip is needed there: the picture holds still, then drifts on.
+                if (n > 0 && run.fade >= 1f && System.nanoTime() - state.lastScrollNanos < SCROLL_IDLE_NANOS) {
+                    while (System.nanoTime() - state.lastScrollNanos < SCROLL_IDLE_NANOS) delay(50)
+                    tick = withFrameNanos { it }; beat = tick / BEAT_NANOS
+                }
+                // Painted for the moment it will be seen, not for the moment it was painted: that varies, and showed as a tremble.
+                // At its slow pace a third of the steps are as fine as all of them while music plays, for a third of the work.
+                val due = tick / BEAT_NANOS + if (n == 0) 0 else if (!playing && run.pace <= idle + 0.02f && run.fade >= 1f) 3 else 1
+                val dt = ((due - beat) * BEAT_NANOS / 1e9f).coerceIn(0f, 0.1f)
+                beat = due
+                val page = pages[n++ % 2]
+                withContext(com.skarif.kairos.ui.scenes.Painting) {
+                    run.advance(dt, playing, 1f, idle)
+                    run.draw(Canvas(page), w.toFloat(), h.toFloat())
+                    if (soft == 0) return@withContext
+                    page.getPixels(px, 0, w, 0, 0, w, h)
+                    if (soft <= 2) lightBlur(px, tmp, w, h, half = soft == 1) else repeat(2) {
+                        boxPass(px, tmp, w, (soft + it) / 2, horizontal = true, h)
+                        boxPass(tmp, px, w, (soft + it) / 2, horizontal = false, h)
+                    }
+                    page.setPixels(px, 0, w, 0, 0, w, h)
+                }
+                // Shown on the beat the other moving things use, so they share a frame. No beats while the app isn't on screen.
+                delay(((due * BEAT_NANOS - System.nanoTime()) / 1_000_000 - 4).coerceAtLeast(0))
+                do { tick = withFrameNanos { it } } while (tick / BEAT_NANOS < due)
+                state.wall = page.asImageBitmap()
+                if (!playing && run.resting) break
+            }
+        } finally {
+            if (live) AudioLevels.release()
+        }
+    }
+}
+
+/** The album's two colours for the drawn scenes: the one that fills most of the cover, and the glow colour furthest from it. Mono has none. */
+@Composable
+internal fun sceneInks(tints: CoverTints? = LocalBackdrop.current.tints): Pair<Int, Int> {
+    if (P.style.template == com.skarif.kairos.data.AppTemplate.MONO) return Color.Black.toArgb() to Color.Black.toArgb()
+    val main = (com.skarif.kairos.ui.theme.LocalCoverColor.current ?: tints?.a ?: P.colors.accent).toArgb()
+    return main to secondInk(main, tints)
+}
+
+internal fun secondInk(main: Int, tints: CoverTints?): Int {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(main, hsv)
+    if (tints == null || hsv[1] * hsv[2] < 0.08f) return main // a grey cover stays grey
+    val hue = hsv[0]
+    fun far(c: Color): Float { android.graphics.Color.colorToHSV(c.toArgb(), hsv); val d = abs(hsv[0] - hue); return minOf(d, 360 - d) }
+    return (if (far(tints.a) > far(tints.b)) tints.a else tints.b).toArgb()
 }
 
 /**
@@ -424,34 +567,26 @@ fun ScreenBackground(modifier: Modifier = Modifier, content: @Composable BoxScop
     val source = rememberGraphicsLayer()
     val frost = rememberGraphicsLayer()
     val glass = remember(source, frost) { GlassState(source, frost) }
+    val back = LocalBackdrop.current
     Box(modifier.fillMaxSize()) {
-        // Offscreen: the backdrop is rendered into its own texture and only re-rendered when it
-        // changes (motion tick, new cover). Without it Android re-executes all of its full-screen
-        // draws on every frame of anything on top, such as a scrolling list, even while it is still.
-        Box(Modifier.matchParentSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.backdrop())
         val openedAt = remember { android.os.SystemClock.uptimeMillis() }
         CompositionLocalProvider(LocalGlass provides glass, com.skarif.kairos.ui.motion.LocalPageOpenedAt provides openedAt) {
-            // The page is recorded into a layer only while the small title bar is showing (it is the
-            // only thing that reads it). While hidden the page draws straight, as before the glass bar.
+            // Wallpaper and page are recorded together, so the small title bar blurs both, as the dock does.
+            // Always, not only while the bar shows: the change-over was a hitch in the middle of a scroll.
             Box(
                 Modifier.matchParentSize().drawWithContent {
-                    if (glass.title != null && glass.showBar) {
+                    if (glass.title != null) {
                         source.record { this@drawWithContent.drawContent() }
-                        // Not under the bar itself: the sharp page showed through the glass, so a heading passing
-                        // beneath stayed readable behind the title. The bar draws its own blurred copy there.
-                        val h = glass.barHeight
-                        if (h <= 0 || Build.VERSION.SDK_INT < 31) drawLayer(source)
-                        else {
-                            val r = androidx.compose.ui.geometry.CornerRadius(28.dp.toPx())
-                            val bar = androidx.compose.ui.graphics.Path().apply {
-                                addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, size.width, h.toFloat(), bottomLeftCornerRadius = r, bottomRightCornerRadius = r))
-                            }
-                            clipPath(bar, androidx.compose.ui.graphics.ClipOp.Difference) { drawLayer(source) }
-                        }
+                        drawLayer(source)
                     } else drawContent()
                 },
-                content = content,
-            )
+            ) {
+                // Offscreen: the backdrop is rendered into its own texture and only re-rendered when it
+                // changes (motion tick, new cover). Without it Android re-executes all of its full-screen
+                // draws on every frame of anything on top, such as a scrolling list, even while it is still.
+                Box(Modifier.matchParentSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.backdrop { if (back.pagesHidden) 0f else 1f })
+                Box(Modifier.matchParentSize(), content = content)
+            }
             if (glass.title != null) GlassTitleBar(glass)
         }
     }
@@ -470,7 +605,7 @@ fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
         // Fine grain for the frosted Gradient: what makes it read as frosted glass, not flat colour.
         val grain = ShaderBrush(ImageShader(grainTile(c.dark), TileMode.Repeated, TileMode.Repeated))
         // (The saturation boost that keeps the cover colours vivid under the theme wash is baked
-        // into the cover bitmap, see rememberBackdrop.)
+        // into the cover bitmap, see KeepBackdrop.)
         // Pure black is the theme with the darkest wash; keep enough contrast while letting colour waves show.
         val pure = c.bg == Color.Black
         // With no cover to take colour from, the theme accent tints the page instead (not on pure black, whose point is no light).
@@ -506,6 +641,8 @@ fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
                             state.previousTints?.let { drawOrbit(it, ca * state.previousBase * (1f - f), t, c.dark, state.glow, state.pulse) }
                             state.tints?.let { drawOrbit(it, ca * f, t, c.dark, state.glow, state.pulse) }
                         }
+                        // It melts from one song's colours to the next by itself.
+                        BackgroundMode.SCENE -> state.wall?.let { drawStill(it, a * f, state.wallColor) }
                         // Solid has nothing to draw over the page colour (and the branch above skips it).
                         BackgroundMode.SOLID -> Unit
                         BackgroundMode.BLUR -> {
@@ -522,12 +659,15 @@ fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
                 // a picture needs the least, the drifting blur (the busiest) the most.
                 val lookVeil = when (state.mode) {
                     BackgroundMode.ARTWORK, BackgroundMode.IMAGE -> 0.45f
+                    BackgroundMode.SCENE -> if (c.dark) 0.22f else 0.15f // its nights are dark already, and its days bright
                     BackgroundMode.GRADIENT -> 0.7f
                     BackgroundMode.AURORA -> 0.5f
                     // Blur is shaded like the share card (see below), so only a trace of the veil.
                     BackgroundMode.BLUR -> 0.15f
                     else -> 1f
                 }
+                // White text lies right on the wallpaper, and its suns and moons are bright.
+                if (c.dark && state.mode == BackgroundMode.SCENE) drawRect(Color.Black, alpha = (a * 0.1f * state.veil).coerceIn(0f, 0.9f))
                 if (c.dark) {
                     // A thin veil so the cover's colour can bloom through. It stays heavier only at
                     // the top and bottom edges, where the status bar, titles and dock need contrast.
@@ -593,7 +733,7 @@ fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
 private class Built(val image: ImageBitmap, val tints: CoverTints, val luma: Float, val mode: BackgroundMode)
 
 /** The picture filling the screen, centred and cropped (not stretched), without any drift. */
-private fun DrawScope.drawStill(img: ImageBitmap, alpha: Float) {
+private fun DrawScope.drawStill(img: ImageBitmap, alpha: Float, filter: ColorFilter? = null) {
     if (alpha <= 0f) return
     val k = maxOf(size.width / img.width, size.height / img.height)
     val w = (img.width * k).toInt()
@@ -601,7 +741,7 @@ private fun DrawScope.drawStill(img: ImageBitmap, alpha: Float) {
     clipRect {
         drawImage(
             img, dstOffset = IntOffset(((size.width - w) / 2f).toInt(), ((size.height - h) / 2f).toInt()),
-            dstSize = IntSize(w, h), alpha = alpha, filterQuality = FilterQuality.Medium,
+            dstSize = IntSize(w, h), alpha = alpha, colorFilter = filter, filterQuality = FilterQuality.Medium,
         )
     }
 }
@@ -1027,17 +1167,39 @@ internal fun smoothedUp(img: ImageBitmap, side: Int): ImageBitmap {
     return Bitmap.createBitmap(px, side, side, Bitmap.Config.ARGB_8888).asImageBitmap()
 }
 
-private fun boxPass(src: IntArray, dst: IntArray, n: Int, r: Int, horizontal: Boolean) {
+/** One way of a blur over a picture [w] wide and [h] high. */
+/** About two passes of [boxPass] with radius 1 over an opaque picture, but several times faster: 1 4 6 4 1 each way, two colours at once. [half] is half as soft: 0 2 12 2 0. */
+internal fun lightBlur(px: IntArray, tmp: IntArray, w: Int, h: Int, half: Boolean = false) {
+    val far = if (half) 0 else 1; val near = if (half) 2 else 4; val mid = if (half) 12 else 6
+    fun pass(src: IntArray, dst: IntArray, step: Int, across: Boolean) {
+        for (y in 0 until h) for (x in 0 until w) {
+            val i = y * w + x
+            val at = if (across) x else y
+            val last = if (across) w - 1 else h - 1
+            val b = if (at >= 1) i - step else i; val a = if (at >= 2) b - step else b
+            val d = if (at < last) i + step else i; val e = if (at < last - 1) d + step else d
+            val p = src[a]; val q = src[b]; val r = src[i]; val s = src[d]; val t = src[e]
+            val redBlue = far * ((p and 0xFF00FF) + (t and 0xFF00FF)) + near * ((q and 0xFF00FF) + (s and 0xFF00FF)) + mid * (r and 0xFF00FF) + 0x80008
+            val green = far * ((p and 0xFF00) + (t and 0xFF00)) + near * ((q and 0xFF00) + (s and 0xFF00)) + mid * (r and 0xFF00) + 0x800
+            dst[i] = 0xFF000000.toInt() or (redBlue ushr 4 and 0xFF00FF) or (green ushr 4 and 0xFF00)
+        }
+    }
+    pass(px, tmp, 1, true)
+    pass(tmp, px, w, false)
+}
+
+internal fun boxPass(src: IntArray, dst: IntArray, w: Int, r: Int, horizontal: Boolean, h: Int = w) {
     val win = 2 * r + 1
-    for (line in 0 until n) {
+    val n = if (horizontal) w else h
+    for (line in 0 until if (horizontal) h else w) {
         var a = 0; var rr = 0; var g = 0; var b = 0
         fun at(i: Int): Int {
             val k = i.coerceIn(0, n - 1)
-            return if (horizontal) src[line * n + k] else src[k * n + line]
+            return if (horizontal) src[line * w + k] else src[k * w + line]
         }
         for (i in -r..r) { val p = at(i); a += p ushr 24; rr += (p shr 16) and 255; g += (p shr 8) and 255; b += p and 255 }
         for (i in 0 until n) {
-            val o = if (horizontal) line * n + i else i * n + line
+            val o = if (horizontal) line * w + i else i * w + line
             dst[o] = ((a / win) shl 24) or ((rr / win) shl 16) or ((g / win) shl 8) or (b / win)
             val add = at(i + r + 1); val sub = at(i - r)
             a += (add ushr 24) - (sub ushr 24)

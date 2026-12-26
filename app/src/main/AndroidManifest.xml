@@ -46,6 +46,10 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
+        <service
+            android:name=".playback.ZenService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
         <receiver
             android:name=".widget.KairosWidget"
             android:exported="false"
@@ -89,6 +93,17 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/kairos_vinyl_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.KairosZenWidget"
+            android:exported="false"
+            android:label="Zen">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/kairos_zen_info" />
         </receiver>
         <provider
             android:name="androidx.core.content.FileProvider"

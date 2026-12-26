@@ -25,6 +25,10 @@ public final class LrcParser {
     private static final Pattern META = Pattern.compile("^\\[([a-zA-Z#]+):(.*)]$");
     private static final Pattern OFFSET = Pattern.compile("^\\[offset:\\s*([+-]?\\d+)\\s*]$", Pattern.CASE_INSENSITIVE);
 
+    /** "Composer: ..." and the like, which some lyric sites time as if they were sung before the first line. */
+    private static final Pattern CREDIT = Pattern.compile(
+        "^\\s*(?:作词|作詞|作曲|编曲|編曲|词|詞|曲|制作人|製作人|监制|混音|母带|录音|和声|吉他|贝斯|鼓|键盘|出品|发行|OP|SP|(?:Lyrics|Composed|Written|Produced|Arranged)(?: by)?)\\s*[:\uFF1A].*");
+
     private LrcParser() {}
 
     /** True if the text contains at least one LRC timestamp. */
@@ -56,6 +60,7 @@ public final class LrcParser {
             if (!stamps.isEmpty()) {
                 // Word times and the singer tag are read here, not thrown away; the text is what it always was.
                 WordTags.Parsed p = WordTags.parse(row.substring(end));
+                if (CREDIT.matcher(p.toLine(0, 0).text).matches()) continue;
                 for (long t : stamps) timed.add(p.toLine(t, t - stamps.get(0)));
             } else if (!META.matcher(row).matches()) {
                 plain.add(new LyricLine(-1, VOICE.matcher(row).replaceFirst("")));

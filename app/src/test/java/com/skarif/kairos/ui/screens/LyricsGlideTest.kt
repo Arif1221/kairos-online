@@ -31,12 +31,12 @@ class LyricsGlideTest { @get:org.junit.Rule val compose = createAndroidComposeRu
         }
         pos.longValue = to
         compose.mainClock.advanceTimeByFrame()
-        var last = ink()
+        var last = ink(); var pace = 1.0 // a long line fading out for a short one loses a lot of ink, but evenly; a blink is a jump
         for (f in 2..30) {
             compose.mainClock.advanceTimeByFrame()
             val now = ink()
-            org.junit.Assert.assertTrue("frame $f lost text: $last -> $now", now > last * 0.93)
-            last = now
+            org.junit.Assert.assertTrue("frame $f lost text: $last -> $now", now > last * (pace - 0.04))
+            pace = minOf(1.0, now.toDouble() / last); last = now
         }
     }
     @org.junit.Test fun toTheNextLine() = go(13_500, 17_100); @org.junit.Test fun seekingBack() = go(25_500, 17_100)

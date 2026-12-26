@@ -30,7 +30,7 @@ class SettingsIndexTest {
     @Test fun resultsAreCapped() = assertTrue(SettingsIndex.search("a", limit = 3).size <= 3)
 
     @Test fun everyEntryPointsAtARealPageAndHasATitle() {
-        val pages = setOf("templates", "appearance", "general", "player", "lyrics", "audio", "library", "online", "backup", "about")
+        val pages = setOf("templates", "appearance", "general", "player", "lyrics", "audio", "library", "online", "backup", "about", "moods")
         SettingsIndex.entries.forEach {
             assertTrue(it.title.isNotBlank())
             assertTrue("${it.title} -> ${it.page}", it.page in pages)

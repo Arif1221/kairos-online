@@ -7,6 +7,8 @@ import kotlin.math.ln
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.tanh
 
 /** One biquad with its own state per channel; coefficients from [KairosDsp.coeffs]. */
 internal class Biquad(channels: Int) {
@@ -225,6 +227,77 @@ internal class Stereo(private val rate: Int) {
             val sd = sideLow * minOf(width, 1.0) + (side - sideLow) * width
             x[at] = ((m + sd) * minOf(1.0, 1 - bal)).toFloat()
             x[at + 1] = ((m - sd) * minOf(1.0, 1 + bal)).toFloat()
+        }
+    }
+}
+
+/**
+ * The song through an old tape (Lofi), or through the wall (Next room), see [SongTone].
+ * Lofi: no deep bass or bright highs, a warm soft clip, and a pitch that sways a little.
+ * Next room: only what a wall lets through, ringing in the room it is heard in.
+ * A change goes by way of the untouched song, so it never clicks.
+ */
+internal class ToneShaper(private val rate: Int, private val channels: Int) {
+    private var tone = 0
+    private var target = 0
+    private var wet = 0.0
+    private val glide = 1.0 / (0.03 * rate)
+    private val high = Biquad(channels).apply { set(KairosDsp.HIGH_PASS, 90.0, 0.0, rate) }
+    private val low = Biquad(channels)
+    private val tape = Array(channels) { DoubleArray((0.02 * rate).toInt() + 2) }
+    private var at = 0
+    private var slow = 0.0
+    private var quick = 0.0
+    private val room by lazy { if (channels <= 2) Reverb(rate).apply { set(2, 6) } else null }
+    private var block = FloatArray(0)
+
+    val idle get() = tone == 0 && target == 0
+
+    fun set(t: Int) { target = t }
+
+    fun reset() { high.reset(); low.reset(); tape.forEach { it.fill(0.0) }; if (tone == 2) room?.clear() }
+
+    fun process(x: FloatArray, from: Int, n: Int) {
+        if (idle) return
+        if (tone != target && wet == 0.0) {
+            tone = target
+            if (tone == 0) return
+            low.set(KairosDsp.LOW_PASS, if (tone == 1) 3400.0 else 480.0, 0.0, rate)
+            reset()
+        }
+        val size = n * channels
+        if (block.size < size) block = FloatArray(size)
+        x.copyInto(block, 0, from * channels, from * channels + size)
+        if (tone == 1) lofi(n) else {
+            for (s in 0 until n) for (c in 0 until channels) block[s * channels + c] = (low.run(block[s * channels + c].toDouble(), c) * 1.23).toFloat() // the reverb turns it down to 0.9
+            room?.process(block, 0, n, channels)
+        }
+        val to = if (tone == target) 1.0 else 0.0
+        for (s in 0 until n) {
+            wet = if (to > wet) minOf(to, wet + glide) else maxOf(to, wet - glide)
+            for (c in 0 until channels) {
+                val i = (from + s) * channels + c
+                x[i] = (x[i] + (block[s * channels + c] - x[i]) * wet).toFloat()
+            }
+        }
+    }
+
+    private fun lofi(n: Int) {
+        val len = tape[0].size
+        for (s in 0 until n) {
+            slow = (slow + 0.55 / rate) % 1.0
+            quick = (quick + 5.3 / rate) % 1.0
+            val back = (0.012 + 0.0011 * sin(2 * PI * slow) + 0.00007 * sin(2 * PI * quick)) * rate
+            val whole = back.toInt()
+            val part = back - whole
+            for (c in 0 until channels) {
+                val i = s * channels + c
+                tape[c][at] = tanh(high.run(block[i].toDouble(), c) * 1.6) / 1.6
+                val a = tape[c][(at - whole + len) % len]
+                val b = tape[c][(at - whole - 1 + len) % len]
+                block[i] = (low.run(a + (b - a) * part, c) * 1.12).toFloat()
+            }
+            at = (at + 1) % len
         }
     }
 }

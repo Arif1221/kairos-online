@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.9.4.31 — 2027-01-01
+
+- Happy New Year! Thank you for listening with Kairos, and sorry for so many updates in such a short time
+- Zen: the music rests and the app gives way to a moving picture, a clock and sounds like rain, waves or a campfire. A ring of light to breathe with, a timer that fades sound and picture out, and a widget. It's the lotus on Home
+- Moods: rain, wind, a crackling fire and more under any song, as one-tap moods or your own mix, and tones that make the song sound Lofi or like it plays in the next room. All made on the phone, nothing to download
+- Backgrounds that move, in the album's colours: silk, northern sky, moonlit sea, nebula, rain on glass, winter night, a windy meadow and three crayon drawings. The light theme shows the same places by day. Or still ones, like satin and petals
+- Your own GIF behind the app, under the lyrics or in Zen
+- You choose how soft the background and the lyrics scenes are
+- Lyrics: a bigger line, softer motion, centred to begin with, and a full-screen button that clears everything else away
+- A control panel over the player: moods, equalizer, effects, lyrics, sleep timer and background in one place
+- Battery saver: when the phone turns it on, Kairos says so and rests its moving pictures, blurred glass and fast refresh. With music playing the app then needs about a quarter of the processor it does otherwise
+- Smoother: the small title bar no longer makes a page stutter as it appears and is the same glass as the dock, Home builds its next shelves ahead of time, backgrounds hold still while you scroll, and changing songs fades instead of jumping
+- Home, Search, Library, Statistics, artist, album and playlist pages, the menu, sheets, messages and Settings are tidier and easier to read, most of all in the light theme
+- Backup also holds your background picture, font and GIFs
+- Setup is three short steps, and after an update with something to show, Kairos introduces it once
+
 ## 0.9.4.30 — 2026-12-24
 
 - Scenes to watch: a rainy window, a night drive, a campfire, northern lights, the deep sea and sky lanterns, in the cover's colours and moving with the music. They show where a song has no lyrics and on Now playing when nothing is; the picture button next to "Aa" has Lyrics only, Lyrics on a scene and Scene only, and which scene. Arrows switch scenes, one button makes them full page, and Settings > Lyrics > Scenes has the rest. They stop drawing when you pause

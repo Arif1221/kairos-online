@@ -6,7 +6,6 @@ import androidx.compose.animation.core.animateDpAsState
 import com.skarif.kairos.ui.motion.Motion
 import com.skarif.kairos.ui.components.depth
 import com.skarif.kairos.ui.components.CollectionHeroSkeleton
-import androidx.compose.ui.graphics.Shadow
 import com.skarif.kairos.data.PlaylistsOrder
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
@@ -70,6 +69,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -104,6 +104,7 @@ import com.skarif.kairos.ui.components.CircleButton
 import com.skarif.kairos.ui.components.GroupLabel
 import com.skarif.kairos.ui.countLabel
 import com.skarif.kairos.ui.components.Ic
+import com.skarif.kairos.ui.components.listPanel
 import com.skarif.kairos.ui.components.Pill
 import com.skarif.kairos.ui.components.PillGroup
 import com.skarif.kairos.ui.components.PlayActionsRow
@@ -310,7 +311,7 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
                     val shown = if (results.size > maxSongs) results.take(maxSongs) else results
                     item(span = { GridItemSpan(2) }, key = "h-songs") { SearchSection("Songs", results.size) }
                     gridItemsIndexed(shown, key = { _, s -> s.id }, span = { _, _ -> GridItemSpan(2) }, contentType = { _, _ -> "song" }) { i, s ->
-                        Box(Modifier.animateItem()) {
+                        Box(Modifier.animateItem().listPanel(i == 0, i == shown.lastIndex, gap = 10.dp)) {
                         SongRow(s, s.id == nowSongId, vm, favourite = s.id in favs, onLongClick = { actionsFor = s }) {
                             // A search result stands alone: it starts its radio (the song, then similar ones),
                             // the same as an online result, instead of queueing the other matches.
@@ -478,7 +479,7 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
         val gonePx = with(androidx.compose.ui.platform.LocalDensity.current) { 100.dp.toPx() }
         val pastTop by remember { derivedStateOf { searchGrid.firstVisibleItemIndex > 0 || searchGrid.firstVisibleItemScrollOffset > gonePx } }
         CompactTitleBar(
-            "Search", pastTop,
+            "Search", { pastTop },
             left = { BarButton(Ic.Menu, "Menu", onMenu) },
             // Back up to the search box, ready to type.
             right = { BarButton(Ic.Search, "Search", { barScope.launch { searchGrid.animateScrollToItem(0); runCatching { fieldFocus.requestFocus() } } }) },
@@ -569,7 +570,7 @@ private fun CoverTileFrame(key: String, kicker: String, title: String, onLongCli
             .background(c.tint),
     ) {
         art()
-        Box(Modifier.fillMaxWidth().height(110.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000)))))
+        Box(Modifier.fillMaxWidth().height(140.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xC4000000)))))
         Column(Modifier.align(Alignment.BottomStart).padding(14.dp)) {
             Text(kicker.uppercase(), style = T.kicker, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(title, style = T.cardTitle, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -1150,7 +1151,8 @@ fun CollectionScreen(
     val heroPast = with(LocalDensity.current) { HERO_PAST.roundToPx() }
     val pastHero by remember(heroPast) { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > heroPast } }
     val loadFailed = isRemote && remoteData == null && remote is Loadable.Failed
-    LaunchedEffect(pastHero, loadFailed) { CoverTop.gone = pastHero || loadFailed }
+    // Not a key: reading it here would rebuild the page as the title bar appears.
+    LaunchedEffect(heroPast, loadFailed) { snapshotFlow { pastHero }.collect { CoverTop.gone = it || loadFailed } }
     val topScope = rememberCoroutineScope()
     // The same backdrop as every other page (album-art background, glow, glass), not a flat colour.
     ScreenBackground { Box(Modifier.fillMaxSize()) {
@@ -1308,7 +1310,7 @@ fun CollectionScreen(
                     if (popular.isNotEmpty()) {
                         item(key = "pop-h") { PageSection("Popular") }
                         itemsIndexed(popular, key = { i, s -> "pop$i-${s.id}" }, contentType = { _, _ -> "song" }) { i, s ->
-                            Box(Modifier.animateItem().staggerIn(i, offsetY = 10.dp)) {
+                            Box(Modifier.animateItem().staggerIn(i, offsetY = 10.dp).listPanel(i == 0, i == popular.lastIndex)) {
                                 SongRow(s, s.id == nowSongId, vm, favourite = s.id in favs, number = if (P.style.template == com.skarif.kairos.data.AppTemplate.STAGE) i + 1 else null, onLongClick = { actionsFor = s }) { vm.play(popular, i, colTitle); onOpenNowPlaying() }
                             }
                         }
@@ -1328,7 +1330,7 @@ fun CollectionScreen(
                 }
                 itemsIndexed(list, key = { i, s -> "$i-${s.id}" }, contentType = { _, _ -> "song" }) { i, s ->
                     // The first screenful of songs rises in one after another when the page opens; later changes glide.
-                    Box(Modifier.animateItem().staggerIn(i, offsetY = 10.dp)) {
+                    Box(Modifier.animateItem().staggerIn(i, offsetY = 10.dp).listPanel(i == 0, i == list.lastIndex)) {
                         val toggle = { if (i in picked) picked.remove(i) else picked.add(i); if (picked.isEmpty()) selecting = false }
                         SongRow(
                             s, s.id == nowSongId, vm, favourite = s.id in favs,
@@ -1391,7 +1393,7 @@ fun CollectionScreen(
             }
         }
         CompactTitleBar(
-            if (remoteData != null) remoteTitle(remoteData) else col?.title.orEmpty(), pastHero,
+            if (remoteData != null) remoteTitle(remoteData) else col?.title.orEmpty(), { pastHero },
             left = { BarButton(Ic.Back, "Back", onBack) },
         ) { topScope.launch { listState.animateScrollToItem(0) } }
         AnimatedVisibility(
@@ -1519,7 +1521,7 @@ private fun MoodCard(m: SearchMood, onPlay: () -> Unit) {
     ) {
         Text(
             m.label, Modifier.align(Alignment.BottomStart).padding(14.dp),
-            style = T.h2.copy(fontSize = 22.sp, shadow = Shadow(Color.Black.copy(alpha = 0.35f), blurRadius = 8f)), color = Color.White,
+            style = T.h2.copy(fontSize = 22.sp), color = Color.White,
         )
         Box(
             Modifier.align(Alignment.BottomEnd).padding(12.dp).size(38.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)),

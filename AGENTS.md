@@ -18,7 +18,7 @@ Notes for coding agents and new contributors. [README.md](README.md) says what t
 - Five templates (Kairos, Lime, Midnight, Mono, Stage), light and dark (Lime and Midnight are dark only). Look at a visual change in all of them.
 - Use the tokens (`P.colors`, `P.style`, `T`, `Shapes`) and the shared parts in `ui/components` (`cardSurface`, `frosted`, `glassBar`, `depth`, `EmptyState`) before writing new ones.
 - Glass is clear: the cover's colours and shapes show through. No milky or muddy veils, and no shadow or glow on text. The light theme stays light with dark text.
-- Scenes (`ui/scenes`) take the cover's colour (`LocalCoverColor`), not the theme's accent, and must ask for no frames when paused.
+- Scenes (`ui/scenes`) take the cover's colour (`LocalCoverColor`), not the theme's accent, and must ask for no frames in battery saver.
 - Touch targets are at least 48 dp, and icons have a screen-reader label.
 
 ## Traps

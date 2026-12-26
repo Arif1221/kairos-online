@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -83,9 +84,11 @@ private fun MidnightTop(
     Column(Modifier.fillMaxWidth().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             PlainButton(Ic.Menu, "Menu", onMenu)
+            PlainButton(Ic.Zen, "Zen", { vm.zen.open() })
             Spacer(Modifier.weight(1f))
             Box(Modifier.size(36.dp, 4.dp).clip(CircleShape).background(c.text.copy(alpha = 0.3f)))
             Spacer(Modifier.weight(1f))
+            Spacer(Modifier.width(48.dp)) // the handle stays in the middle
             PlainButton(Ic.Search, "Search", onSearch)
         }
         Text(
@@ -130,6 +133,7 @@ private fun MonoTop(
         if (song == null) {
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 PlainButton(Ic.Menu, "Menu", onMenu)
+                PlainButton(Ic.Zen, "Zen", { vm.zen.open() })
                 Spacer(Modifier.weight(1f))
                 PlainButton(Ic.Search, "Search", onSearch)
             }
@@ -144,6 +148,8 @@ private fun MonoTop(
             ) { img?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } }
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 PlainButton(Ic.Menu, "Menu", onMenu, disc = true)
+                Spacer(Modifier.width(8.dp))
+                PlainButton(Ic.Zen, "Zen", { vm.zen.open() }, disc = true)
                 Spacer(Modifier.weight(1f))
                 PlainButton(Ic.Search, "Search", onSearch, disc = true)
             }

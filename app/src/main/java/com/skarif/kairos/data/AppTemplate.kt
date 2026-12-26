@@ -51,7 +51,7 @@ enum class AppTemplate(val label: String, val blurb: String, val dark: Boolean?)
         return when (this) {
             KAIROS -> s.copy(
                 look = l.copy(
-                    background = BackgroundMode.BLUR, layout = PlayerLayout.CLASSIC, coverShape = CoverShape.ROUNDED,
+                    background = BackgroundMode.SCENE, layout = PlayerLayout.CLASSIC, coverShape = CoverShape.ROUNDED,
                     controls = ControlStyle.CIRCLE, font = AppFont.URBANIST, colorStyle = ColorStyle.NATURAL,
                     frostedGlass = true, // Mono turns both of these off
                 ),
@@ -77,7 +77,7 @@ enum class AppTemplate(val label: String, val blurb: String, val dark: Boolean?)
                 look = l.copy(
                     background = BackgroundMode.SOLID, layout = PlayerLayout.CLASSIC, coverShape = CoverShape.ROUNDED,
                     controls = ControlStyle.MINIMAL, font = AppFont.INTER, colorStyle = ColorStyle.MONO, frostedGlass = false,
-                    knob = KnobStyle.DOT, lyricsAlign = LyricsAlign.LEFT, visualizer = VisualizerStyle.OFF,
+                    knob = KnobStyle.DOT, lyricsAlign = LyricsAlign.CENTER, visualizer = VisualizerStyle.OFF,
                 ),
                 themeMode = ThemeMode.SYSTEM, pureBlack = false, colorFromArt = false, seekStyle = SeekStyle.BARS,
             )
@@ -87,7 +87,7 @@ enum class AppTemplate(val label: String, val blurb: String, val dark: Boolean?)
                     // A darker, smoother blur than Kairos': only soft colour is left, deep enough for white type.
                     bgVeil = STAGE_VEIL, bgBlur = STAGE_BLUR, blurEffect = BlurEffect.SOFT,
                     controls = ControlStyle.CIRCLE, font = AppFont.INTER, colorStyle = ColorStyle.NATURAL, frostedGlass = true,
-                    knob = KnobStyle.DOT, lyricsAlign = LyricsAlign.LEFT, visualizer = VisualizerStyle.OFF,
+                    knob = KnobStyle.DOT, lyricsAlign = LyricsAlign.CENTER, visualizer = VisualizerStyle.OFF,
                 ),
                 themeMode = ThemeMode.SYSTEM, pureBlack = false, colorFromArt = true, seekStyle = SeekStyle.BARS,
             )

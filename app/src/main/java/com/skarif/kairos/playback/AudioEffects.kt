@@ -15,7 +15,7 @@ class AudioEffects {
         KairosDsp.params = DspParams(
             eqOn = s.eqEnabled, gains = s.eqGains, preamp = s.eqPreamp, bass = s.eqBass, treble = s.eqTreble,
             reverb = s.reverb, reverbAmount = s.reverbAmount,
-            enhance = s.bassBoost, loudness = s.loudness, crossfeed = s.crossfeed, width = s.stereoWidth, balance = s.balance,
+            enhance = s.bassBoost, loudness = s.loudness, crossfeed = s.crossfeed, width = s.stereoWidth, balance = s.balance, tone = s.songTone.ordinal,
             bypass = s.outputMode == OutputMode.BIT_PERFECT,
         )
     }

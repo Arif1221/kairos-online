@@ -22,7 +22,7 @@ Kairos Music plays the music already on your phone (MP3, FLAC, M4A/AAC, OGG, Opu
 <p align="center">
   <img src="docs/screenshots/home.webp" width="23%" alt="Home in light mode: the page takes its colours from the cover that is playing, with Quick picks and the floating dock" />
   <img src="docs/screenshots/player.webp" width="23%" alt="Now playing: the cover, the Minimal Wave+ seek bar, controls and the Audio/Video switch" />
-  <img src="docs/screenshots/lyrics.webp" width="23%" alt="Lyrics: word-by-word synced lyrics in Focus view" />
+  <img src="docs/screenshots/lyrics.webp" width="23%" alt="Lyrics: word-by-word synced lyrics" />
   <img src="docs/screenshots/scene.webp" width="23%" alt="A song with no lyrics shows a drawn scene: sky lanterns over a lake, in the colours of the cover" />
 </p>
 <p align="center">
@@ -46,13 +46,16 @@ Kairos Music plays the music already on your phone (MP3, FLAC, M4A/AAC, OGG, Opu
 - Word-by-word lyrics from NetEase and Kugou (the line fills as each word is sung), optionally replacing line-synced lyrics from your files; fetch on Wi-Fi only; choose how long a song with no lyrics is left before it is tried again
 - Translate lyrics under the original (off by default; Google Translate) and show them in Latin letters for other scripts (on-device romanization)
 - **Lyrics editor** with three modes: fix words and nudge times; **Sync lines**, where you tap as each line starts (turns plain lyrics into synced ones); and **Sync words**, where you tap each word as it's sung for the karaoke fill (saved as enhanced LRC)
-- Three ways to show them: Lines, Focus, or Kinetic (big words on the beat, in five styles)
-- **Scenes to watch** where a song has no lyrics, or instead of them: a rainy window, a night drive, a campfire, northern lights, the deep sea and sky lanterns, in the cover's colours and moving with the music. The picture button next to "Aa" chooses Lyrics only, Lyrics on a scene or Scene only; they can fill the page, and stop drawing when you pause
+- Two ways to show them: Lines, or Kinetic (big words on the beat, in five styles). Both can fill the whole screen
+- **Scenes to watch** where a song has no lyrics, or instead of them: a rainy window, a night drive, a campfire, northern lights, the deep sea and sky lanterns, in the cover's colours and moving with the music. The picture button next to "Aa" chooses lyrics, the scene or both; they can fill the page, and stop drawing when you pause
 - Share one or several lines as a quote card over the album cover, or as a 9:16 video with the song's audio
 
 **Sound**
 - Hi-res output (32-bit float) and bit-perfect USB output on Android 14+
 - Its own sound engine: 10-band equalizer that matches the curve you draw, bass and treble, 26 presets, a separate EQ per output, bass enhancer, loudness, stereo width, balance, crossfeed and room reverb
+- **Moods**: twelve sounds to play under your music (rain, thunder, waves, wind, fire, crickets, a train, vinyl crackle and more), as eleven one-tap moods or your own mix. They are made on the phone, so there is nothing to download, and they stay under the song: a quiet one gets a quieter rain. Song tones make the song itself sound Lofi or like it plays in the next room
+- **Zen**: the whole app gives way to a moving picture, a clock and those sounds, with a ring of light to breathe with and a timer that fades sound and picture out. The music waits and comes back afterwards; Zen keeps playing with the phone locked
+- A control panel over the player: moods, equalizer, effects, space, lyrics, sleep timer and background in one place
 - ReplayGain (track and album), gapless playback
 - Sleep timer that can fade out or stop at the end of the song
 
@@ -67,7 +70,7 @@ Kairos Music plays the music already on your phone (MP3, FLAC, M4A/AAC, OGG, Opu
 - Playlist menu: sort (title, artist, album, newest, oldest, shuffle order), duplicate, and remove duplicate songs, all with undo
 - Scrobbling to [ListenBrainz](https://listenbrainz.org): paste your token once; a song counts after half of it or four minutes, and listens made offline wait and go out later. Off until you connect, never sent in Offline mode
 - **Listen together** with friends anywhere: tap the people button in the player and share the invite. Everyone hears the same song, audio or video, kept in step by gently speeding up or slowing down. Anyone can play, pause, seek or skip, or the host can keep control. The button pulses and shows how many friends are listening. No account: messages go through the free [ntfy.sh](https://ntfy.sh) relay, end-to-end encrypted so it can't read them; its free daily limit is about 250 messages per phone, roughly 10–12 hours of hosting a day
-- Backup and restore of favourites, playlists (with their covers), history, lyrics edits, online songs and settings to one file. Restore lets you pick what comes back (library, history, settings), only adds, and tells you which songs aren't on the phone. Automatic weekly backups to a folder you choose; older backups still restore
+- Backup and restore of favourites, playlists (with their covers), history, lyrics edits, online songs and settings to one file, with your own background picture, font and GIFs (up to 12 MB together). Restore lets you pick what comes back (library, history, settings), only adds, and tells you which songs aren't on the phone. Automatic weekly backups to a folder you choose; older backups still restore
 
 **Design**
 - The whole app takes its accent colour from the cover that is playing
@@ -80,8 +83,9 @@ Kairos Music plays the music already on your phone (MP3, FLAC, M4A/AAC, OGG, Opu
 - Five templates, each a whole look in one tap: Kairos, Lime, Midnight, Mono and Stage; then every part tunable on its own. Trying one is safe: undo it, or go back to your previous look with all your changes
 - A Downloads page with pause and resume, Wi-Fi only, retry, search, sorting, sizes, multi-select and a "Free up space" helper
 - The Seekbar Collection: 7 animated, hand-drawn seek bar scenes (Sakura Flow, Aurora Drift, Starry Horizon, Minimal Wave+, Firefly Grove, Desert Dunes, Winter Snow), 4 simple ones (Ribbon, Strings, Melody, Pulse), 6 playful ones that react to how you drag (Balloon, Liquid, Yarn, Vine, Comet, Dominoes), a plain Line and the original Classic Bars, plus an Animation setting (Still, Calm, Normal, Lively)
-- Backgrounds: Blur (Soft, Fractal glass, Frosted, Textured glass, Rain or Smoke), Gradient, Artwork, your own image, Aurora or Solid
-- Four resizable home-screen widgets: Now playing, Music controls, Lyrics and Vinyl, with a seek bar you tap to jump (Android doesn't let widgets be dragged)
+- Backgrounds: Blur (Soft, Fractal glass, Frosted, Textured glass, Rain or Smoke), Gradient, Artwork, your own image, Aurora, Wallpaper or Solid
+- **Wallpapers that move** while music plays, in the album's two main colours: seven live ones drawn by the graphics chip (silk, northern sky, moonlit sea, nebula, rain on glass, winter night, and a photo of a windy meadow in its own colours) and three crayon drawings. The light theme shows the same places by day, in daylight colours with a hint of the album's: a mountain lake, a sunny sea, a sea of clouds, an autumn valley. Seven more stand still, like satin, ribbons, dunes and petals. Zen adds five pixel-art loops of its own. Choose one, or let each song have its own. Softly blurred behind the app and the lyrics, sharp and in their own colours in Zen, with a slider for how soft; they slow down when you pause and stand still in battery saver. Everything of this kind, with the moods and Zen, is in Settings › Scenes and moods and in the menu
+- Five resizable home-screen widgets: Now playing, Music controls, Lyrics and Vinyl, with a seek bar you tap to jump (Android doesn't let widgets be dragged), and Zen, which starts its sounds and moves to the next place
 - A Home card that follows the time of day or matches your seek bar
 
 ## Download
@@ -179,13 +183,16 @@ app/src/main/java/com/skarif/kairos/
 ├── data/        Room database, MediaScanner, SettingsStore, Lyrics and Artwork repositories, Backup
 ├── online/      shared online code: song and video matching, playlist import (Spotify, Deezer, links), content filters, self-update
 ├── perf/        PerfLog (dropped-frame log)
-├── widget/      home-screen widgets (Now playing, Music controls, Lyrics, Vinyl)
+├── widget/      home-screen widgets (Now playing, Music controls, Lyrics, Vinyl, Zen)
 └── lyrics/      TagReader and LrcParser (pure Java)
 
 app/src/online/  YouTubeMusic, StreamCache, NewPipeDownloader
 ```
 
 ### Performance notes
+- The wallpaper is painted 480 rows high and blurred (more by day, when dark words lie on bright strokes), 30 times a second, off the main thread. The still ones (Satin, Petals…) are painted once, sharp, and cost nothing after that. In Zen a live scene has 300,000 dots at most, and fewer on a phone that can't keep up. One picture is shared by every page; paused music asks for only a few slow frames.
+- In the phone's battery saver the wallpaper, scenes and seek bars are still pictures, the glass is plain and the screen is asked for 60 Hz. Zen goes on, slowly.
+- A mood's sound is made once, in a few seconds, and kept in `cacheDir/sounds`.
 - The living background is drawn from one pre-blurred 64 px cover (no live blur), on a ~30 fps clock that pauses while anything scrolls.
 - Frosted glass blurs only the rectangle of the bar it sits on, so its cost is the size of the bar, not the screen. It is skipped while the bar is moving.
 - Covers: list rows ask for a small image and decode it at reduced size; full-size art is only fetched for the player. Downloaded covers are kept in a 48 MB disk cache (`cacheDir/art`), so Home does not re-download them on every launch.

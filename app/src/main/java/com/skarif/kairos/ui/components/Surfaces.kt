@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.draw.drawWithCache
@@ -60,11 +61,41 @@ import com.skarif.kairos.ui.theme.T
  */
 
 /**
+ * What fills a card or a panel over the scenes: the soft wallpaper shows through a light tint, like frosted glass, and
+ * words still read on it. Null with any other background: cards are solid there.
+ */
+@Composable
+internal fun frostFill(): Color? {
+    val back = LocalBackdrop.current
+    if (!LocalOnGlass.current && (P.style.template != com.skarif.kairos.data.AppTemplate.KAIROS || !back.enabled || back.mode != com.skarif.kairos.data.BackgroundMode.SCENE)) return null
+    return if (P.colors.dark) Color(0xFF3A3A45).copy(alpha = 0.46f) else Color.White.copy(alpha = 0.38f)
+}
+
+/** What a control is let into on a frosted card or sheet (the track of a switcher, a plain pill): a shade of the glass itself. [solid] anywhere else. */
+@Composable
+internal fun wellFill(solid: Color): Color =
+    if (frostFill() == null) solid else if (P.colors.dark) Color.Black.copy(alpha = 0.26f) else Color.White.copy(alpha = 0.4f)
+
+/** One row of a list that lies on a single frosted panel over the scenes: its [first] and [last] rows round the corners. [gap]: what the list leaves between rows, filled too. */
+@Composable
+internal fun Modifier.listPanel(first: Boolean = true, last: Boolean = true, inset: Dp = 8.dp, gap: Dp = 0.dp): Modifier {
+    val fill = frostFill() ?: return this
+    val top = if (first) Radius.card else 0.dp
+    val end = if (last) Radius.card else 0.dp
+    return padding(horizontal = inset).drawWithCache {
+        val panel = RoundedCornerShape(top, top, end, end).createOutline(Size(size.width, size.height + if (last) 0f else gap.toPx()), layoutDirection, this)
+        onDrawBehind { drawOutline(panel, fill) }
+    }
+}
+
+/**
  * The app's card surface: clipped to [radius], filled with [color] and edged with the hairline.
  * Chain click handlers, padding and sharedCard before or after it as usual.
  */
 @Composable
 fun Modifier.cardSurface(radius: Dp = Radius.card, color: Color = P.colors.cardSoft): Modifier {
+    // One with a colour of its own keeps it.
+    @Suppress("NAME_SHADOWING") val color = frostFill()?.takeIf { color.copy(alpha = 1f) == P.colors.card } ?: color
     val shape = RoundedCornerShape(radius)
     val st = P.style
     // Lavender: cards float on a soft lilac shadow. Glass templates: a brighter edge, like light on glass.

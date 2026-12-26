@@ -20,12 +20,13 @@ object SettingsIndex {
     private const val ONLINE = "online"
     private const val BACKUP = "backup"
     private const val ABOUT = "about"
+    private const val MOODS = "moods"
 
     private fun e(title: String, page: String, keywords: String = "", row: String? = null) = SettingEntry(title, page, labelOf(page), keywords, row)
 
     fun labelOf(page: String) = when (page) {
         TEMPLATES -> "Templates"; APPEARANCE -> "Appearance"; PLAYER -> "Player"; LYRICS -> "Lyrics"
-        AUDIO -> "Audio and playback"; LIBRARY -> "Library"; ONLINE -> "Online"; BACKUP -> "Backup and data"; GENERAL -> "General"; else -> "About"
+        AUDIO -> "Audio and playback"; LIBRARY -> "Library"; ONLINE -> "Online"; BACKUP -> "Backup and data"; GENERAL -> "General"; MOODS -> "Scenes and moods"; else -> "About"
     }
 
     val entries: List<SettingEntry> = listOf(
@@ -38,8 +39,13 @@ object SettingsIndex {
         e("Cover shape", APPEARANCE, "squircle circle cookie rounded artwork"),
         e("Interface size", APPEARANCE, "scale text size display density zoom compact"),
         e("Font", APPEARANCE, "typeface urbanist custom text", row = "Typeface"),
-        e("Background", APPEARANCE, "album background blur aurora gradient wallpaper glow picture solid off", row = "Background"),
-        e("Blur effect", APPEARANCE, "blur fractal ribbed fluted glass frosted matte smoke glassmorphism", row = "Effect"),
+        e("Background", MOODS, "album background blur aurora gradient wallpaper glow picture solid off", row = "Background"),
+        e("Fine-tune background", MOODS, "background glow veil colour vivid brightness darker lighter", row = "Fine-tune"),
+        e("Seekbar height", PLAYER, "seek progress thicker thinner size", row = "Height in the player"),
+        e("Wallpaper", MOODS, "background live moving still day night gif animated picture scene crayon silk aurora nebula meadow flowers snow sea rain", row = "Background"),
+        e("Background blur", MOODS, "wallpaper picture soft sharp clear amount", row = "Background"),
+        e("Scene blur", MOODS, "lyrics picture soft sharp clear amount", row = "Scenes"),
+        e("Blur effect", MOODS, "blur fractal ribbed fluted glass frosted matte smoke glassmorphism", row = "Effect"),
         e("Start page", GENERAL, "navigation default open tab home library startup"),
         e("Dock buttons", GENERAL, "navigation tabs hide show library statistics search bottom bar"),
         e("Seekbar style", PLAYER, "seek progress slider wave", row = "Seekbar"),
@@ -48,9 +54,9 @@ object SettingsIndex {
         e("Player layout", PLAYER, "classic card cover", row = "Now Playing layout"),
         e("Visualizer", PLAYER, "bars mirror curve spectrum"),
         e("Edge lighting", PLAYER, "glow screen chorus"),
-        e("Power saving", PLAYER, "battery still motion animations off look preset minimal", row = "Effects"),
+        e("Power saving", PLAYER, "battery still motion animations off look preset minimal"),
         e("Frosted glass", PLAYER, "blur dock mini player transparent"),
-        e("Reactive glow", PLAYER, "bass pulse beat"),
+        e("Reactive glow", MOODS, "bass pulse beat"),
         e("Haptics", GENERAL, "vibration vibrate feedback buzz touch"),
         e("Mini player buttons", PLAYER, "heart favourite like next skip progress line", row = "Mini player"),
         e("Home card", APPEARANCE, "time of day seekbar"),
@@ -59,7 +65,7 @@ object SettingsIndex {
         e("Lyrics alignment", LYRICS, "left right centre center position", row = "Alignment"),
         e("Blur other lines", LYRICS, "progressive blur focus sharp soft lyrics"),
         e("Line animations", LYRICS, "animation motion reduce glide fade lyrics"),
-        e("Scenes", LYRICS, "animation watch picture no lyrics instrumental rain campfire northern lights aurora night drive deep sea jellyfish lanterns"),
+        e("Scenes", MOODS, "lyrics animation watch picture no lyrics instrumental rain campfire northern lights aurora night drive deep sea jellyfish lanterns"),
         e("Auto-scroll", LYRICS, "follow scroll lyrics list stay"),
         e("Read embedded lyrics", LYRICS, "tags mp3 flac m4a"),
         e("Use .lrc files", LYRICS, "folder allow synced"),
@@ -70,6 +76,10 @@ object SettingsIndex {
         e("Word-by-word lyrics", LYRICS, "karaoke word level timing enhanced lrc netease kugou"),
         e("Fetch on Wi-Fi only", LYRICS, "wifi mobile data metered lyrics download"),
         e("Retry missing lyrics", LYRICS, "look again miss day week month never", row = "Look again for missing lyrics"),
+        e("Moods", MOODS, "ambient sounds background noise rain thunder waves wind fire crickets train vinyl crackle forest storm stream relax focus study sleep"),
+        e("Zen", MOODS, "relax calm focus sleep timer clock full screen meditation breathe breathing"),
+        e("Song tone", MOODS, "lofi lo-fi next room muffled tape normal"),
+        e("Mix your own", MOODS, "ambient sounds mixer volume rain fire waves wind noise"),
         e("Audio quality", AUDIO, "output hi-res bit-perfect replay gain loudness volume"),
         e("Resume where you left off", AUDIO, "queue restore start"),
         e("Keep screen on", AUDIO, "awake sleep display lyrics playing always never"),
@@ -102,7 +112,7 @@ object SettingsIndex {
         e("Download on Wi-Fi only", ONLINE, "wifi mobile data metered cellular offline save"),
         e("Downloads", ONLINE, "offline save m4a storage cache delete", row = "Downloads"),
         e("Lyrics in the mini player", PLAYER, "mini bar current line artist"),
-        e("Performance log", BACKUP, "lag stutter frames slow jank debug"),
+        e("Performance log", ABOUT, "lag stutter frames slow jank debug"),
     )
 
     /** Entries where every word typed appears in the title, the page name or the keywords. Title matches come first. */

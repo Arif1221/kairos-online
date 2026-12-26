@@ -57,7 +57,7 @@ internal class FrameArtist(context: Context, private val input: KineticVideo.Inp
     private val player = KineticPlayer(
         input.lyrics, TextMeasurer(createFontFamilyResolver(context), density, LayoutDirection.Ltr), density,
         input.template, input.style, input.family, 40.sp * input.scale, input.align,
-        Ink(Color.White, Color(accent)), input.motion, 28 * density.density, w - 56 * density.density, bandH * 0.85f,
+        Ink(Color.White) { Color(accent) }, input.motion, 28 * density.density, w - 56 * density.density, bandH * 0.85f,
         input.first..input.last,
     )
     private val drawScope = CanvasDrawScope()

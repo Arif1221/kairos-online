@@ -43,7 +43,9 @@ class WidgetSizesTest {
         return out
     }
 
-    private fun check(cls: Class<out android.appwidget.AppWidgetProvider>, minW: Int, minH: Int) {
+    private val music = { _: Int, _: Int, _: Int -> KairosWidget.push(ctx, "Thinking out Loud", "Ed Sheeran", art, playing = false, live = true, positionMs = 141_000, durationMs = 282_000, favorite = true) }
+
+    private fun check(cls: Class<out android.appwidget.AppWidgetProvider>, minW: Int, minH: Int, draw: (Int, Int, Int) -> Unit = music) {
         val id = shadowOf(manager).createWidget(cls, R.layout.widget_lyrics)
         val bad = ArrayList<String>()
         for (w in minW..720 step 20) {
@@ -54,7 +56,7 @@ class WidgetSizesTest {
                 putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, w); putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, w)
                 putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, h); putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, h)
             })
-            KairosWidget.push(ctx, "Thinking out Loud", "Ed Sheeran", art, playing = false, live = true, positionMs = 141_000, durationMs = 282_000, favorite = true)
+            draw(id, w, h)
             val v = shadowOf(manager).getViewFor(id)
             v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
             v.layout(0, 0, w, h)
@@ -70,5 +72,16 @@ class WidgetSizesTest {
         KairosWidget.pushLyrics(ctx, "When your legs don't work like they used to before", "And I can't sweep you off of your feet")
         check(KairosLyricsWidget::class.java, 110, 40)
     }
+    @Test fun zen() = check(KairosZenWidget::class.java, 110, 60) { id, w, h ->
+        val state = com.skarif.kairos.playback.ZenState(on = true).timer(45, android.os.SystemClock.elapsedRealtime()).copy(going = true)
+        manager.updateAppWidget(id, KairosZenWidget.build(ctx, state, com.skarif.kairos.data.Settings(zenMood = "Winter cabin"), w, h, null))
+    }
+
+    @Test fun nextPlaceGoesRoundThemAll() {
+        val seen = generateSequence(com.skarif.kairos.data.Settings(), KairosZenWidget::nextPlace).take(com.skarif.kairos.ui.screens.ZEN_MOODS.size + 1).map { it.zenMood }.toList()
+        assertEquals(com.skarif.kairos.ui.screens.ZEN_MOODS.size, seen.toSet().size)
+        assertEquals(seen.first(), seen.last())
+    }
+
     @Test fun vinyl() = check(KairosVinylWidget::class.java, 110, 40)
 }

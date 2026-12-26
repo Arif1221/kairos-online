@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Zen: the place's picture, with its name, the time left, the next place and play along the foot. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_lyrics_bg" android:clipToOutline="true" android:theme="@android:style/Theme.DeviceDefault">
+    <ImageView android:id="@+id/widget_blur" android:layout_width="match_parent" android:layout_height="match_parent" android:importantForAccessibility="no" android:scaleType="centerCrop" android:src="@drawable/widget_zen_sky" />
+    <FrameLayout android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_zen_shade" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="bottom" android:gravity="center_vertical|end" android:orientation="horizontal" android:padding="8dp">
+        <LinearLayout android:id="@+id/widget_words" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="10dp" android:layout_marginEnd="6dp" android:orientation="vertical">
+            <TextView android:id="@+id/widget_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:fontFamily="sans-serif-medium" android:maxLines="1" android:text="Rainy day" android:textColor="#FFFFFFFF" android:textSize="15sp" />
+            <Chronometer android:id="@+id/widget_time" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:fontFeatureSettings="tnum" android:maxLines="1" android:text="Zen" android:textColor="#CCFFFFFF" android:textSize="12sp" />
+        </LinearLayout>
+        <ImageView android:id="@+id/widget_next" android:layout_width="44dp" android:layout_height="44dp" android:layout_marginEnd="8dp" android:background="@drawable/widget_lyrics_button" android:contentDescription="Next place" android:padding="12dp" android:src="@drawable/widget_next" android:tint="#FFFFFFFF" />
+        <ImageView android:id="@+id/widget_play_small" android:layout_width="44dp" android:layout_height="44dp" android:background="@drawable/widget_lyrics_play_bg" android:contentDescription="Play Zen" android:padding="13dp" android:src="@drawable/widget_play" android:tint="#FF141414" />
+    </LinearLayout>
+</FrameLayout>

@@ -9,7 +9,15 @@ import androidx.compose.foundation.border
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -17,6 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -55,10 +64,15 @@ val LocalAppLayer = staticCompositionLocalOf<GraphicsLayer?> { null }
 /** Last effect settings per layer (a RenderEffect's settings are private, so they can't be read back). */
 internal val lastEffect = WeakHashMap<GraphicsLayer, Any>()
 
+/** Blurring mixes colours towards grey, which made the glass look dusty: this gives them back, as real frosted glass keeps them. */
+private val VIVID = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(1.45f) })
+
 /** Sets a Clamp blur of [px] on this layer, skipping the write when it is unchanged (a new effect makes the layer re-validate). */
 internal fun GraphicsLayer.setBlur(px: Float) {
     if (lastEffect[this] == px && renderEffect != null) return
-    renderEffect = BlurEffect(px, px, TileMode.Clamp)
+    renderEffect = if (Build.VERSION.SDK_INT >= 31 && px > 0f) android.graphics.RenderEffect.createColorFilterEffect(
+        VIVID, android.graphics.RenderEffect.createBlurEffect(px, px, android.graphics.Shader.TileMode.CLAMP),
+    ).asComposeRenderEffect() else BlurEffect(px, px, TileMode.Clamp)
     lastEffect[this] = px
 }
 
@@ -101,12 +115,14 @@ fun frostTint(base: Color, real: Boolean, lift: Float = 0f): Color {
     val b = LocalBackdrop.current
     // How bright the page really looks behind the bar: the light theme lays a pale veil over the cover.
     val eff = if (c.dark) b.luma * 0.7f else 0.4f + 0.6f * b.luma
-    val a = if (c.dark) 0.58f + 0.22f * eff else 0.80f - 0.20f * eff
+    val a = if (c.dark) 0.52f + 0.24f * eff else 0.76f - 0.20f * eff
+    // Over a picture of a day the glass is clearer: with much white in it the whole page looked bleached.
+    val clear = if (!c.dark && b.enabled && b.mode == com.skarif.kairos.data.BackgroundMode.SCENE) 0.18f else 0f
     val hue = b.tints?.a
     val solid = base.copy(alpha = 1f)
     // Pure black is the theme with no coloured light at all: leave it black.
     val mixed = if (hue != null && b.enabled && c.bg != Color.Black) lerp(solid, hue, if (c.dark) 0.10f else 0.14f) else solid
-    return mixed.copy(alpha = (a + lift).coerceIn(0.3f, 0.96f))
+    return mixed.copy(alpha = (a + lift - clear).coerceIn(0.3f, 0.96f))
 }
 
 /**
@@ -139,6 +155,42 @@ fun Modifier.frosted(
         .then(if (edge) Modifier.border(if (dark) 0.5.dp else 0.75.dp, edgeColor, shape) else Modifier)
 }
 
+/** True inside a sheet, menu or dialog that is frosted glass (see [glassWindow]). */
+val LocalOnGlass = staticCompositionLocalOf { false }
+
+/** Whether sheets, menus and dialogs are frosted glass: Kairos' own look, where the phone can blur what is behind a window (it stops in battery saver). */
+@Composable
+internal fun glassWindow(): Boolean {
+    if (Build.VERSION.SDK_INT < 31 || P.style.template != com.skarif.kairos.data.AppTemplate.KAIROS) return false
+    val wm = LocalContext.current.getSystemService(android.view.WindowManager::class.java)
+    val on by produceState(wm.isCrossWindowBlurEnabled, wm) {
+        val listen = java.util.function.Consumer<Boolean> { value = it }
+        wm.addCrossWindowBlurEnabledListener(listen)
+        awaitDispose { wm.removeCrossWindowBlurEnabledListener(listen) }
+    }
+    return on
+}
+
+/** The colour of that glass: enough of a tint to read on, thin enough to see the page's colours through. */
+@Composable
+internal fun glassSheet(solid: Color): Color =
+    if (!glassWindow()) solid else if (P.colors.dark) Color(0xFF1B1B21).copy(alpha = 0.66f) else Color.White.copy(alpha = 0.6f)
+
+/** Blurs the app behind this window, [amount] 0..1, in a few steps: each is a call to the system, so not one a frame. */
+@Composable
+internal fun BlurBehind(amount: () -> Float) {
+    if (!glassWindow() || Build.VERSION.SDK_INT < 31) return
+    val window = (LocalView.current.parent as? DialogWindowProvider)?.window ?: return
+    val most = with(LocalDensity.current) { 26.dp.toPx() }
+    val now by rememberUpdatedState(amount)
+    LaunchedEffect(window) {
+        snapshotFlow { (now().coerceIn(0f, 1f) * 6).toInt() }.collect { step ->
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+            window.attributes = window.attributes.apply { blurBehindRadius = (most * step / 6).toInt() }
+        }
+    }
+}
+
 /**
  * Glass for bars inside the player, where the page behind is already the cover blurred into soft
  * colour (so blurring it again would show nothing). It is a thin, even wash of white that lets the
@@ -149,7 +201,7 @@ fun Modifier.frosted(
 fun Modifier.glassBar(shape: Shape): Modifier {
     val dark = P.colors.dark
     // One thin, even wash, so the page's own colour comes through. A strong white one looked milky.
-    val fill = Color.White.copy(alpha = if (dark) 0.12f else 0.36f)
+    val fill = frostFill() ?: Color.White.copy(alpha = if (dark) 0.12f else 0.36f)
     val edge = Color.White.copy(alpha = if (dark) 0.16f else 0.45f)
     return this.depth(shape).clip(shape).background(fill).border(0.5.dp, edge, shape)
 }

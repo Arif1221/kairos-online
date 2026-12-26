@@ -1,5 +1,9 @@
 package com.skarif.kairos.ui.scenes
 
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.draw.clipToBounds
 import com.skarif.kairos.ui.theme.Shapes
 import com.skarif.kairos.ui.components.pressScale
 import com.skarif.kairos.data.SceneMode
@@ -17,6 +21,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,7 +53,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onSizeChanged
@@ -60,22 +65,25 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.skarif.kairos.data.AppTemplate
 import com.skarif.kairos.data.Look
 import com.skarif.kairos.data.SceneId
+import com.skarif.kairos.data.SceneKind
 import com.skarif.kairos.playback.AudioLevels
 import com.skarif.kairos.ui.MainViewModel
 import com.skarif.kairos.ui.components.CircleButton
 import com.skarif.kairos.ui.components.Ic
-import com.skarif.kairos.ui.components.LocalBackdrop
 import com.skarif.kairos.ui.components.Pill
+import com.skarif.kairos.ui.components.Segmented
+import com.skarif.kairos.ui.components.BEAT_NANOS
 import com.skarif.kairos.ui.components.SCENE_STEP_NANOS
+import com.skarif.kairos.ui.components.sceneInks
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.TileMode
 import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.T
 import kotlin.math.exp
 import kotlin.math.sin
 import kotlin.math.sqrt
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
@@ -85,9 +93,11 @@ private val NIGHT = Color(0xFF0B0A10)
 private const val MOST = 1.1e6f
 private const val FADE_S = 0.9f
 private const val SETTLE_MS = 90L
+/** How fast a scene goes on while the music is paused. */
+internal const val IDLE_PACE = 0.35f
 
-/** The clock, the feel of the music and the pictures of one [Scene]. Used on the main thread only. */
-private class SceneRun {
+/** The clock, the feel of the music and the pictures of one [Scene]. Used by one thread at a time. */
+internal class SceneRun {
     class Made(val frame: SceneFrame, val w: Float, val h: Float)
 
     var made: Made? = null
@@ -102,8 +112,11 @@ private class SceneRun {
 
     fun show(next: Made) { old = made; made = next; fade = 0f }
 
-    fun advance(dt: Float, going: Boolean, speed: Float) {
-        pace += ((if (going) 1f else 0f) - pace) * (1 - exp(-dt / 0.35f))
+    /** Nothing moves and nothing melts in: no frames are needed until something changes. */
+    val resting get() = pace < 0.01f && fade >= 1f
+
+    fun advance(dt: Float, going: Boolean, speed: Float, idle: Float = 0f) {
+        pace += ((if (going) 1f else idle) - pace) * (1 - exp(-dt / 0.35f))
         step += dt * pace * speed
         if (fade < 1f) { fade = (fade + dt / FADE_S).coerceAtMost(1f); if (fade == 1f) old = null }
         listen(dt, going)
@@ -150,51 +163,73 @@ private class SceneRun {
 }
 
 /**
- * A drawn scene that moves with the music, in the colours of the cover. It rests when the music does: once it has
- * come to a stop it asks for no frames at all. With [idle] (nothing to play) it goes on by itself.
+ * A drawn scene that moves with the music, in the colours of the cover. While the music is paused it goes on slowly; in battery saver it
+ * is a still picture that asks for no frames at all, and in Zen, where it is what one came for, it goes slowly. Soft ([blur], 0 to 1) under words and buttons; only Zen shows it sharp. With [idle] (nothing to play) it goes on by itself.
  */
 @Composable
-fun Scene(id: SceneId, playing: Boolean, speed: Float, modifier: Modifier = Modifier, idle: Boolean = false, visible: Boolean = true) {
-    val c = P.colors
-    // Mono has no colour, so its scenes are quiet grey-blue nights. Lime's accent isn't the cover's, so ask for the cover's own.
-    val accent = (if (P.style.template == AppTemplate.MONO) Color.Black else LocalBackdrop.current.tints?.a ?: com.skarif.kairos.ui.theme.LocalCoverColor.current ?: c.accent).toArgb()
+fun Scene(id: SceneId, playing: Boolean, speed: Float, modifier: Modifier = Modifier, idle: Boolean = false, visible: Boolean = true, /** Instead of the cover's. */ colour: Int? = null, blur: Float = Look.DEFAULT_SCENE_BLUR) {
+    val inks: Pair<Int, Int?> = if (colour != null) colour to null else sceneInks()
     val run = remember { SceneRun() }
     var size by remember { mutableStateOf(IntSize.Zero) }
     var made by remember { mutableIntStateOf(0) }
     val tick = remember { mutableIntStateOf(0) }
-    LaunchedEffect(id, size, accent) {
+    val gif = if (id.kind == SceneKind.OWN) OwnGifs.version else 0
+    LaunchedEffect(id, size, inks, gif) {
         if (size.width == 0 || size.height == 0) return@LaunchedEffect
         if (run.made != null) delay(SETTLE_MS) // a panel sliding or a quick run of arrows: paint once, for where it ends
         val scale = sqrt(size.width.toFloat() * size.height / MOST).coerceAtLeast(1f)
         val w = size.width / scale; val h = size.height / scale
-        val frame = withContext(Dispatchers.Default) { makeScene(id, w, h, accent) }
+        val frame = withContext(Painting) { makeScene(id, w, h, inks.first, second = inks.second) }
         run.show(SceneRun.Made(frame, w, h))
         made++
     }
-    val going = (playing || idle) && visible
+    val saver = com.skarif.kairos.ui.components.rememberBatterySaver()
+    val going = (playing || idle) && visible && !saver
+    val slow = if (saver && !idle || speed <= 0f) 0f else IDLE_PACE
+    val soften = blur >= 0.025f
     DisposableEffect(going && playing) {
         val on = going && playing
         if (on) AudioLevels.acquire()
         onDispose { if (on) AudioLevels.release() }
     }
-    LaunchedEffect(going, made, speed, visible) {
+    LaunchedEffect(going, made, speed, visible, soften, slow) {
         if (made == 0 || !visible) return@LaunchedEffect
+        // As often as its picture changes, and smoothly while one melts into the next.
+        val step = when (id.kind) { SceneKind.MUSIC -> if (soften) BEAT_NANOS else SCENE_STEP_NANOS; SceneKind.PIXEL -> 2 * BEAT_NANOS; else -> BEAT_NANOS }
         var last = withFrameNanos { it }
         while (true) {
             val now = withFrameNanos { it }
-            if (now - last < SCENE_STEP_NANOS) continue
-            run.advance(((now - last) / 1e9f).coerceAtMost(0.05f), going && speed > 0f, speed)
+            @Suppress("NAME_SHADOWING") val step = if (going) step else maxOf(step, 3 * BEAT_NANOS) // slow, a third of the steps are as fine
+            if (if (run.fade < 1f || step < BEAT_NANOS) now - last < SCENE_STEP_NANOS else now / step == last / step) continue
+            run.advance(((now - last) / 1e9f).coerceAtMost(0.1f), going && speed > 0f, speed, slow)
             last = now
             tick.intValue++
             // Come to rest and nothing melting in: no more frames until something changes.
-            if ((!going || speed <= 0f) && run.pace < 0.01f && run.fade >= 1f) break
+            if ((!going || speed <= 0f) && run.resting) { run.made?.frame?.rest(); break }
         }
+    }
+    // Blurred, a picture a third of the size looks the same and takes a ninth of the work.
+    // On Android 9 to 11, which has no live blur, being stretched is what softens it.
+    val small = if (soften) 3 else 1
+    val soft = remember(size, blur) {
+        val r = minOf(size.width, size.height) * 0.1f * blur / small
+        if (soften && r > 0f) BlurEffect(r, r, TileMode.Clamp) else null
     }
     Canvas(
         modifier.background(NIGHT).onSizeChanged { size = it }
-            // Its own picture, so the light that is added stays inside it.
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen; clip = true }
-            .semantics { contentDescription = "${id.label}, moving with the music" },
+            .semantics { contentDescription = "${id.label}, moving with the music" }
+            .clipToBounds()
+            .layout { m, c ->
+                val p = m.measure(Constraints.fixed((c.maxWidth + small - 1) / small, (c.maxHeight + small - 1) / small))
+                layout(c.maxWidth, c.maxHeight) {
+                    // Its own picture, so the light that is added stays inside it.
+                    p.placeWithLayer(0, 0) {
+                        compositingStrategy = CompositingStrategy.Offscreen; clip = true
+                        transformOrigin = TransformOrigin(0f, 0f); scaleX = small.toFloat(); scaleY = small.toFloat()
+                        renderEffect = soft
+                    }
+                }
+            },
     ) {
         tick.intValue
         val w = this.size.width; val h = this.size.height
@@ -203,14 +238,19 @@ fun Scene(id: SceneId, playing: Boolean, speed: Float, modifier: Modifier = Modi
 }
 
 /** Each song keeps its own scene. */
-internal fun sceneOf(songId: Long): SceneId {
+internal fun sceneOf(songId: Long): SceneId = keptBy(songId, SceneId.of(SceneKind.MUSIC)) // as before the others came, so no song's scene changes
+
+/** And its own wallpaper: one of those that move. */
+internal fun wallpaperOf(songId: Long): SceneId = keptBy(songId, SceneId.of(SceneKind.LIVE) + SceneId.of(SceneKind.CRAYON))
+
+private fun keptBy(songId: Long, from: List<SceneId>): SceneId {
     var n = 7
     for (ch in songId.toString()) n = n * 31 + ch.code
-    return SceneId.entries[(n.toLong() and 0xFFFFFFFFL).mod(SceneId.entries.size)]
+    return from[(n.toLong() and 0xFFFFFFFFL).mod(from.size)]
 }
 
 /** Which scene is showing, and the arrows that change it. */
-class ScenePick(val id: SceneId, /** Back to the song's own, after looking around with the arrows. */ val reset: () -> Unit = {}, val go: (Int) -> Unit)
+class ScenePick(val id: SceneId, /** The song's own. */ val own: SceneId = id, /** Back to the song's own, after looking around with the arrows. */ val reset: () -> Unit = {}, val go: (Int) -> Unit)
 
 /**
  * The scene picked in Settings, or this song's own. While each song has its own, the arrows look around without
@@ -219,9 +259,11 @@ class ScenePick(val id: SceneId, /** Back to the song's own, after looking aroun
 @Composable
 fun rememberScenePick(songId: Long, look: Look, onPick: (SceneId) -> Unit): ScenePick {
     var other by remember(songId) { mutableStateOf<SceneId?>(null) }
-    val id = look.scene ?: other ?: sceneOf(songId)
-    return ScenePick(id, reset = { other = null }) { by ->
-        val next = SceneId.entries[(id.ordinal + by).mod(SceneId.entries.size)]
+    val own = sceneOf(songId)
+    val id = look.scene ?: other ?: own
+    return ScenePick(id, own, reset = { other = null }) { by ->
+        val all = SceneId.entries.filter { it.kind in SceneKind.WITH_MUSIC }
+        val next = all[(all.indexOf(id) + by).mod(all.size)]
         if (look.scene == null) other = next else onPick(next)
     }
 }
@@ -261,43 +303,23 @@ fun BoxScope.SceneOver(pick: ScenePick, full: Boolean, onFull: (() -> Unit)?, sh
 }
 
 /**
- * The picture button's menu: push buttons that stay down for what is on. [modes] is false where a song has no
- * words, because then only the scene can be chosen.
+ * The picture button's menu: words, picture or both, and which picture. [modes] is false where a song has no words,
+ * because then only the scene can be chosen. [clear]: it lies on the scene itself, so it is dark glass over it.
  */
 @Composable
-fun SceneMenu(look: Look, pick: ScenePick, modes: Boolean, onMode: (SceneMode) -> Unit, onScene: (SceneId?) -> Unit, modifier: Modifier = Modifier) {
+fun SceneMenu(look: Look, pick: ScenePick, modes: Boolean, clear: Boolean, onMode: (SceneMode) -> Unit, onScene: (SceneId?) -> Unit, onBlur: (Float) -> Unit, modifier: Modifier = Modifier) {
     val c = P.colors
-    Column(modifier.fillMaxWidth().clip(Shapes.card).background(c.sheet.copy(alpha = 1f)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (modes) Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            // The middle name is the long one.
-            SceneMode.entries.forEach { m -> PushButton(m.label, look.sceneMode == m, Modifier.weight(if (m == SceneMode.BEHIND) 1.45f else 1f)) { onMode(m) } }
-        }
-        if (!modes || look.sceneMode != SceneMode.LYRICS) {
-            val picks = listOf(null) + SceneId.entries
-            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                PushButton("By song: ${pick.id.label.lowercase()}".takeIf { look.scene == null } ?: "By song: each has its own", look.scene == null, Modifier.fillMaxWidth()) { onScene(null) }
-                picks.drop(1).chunked(2).forEach { two ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        two.forEach { id -> PushButton(id!!.label, look.scene == id, Modifier.weight(1f)) { onScene(id) } }
-                    }
-                }
-            }
-        }
+    Column(
+        modifier.fillMaxWidth().clip(Shapes.card).background(if (clear) Color.Black.copy(alpha = 0.5f) else c.sheet.copy(alpha = 1f))
+            .then(if (clear) Modifier.border(1.dp, Color.White.copy(alpha = 0.16f), Shapes.card) else Modifier)
+            .clickable(interactionSource = null, indication = null) {} // a tap between the buttons doesn't close it
+            .animateContentSize().padding(vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (modes) Segmented(SceneMode.entries.map { it.label }, look.sceneMode.ordinal, { onMode(SceneMode.entries[it]) }, Modifier.padding(horizontal = 14.dp))
+        if (!modes || look.sceneMode != SceneMode.LYRICS) ScenePicker(SceneKind.WITH_MUSIC, look.scene, SceneId.OWN_LYRICS, bySong = pick.own, side = 14.dp, strip = true, onPick = onScene)
+        if (!modes || look.sceneMode != SceneMode.LYRICS) Column(Modifier.padding(horizontal = 14.dp)) { com.skarif.kairos.ui.screens.BlurSlider("Scene blur", look.sceneBlur, onBlur) }
     }
-}
-
-/** Sinks under the finger and stays down, filled, while it is on. */
-@Composable
-private fun PushButton(text: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val c = P.colors
-    val press = remember { MutableInteractionSource() }
-    val bg by animateColorAsState(if (on) c.ink else c.chip, tween(160), label = "pushBg")
-    val fg by animateColorAsState(if (on) c.inkFg else c.text, tween(160), label = "pushFg")
-    Box(
-        modifier.height(48.dp).pressScale(press, 0.95f).clip(Shapes.pill).background(bg)
-            .selectable(on, interactionSource = press, indication = ripple(), role = Role.RadioButton, onClick = onClick).padding(horizontal = 8.dp),
-        contentAlignment = Alignment.Center,
-    ) { Text(text, style = T.smallBold, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis) }
 }
 
 /** Now playing with nothing in it: a scene that goes on by itself, and one button to start some music. */
@@ -310,7 +332,7 @@ fun NothingPlayingScreen(vm: MainViewModel, onBack: () -> Unit, onPlay: () -> Un
     // Another scene each day, so it isn't always the same empty page.
     val pick = rememberScenePick(remember { System.currentTimeMillis() / 86_400_000L }, s.look) { id -> vm.updateSettings { it.copy(look = it.look.copy(scene = id)) } }
     Box(Modifier.fillMaxSize().background(NIGHT)) {
-        Scene(pick.id, playing = false, speed = s.seekMotion.speed, Modifier.fillMaxSize(), idle = true)
+        Scene(pick.id, playing = false, speed = s.seekMotion.speed, Modifier.fillMaxSize(), idle = true, blur = s.look.sceneBlur)
         // Shaded right to the edges, under the phone's own bars too.
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.55f), 0.4f to Color.Transparent, 0.8f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.55f))))
         Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {

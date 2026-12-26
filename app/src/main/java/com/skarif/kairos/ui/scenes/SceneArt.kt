@@ -15,6 +15,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import com.skarif.kairos.data.SceneId
 import kotlin.math.PI
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.exp
@@ -51,26 +52,35 @@ class ScenePulse {
 /** One scene, ready to draw. [t] is its own time in seconds, which stands still with the music; [dt] the step since the last frame. */
 internal fun interface SceneFrame {
     fun draw(g: Canvas, t: Float, dt: Float, p: ScenePulse)
+    /** Nothing moves from here on, until it is drawn with a step of time again. */
+    fun rest() {}
 }
 
-private const val TAU = (PI * 2).toFloat()
-private fun Float.unit() = coerceIn(0f, 1f)
-private fun rgba(r: Int, g: Int, b: Int, a: Float) = Color.argb((a.unit() * 255 + 0.5f).toInt(), r, g, b)
+internal const val TAU = (PI * 2).toFloat()
+internal fun Float.unit() = coerceIn(0f, 1f)
+internal fun rgba(r: Int, g: Int, b: Int, a: Float) = Color.argb((a.unit() * 255 + 0.5f).toInt(), r, g, b)
 
 /** The same numbers every time, so a scene keeps its shapes when the page changes size. */
-private class Dice(private var seed: Long) {
+internal class Dice(private var seed: Long) {
     operator fun invoke(): Float {
         seed = (seed * 1664525L + 1013904223L) and 0xFFFFFFFFL
         return (seed / 4294967296.0).toFloat()
     }
 }
 
-/** What every scene is drawn with: its size, the unit [u] everything is measured in, and colours round the cover's hue. */
-private class Kit(val w: Float, val h: Float, accent: Int) {
+/**
+ * What every scene is drawn with: its size, the unit [u] everything is measured in, and colours round the hue of [accent].
+ * With the cover's [second] colour the whole picture is in the album's two, also what has a colour of its own (lamps, flowers, a sunset).
+ */
+internal class Kit(val w: Float, val h: Float, accent: Int, second: Int? = null, /** Under 1 the dark colours are lighter, the light ones stay. */ private val lift: Float = 1f) {
     val u = min(sqrt(w * h) / 100f, w / 54f)
     val r = Dice(11)
+    val album = second != null
     private val hue: Float
-    private val rich: Float
+    /** How colourful the cover is, 0..1. */
+    val rich: Float
+    private val hue2: Float
+    private val rich2: Float
     private val night: Float
 
     init {
@@ -78,13 +88,42 @@ private class Kit(val w: Float, val h: Float, accent: Int) {
         Color.colorToHSV(accent, hsv)
         val d = hsv[1] * hsv[2]
         hue = if (d == 0f) 230f else hsv[0]
-        rich = (d * 2.6f).coerceIn(0.3f, 1f) // a grey cover gives a quiet scene
+        rich = full((d * 2.6f).coerceIn(if (album) 0.06f else 0.3f, 1f)) // a grey cover gives a quiet scene
+        Color.colorToHSV(second ?: accent, hsv)
+        val d2 = hsv[1] * hsv[2]
+        hue2 = if (d2 == 0f) hue else hsv[0]
+        rich2 = full((d2 * 2.6f).coerceIn(0.06f, 1f))
         // Nights lean a little to blue, the darker the further, so they still read as night; the hue stays the cover's.
         night = (248f - hue + 540f) % 360f - 180f
     }
 
-    fun c(l: Float, s: Float = 50f, turn: Float = 0f, a: Float = 1f): Int =
-        hsl((hue + turn * 0.7f + night * NIGHT_PULL * ((46f - l) / 34f).unit() + 720f) % 360f, s * rich / 100f, l / 100f, a)
+    /** At night the pale colours of a soft cover came out as grey, so they are fuller; a grey cover stays grey. */
+    private fun full(rich: Float) = if (lift < 1f && rich > 0.2f) rich.pow(0.55f) else rich
+
+    /** [turn]: degrees away from the cover's hue; from [FAR] on it is the album's second colour. */
+    fun c(dark: Float, s: Float = 50f, turn: Float = 0f, a: Float = 1f): Int {
+        val l = if (lift == 1f) dark else 100 * (dark / 100).coerceAtLeast(0f).pow(lift)
+        return if (album) { if (abs(turn) >= FAR) hsl(hue2, (s * rich2 / 100f).unit(), l / 100f, a) else hsl((hue + turn * 0.3f + 360f) % 360f, (s * rich / 100f).unit(), l / 100f, a) }
+        else hsl((hue + turn * 0.7f + night * NIGHT_PULL * ((46f - l) / 34f).unit() + 720f) % 360f, s * rich / 100f, l / 100f, a)
+    }
+
+    /** [c] for the light theme: a second colour from across the wheel, seen with the first in daylight, mixes to mud, so it comes closer. */
+    fun day(l: Float, s: Float, turn: Float): Int {
+        if (!album || abs(turn) < FAR) return c(l, s, turn)
+        val apart = (hue2 - hue + 540f) % 360f - 180f
+        return hsl((hue + apart.coerceIn(-KIN, KIN) + 360f) % 360f, (s * rich2 / 100f).unit(), l / 100f, 1f)
+    }
+
+    /** A colour that is always the same, but in the album's: light things in its second one, the rest in its first. */
+    fun own(colour: Int): Int {
+        if (!album) return colour
+        val r = Color.red(colour) / 255f; val g = Color.green(colour) / 255f; val b = Color.blue(colour) / 255f
+        val most = max(r, max(g, b)); val least = min(r, min(g, b)); val l = (most + least) / 2
+        if (most - least < 0.03f) return colour
+        val s = (most - least) / (1 - abs(2 * l - 1)).coerceAtLeast(0.01f)
+        return if (l > 0.4f) hsl(hue2, s * rich2, l, Color.alpha(colour) / 255f) else hsl(hue, s * rich, l, Color.alpha(colour) / 255f)
+    }
+    fun rgba(r: Int, g: Int, b: Int, a: Float) = own(com.skarif.kairos.ui.scenes.rgba(r, g, b, a))
 
     val fill = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
     val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -163,6 +202,10 @@ private class Kit(val w: Float, val h: Float, accent: Int) {
 
 /** How far the darkest colours go from the cover's hue towards night blue (0..1). The desktop app has 0.8; here the cover leads. */
 private const val NIGHT_PULL = 0.3f
+/** Nights were close to black, more so under the shade that words need. Pixel art has a palette of its own. */
+private const val NIGHT_LIFT = 0.76f
+private const val FAR = 40f
+private const val KIN = 60f
 
 private val ADD = PorterDuffXfermode(PorterDuff.Mode.ADD)
 
@@ -172,11 +215,17 @@ private fun hsl(h: Float, s: Float, l: Float, a: Float): Int {
     return Color.argb((a.unit() * 255 + 0.5f).toInt(), ch(0f), ch(8f), ch(4f))
 }
 
-private inline fun sheet(w: Float, h: Float, draw: Canvas.() -> Unit): Bitmap {
+internal inline fun sheet(w: Float, h: Float, draw: Canvas.() -> Unit): Bitmap {
     val b = Bitmap.createBitmap(ceil(w).toInt().coerceAtLeast(1), ceil(h).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
     Canvas(b).draw()
     return b
 }
+
+/** Where scenes are painted: two threads that give way to the page and the sound, so a new song's picture never holds up its first frames. */
+internal val PAINTERS = java.util.concurrent.Executors.newFixedThreadPool(2) { r ->
+    Thread({ runCatching { android.os.Process.setThreadPriority(5) }; r.run() }, "scenes").apply { isDaemon = true }
+}
+internal val Painting = PAINTERS.asCoroutineDispatcher()
 
 /** A soft round light. Kept as a picture: a gradient made anew for each light in each frame is slow. */
 private fun glow(colour: (Float) -> Int): Bitmap = radial(128, 64f, 0f to 1f, 0.18f to 0.62f, 0.42f to 0.22f, 0.7f to 0.06f, 1f to 0f, colour = colour)
@@ -188,9 +237,9 @@ private fun radial(side: Int, r: Float, vararg stops: Pair<Float, Float>, colour
     drawRect(0f, 0f, side.toFloat(), side.toFloat(), p)
 }
 
-/** Makes [id] ready to draw in [w] by [h] dots, in the hue of [accent]. Slow (tens of ms): not on the main thread. */
-internal fun makeScene(id: SceneId, w: Float, h: Float, accent: Int): SceneFrame {
-    val k = Kit(w, h, accent)
+/** Makes [id] ready to draw in [w] by [h] dots, in the hue of [accent] and, with an album, its [second] colour; [day] is to lie behind the app in the light theme (only the live and crayon ones have it). Slow (tens of ms): not on the main thread. */
+internal fun makeScene(id: SceneId, w: Float, h: Float, accent: Int, day: Boolean = false, second: Int? = null): SceneFrame {
+    val k = Kit(w, h, accent, second, if (day || id.kind == com.skarif.kairos.data.SceneKind.PIXEL) 1f else NIGHT_LIFT)
     return when (id) {
         SceneId.RAIN -> rain(k)
         SceneId.DRIVE -> drive(k)
@@ -198,6 +247,11 @@ internal fun makeScene(id: SceneId, w: Float, h: Float, accent: Int): SceneFrame
         SceneId.LIGHTS -> lights(k)
         SceneId.DEEP -> deep(k)
         SceneId.LANTERNS -> lanterns(k)
+        SceneId.SILK, SceneId.AURORA, SceneId.OCEAN, SceneId.NEBULA, SceneId.GLASS, SceneId.SNOW, SceneId.MEADOW -> LiveArt(DAY[id]?.takeIf { day } ?: LIVE.getValue(id), k, day)
+        SceneId.SATIN, SceneId.RIBBONS, SceneId.DUNES, SceneId.PETALS, SceneId.PAPER, SceneId.GLOW, SceneId.FLUTES -> LiveArt(STILL.getValue(id), k, day, still = true)
+        SceneId.ROOM, SceneId.TRAIN, SceneId.COAST, SceneId.FALLS, SceneId.SHOP -> pixelScene(id, k)
+        SceneId.TOWN, SceneId.SEA, SceneId.HILLS -> crayonScene(id, k, day)
+        SceneId.OWN_LYRICS, SceneId.OWN_APP, SceneId.OWN_ZEN -> ownGif(id, w, h, day) ?: lanterns(k) // it is gone: a restored backup
     }
 }
 
@@ -210,20 +264,26 @@ private class Car(var x: Float, val v: Float, val k: Int)
 
 private fun rain(o: Kit): SceneFrame = with(o) {
     val back = sheet(w, h) {
-        wash(0f, 0f, w, h, 0f to c(7f, 45f, -20f), 0.55f to c(17f, 45f, -8f), 0.8f to c(24f, 50f), 1f to c(9f, 45f, -14f))
+        wash(0f, 0f, w, h, 0f to c(8f, 50f, -20f), 0.5f to c(20f, 52f, -8f), 0.76f to c(34f, 58f), 1f to c(11f, 50f, -14f))
         // Houses, far out of focus.
         fill.maskFilter = BlurMaskFilter(2.8f * u, BlurMaskFilter.Blur.NORMAL)
         for (i in 0 until 9) {
             val x = (i / 8.2f - 0.06f) * w; val wide = (0.1f + r() * 0.1f) * w; val tall = (0.28f + r() * 0.4f) * h
             block(c(9 + r() * 7, 42f, -16f), x, h * 0.86f - tall, wide, tall + h * 0.2f)
         }
+        fill.maskFilter = BlurMaskFilter(0.9f * u, BlurMaskFilter.Blur.NORMAL)
+        for (i in 0 until 46) block(if (i % 3 == 0) c(70f, 80f, 40f, 0.34f) else rgba(255, 206, 140, 0.3f), r() * w, h * (0.44f + r() * 0.36f), 1.7f * u, 2.4f * u)
         fill.maskFilter = null
+        // The wet street shines.
+        val shine = glow { c(62f, 80f, 0f, it) }
+        light(shine, w * 0.5f, h * 0.86f, w * 0.95f, 0.5f, 0.34f)
     }
     val warm = { a: Float -> rgba(255, 214, 160, a) }
     val tints = listOf(glow { c(66f, 95f, 0f, it) }, glow { c(72f, 90f, 24f, it) }, glow { c(60f, 90f, -40f, it) }, glow(warm))
     val disc = listOf<(Float) -> Int>({ c(66f, 92f, 0f, it) }, { c(72f, 92f, 24f, it) }, { c(60f, 92f, -40f, it) }, warm)
-        .map { radial(96, 46f, 0f to 0.42f, 0.8f to 0.52f, 0.93f to 0.78f, 1f to 0f, colour = it) }
-    val lamps = List(30) { i -> StreetLamp(r() * w, h * (0.3f + r().pow(0.7f) * 0.6f), (2.4f + r() * 5.2f) * u, (r() * 4).toInt().coerceAtMost(3), i % 8, 0.35f + r() * 0.5f) }
+        .map { radial(96, 46f, 0f to 0.5f, 0.78f to 0.54f, 0.9f to 0.62f, 1f to 0f, colour = it) }
+    // Far down the street many, small and bright; close by a few, wide and faint.
+    val lamps = List(34) { i -> val near = (i / 33f).pow(2.4f); StreetLamp(r() * w, h * (0.66f - near * 0.34f + (r() - 0.5f) * (0.14f + near * 0.3f)), (1.5f + near * 9f + r() * 1.2f) * u, (r() * 4).toInt().coerceAtMost(3), i % 8, 0.95f - near * 0.62f) }
     val cars = List(5) { i -> Car(r() * w, (if (i % 2 == 1) 1 else -1) * (3 + r() * 4) * u, if (i % 2 == 1) 3 else 0) }
     // A drop shows the street upside down: light at its foot, dark at its top.
     val bead = sheet(64f, 64f) {
@@ -289,7 +349,8 @@ private fun drive(o: Kit): SceneFrame = with(o) {
     val road = h * 0.84f
     val sky = sheet(w, h) {
         wash(0f, 0f, w, h, 0f to c(6f, 55f, -30f), 0.45f to c(16f, 55f, -16f), 0.72f to c(38f, 60f), 0.84f to c(58f, 72f, 14f), 1f to c(20f, 40f))
-        stars(this, w, h * 0.6f, 110)
+        stars(this, w, h * 0.6f, 150)
+        light(glow { c(74f, 70f, 10f, it) }, w * 0.7f, h * 0.27f, w * 0.75f, 0.42f)
     }
     val moon = glow { c(84f, 80f, 10f, it) }
     val mx = w * 0.7f; val my = h * 0.27f; val mr = 6.4f * u
@@ -422,7 +483,10 @@ private fun fire(o: Kit): SceneFrame = with(o) {
     val fx = w * 0.54f; val fy = ground + 4 * s
     val back = sheet(w, h) {
         wash(0f, 0f, w, h, 0f to c(5f, 50f, -26f), 0.5f to c(12f, 50f, -14f), 0.82f to c(27f, 48f, -4f), 1f to c(10f, 40f))
-        stars(this, w, h * 0.7f, 170)
+        // The milky way.
+        val haze = glow { c(66f, 60f, 24f, it) }; val pale = glow { c(82f, 40f, 0f, it) }
+        for (i in 0 until 26) { val at = i / 25f; light(if (i % 3 == 0) pale else haze, w * (0.02f + at * 0.96f) + (r() - 0.5f) * 10 * u, h * (0.46f - at * 0.4f) + (r() - 0.5f) * 8 * u, (13 + r() * 14) * u, 0.13f) }
+        stars(this, w, h * 0.7f, 260)
         val ridge = hills(0.6f)
         shape(c(16f, 44f, -10f)) { moveTo(0f, h); var x = 0f; while (x <= w) { lineTo(x, h * 0.68f - h * 0.09f * ridge((x / w) * 0.7f)); x += 4 }; lineTo(w, h); close() }
         fun wood(n: Int, tall: Float, ink: Int, y: Float) {
@@ -539,7 +603,7 @@ private fun lights(o: Kit): SceneFrame = with(o) {
     val rays = Array(3) { k -> FloatArray(65) { ray(it / 64f, k) } }
     val deep = h - shore
     val strip = max(2f, floor(0.8f * u + 0.5f))
-    val water = washShader(shore, deep, 0f to c(60f, 70f, 0f, 0.1f), 0.1f to c(10f, 50f, -20f, 0.1f), 1f to c(3f, 60f, -30f, 0.72f))
+    val water = washShader(shore, deep, 0f to c(60f, 70f, 0f, 0.1f), 0.1f to c(10f, 50f, -20f, 0.1f), 1f to c(4f, 60f, -30f, 0.5f))
     val lake = c(7f, 55f, -24f)
     val src = Rect(); val dst = RectF()
     var shot: Shot? = null; var next = 4f; var felt = 0f
@@ -550,8 +614,8 @@ private fun lights(o: Kit): SceneFrame = with(o) {
             for (x in 0 until vw) {
                 val s = x / vw.toFloat() * (w / h) * 1.2f + k * 3.1f
                 val foot = 0.62f - k * 0.11f + 0.1f * sin(s * 2.1f + t * 0.21f + k) + 0.06f * sin(s * 4.7f - t * 0.34f) + 0.02f * sin(s * 11 + t * 0.8f)
-                val tall = 0.42f + 0.14f * sin(s * 3.3f + t * 0.4f + k * 2) + 0.18f * p.band(x / vw.toFloat())
-                val a = ((0.28f + 0.26f * sin(s * 9 + t * 0.9f + k) + 0.16f * sin(s * 23 - t * 1.7f) + 0.34f * p.level + 0.2f * p.kick) * (if (k > 0) 0.62f else 0.95f)).unit()
+                val tall = 0.5f + 0.16f * sin(s * 3.3f + t * 0.4f + k * 2) + 0.18f * p.band(x / vw.toFloat())
+                val a = ((0.46f + 0.26f * sin(s * 9 + t * 0.9f + k) + 0.16f * sin(s * 23 - t * 1.7f) + 0.34f * p.level + 0.2f * p.kick) * (if (k > 0) 0.75f else 1.05f)).unit()
                 if (a <= 0f) continue
                 val top = (foot - tall) * vh; val long = tall * vh
                 var y = max(0, ceil(top - 0.5f).toInt()); val end = min(vh - 1, (top + long - 0.5f).toInt())
@@ -584,7 +648,7 @@ private fun lights(o: Kit): SceneFrame = with(o) {
             drawBitmap(land, 0f, 0f, pic)
             // The lake: the same picture upside down, in strips that sway.
             block(lake, 0f, shore, w, deep)
-            pic.alpha = 168
+            pic.alpha = 205
             var y = 0f
             while (y < deep) {
                 val from = max(0f, shore - (y / deep) * shore * 0.8f - strip)
@@ -729,7 +793,7 @@ private fun lanterns(o: Kit): SceneFrame = with(o) {
     }
     val paper = sheet(80f, 100f) {
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        p.shader = RadialGradient(40f, 80f, 84f, intArrayOf(0xFFFFFBE0.toInt(), 0xFFFFDF8E.toInt(), 0xFFF7923C.toInt(), 0xFFB5421F.toInt()), floatArrayOf(0f, 0.25f, 0.6f, 1f), Shader.TileMode.CLAMP)
+        p.shader = RadialGradient(40f, 80f, 84f, intArrayOf(own(0xFFFFFBE0.toInt()), own(0xFFFFDF8E.toInt()), own(0xFFF7923C.toInt()), own(0xFFB5421F.toInt())), floatArrayOf(0f, 0.25f, 0.6f, 1f), Shader.TileMode.CLAMP)
         path.rewind()
         with(path) { moveTo(22f, 94f); cubicTo(4f, 58f, 2f, 8f, 24f, 5f); quadTo(40f, 0f, 56f, 5f); cubicTo(78f, 8f, 76f, 58f, 58f, 94f); quadTo(40f, 99f, 22f, 94f); close() }
         drawPath(path, p)

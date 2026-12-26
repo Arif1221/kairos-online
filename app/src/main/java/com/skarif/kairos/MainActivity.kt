@@ -45,6 +45,7 @@ import androidx.compose.runtime.remember
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -112,7 +113,8 @@ import com.skarif.kairos.ui.player.PlayerPage
 import com.skarif.kairos.ui.player.PlayerController
 import com.skarif.kairos.ui.screens.SortSheet
 import com.skarif.kairos.ui.screens.SleepTimerSheet
-import com.skarif.kairos.ui.screens.EqualizerSheet
+import com.skarif.kairos.ui.screens.ControlPanel
+import com.skarif.kairos.ui.screens.PanelTab
 import android.Manifest
 import android.content.ClipData
 import android.content.ContextWrapper
@@ -157,7 +159,8 @@ import com.skarif.kairos.ui.components.LocalBackdrop
 import com.skarif.kairos.ui.components.LocalSeekStyling
 import com.skarif.kairos.ui.components.NoHaptics
 import com.skarif.kairos.ui.components.SeekStyling
-import com.skarif.kairos.ui.components.rememberBackdrop
+import com.skarif.kairos.ui.components.BackdropState
+import com.skarif.kairos.ui.components.KeepBackdrop
 import com.skarif.kairos.ui.components.rememberEdgeGlow
 import com.skarif.kairos.ui.motion.PlayerMotion
 import com.skarif.kairos.ui.screens.AlbumsScreen
@@ -182,8 +185,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        preferFastestRefresh()
-        if (savedInstanceState == null) IncomingLinks.take(intent)
+        preferRefresh(saver = getSystemService(android.os.PowerManager::class.java).isPowerSaveMode)
+        if (savedInstanceState == null) { IncomingLinks.take(intent); openZen(intent) }
         // A first run (or a restore without the music permission) starts on the welcome screen.
         // Load asynchronously so we don't block the main thread on DataStore disk I/O in onCreate.
         // A fresh start plays the opening; coming back after rotation or a theme change doesn't.
@@ -261,6 +264,12 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         IncomingLinks.take(intent)
+        openZen(intent)
+    }
+
+    /** A tap on the Zen widget's picture. */
+    private fun openZen(intent: android.content.Intent?) {
+        if (intent?.action == com.skarif.kairos.playback.ZenService.OPEN) (application as PlayerApp).container.zen.open()
     }
 
     override fun onResume() { super.onResume(); PerfLog.setTracking(true) }
@@ -270,16 +279,20 @@ class MainActivity : ComponentActivity() {
 /**
  * HyperOS (Xiaomi) and some other phones keep an app at 60 Hz on a 120 Hz screen unless it asks:
  * ask for the fastest mode at the current resolution, so scrolling and animations match the rest of the phone.
+ * In battery saver for 60 instead: half the pictures to draw, and the screen itself takes less.
  */
-private fun Activity.preferFastestRefresh() {
+private fun Activity.preferRefresh(saver: Boolean) {
     @Suppress("DEPRECATION")
     val d = (if (Build.VERSION.SDK_INT >= 30) display else windowManager.defaultDisplay) ?: return
     val now = d.mode
-    val best = d.supportedModes
-        .filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
-        .maxByOrNull { it.refreshRate } ?: return
+    val modes = d.supportedModes.filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
+    val rate = refreshFor(modes.map { it.refreshRate }, saver)
+    val best = modes.firstOrNull { it.refreshRate == rate } ?: return
     window.attributes = window.attributes.also { it.preferredDisplayModeId = best.modeId }
 }
+
+/** The fastest of [rates], or in battery saver the slowest that is still smooth. */
+internal fun refreshFor(rates: List<Float>, saver: Boolean): Float? = (if (saver) rates.filter { it >= 59f }.minOrNull() else null) ?: rates.maxOrNull()
 
 private val TABS = Motion.TABS
 
@@ -287,7 +300,7 @@ private val TABS = Motion.TABS
 private val DARK_TOP = setOf("nothing", "collection/{key}", "online/artist/{id}?name={name}", "online/collection/{id}")
 
 /** Bottom sheets opened over whatever is showing, including the player. */
-private enum class Tool { SLEEP, EQ, SORT, TOGETHER }
+private enum class Tool { SLEEP, EQ, MOODS, BACKGROUND, SORT, TOGETHER }
 
 
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -306,6 +319,8 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
     }
     // Settings > Audio > Keep screen on > "While playing": awake while music plays and the app is open.
     // (The lyrics page sets its own flag on its view, so the two never undo each other.)
+    val saver = com.skarif.kairos.ui.components.rememberBatterySaver()
+    LaunchedEffect(hostWindow, saver) { (hostWindow?.context as? Activity)?.preferRefresh(saver) }
     SideEffect { Haptics.enabled = settings.look.haptics }
     // The window's own background only covers the moment before the first frame. After it, every page
     // paints the whole screen itself, so drop it: otherwise it is one more full-screen fill on every frame.
@@ -320,15 +335,12 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
         }
     }
     val albumNow by vm.albumColors.collectAsStateWithLifecycle()
-    // A new song's colours recolour the whole app, which is a big redraw. Applying them the moment
-    // you tap a song landed on the player's first opening frames; a short delay lets it open first.
+    // A new song's colours wait until the player has finished opening, so the two don't share frames.
     var album by remember { mutableStateOf(albumNow) }
     LaunchedEffect(albumNow) {
         if (album != null && albumNow != null) {
-            // Wait until the player has finished opening, not a fixed time that could land mid-animation.
-            delay(120)
+            delay(120) // a tap opens the player a moment after the song changes
             snapshotFlow { PlayerMotion.animating }.first { !it }
-            delay(120)
         }
         PerfLog.state("theme", "recolouring")
         album = albumNow
@@ -343,7 +355,11 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
         var menuOpen by remember { mutableStateOf(false) }
         var tool by remember { mutableStateOf<Tool?>(null) }
         val sheetDepth = animateFloatAsState(if (tool != null) 1f else 0f, Motion.sheet(), label = "sheetDepth")
-        val song by vm.currentSong.collectAsStateWithLifecycle()
+        // Which song it is belongs in lambdas and small parts: read here it would check the whole app on every change.
+        val songNow = vm.currentSong.collectAsStateWithLifecycle()
+        val song by songNow
+        val hasSong by remember { derivedStateOf { songNow.value != null } }
+        val zen by vm.zen.state.collectAsStateWithLifecycle()
         // MediaStore may have changed since last time; a rescan is cheap.
         LaunchedEffect(Unit) { if (hasAudioPermission(context)) vm.scanNow() }
         // Each time the app comes to the front: files may have been deleted in another app meanwhile.
@@ -353,7 +369,22 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
             ActivityResultContracts.RequestPermission(),
         ) { granted -> if (!granted) vm.notify("Saving to the phone needs storage access") }
         // Never over first-run setup: the update prompt waits until onboarding is finished.
-        if (vm.onlineName != null && settings.onboarded) UpdateDialog(vm)
+        val news = settings.onboarded && settings.look.news < com.skarif.kairos.data.NEWS
+        if (vm.onlineName != null && settings.onboarded && !news) UpdateDialog(vm)
+        if (news && !zen.on) {
+            var ready by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) { delay(1_800); ready = true } // after the opening
+            val seen = { vm.updateSettings { it.copy(look = it.look.copy(news = com.skarif.kairos.data.NEWS)) } }
+            if (ready) com.skarif.kairos.ui.screens.WhatsNew(onZen = { seen(); vm.zen.open() }, onDone = seen)
+        }
+        // Said once when it is found on, so the stillness isn't taken for a fault, and once when it goes.
+        var savingTold by rememberSaveable { mutableStateOf(false) }
+        LaunchedEffect(saver, news, settings.onboarded) {
+            if (news || !settings.onboarded || saver == savingTold) return@LaunchedEffect
+            delay(1_500)
+            savingTold = saver
+            vm.notify(if (saver) "Battery saver is on: moving pictures and glass are resting" else "Battery saver is off: everything moves again")
+        }
         LaunchedEffect(Unit) { vm.onlineUi.askStorage.collect { askStorage.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) } }
         fun openCollection(key: String) =
             // Online build: liked artists / albums are online pages, not library collections.
@@ -397,7 +428,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
         }
         val playerUp by remember { derivedStateOf { player.progress.value > 0.5f } }
         // The player exists only with a song, and not during onboarding.
-        val playerShown = route != null && route != "onboarding" && song != null
+        val playerShown = route != null && route != "onboarding" && hasSong
         // Safety net: never leave the player "open" with nothing on screen to show it.
         // Whatever asks for it (the dock, the menu's Now playing or Queue), while there's no player to
         // show, any opening is undone at once.
@@ -413,13 +444,14 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
         val windowBg = P.colors.bg.toArgb()
         // Until they scroll away: then the page is behind the icons, and that follows the theme.
         val coverGone by remember { derivedStateOf { player.mainScroll.value > player.coverWidth } }
-        val darkTop = darkUi || if (playerUp) (player.page == PlayerPage.MAIN && !coverGone) || (player.page == PlayerPage.LYRICS && player.sceneTop) else route in DARK_TOP && !CoverTop.gone
+        val darkPage = zen.on || com.skarif.kairos.ui.components.DarkTop.on
+        val darkTop = darkUi || darkPage || if (playerUp) (player.page == PlayerPage.MAIN && !coverGone) || (player.page == PlayerPage.LYRICS && player.sceneTop) else route in DARK_TOP && !CoverTop.gone
         if (!view.isInEditMode) {
             SideEffect {
                 val window = (view.context as Activity).window
                 WindowCompat.getInsetsController(window, view).apply {
                     isAppearanceLightStatusBars = !darkTop
-                    isAppearanceLightNavigationBars = !darkUi
+                    isAppearanceLightNavigationBars = !darkUi && !darkPage
                 }
                 // With 3-button navigation Android adds its own grey scrim, chosen from the PHONE's theme.
                 // The app may be in the other one, so the app draws behind the bar itself.
@@ -467,20 +499,16 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
 
         // Every list gets the iOS rubber band instead of Android's stretch (ui/motion/Scroll.kt).
         var collectionMenu by remember { mutableStateOf<String?>(null) }
-        val backArt by vm.artwork.collectAsStateWithLifecycle()
-        val backPlaying by vm.isPlaying.collectAsStateWithLifecycle()
-        val bgContext = LocalContext.current
-        val bgFile = remember { File(bgContext.filesDir, BACKGROUND_IMAGE_FILE) }
-        val backdrop = rememberBackdrop(
-            backArt, settings.blurBackground, backPlaying, settings.backgroundGlow,
-            settings.look.background, bgFile, settings.look.bgImageVersion,
-            reactive = settings.look.reactiveGlow,
-            veil = settings.look.bgVeil, blur = settings.look.bgBlur, color = settings.look.bgColor, effect = settings.look.blurEffect,
-        )
+        val backdrop = remember { BackdropState() }
+        SongBackdrop(vm, settings, backdrop)
+        LaunchedEffect(backdrop, zen.on) {
+            snapshotFlow { zen.on || player.sceneTop && player.page == PlayerPage.LYRICS && player.progress.value >= 1f }.collect { backdrop.covered = it }
+        }
+        LaunchedEffect(backdrop) { snapshotFlow { player.progress.value >= 1f }.collect { backdrop.pagesHidden = it } }
         // The app, recorded once so floating bars (dock, mini player) can blur what is under them.
         // Only while something floats over it, and only where real blur exists (Android 12+).
         val appLayer = rememberGraphicsLayer()
-        val appBlur = Build.VERSION.SDK_INT >= 31 && settings.look.frostedGlass && (playerShown || route in TABS)
+        val appBlur = Build.VERSION.SDK_INT >= 31 && settings.look.frostedGlass && !saver && (playerShown || route in TABS)
         val onlineNav = remember(nav) {
                 OnlineNav(
                     search = { q, kind ->
@@ -502,7 +530,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
             LocalSeekStyling provides SeekStyling(settings.look.edgeStyle, settings.look.outlineStyle),
             LocalAppLayer provides (if (appBlur) appLayer else null),
             // Mini player: 12 dp above the nav bar, 76 dp tall, plus a little air above it.
-            LocalBottomClearance provides (if (song != null) 108.dp else 0.dp),
+            LocalBottomClearance provides (if (hasSong) 108.dp else 0.dp),
             // One long-press menu for every album, artist, genre, playlist and mix tile.
             LocalCollectionMenu provides { k -> collectionMenu = k },
             LocalOnlineNav provides onlineNav,
@@ -686,14 +714,16 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
             // scrolling underneath recedes. It follows the mini player as it moves and fades out
             // as the player opens. Drawn under the dock and the player.
             // Over a cover in the light theme it is thinner and in the cover's colour: the plain page colour lay on it like milk.
-            val overCover = !P.colors.dark && backdrop.current != null && backdrop.mode != com.skarif.kairos.data.BackgroundMode.SOLID
-            val fadeTo = backdrop.tints?.a?.takeIf { overCover }?.let { androidx.compose.ui.graphics.lerp(P.colors.bg, it, 0.35f) } ?: P.colors.bg
-            val fadeK = if (overCover) 0.7f else 1f
+            val fadeColors = P.colors
             if (showPlayer) {
                 Box(
                     Modifier.fillMaxSize().drawBehind {
                         val p = player.progress.value.coerceIn(0f, 1f)
                         if (p >= 1f) return@drawBehind
+                        // Read here, not above: a new song's colours redraw this fade and nothing else.
+                        val overCover = !fadeColors.dark && backdrop.current != null && backdrop.mode != com.skarif.kairos.data.BackgroundMode.SOLID
+                        val fadeTo = if (overCover) androidx.compose.ui.graphics.lerp(fadeColors.bg, backdrop.tintNow ?: fadeColors.bg, 0.35f) else fadeColors.bg
+                        val fadeK = if (!overCover) 1f else if (backdrop.mode == com.skarif.kairos.data.BackgroundMode.SCENE) 0.2f else 0.7f
                         val top = size.height - miniBottom - 76.dp.toPx() - 48.dp.toPx()
                         drawRect(
                             Brush.verticalGradient(
@@ -726,7 +756,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                         // Soft fade behind the dock, so cards scrolling under it recede. With a song
                         // loaded the player layer draws this fade instead, so it moves with the mini player.
                         .drawBehind {
-                            if (song == null) drawRect(
+                            if (!hasSong) drawRect(
                                 Brush.verticalGradient(
                                     0f to bg.copy(alpha = 0f), 0.3f to bg.copy(alpha = 0.8f), 1f to bg.copy(alpha = 0.95f),
                                     startY = -40.dp.toPx(), endY = size.height,
@@ -739,9 +769,9 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                         .padding(bottom = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    if (song != null) Spacer(Modifier.height(74.dp)) // room for the mini player
+                    if (hasSong) Spacer(Modifier.height(74.dp)) // room for the mini player
                     Dock(route = route, tabs = settings.look.dockTabs, onTab = { if (it == route) vm.reselectTab(it) else nav.tab(it) }, onNow = dockPlay, frostOn = { player.progress.value < 0.01f },
-                        orb = if (settings.look.template == com.skarif.kairos.data.AppTemplate.MIDNIGHT && song != null) ({ SongArt(vm, song, 60.dp, corner = 30.dp) }) else null)
+                        orb = if (settings.look.template == com.skarif.kairos.data.AppTemplate.MIDNIGHT && hasSong) ({ SongArt(vm, song, 60.dp, corner = 30.dp) }) else null)
                 }
             }
 
@@ -759,6 +789,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                     },
                     onSleep = { tool = Tool.SLEEP },
                     onEqualizer = { tool = Tool.EQ },
+                    onMoods = { tool = Tool.MOODS },
                     onSaveQueue = { nav.push("newplaylist?fromQueue=true") },
                 )
             }
@@ -767,7 +798,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
             NoticeBar(
                 vm,
                 Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
-                    .padding(bottom = when { playerUp -> 24.dp; song != null && route in TABS -> 182.dp; song != null -> 108.dp; route in TABS -> 96.dp; else -> 24.dp }),
+                    .padding(bottom = when { playerUp -> 74.dp; hasSong && route in TABS -> 182.dp; hasSong -> 108.dp; route in TABS -> 96.dp; else -> 24.dp }),
             )
 
             // The drawer animates itself in and out (and handles Back), so it is simply there or not.
@@ -777,6 +808,9 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                         "now" -> if (song != null) player.expand() else if (settings.look.sceneNoLyrics) nav.push("nothing") else vm.notify("Play a song first")
                         "queue" -> if (song != null) player.expand(PlayerPage.QUEUE) else if (settings.look.sceneNoLyrics) nav.push("nothing") else vm.notify("Play a song first")
                         "eq" -> tool = Tool.EQ
+                        "moods" -> tool = Tool.MOODS
+                        "background" -> tool = Tool.BACKGROUND
+                        "zen" -> vm.zen.open()
                         "sleep" -> tool = Tool.SLEEP
                         "together" -> tool = Tool.TOGETHER
                         in TABS -> nav.tab(r)
@@ -793,7 +827,9 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
 
             when (tool) {
                 Tool.SLEEP -> SleepTimerSheet(vm, onBack = { tool = null })
-                Tool.EQ -> EqualizerSheet(vm, onBack = { tool = null })
+                Tool.EQ -> ControlPanel(vm, PanelTab.EQ, onBack = { tool = null })
+                Tool.MOODS -> ControlPanel(vm, PanelTab.MOODS, onBack = { tool = null })
+                Tool.BACKGROUND -> ControlPanel(vm, PanelTab.LOOK, onBack = { tool = null })
                 Tool.SORT -> SortSheet(vm, onBack = { tool = null })
                 Tool.TOGETHER -> com.skarif.kairos.ui.screens.ListenTogetherSheet(vm, onDismiss = { tool = null })
                 null -> Unit
@@ -801,30 +837,60 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
 
             // Edge glow: the album's colour arriving with each new song, and a lighter one at the
             // "Kairos moment" (the chorus first hitting). Over everything, draw-only.
-            val glow = rememberEdgeGlow(scope)
-            val glowSong = song?.id
-            var seenFirst by remember { mutableStateOf(false) }
-            LaunchedEffect(glowSong) {
-                if (glowSong == null) return@LaunchedEffect
-                if (seenFirst) { if (settings.look.edgeLighting) glow.flash(1f) } else seenFirst = true // not on app start
+            SongGlow(vm, settings.look.edgeLighting)
+
+            // Over everything, wherever it was opened from.
+            androidx.compose.animation.AnimatedVisibility(zen.on, enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(400)), exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(300))) {
+                com.skarif.kairos.ui.screens.ZenScreen(vm)
             }
-            val chorus by vm.chorusMs.collectAsStateWithLifecycle()
-            val momentHaptics = LocalHapticFeedback.current
-            val momentLifecycle = LocalLifecycleOwner.current.lifecycle
-            LaunchedEffect(glowSong, chorus) {
-                val at = chorus ?: return@LaunchedEffect
-                // Once per song: when playback crosses the chorus (not when you seek far past it).
-                vm.position.first { p -> vm.isPlaying.value && p in at..(at + 1_500) }
-                // Only when you can see it: no glow queued up or buzz in a pocket.
-                if (momentLifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                    if (settings.look.edgeLighting) glow.moment()
-                    momentHaptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                }
-            }
-            EdgeGlowOverlay(glow, P.colors.accent)
         }
         }
     }
+}
+
+/** The app's background, in step with the song. On its own, so that a new cover or a pause checks only this. */
+@Composable
+private fun SongBackdrop(vm: MainViewModel, settings: com.skarif.kairos.data.Settings, state: BackdropState) {
+    val art by vm.artwork.collectAsStateWithLifecycle()
+    val artSong by vm.artworkSong.collectAsStateWithLifecycle()
+    val playing by vm.isPlaying.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val file = remember { File(context.filesDir, BACKGROUND_IMAGE_FILE) }
+    val look = settings.look
+    KeepBackdrop(
+        state, art, settings.blurBackground, playing, settings.backgroundGlow, look.background, file, look.bgImageVersion,
+        reactive = look.reactiveGlow, veil = look.bgVeil, blur = look.bgBlur, color = look.bgColor, effect = look.blurEffect, wallBlur = look.wallBlur,
+        wallpaper = look.wallpaper ?: com.skarif.kairos.ui.scenes.wallpaperOf(artSong),
+    )
+}
+
+/** Edge glow, on its own for the same reason. */
+@Composable
+private fun SongGlow(vm: MainViewModel, edgeLighting: Boolean) {
+    val on by androidx.compose.runtime.rememberUpdatedState(edgeLighting)
+    val song by vm.currentSong.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    val glow = rememberEdgeGlow(scope)
+    val glowSong = song?.id
+    var seenFirst by remember { mutableStateOf(false) }
+    LaunchedEffect(glowSong) {
+        if (glowSong == null) return@LaunchedEffect
+        if (seenFirst) { if (on) glow.flash(1f) } else seenFirst = true // not on app start
+    }
+    val chorus by vm.chorusMs.collectAsStateWithLifecycle()
+    val momentHaptics = LocalHapticFeedback.current
+    val momentLifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(glowSong, chorus) {
+        val at = chorus ?: return@LaunchedEffect
+        // Once per song: when playback crosses the chorus (not when you seek far past it).
+        vm.position.first { p -> vm.isPlaying.value && p in at..(at + 1_500) }
+        // Only when you can see it: no glow queued up or buzz in a pocket.
+        if (momentLifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            if (on) glow.moment()
+            momentHaptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
+    EdgeGlowOverlay(glow, P.colors.accent)
 }
 
 /** A NavHost destination that also tells shared-card transitions which animation it is in. */

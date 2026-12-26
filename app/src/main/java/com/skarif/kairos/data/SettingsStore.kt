@@ -24,7 +24,14 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import androidx.datastore.preferences.core.floatPreferencesKey
+import com.skarif.kairos.playback.MOODS
+import com.skarif.kairos.playback.Mix
 import com.skarif.kairos.playback.SongFade
+import com.skarif.kairos.playback.SongTone
+import com.skarif.kairos.playback.ZEN_MOOD
+import com.skarif.kairos.playback.decodeMix
+import com.skarif.kairos.playback.encodeMix
+import com.skarif.kairos.playback.isZenMood
 import java.util.Locale
 
 enum class ThemeMode { LIGHT, DARK, SYSTEM }
@@ -222,6 +229,14 @@ data class Settings(
     val stereoWidth: Int = 10,
     /** Balance -10 (left) to 10 (right). */
     val balance: Int = 0,
+    /** The song as it is, like an old tape, or through the wall. */
+    val songTone: SongTone = SongTone.NORMAL,
+    /** The sounds mixed with the music; empty is off. */
+    val moodMix: Mix = emptyMap(),
+    /** Zen mode: a name in [MOODS] (it picks the picture), its sounds, and how loud they are, 0 to 1. */
+    val zenMood: String = ZEN_MOOD,
+    val zenMix: Mix = MOODS.getValue(ZEN_MOOD).mix,
+    val zenVolume: Float = 0.7f,
     /** Each output (speaker, headphones, Bluetooth, USB) keeps its own equalizer. */
     val eqPerOutput: Boolean = false,
     /** The output the equalizer above belongs to, a key of [EQ_OUTPUTS]; "" before it is known. */
@@ -390,6 +405,11 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         val crossfeed = intPreferencesKey("crossfeed")
         val stereoWidth = intPreferencesKey("stereo_width")
         val balance = intPreferencesKey("balance")
+        val songTone = stringPreferencesKey("song_tone")
+        val moodMix = stringPreferencesKey("mood_mix")
+        val zenMood = stringPreferencesKey("zen_mood")
+        val zenMix = stringPreferencesKey("zen_mix")
+        val zenVolume = floatPreferencesKey("zen_volume")
         val eqPerOutput = booleanPreferencesKey("eq_per_output")
         val eqOutput = stringPreferencesKey("eq_output")
         val eqByOutput = stringPreferencesKey("eq_by_output")
@@ -464,17 +484,19 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
      * New defaults that should reach existing installs too, applied once per round. Round 1
      * (0.9.4.7): lyrics fetched online, word-by-word sources first (all sources on), word timing
      * preferred and upgraded to, lyrics centred, Gradient background. Round 2 (0.9.4.25): everyone
-     * moves to the Kairos theme as it now ships (Blur background with the Soft finish, pure black on).
+     * moves to the Kairos theme (Blur background with the Soft finish, pure black on; a new install gets the moving pictures).
      * Changing any of them afterwards sticks: a round never runs twice.
      */
     private suspend fun applyNewDefaults() {
         ds.edit { p ->
             val round = p[K.defaultsRound] ?: 0
+            val new = p.asMap().isEmpty() // just installed
             if (round < 1) applyRound1(p)
             if (round < 2) {
                 val s = AppTemplate.KAIROS.applyTo(read(p))
                 val fresh = Look()
-                write(p, s.copy(blurBackground = true, look = s.look.copy(blurEffect = fresh.blurEffect, bgBlur = fresh.bgBlur, bgVeil = fresh.bgVeil, bgColor = fresh.bgColor)))
+                // The moving pictures are how Kairos starts; whoever updates keeps the blurred cover until they choose one.
+                write(p, s.copy(blurBackground = true, look = s.look.copy(background = if (new) s.look.background else BackgroundMode.BLUR, blurEffect = fresh.blurEffect, bgBlur = fresh.bgBlur, bgVeil = fresh.bgVeil, bgColor = fresh.bgColor)))
                 p[K.defaultsRound] = 2
             }
             // Round 4: Stage now ships with a dark, smooth Blur background (it was flat); installs already on Stage get it too.
@@ -502,15 +524,34 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
                 if (s.look.template == AppTemplate.LIME) write(p, AppTemplate.LIME.applyTo(s))
                 p[K.defaultsRound] = 6
             }
+            // Round 7: Stage and Mono used to put the lyrics on the left, and they stayed there on the next template.
+            if (round < 7) {
+                val s = read(p)
+                if (s.look.lyricsAlign == LyricsAlign.LEFT) write(p, s.copy(look = s.look.copy(lyricsAlign = LyricsAlign.CENTER)))
+                p[K.defaultsRound] = 7
+            }
+            // Round 8: the seek bar became slimmer. 64 was the old height for anyone who never set one.
+            if (round < 8) {
+                val s = read(p)
+                if (s.look.seekHeightDp == 64) write(p, s.copy(look = s.look.copy(seekHeightDp = Look.DEFAULT_SEEK_HEIGHT)))
+                p[K.defaultsRound] = 8
+            }
         }
     }
 
-    /** Safety net: a template that crashed the app twice soon after it was picked gives way to the look before it. */
+    /** Safety net: a template that crashed the app twice soon after it was picked gives way to the look before it. With no template to blame, whatever moves is switched off. */
     private suspend fun leaveCrashingLook() {
         val crashes = PreviousLook.recentCrashes(app)
         if (crashes.size < PreviousLook.CRASHES) return
-        if (!PreviousLook.keepsCrashing(PreviousLook.pickedAt(load()), crashes)) return
-        update { s -> if (PreviousLook.keepsCrashing(PreviousLook.pickedAt(s), crashes)) PreviousLook.restore(s, afterCrash = true) else s }
+        val now = load()
+        if (!PreviousLook.keepsCrashing(PreviousLook.pickedAt(now), crashes) && !PreviousLook.keepsClosing(now, crashes)) return
+        update { s ->
+            when {
+                PreviousLook.keepsCrashing(PreviousLook.pickedAt(s), crashes) -> PreviousLook.restore(s, afterCrash = true)
+                PreviousLook.keepsClosing(s, crashes) -> PreviousLook.calm(s)
+                else -> s
+            }
+        }
     }
 
     private fun applyRound1(p: MutablePreferences) {
@@ -609,6 +650,11 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             // Before it existed, the phone's "Wider sound" (0..10) did this: carry it over.
             stereoWidth = (p[K.stereoWidth] ?: (d.stereoWidth + (p[K.virt] ?: 0))).coerceIn(0, 20),
             balance = (p[K.balance] ?: d.balance).coerceIn(-10, 10),
+            songTone = enumOr(p[K.songTone], d.songTone),
+            moodMix = p[K.moodMix]?.let(::decodeMix) ?: d.moodMix,
+            zenMood = p[K.zenMood]?.takeIf(::isZenMood) ?: d.zenMood,
+            zenMix = p[K.zenMix]?.let(::decodeMix) ?: d.zenMix,
+            zenVolume = (p[K.zenVolume] ?: d.zenVolume).coerceIn(0f, 1f),
             eqPerOutput = p[K.eqPerOutput] ?: d.eqPerOutput,
             eqOutput = p[K.eqOutput] ?: d.eqOutput,
             eqByOutput = decodeEqByOutput(p[K.eqByOutput]),
@@ -704,6 +750,11 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         p[K.crossfeed] = s.crossfeed.coerceIn(0, 3)
         p[K.stereoWidth] = s.stereoWidth.coerceIn(0, 20)
         p[K.balance] = s.balance.coerceIn(-10, 10)
+        p[K.songTone] = s.songTone.name
+        p[K.moodMix] = encodeMix(s.moodMix)
+        p[K.zenMood] = s.zenMood
+        p[K.zenMix] = encodeMix(s.zenMix)
+        p[K.zenVolume] = s.zenVolume.coerceIn(0f, 1f)
         p[K.eqPerOutput] = s.eqPerOutput
         p[K.eqOutput] = s.eqOutput
         p[K.eqByOutput] = encodeEqByOutput(s.eqByOutput)

@@ -125,7 +125,8 @@ fun ActionSheet(
     val density = LocalDensity.current
     // Rows sit one step above the sheet: in dark themes the card colour equals the sheet's.
     val look = P.style.surfaces
-    val rowBg = look?.group ?: if (c.dark) c.chip else c.card
+    val glass = look == null && glassWindow()
+    val rowBg = look?.group ?: if (glass) Color.White.copy(alpha = if (c.dark) 0.07f else 0.55f) else if (c.dark) c.chip else c.card
 
     fun close() {
         if (closing) return
@@ -189,13 +190,14 @@ fun ActionSheet(
         SideEffect { (view.parent as? DialogWindowProvider)?.window?.setDimAmount(0f) }
         LaunchedEffect(Unit) { shown.animateTo(1f, Motion.sheet()) }
         BackHandler(enabled = sub != null) { sub = null }
+        if (glass) BlurBehind { shown.value * (1f - (drag / 1200f).coerceIn(0f, 1f)) }
 
         val maxH = (LocalConfiguration.current.screenHeightDp * 0.86f).dp
         Box(Modifier.fillMaxSize()) {
             Box(
                 Modifier.fillMaxSize()
                     .graphicsLayer { alpha = shown.value.coerceIn(0f, 1f) * (1f - (drag / 1200f).coerceIn(0f, 1f)) }
-                    .background(look?.scrim ?: Color.Black.copy(alpha = 0.45f))
+                    .background(look?.scrim ?: Color.Black.copy(alpha = if (glass) 0.22f else 0.45f))
                     .clickable(interactionSource = null, indication = null, onClickLabel = "Close menu") { close() },
             )
             Column(
@@ -213,7 +215,7 @@ fun ActionSheet(
                     }
                     .then(if (look?.softShadow == true) Modifier.shadow(24.dp, Shapes.card, ambientColor = P.style.shadow.copy(alpha = 0.25f), spotColor = P.style.shadow.copy(alpha = 0.3f)) else Modifier)
                     .clip(Shapes.card)
-                    .background(look?.sheet ?: c.sheet)
+                    .background(look?.sheet ?: glassSheet(c.sheet))
                     // The same edge as the dialogs.
                     .border(if (look != null && look.rim.alpha > 0f) 1.dp else c.hairlineWidth, if (look != null && look.rim.alpha > 0f) look.rim else c.hairlineSoft, Shapes.card)
                     // Pull down on the header to close; on the list, once it's at the top (see [pull]).

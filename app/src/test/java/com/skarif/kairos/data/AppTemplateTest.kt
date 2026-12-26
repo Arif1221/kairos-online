@@ -25,10 +25,11 @@ class AppTemplateTest {
         assertTrue(s.colorFromArt)
     }
 
-    @Test fun kairosAsItShipsIsPureBlackWithSoftBlur() {
+    @Test fun kairosAsItShipsIsPureBlackWithAPictureForEverySong() {
         val s = AppTemplate.KAIROS.applyTo(AppTemplate.LIME.applyTo(Settings(pureBlack = false)))
         assertTrue(s.pureBlack)
-        assertEquals(BackgroundMode.BLUR, s.look.background)
+        assertEquals(BackgroundMode.SCENE, s.look.background)
+        assertEquals(null, s.look.wallpaper)
         assertTrue(Settings().pureBlack)
         assertEquals(BlurEffect.SOFT, Look().blurEffect)
     }

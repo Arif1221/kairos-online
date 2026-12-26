@@ -98,6 +98,7 @@ import com.skarif.kairos.ui.components.CircleButton
 import com.skarif.kairos.ui.components.CompactTitleBar
 import com.skarif.kairos.ui.components.BarButton
 import com.skarif.kairos.ui.components.Ic
+import com.skarif.kairos.ui.components.listPanel
 import com.skarif.kairos.ui.components.cardClick
 import com.skarif.kairos.ui.components.KairosDialog
 import com.skarif.kairos.ui.components.Pill
@@ -353,7 +354,7 @@ private fun PicksShelf(vm: MainViewModel, shelf: Shelf, nowId: Long?, onSong: (S
         ) {
             itemsIndexed(columns, key = { i, _ -> "pc$i" }) { col, group ->
                 Column(
-                    Modifier.staggerIn(col, offsetY = 0.dp, offsetX = 28.dp).width(colW),
+                    Modifier.staggerIn(col, offsetY = 0.dp, offsetX = 28.dp).width(colW).listPanel(inset = 4.dp).padding(vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     group.forEachIndexed { row, s ->
@@ -459,7 +460,9 @@ fun ExploreScreen(
     var hour by remember { mutableIntStateOf(LocalTime.now().hour) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { hour = LocalTime.now().hour }
     var actionsFor by remember { mutableStateOf<SongEntity?>(null) }
-    val list = rememberLazyListState()
+    // The next shelves are built in idle moments, not in the middle of a scroll, where one cost a few frames.
+    @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+    val list = rememberLazyListState(cacheWindow = androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow(ahead = 700.dp, behind = 300.dp))
     val scope = rememberCoroutineScope()
     val pastTitle by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
 
@@ -558,7 +561,12 @@ fun ExploreScreen(
             } else item(key = "header") {
                 TabHeader(
                     "Home",
-                    left = { chip -> CircleButton(Ic.Menu, "Menu", onMenu, container = chip, content = c.text) },
+                    left = { chip ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CircleButton(Ic.Menu, "Menu", onMenu, container = chip, content = c.text)
+                            CircleButton(Ic.Zen, "Zen", { vm.zen.open() }, container = chip, content = c.text)
+                        }
+                    },
                     right = { chip ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             // While Home updates (by hand or on its own) the refresh button turns, instead of
@@ -739,7 +747,7 @@ fun ExploreScreen(
             }
         }
         CompactTitleBar(
-            "Home", pastTitle,
+            "Home", { pastTitle },
             left = { BarButton(Ic.Menu, "Menu", onMenu) },
             right = { BarButton(Ic.Search, "Search", onSearch) },
         ) { scope.launch { list.animateScrollToItem(0) } }
@@ -799,11 +807,13 @@ fun LazyGridScope.onlineSearchItems(
             results.items.forEachIndexed { i, item ->
                 item(span = full, key = "o-${item.key}", contentType = if (item is OnlineItem.Track) "song" else "page") {
                     if (i >= results.items.size - 6) LaunchedEffect(results.items.size) { vm.onlineUi.loadMore() }
-                    when (item) {
-                        is OnlineItem.Track -> SongRow(item.song, item.song.id == nowId, vm, favourite = item.song.id in favs, sayOnline = false, onLongClick = { onSong(item.song) }) {
-                            onOpen(item)
+                    Box(Modifier.listPanel(i == 0, i == results.items.lastIndex, gap = 10.dp)) {
+                        when (item) {
+                            is OnlineItem.Track -> SongRow(item.song, item.song.id == nowId, vm, favourite = item.song.id in favs, sayOnline = false, onLongClick = { onSong(item.song) }) {
+                                onOpen(item)
+                            }
+                            else -> OnlinePageRow(vm, item) { onOpen(item) }
                         }
-                        else -> OnlinePageRow(vm, item) { onOpen(item) }
                     }
                 }
             }
@@ -1211,13 +1221,13 @@ fun ShelfScreen(vm: MainViewModel, key: String, onBack: () -> Unit, onOpenNowPla
                 }
             }
             shelf?.let { sh ->
-                items(sh.items, key = { it.key }) { item ->
-                    when (item) {
+                itemsIndexed(sh.items, key = { _, it -> it.key }) { i, item ->
+                    Box(Modifier.listPanel(i == 0, i == sh.items.lastIndex, gap = 6.dp)) { when (item) {
                         is OnlineItem.Track -> SongRow(item.song, item.song.id == nowSongId, vm, favourite = item.song.id in favs, onLongClick = { actionsFor = item.song }) {
                             vm.play(songs, songs.indexOf(item.song), sh.title); onOpenNowPlaying()
                         }
                         else -> OnlinePageRow(vm, item) { open(vm, item, onOpenNowPlaying, nav) }
-                    }
+                    } }
                 }
             }
         }
@@ -1251,8 +1261,10 @@ private fun StageHomeTop(
             ) { cur?.let { SongArt(vm, it, 44.dp, corner = 22.dp) } }
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Text("GOOD ${part.uppercase()}!", style = T.kicker.copy(fontSize = 19.sp, lineHeight = 20.sp), color = c.text)
-                Text(if (songs.isNotEmpty()) "Your music, ${countLabel(songs.size, "song")}" else "Your music", style = T.small, color = c.muted)
+                Text(if (songs.isNotEmpty()) "Your music, ${countLabel(songs.size, "song")}" else "Your music", style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            CircleButton(Ic.Zen, "Zen", { vm.zen.open() })
+            Spacer(Modifier.width(8.dp))
             CircleButton(Ic.Search, "Search", onSearch)
             Spacer(Modifier.width(8.dp))
             CircleButton(Ic.Menu, "Menu", onMenu)

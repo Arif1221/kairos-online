@@ -33,6 +33,8 @@ class SettingsTabsTest {
         org.robolectric.Shadows.shadowOf(app).declareActionUnbindable(androidx.media3.session.MediaLibraryService.SERVICE_INTERFACE)
         org.robolectric.Shadows.shadowOf(app).declareComponentUnbindable(android.content.ComponentName(app, com.skarif.kairos.playback.PlaybackService::class.java))
         val vm = MainViewModel(app)
+        // With another background the rows of Blur are greyed out, and say why instead of their names.
+        kotlinx.coroutines.runBlocking { app.container.settings.update { it.copy(look = it.look.copy(background = com.skarif.kairos.data.BackgroundMode.BLUR)) } }
         compose.mainClock.autoAdvance = false
         compose.setContent { PlayerTheme(com.skarif.kairos.data.Settings(), null) { SettingsScreen(vm, {}, {}, {}, {}) } }
         compose.mainClock.advanceTimeBy(1000)

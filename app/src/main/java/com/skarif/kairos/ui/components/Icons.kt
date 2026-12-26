@@ -47,6 +47,8 @@ object Ic {
     val Playlist by lazy { stroke("playlist", "M3 6h13M3 11h13M3 16h8M18 18a2 2 0 1 1-2-2 2 2 0 0 1 2 2zM18 18V8l3-1") }
     val Sun by lazy { stroke("sun", "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4") }
     val Moon by lazy { stroke("moon", "M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z") }
+    /** A lotus, as in the desktop app. */
+    val Zen by lazy { stroke("zen", "M12 19c-3-2-4-5-4-7.5 0-3 2-5.5 4-7.5 2 2 4 4.5 4 7.5 0 2.5-1 5.5-4 7.5zM12 19c-5 1-9-2-10-8 2.5 0 4.5 0.7 6 2M12 19c5 1 9-2 10-8-2.5 0-4.5 0.7-6 2") }
     val Queue by lazy { stroke("queue", "M3 6h13M3 12h13M3 18h8M17 15l5 3-5 3z") }
     val Check by lazy { stroke("check", "M20 6 9 17l-5-5") }
     val Pin by lazy { stroke("pin", "M12 17v5M9 3h6l-1 6 3 3v2H7v-2l3-3z") }
@@ -87,6 +89,8 @@ object Ic {
     val More by lazy { solid("more", "M5 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM19 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4z") }
     val AddQueue by lazy { stroke("addQueue", "M3 6h13M3 12h9M3 18h9M18 13v8M14 17h8") }
     val Video by lazy { stroke("video", "M3 7h12v10H3zM15 11l6-3.5v9L15 13") }
+    val Phone by lazy { stroke("phone", "M8 3h8a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM11 18h2") }
+    val Cloud by lazy { stroke("cloud", "M7 19a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 9.6 4.7 4.7 0 0 1 17.3 19z") }
     val Scene by lazy { stroke("scene", "M3 5.5h18v13H3zM3 16l5-5 4 4 3-3 6 5M16.5 9.2h.01") }
     val FillFrame by lazy { stroke("fillFrame", "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5") }
     val FitFrame by lazy { stroke("fitFrame", "M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5") }

@@ -92,7 +92,7 @@ object CoverLayout {
         // at scale 1. The chips row (track details) comes after the tools and may sit below the fold.
         val gap = 14f
         val info = if (card) 92f else 64f
-        val seekBlock = if (stage) 80f + 36f else if (barsStyle) 66f + 56f else seekSettingDp + 26f
+        val seekBlock = if (stage) 68f + 36f else if (barsStyle) 54f + 56f else seekSettingDp + 26f
         // Stage: three bare icons and nothing else under the buttons (no volume, no details line).
         val dock = if (stage) 48f + 3f * gap else 68f + 4f + 48f + 4f * gap // the tools bar, the volume slider (48 dp touch height) with its 4 dp spacer, and the four column gaps around them
         // Above the dock, always there so the dock never moves: the links line (Find video, Smart shuffle, speed)

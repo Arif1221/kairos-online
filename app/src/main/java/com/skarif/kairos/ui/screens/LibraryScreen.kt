@@ -90,6 +90,7 @@ import com.skarif.kairos.ui.ScanState
 import com.skarif.kairos.ui.components.CircleButton
 import com.skarif.kairos.ui.components.CompactTitleBar
 import com.skarif.kairos.ui.components.Ic
+import com.skarif.kairos.ui.components.listPanel
 import com.skarif.kairos.ui.components.Pill
 import com.skarif.kairos.ui.components.ActionRow
 import com.skarif.kairos.ui.components.ActionSheet
@@ -277,7 +278,7 @@ fun LibraryScreen(
             text = {
                 OutlinedTextField(
                     name, { name = it }, singleLine = true, textStyle = T.body.copy(color = c.text),
-                    modifier = Modifier.fillMaxWidth(), shape = Shapes.item,
+                    modifier = Modifier.fillMaxWidth(), shape = Shapes.item, colors = fieldColors(),
                     placeholder = { Text("Playlist name", style = T.body, color = c.muted) },
                 )
             },
@@ -453,13 +454,13 @@ fun LibraryScreen(
                             item(span = { GridItemSpan(maxLineSpan) }, key = "h${run.start}", contentType = "letter") {
                                 Text(
                                     "${run.letter}", Modifier.animateItem().padding(start = 18.dp, top = 14.dp, bottom = 4.dp),
-                                    style = T.title.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold), color = c.accent,
+                                    style = T.title.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold), color = if (com.skarif.kairos.ui.components.frostFill() != null) c.text else c.accent,
                                 )
                             }
                         }
                         itemsIndexed(run.songs, key = { _, s -> s.id }, span = { _, _ -> GridItemSpan(maxLineSpan) }, contentType = { _, _ -> "song" }) { i, s ->
                             // Rows glide into place when the filter or sort changes, instead of jumping.
-                            Box(Modifier.animateItem().staggerIn(run.start + i, offsetY = 10.dp, motion = motion).padding(end = if (letters.isNotEmpty()) 22.dp else 0.dp)) {
+                            Box(Modifier.animateItem().staggerIn(run.start + i, offsetY = 10.dp, motion = motion).padding(end = if (letters.isNotEmpty()) 22.dp else 0.dp).listPanel(i == 0, i == run.songs.lastIndex)) {
                                 val toggle = { if (s.id in picked) picked.remove(s.id) else picked.add(s.id); if (picked.isEmpty()) selecting = false }
                                 SongRow(
                                     s, playing = s.id == nowSongId, vm, favourite = s.id in favs,
@@ -524,7 +525,7 @@ fun LibraryScreen(
 
         // Compact bar once the sections and tabs have scrolled away: count, sort, and back to top.
         // The same frosted bar as the other pages, with buttons in it.
-        CompactTitleBar("Library", collapsed, onTop = { scope.launch { grid.animateScrollToItem(0) } }, content = {
+        CompactTitleBar("Library", { collapsed }, onTop = { scope.launch { grid.animateScrollToItem(0) } }, content = {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,

@@ -15,7 +15,7 @@ class LookTest {
             lyricsScale = 1.2f, lyricsSpacing = 1.25f, lyricsAlign = LyricsAlign.CENTER, blockScreenshots = true,
             lyricsBlur = false, lyricsAnimations = false, lyricsAutoScroll = false, haptics = false, libraryColumns = 3,
             lyricsKinetic = true, kineticStyle = com.skarif.kairos.data.KineticStyle.LETTER_DROP,
-            bgVeil = 0.4f, bgBlur = 0.9f, bgColor = 1.5f,
+            bgVeil = 0.4f, bgBlur = 0.9f, bgColor = 1.5f, wallpaper = SceneId.TOWN, wallBlur = 0.3f, sceneBlur = 0f,
         )
         assertEquals(look, Look.fromJson(look.toJson()))
     }
@@ -35,6 +35,23 @@ class LookTest {
             org.json.JSONObject(it).apply { listOf("lyricsBlur", "lyricsAnimations", "lyricsAutoScroll", "haptics", "libraryColumns").forEach(::remove) }.toString()
         }
         assertEquals(Look(knob = KnobStyle.PILL), Look.fromJson(before))
+    }
+
+    @Test fun theWallpaperIsNeverUnknownOrASceneThatDoesNotLieBehindTheApp() {
+        assertEquals(null, Look.fromJson("""{"wallpaper":"COAST"}""").wallpaper) // the pixel art is for Zen
+        assertEquals("so is a pixel scene for the lyrics", null, Look.fromJson("""{"scene":"TRAIN"}""").scene)
+        assertEquals(null, Look.fromJson("""{"wallpaper":"RAIN"}""").wallpaper)
+        assertEquals(null, Look.fromJson("""{"wallpaper":"NOPE"}""").wallpaper)
+        assertEquals(SceneId.PETALS, Look.fromJson(Look(wallpaper = SceneId.PETALS).toJson()).wallpaper)
+        assertEquals("the still ones only lie behind the app", null, Look.fromJson("""{"scene":"PETALS"}""").scene)
+        assertEquals("one's own GIF stays in its own place", SceneId.OWN_APP, Look.fromJson(Look(wallpaper = SceneId.OWN_APP).toJson()).wallpaper)
+        assertEquals(SceneId.OWN_LYRICS, Look.fromJson(Look(scene = SceneId.OWN_LYRICS).toJson()).scene)
+        assertEquals(null, Look.fromJson("""{"wallpaper":"OWN_ZEN"}""").wallpaper)
+        assertEquals(null, Look.fromJson("""{"scene":"OWN_APP"}""").scene)
+        assertEquals("someone who updates hasn't seen the news", 0, Look.fromJson("{}").news)
+        val seen = Look(zenGif = true, zenSeen = true, news = NEWS)
+        assertEquals(seen, Look.fromJson(seen.toJson()))
+        assertEquals("by song is kept", null, Look.fromJson(Look(wallpaper = null).toJson()).wallpaper)
     }
 
     @Test fun backgroundSlidersAreKeptInRange() {

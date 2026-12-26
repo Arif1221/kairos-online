@@ -3,6 +3,7 @@ package com.skarif.kairos.ui.screens
 import com.skarif.kairos.data.REVERBS
 import com.skarif.kairos.online.isStream
 import com.skarif.kairos.ui.components.HeroCard
+import com.skarif.kairos.ui.components.PillGroup
 import androidx.compose.foundation.border
 import androidx.compose.animation.togetherWith
 import com.skarif.kairos.ui.theme.Shapes
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -429,7 +431,10 @@ fun QueuePane(vm: MainViewModel, onBack: () -> Unit, onSaveAsPlaylist: () -> Uni
                                             .clip(Shapes.item)
                                             // Lifted: solid underneath, so the rows it passes over don't show through its text.
                                             .then(if (drag.key == rowKey) Modifier.background(c.sheet.copy(alpha = 1f)) else Modifier)
-                                            .background(if (playing) c.tint else c.card.copy(alpha = if (played) 0.4f else 0.8f))
+                                            .background(
+                                                if (playing) com.skarif.kairos.ui.components.wellFill(c.tint)
+                                                else (com.skarif.kairos.ui.components.frostFill() ?: c.card.copy(alpha = 0.8f)).let { if (played) it.copy(alpha = it.alpha / 2) else it },
+                                            )
                                             .combinedClickable(
                                                 interactionSource = press, indication = ripple(),
                                                 role = Role.Button, onClickLabel = "Play", onLongClickLabel = "More options",
@@ -570,9 +575,13 @@ private val CROSSFEEDS = listOf("Off", "Light", "Medium", "Strong")
 
 private val BANDS = listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k")
 
+/** The pages of the control panel. */
+enum class PanelTab(val label: String) { MOODS("Moods"), LOOK("Background"), LYRICS("Lyrics"), EQ("Equalizer"), EFFECTS("Effects"), SPACE("Space"), TIMER("Timer") }
+
+/** Everything about how it sounds and looks, over whatever is showing. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun EqualizerSheet(vm: MainViewModel, onBack: () -> Unit) {
+fun ControlPanel(vm: MainViewModel, start: PanelTab, onBack: () -> Unit) {
     val c = P.colors
     val s by vm.settings.collectAsStateWithLifecycle()
     var band by remember { mutableIntStateOf(6) }
@@ -581,7 +590,7 @@ fun EqualizerSheet(vm: MainViewModel, onBack: () -> Unit) {
     var live by remember { mutableStateOf<List<Float>?>(null) }
     var saving by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by remember { mutableStateOf(start) }
     val gains = live ?: s.eqGains
     val bypass = s.outputMode == OutputMode.BIT_PERFECT
     val active = s.eqEnabled && !bypass
@@ -663,20 +672,22 @@ fun EqualizerSheet(vm: MainViewModel, onBack: () -> Unit) {
 
     KairosSheet(onBack) { close ->
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()
+            // Each page starts at its top.
+            // As tall on every page, so the tabs don't jump away from under the finger.
+            Modifier.fillMaxWidth().fillMaxHeight().verticalScroll(remember(tab) { androidx.compose.foundation.ScrollState(0) }).navigationBarsPadding()
                 .padding(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // Title, the on/off switch right beside it, close.
+            // Title, the equalizer's on/off switch right beside it, close.
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f)) {
-                    Text("Equalizer", style = T.h1.copy(fontSize = 32.sp), color = c.text)
-                    Text(
+                    Text(tab.label, style = T.h1.copy(fontSize = 32.sp), color = c.text)
+                    if (tab == PanelTab.EQ) Text(
                         when { bypass -> "Bypassed: bit-perfect output is on"; active -> activeName ?: "Custom curve"; else -> "Off" },
                         style = T.small, color = if (active) c.accent else c.muted,
                     )
                 }
-                androidx.compose.material3.Switch(
+                if (tab == PanelTab.EQ) androidx.compose.material3.Switch(
                     checked = s.eqEnabled, onCheckedChange = { v -> vm.updateSettings { it.copy(eqEnabled = v) } }, enabled = !bypass,
                     colors = androidx.compose.material3.SwitchDefaults.colors(
                         checkedTrackColor = c.accent, checkedThumbColor = Color.White, checkedBorderColor = Color.Transparent,
@@ -686,12 +697,16 @@ fun EqualizerSheet(vm: MainViewModel, onBack: () -> Unit) {
                 )
                 CircleButton(Ic.Close, "Close", close)
             }
-            if (bypass) {
-                Text("Switch to Hi-res in Settings > Audio to use the equalizer.", style = T.small, color = c.muted)
+            if (bypass && tab in listOf(PanelTab.EQ, PanelTab.EFFECTS, PanelTab.SPACE)) {
+                Text("Switch to Hi-res in Settings > Audio to use the equalizer and the effects.", style = T.small, color = c.muted)
             }
-            Segmented(listOf("EQ", "Effects", "Space"), tab, { tab = it })
+            PillGroup(PanelTab.entries, tab, { it.label }, { tab = it }, Modifier.horizontalScroll(rememberScrollState()))
             when (tab) {
-                0 -> {
+                PanelTab.MOODS -> MoodsPanel(vm)
+                PanelTab.LYRICS -> { ScenesCard(vm); LyricsPageCard(vm) }
+                PanelTab.TIMER -> SleepTimerBody(vm, close)
+                PanelTab.LOOK -> BackgroundCard(vm)
+                PanelTab.EQ -> {
                     // Dimmed while off: still editable (touching it turns the equalizer on), but clearly not sounding.
                     Column(Modifier.alpha(if (active) 1f else 0.5f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         // Presets first, where they are seen: a strip of cards, the whole list one tap away.
@@ -779,7 +794,11 @@ fun EqualizerSheet(vm: MainViewModel, onBack: () -> Unit) {
                         }
                     }
                 }
-                1 -> {
+                PanelTab.EFFECTS -> {
+                    Card {
+                        Text("Speed", style = T.title, color = c.text)
+                        SpeedChoice(vm)
+                    }
                     Card {
                         fun pct(v: Int) = if (v == 0) "Off" else "${v * 10}%"
                         LookSlider("Bass enhancer", pct(s.bassBoost), s.bassBoost.toFloat(), 0f..10f, steps = 9, format = { pct(Math.round(it)) }) { v ->
@@ -792,7 +811,7 @@ fun EqualizerSheet(vm: MainViewModel, onBack: () -> Unit) {
                         Text("Brings quiet parts up and keeps loud ones in check. Good for noisy places and phone speakers.", style = T.small, color = c.muted)
                     }
                 }
-                else -> {
+                PanelTab.SPACE -> {
                     Card {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Reverb", Modifier.weight(1f), style = T.title, color = c.text)
@@ -916,9 +935,25 @@ private fun MiniEqCurve(gains: List<Float>, color: Color, guide: Color, modifier
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SleepTimerSheet(vm: MainViewModel, onBack: () -> Unit) {
+    KairosSheet(onBack) { close ->
+        Column(
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(mixedHeadline("Sleep " to false, "timer" to true), Modifier.weight(1f), style = T.h1.copy(fontSize = 34.sp), color = P.colors.text)
+                CircleButton(Ic.Close, "Close", close)
+            }
+            SleepTimerBody(vm, close)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SleepTimerBody(vm: MainViewModel, close: () -> Unit) {
     val c = P.colors
     val sleep by vm.sleep.collectAsStateWithLifecycle()
     val cur by vm.currentSong.collectAsStateWithLifecycle()
@@ -933,87 +968,76 @@ fun SleepTimerSheet(vm: MainViewModel, onBack: () -> Unit) {
     val clock = DateFormat.getTimeInstance(DateFormat.SHORT)
     fun songLine(n: Int) = if (n == 1) "Stops when ${cur?.title ?: "this song"} ends" else "Stops after this song and ${n - 1} more"
 
-    KairosSheet(onBack) { close ->
-        Column(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(mixedHeadline("Sleep " to false, "timer" to true), Modifier.weight(1f), style = T.h1.copy(fontSize = 34.sp), color = c.text)
-                CircleButton(Ic.Close, "Close", close)
+    if (sleep.active) {
+        HeroCard { heroFg ->
+            val text = when {
+                sleep.endOfSong -> "End of song"
+                sleep.bySongs -> "${sleep.songsLeft} songs"
+                else -> formatTime((sleep.endsAt - nowMs).coerceAtLeast(0))
             }
-            if (sleep.active) {
-                HeroCard { heroFg ->
-                    val text = when {
-                        sleep.endOfSong -> "End of song"
-                        sleep.bySongs -> "${sleep.songsLeft} songs"
-                        else -> formatTime((sleep.endsAt - nowMs).coerceAtLeast(0))
-                    }
-                    Text(text, style = T.big, color = heroFg)
+            Text(text, style = T.big, color = heroFg)
+            Text(
+                if (sleep.bySongs) songLine(sleep.songsLeft) else "Music stops at ${clock.format(Date(sleep.endsAt))}",
+                style = T.smallStrong, color = heroFg,
+            )
+        }
+        if (!sleep.bySongs) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Pill("+5 min", { vm.extendSleep(5) }, modifier = Modifier.weight(1f))
+                Pill("+15 min", { vm.extendSleep(15) }, modifier = Modifier.weight(1f))
+            }
+        }
+        Pill("Cancel timer", { vm.cancelSleep(); close() }, accent = true, big = true, modifier = Modifier.fillMaxWidth())
+    } else {
+        Segmented(listOf("Minutes", "Songs"), if (songMode) 1 else 0, { songMode = it == 1 })
+        // Which way the number rolls: up when you add, down when you take away.
+        val dir = remember { intArrayOf(1) }
+        HeroCard { heroFg ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircleButton(Ic.Minus, if (songMode) "One song less" else "Five minutes less", {
+                    dir[0] = -1
+                    if (songMode) songs = (songs - 1).coerceAtLeast(1) else minutes = (minutes - 5).coerceAtLeast(5)
+                }, size = 44.dp, container = if (P.colors.dark) P.colors.chip else Color.White, content = P.colors.text)
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    AnimatedContent(
+                        targetState = if (songMode) (if (songs == 1) "End of song" else "$songs songs") else "$minutes min",
+                        transitionSpec = {
+                            val up = dir[0] > 0
+                            (fadeIn(Motion.fadeIn()) +
+                                slideInVertically(Motion.snappy()) { if (up) it / 2 else -it / 2 })
+                                .togetherWith(fadeOut(Motion.fadeOut()) +
+                                    slideOutVertically(Motion.snappy()) { if (up) -it / 2 else it / 2 })
+                        },
+                        label = "sleepMinutes",
+                    ) { label -> Text(label, style = T.big, color = heroFg) }
                     Text(
-                        if (sleep.bySongs) songLine(sleep.songsLeft) else "Music stops at ${clock.format(Date(sleep.endsAt))}",
+                        if (songMode) songLine(songs)
+                        else "Music stops at ${clock.format(Date(System.currentTimeMillis() + minutes * 60_000L))}",
                         style = T.smallStrong, color = heroFg,
                     )
                 }
-                if (!sleep.bySongs) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Pill("+5 min", { vm.extendSleep(5) }, modifier = Modifier.weight(1f))
-                        Pill("+15 min", { vm.extendSleep(15) }, modifier = Modifier.weight(1f))
-                    }
-                }
-                Pill("Cancel timer", { vm.cancelSleep(); close() }, accent = true, big = true, modifier = Modifier.fillMaxWidth())
+                CircleButton(Ic.Plus, if (songMode) "One song more" else "Five minutes more", {
+                    dir[0] = 1
+                    if (songMode) songs = (songs + 1).coerceAtMost(20) else minutes = (minutes + 5).coerceAtMost(180)
+                }, size = 44.dp, container = if (P.colors.dark) P.colors.chip else Color.White, content = P.colors.text)
+            }
+            PillMeter(if (songMode) songs.coerceAtMost(12) else (minutes / 5).coerceAtMost(12), 12, heroFg)
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (songMode) {
+                listOf(1, 2, 3, 5, 10).forEach { n -> Pill(if (n == 1) "End of song" else "$n songs", { songs = n }, selected = songs == n) }
             } else {
-                Segmented(listOf("Minutes", "Songs"), if (songMode) 1 else 0, { songMode = it == 1 })
-                // Which way the number rolls: up when you add, down when you take away.
-                val dir = remember { intArrayOf(1) }
-                HeroCard { heroFg ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircleButton(Ic.Minus, if (songMode) "One song less" else "Five minutes less", {
-                            dir[0] = -1
-                            if (songMode) songs = (songs - 1).coerceAtLeast(1) else minutes = (minutes - 5).coerceAtLeast(5)
-                        }, size = 44.dp, container = if (P.colors.dark) P.colors.chip else Color.White, content = P.colors.text)
-                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                            AnimatedContent(
-                                targetState = if (songMode) (if (songs == 1) "End of song" else "$songs songs") else "$minutes min",
-                                transitionSpec = {
-                                    val up = dir[0] > 0
-                                    (fadeIn(Motion.fadeIn()) +
-                                        slideInVertically(Motion.snappy()) { if (up) it / 2 else -it / 2 })
-                                        .togetherWith(fadeOut(Motion.fadeOut()) +
-                                            slideOutVertically(Motion.snappy()) { if (up) -it / 2 else it / 2 })
-                                },
-                                label = "sleepMinutes",
-                            ) { label -> Text(label, style = T.big, color = heroFg) }
-                            Text(
-                                if (songMode) songLine(songs)
-                                else "Music stops at ${clock.format(Date(System.currentTimeMillis() + minutes * 60_000L))}",
-                                style = T.smallStrong, color = heroFg,
-                            )
-                        }
-                        CircleButton(Ic.Plus, if (songMode) "One song more" else "Five minutes more", {
-                            dir[0] = 1
-                            if (songMode) songs = (songs + 1).coerceAtMost(20) else minutes = (minutes + 5).coerceAtMost(180)
-                        }, size = 44.dp, container = if (P.colors.dark) P.colors.chip else Color.White, content = P.colors.text)
-                    }
-                    PillMeter(if (songMode) songs.coerceAtMost(12) else (minutes / 5).coerceAtMost(12), 12, heroFg)
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (songMode) {
-                        listOf(1, 2, 3, 5, 10).forEach { n -> Pill(if (n == 1) "End of song" else "$n songs", { songs = n }, selected = songs == n) }
-                    } else {
-                        listOf(15, 30, 45, 60, 90, 120).forEach { m -> Pill("$m min", { minutes = m }, selected = minutes == m) }
-                    }
-                }
-                ToggleRow(
-                    "Fade out", fade, { fade = it },
-                    if (songMode) "Gently lower the volume over the last seconds of the last song" else "Gently lower the volume over the last minute",
-                )
-                Pill("Start timer", {
-                    if (songMode) vm.startSleepSongs(songs, fade) else vm.startSleep(minutes, fade)
-                    close()
-                }, accent = true, big = true, icon = Ic.Clock, modifier = Modifier.fillMaxWidth())
+                listOf(15, 30, 45, 60, 90, 120).forEach { m -> Pill("$m min", { minutes = m }, selected = minutes == m) }
             }
         }
+        ToggleRow(
+            "Fade out", fade, { fade = it },
+            if (songMode) "Gently lower the volume over the last seconds of the last song" else "Gently lower the volume over the last minute",
+        )
+        Pill("Start timer", {
+            if (songMode) vm.startSleepSongs(songs, fade) else vm.startSleep(minutes, fade)
+            close()
+        }, accent = true, big = true, icon = Ic.Clock, modifier = Modifier.fillMaxWidth())
     }
 }
 

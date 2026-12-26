@@ -425,6 +425,7 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
 
     fun toggle() = controller?.run { if (isPlaying) pause() else { if (playbackState == Player.STATE_IDLE) prepare(); play() } }
     fun pause() = controller?.pause()
+    fun resume() = controller?.play()
     fun next() = controller?.seekToNextMediaItem()
     fun previous() = controller?.seekToPrevious()
     fun previousTrack() = controller?.seekToPreviousMediaItem()

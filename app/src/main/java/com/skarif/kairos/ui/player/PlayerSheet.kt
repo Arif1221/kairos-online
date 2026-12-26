@@ -204,6 +204,8 @@ class PlayerController(private val scope: CoroutineScope) {
     var videoFill by mutableStateOf(true)
     /** A full-page scene is showing: its sky is dark in every theme, so the status bar needs light icons. */
     var sceneTop by mutableStateOf(false)
+    /** Full-screen lyrics have hidden their header, and with it the small cover. */
+    var coverAway by mutableStateOf(false)
     /** Vinyl mode: the cover becomes a spinning record (long-press the cover). */
     var vinyl by mutableStateOf(false)
     /** The record's angle in degrees. Read only while drawing. */
@@ -343,6 +345,7 @@ fun PlayerSheet(
     onOpenCollection: (String) -> Unit,
     onSleep: () -> Unit,
     onEqualizer: () -> Unit,
+    onMoods: () -> Unit,
     onSaveQueue: () -> Unit,
 ) {
     val c = P.colors
@@ -446,7 +449,7 @@ fun PlayerSheet(
     // Long-press on the mini player: the full player's menu, without opening the player.
     var miniMenu by remember { mutableStateOf(false) }
     if (miniMenu) PlayerMenu(
-        vm, s, onAlbum, { a -> onOpenCollection("artist:$a") }, onSleep, onEqualizer,
+        vm, s, onAlbum, { a -> onOpenCollection("artist:$a") }, onSleep, onEqualizer, onMoods,
     ) { miniMenu = false }
     // Safety net: if anything ever leaves the player resting half open, finish the move.
     LaunchedEffect(ctrl) {
@@ -716,11 +719,13 @@ fun PlayerSheet(
             if (ctrl.vinyl) 1f else 0f, Motion.spatial(), label = "vinylMorph",
         )
         // The spin is scaled by how open the sheet is, so it is invisible while closed: don't tick every frame then.
-        LaunchedEffect(ctrl.vinyl, now.isPlaying, open) {
+        val saver = com.skarif.kairos.ui.components.rememberBatterySaver()
+        LaunchedEffect(ctrl.vinyl, now.isPlaying, open, saver) {
             if (!ctrl.vinyl || !open) return@LaunchedEffect
             var last = withFrameNanos { it }
             while (true) {
                 val t = withFrameNanos { it }
+                if (saver && t - last < com.skarif.kairos.ui.components.BEAT_NANOS - 2_000_000) continue // 30 a second
                 val dt = (t - last) / 1e9f
                 last = t
                 val target = if (now.isPlaying) 200f else 0f
@@ -733,6 +738,7 @@ fun PlayerSheet(
             if (now.isPlaying) 1f else 0.94f, Motion.ios(0.45f, 1f), label = "pauseScale",
         )
         val streamPage = s?.isStream == true
+        val coverThere = animateFloatAsState(if (ctrl.coverAway) 0f else 1f, tween(if (ctrl.coverAway) 500 else 220), label = "coverThere")
         @Composable
         fun cover(img: ImageBitmap?, offset: Int, desc: String?) {
             Box(
@@ -781,6 +787,7 @@ fun PlayerSheet(
                         // sides and grow as they slide in (and the outgoing one shrinks as it leaves).
                         // A station or podcast page draws its own logo or cassette: the cover fades out as the player opens.
                         if (offset == 0 && streamPage && ctrl.page == PlayerPage.MAIN) alpha = 1f - ((p - 0.55f) / 0.35f).coerceIn(0f, 1f)
+                        if (offset == 0 && ctrl.page == PlayerPage.LYRICS) alpha = coverThere.value
                         if (orbit && ctrl.page == PlayerPage.MAIN) {
                             val d = (abs(translationX) / ctrl.coverWidth.coerceAtLeast(1f)).coerceIn(0f, 1f)
                             val k = 1f - 0.32f * d
@@ -793,7 +800,7 @@ fun PlayerSheet(
                         if (vt > 0.001f) drawVinyl(vt, ctrl.vinylAngle) { this@drawWithContent.drawContent() } else drawContent()
                     },
             ) {
-                if (img != null) Image(img, desc, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                if (img != null) FadingCover(img, desc, slides = offset != 0 || ctrl.isOpen && ctrl.page == PlayerPage.MAIN && !ctrl.vinyl)
                 // Video mode: the video over the cover, on the hero only (not the small thumbnails of the other pages).
                 // Video -> Audio: the picture fades out over the cover (its last frame stays on the
                 // texture meanwhile) instead of being cut away.
@@ -874,7 +881,7 @@ fun PlayerSheet(
                             vm, ctrl, fit,
                             onLyrics = { ctrl.page = PlayerPage.LYRICS },
                             onQueue = { ctrl.page = PlayerPage.QUEUE },
-                            onEqualizer = onEqualizer, onSleep = onSleep,
+                            onEqualizer = onEqualizer, onSleep = onSleep, onMoods = onMoods,
                             onAlbum = { id -> ctrl.collapse(); onAlbum(id) },
                             onOpenCollection = { k -> ctrl.collapse(); onOpenCollection(k) },
                             onSkip = { dir, vx ->
@@ -909,6 +916,17 @@ fun PlayerSheet(
             }
         }
     }
+}
+
+/** The cover, fading over from the last one, unless it [slides] into place instead. */
+@Composable
+private fun FadingCover(img: ImageBitmap, desc: String?, slides: Boolean) {
+    val last = remember { arrayOfNulls<ImageBitmap>(2) } // shown now, and under it
+    if (last[0] !== img) { last[1] = if (slides) null else last[0]; last[0] = img }
+    val fade = remember(img) { Animatable(if (last[1] == null) 1f else 0f) }
+    LaunchedEffect(fade) { fade.animateTo(1f, tween(350)); last[1] = null }
+    last[1]?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+    Image(img, desc, Modifier.fillMaxSize().graphicsLayer { alpha = fade.value }, contentScale = ContentScale.Crop)
 }
 
 /** The song's cover as a soft light: blurred wide, a little dimmed for the white words on it, and gone at its foot. */
@@ -1007,7 +1025,9 @@ private fun MiniContent(vm: MainViewModel, ctrl: PlayerController, songId: Long,
         ) {
             Spacer(Modifier.width(60.dp)) // the cover is drawn here by the cover layer
             Column(Modifier.weight(1f)) {
-                Text(title, style = if (stage) T.kicker.copy(fontSize = 20.sp, lineHeight = 21.sp) else T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                androidx.compose.animation.Crossfade(title, animationSpec = tween(300), label = "miniTitle") {
+                    Text(it, style = if (stage) T.kicker.copy(fontSize = 20.sp, lineHeight = 21.sp) else T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 // A new lyric line rolls up into place instead of swapping in hard.
                 AnimatedContent(
                     subtitle,

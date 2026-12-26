@@ -47,6 +47,13 @@ public class LrcParserTest {
     }
 
     @Test
+    public void leavesOutTheComposersButNotSungWords() {
+        Lyrics l = LrcParser.parse("[00:00.00]\u4F5C\u66F2 : Shellback\n[00:01.00]Written by: Adam\n[00:02.00]Written in the stars\n[00:03.00]\u8BCD\u8BED: x", "t");
+        assertEquals(2, l.lines.size());
+        assertEquals("Written in the stars", l.lines.get(0).text);
+    }
+
+    @Test
     public void dropsVoiceTags() {
         Lyrics l = LrcParser.parse("[00:01.00]v1:Give me tough love\n[00:02.00]v2: So say it", "t");
         assertEquals("Give me tough love", l.lines.get(0).text);

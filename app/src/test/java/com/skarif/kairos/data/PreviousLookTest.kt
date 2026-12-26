@@ -66,6 +66,35 @@ class PreviousLookTest {
         assertTrue(PreviousLook.cameBackAfterCrash(told))
     }
 
+    @Test fun anAppThatKeepsClosingStartsCalmOnceAndCanGoBack() {
+        val busy = mine.copy(look = mine.look.copy(background = BackgroundMode.SCENE, wallpaper = SceneId.OWN_APP, sceneMode = SceneMode.BEHIND, visualizer = VisualizerStyle.BARS))
+        val now = 10_000_000L
+        assertFalse(PreviousLook.keepsClosing(busy, listOf(now - 5), now))
+        assertFalse(PreviousLook.keepsClosing(busy, listOf(now - 5, now - PreviousLook.LOOP_MS - 1), now))
+        assertTrue(PreviousLook.keepsClosing(busy, listOf(now - 5, now - 9), now))
+        val calm = PreviousLook.calm(busy, now)
+        assertEquals(BackgroundMode.BLUR, calm.look.background)
+        assertTrue(PreviousLook.wentCalm(calm) && PreviousLook.shouldTell(calm))
+        assertSame(calm, PreviousLook.calm(calm, now + 1)) // nothing left to switch off
+        val back = PreviousLook.restore(calm, now + 60)
+        assertEquals(busy, back.copy(previousLook = null))
+        // The same crashes don't take it away again.
+        assertFalse(PreviousLook.wentCalm(back) || PreviousLook.keepsClosing(back, listOf(now - 5, now - 9), now + 90))
+    }
+
+    @Test fun powerSavingCanBeUndoneExactly() {
+        val saving = PreviousLook.keep(mine, LookPreset.POWER_SAVING.applyTo(mine), 1L)
+        assertEquals(mine, PreviousLook.restore(saving, 2L).copy(previousLook = null))
+    }
+
+    @Test fun aLookSavedBeforeThereWereScenesLeavesThemAlone() {
+        val on = PreviousLook.pick(AppTemplate.LIME, mine, 1L)
+        val json = org.json.JSONObject(on.previousLook!!)
+        val old = org.json.JSONObject(json.getString("look")).apply { remove("wallpaper") }
+        val s = on.copy(previousLook = json.put("look", old.toString()).toString(), look = on.look.copy(wallpaper = SceneId.OWN_APP))
+        assertEquals(SceneId.OWN_APP, PreviousLook.restore(s, 2L).look.wallpaper)
+    }
+
     @Test fun aRestoredBackupKeepsTheWayBackOnlyWhenTheLookChanges() {
         val mine = AppTemplate.MONO.applyTo(Settings())
         val same = mine.copy(autoplay = !mine.autoplay)

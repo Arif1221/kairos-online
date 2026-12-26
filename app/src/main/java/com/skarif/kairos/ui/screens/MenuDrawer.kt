@@ -3,6 +3,8 @@ package com.skarif.kairos.ui.screens
 import androidx.compose.ui.semantics.liveRegion
 import com.skarif.kairos.ui.components.depth
 import com.skarif.kairos.ui.components.frosted
+import com.skarif.kairos.ui.components.frostFill
+import com.skarif.kairos.ui.components.wellFill
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.border
@@ -156,6 +158,11 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
         vm.onlineName?.let { DrawerItem("Radio", "radio", Ic.Radio) },
         vm.onlineName?.let { DrawerItem("Podcasts", "podcasts", Ic.Mic) },
     )
+    val mood = listOf(
+        DrawerItem("Zen", "zen", Ic.Zen),
+        DrawerItem("Moods", "moods", Ic.Moon, if (settings.moodMix.isNotEmpty()) "On" else null, live = settings.moodMix.isNotEmpty()),
+        DrawerItem("Background", "background", Ic.Scene),
+    )
     val listening = listOfNotNull(
         DrawerItem("Queue", "queue", Ic.Queue, queueShown.takeIf { it > 0 }?.toString()),
         DrawerItem("Equalizer", "eq", Ic.Sliders, if (settings.eqEnabled) "On" else null, live = settings.eqEnabled),
@@ -213,7 +220,7 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
             item.badge?.let { b ->
                 Text(
                     b,
-                    Modifier.clip(CircleShape).background(if (item.live) c.accent else c.chip).padding(horizontal = 8.dp, vertical = 2.dp),
+                    Modifier.clip(CircleShape).background(if (item.live) c.accent else wellFill(c.chip)).padding(horizontal = 8.dp, vertical = 2.dp),
                     style = T.num.copy(fontSize = 11.sp), color = if (item.live) c.onAccent else c.muted,
                 )
             }
@@ -276,7 +283,7 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
                         mono -> Modifier.background(c.card)
                         // The blur is redrawn every frame the panel moves, which made the slide stutter: it slides on a
                         // firm tint and turns to glass once it has settled (and again while you drag it).
-                        else -> Modifier.frosted(panelShape, c.bg, blur = 56.dp, lift = 0.08f, edge = false, active = { open.value > 0.999f && dragPx == 0f })
+                        else -> Modifier.frosted(panelShape, if (c.dark && frostFill() != null) Color(0xFF26262E) else c.bg, blur = 56.dp, lift = 0.08f, edge = false, active = { open.value > 0.999f && dragPx == 0f })
                     },
                 )
                 .statusBarsPadding().navigationBarsPadding(),
@@ -323,7 +330,7 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
                             .fillMaxWidth()
                             .depth(Shapes.item)
                             .clip(Shapes.item)
-                            .background(if (mono) c.bg else c.card)
+                            .background(if (mono) c.bg else wellFill(c.card))
                             .cardClick("Open now playing") { close { onNavigate("now") } }
                             .padding(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -349,7 +356,9 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
             ) {
                 Group(browse + music, 2)
                 Box(Modifier.padding(horizontal = 12.dp).fillMaxWidth().height(c.hairlineWidth).background(c.hairlineSoft))
-                Group(listening, 3)
+                Group(mood, 3)
+                Box(Modifier.padding(horizontal = 12.dp).fillMaxWidth().height(c.hairlineWidth).background(c.hairlineSoft))
+                Group(listening, 4)
             }
             // ---- Always in reach: Settings and the theme
             // Said here, not in the message bar: that sits under the open menu.
@@ -373,7 +382,7 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
                 val next = when (settings.themeMode) { ThemeMode.LIGHT -> ThemeMode.DARK; ThemeMode.DARK -> ThemeMode.SYSTEM; else -> ThemeMode.LIGHT }
                 // One button cycles Light → Dark → Auto; the label says what you're on.
                 Row(
-                    Modifier.clip(CircleShape).background(c.chip)
+                    Modifier.clip(CircleShape).background(wellFill(c.chip))
                         .clickable(role = Role.Button, onClickLabel = if (only != null) "Why the theme is fixed" else "Switch theme") {
                             if (only != null) whyFixed = !whyFixed
                             else vm.updateSettings { it.copy(themeMode = next) }

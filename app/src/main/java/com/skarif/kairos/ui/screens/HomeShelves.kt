@@ -53,10 +53,10 @@ import com.skarif.kairos.ui.theme.T
  * shaped by what it holds instead of every shelf being the same row of squares.
  */
 
-private val GlassFill = Color.White.copy(alpha = 0.09f)
-
 /** Clear glass: a light fill, no edge line (a line round every panel made Home busy). */
-private fun Modifier.clearGlass(radius: Dp) = clip(RoundedCornerShape(radius)).background(GlassFill)
+@Composable
+private fun Modifier.clearGlass(radius: Dp) = clip(RoundedCornerShape(radius))
+    .background(com.skarif.kairos.ui.components.frostFill() ?: Color.White.copy(alpha = if (P.colors.dark) 0.09f else 0.45f))
 
 /** A heading with a small line icon before it and "See all" spelled out. */
 @Composable
@@ -211,7 +211,7 @@ internal fun ChartPanel(vm: MainViewModel, shelf: Shelf, onSong: (SongEntity) ->
         IconShelfHeader(Ic.Stats, shelf.title, onSeeAll)
         Column(Modifier.padding(horizontal = 18.dp).fillMaxWidth().clearGlass(26.dp).padding(horizontal = 12.dp, vertical = 4.dp)) {
             shelf.items.take(3).forEachIndexed { i, item ->
-                if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.10f)))
+                if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(c.hairline))
                 Row(
                     Modifier.fillMaxWidth().cardClick("Open ${item.title()}", onLongClick = (item as? OnlineItem.Track)?.let { t -> { onSong(t.song) } }) { onOpen(item) }
                         .padding(vertical = 9.dp),

@@ -75,6 +75,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -216,7 +218,7 @@ fun CircleButton(
     size: Dp = 52.dp,
     // Dark theme: one step above the card, so a button on a card (or the page) still reads as a button.
     // Stage: clear glass in both themes, the same on every page.
-    container: Color = if (P.colors.dark || P.style.template == com.skarif.kairos.data.AppTemplate.STAGE) P.colors.chip else P.colors.card,
+    container: Color = (if (P.colors.dark || P.style.template == com.skarif.kairos.data.AppTemplate.STAGE) P.colors.chip else P.colors.card),
     content: Color = P.colors.text,
     iconSize: Dp = 20.dp,
     /** Always filled: Mono otherwise draws a button in the card colour as a bare icon, which vanishes on its black cards. */
@@ -225,9 +227,11 @@ fun CircleButton(
     val c = P.colors
     val interaction = remember { MutableInteractionSource() }
     val view = LocalView.current
-    val bg by animateColorAsState(container, tween(250), label = "circleBg")
-    val fg by animateColorAsState(content, tween(250), label = "circleFg")
     val needsBorder = container == c.card || container == c.chip
+    // A plain button over the scenes is clear glass, like the cards there, not a black or white disc.
+    val fill = if (needsBorder) wellFill(container) else container
+    val bg by animateColorAsState(fill, tween(250), label = "circleBg")
+    val fg by animateColorAsState(content, tween(250), label = "circleFg")
     // Tapping an empty heart: a few notes fly out (the tap, not the icon, starts it: the next song may be liked already).
     val burst = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
@@ -240,7 +244,7 @@ fun CircleButton(
             .size(size)
             .then(if (heart) Modifier.noteBurst(c.accent) { burst.value } else Modifier)
             .pressScale(interaction)
-            .then(if (st.softTiles && needsBorder) Modifier.shadow(10.dp, shape, ambientColor = st.shadow.copy(alpha = 0.16f), spotColor = st.shadow.copy(alpha = 0.20f)) else if (container.alpha > 0.5f) Modifier.depth(shape, 8.dp) else Modifier)
+            .then(if (st.softTiles && needsBorder) Modifier.shadow(10.dp, shape, ambientColor = st.shadow.copy(alpha = 0.16f), spotColor = st.shadow.copy(alpha = 0.20f)) else if (fill == container && fill.alpha > 0.5f) Modifier.depth(shape, 8.dp) else Modifier)
             .then(
                 // Mono: the app's own round buttons are bare thin icons, like the reference's. Lime: a flat disc, no
                 // outline. Others: the fill and a hairline.
@@ -301,7 +305,7 @@ fun Pill(
         accent -> c.accent
         selected -> c.ink
         template == com.skarif.kairos.data.AppTemplate.MIDNIGHT || template == com.skarif.kairos.data.AppTemplate.STAGE -> Color.Transparent
-        else -> LocalPillContainer.current ?: if (c.dark) c.chip else c.card
+        else -> LocalPillContainer.current ?: wellFill(if (c.dark) c.chip else c.card)
     }
     val fg = when {
         accent && template == com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.Black
@@ -701,6 +705,31 @@ fun Gate(enabled: Boolean, reason: String?, content: @Composable ColumnScope.() 
     }
 }
 
+/** Settings few people touch, folded away under [title]. A search that lands on the page opens them, so it can find its row. */
+@Composable
+fun MoreOptions(title: String, hint: String, content: @Composable ColumnScope.() -> Unit) {
+    val c = P.colors
+    val searched = LocalSettingTarget.current != null
+    var open by rememberSaveable { mutableStateOf(searched) }
+    LaunchedEffect(searched) { if (searched) open = true }
+    val turn by animateFloatAsState(if (open) 90f else 0f, Motion.snappy(), label = "more")
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.settingAnchor(title).fillMaxWidth().heightIn(min = 52.dp).clip(Shapes.small)
+                .clickable(role = Role.Button, onClickLabel = if (open) "Close" else "Open") { open = !open }
+                .semantics { stateDescription = if (open) "Open" else "Closed" },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = T.title, color = c.text)
+                Text(hint, style = T.small, color = c.muted)
+            }
+            Icon(Ic.Chevron, null, Modifier.size(20.dp).graphicsLayer { rotationZ = turn }, tint = c.muted)
+        }
+        AnimatedVisibility(open) { Column(Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(14.dp), content = content) }
+    }
+}
+
 @Composable
 fun ToggleRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit, subtitle: String? = null, enabled: Boolean = true) {
     val c = P.colors
@@ -723,7 +752,7 @@ fun ToggleRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit, subt
             onCheckedChange = null,
             colors = SwitchDefaults.colors(
                 checkedTrackColor = c.accent, checkedThumbColor = Color.White, checkedBorderColor = Color.Transparent,
-                uncheckedTrackColor = c.chip, uncheckedThumbColor = c.muted, uncheckedBorderColor = c.line,
+                uncheckedTrackColor = wellFill(c.chip), uncheckedThumbColor = c.muted, uncheckedBorderColor = c.line,
             ),
         )
     }
@@ -748,7 +777,7 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
         modifier
             .fillMaxWidth()
             .clip(Shapes.item)
-            .background(track ?: if (c.dark) c.chip else c.line)
+            .background(track ?: wellFill(if (c.dark) c.chip else c.line))
             .padding(4.dp)
             .drawBehind {
                 val gap = 4.dp.toPx()
@@ -846,7 +875,7 @@ fun <T> PillGroup(
         }
         return
     }
-    val rest = LocalPillContainer.current ?: if (c.dark) c.chip else c.card
+    val rest = (LocalPillContainer.current ?: if (c.dark) c.chip else c.card).let { if (it == c.chip || it == c.card) wellFill(it) else it }
     val ink = c.ink
     val hair = c.hairlineSoft
     // Mono: the same small corners as its buttons.
@@ -895,7 +924,7 @@ fun <T> PillGroup(
 @Composable
 fun RadioCard(title: String, description: String, selected: Boolean, onClick: () -> Unit, enabled: Boolean = true) {
     val c = P.colors
-    val bg by animateColorAsState(if (selected) c.tint else c.card, tween(200), label = "radioBg")
+    val bg by animateColorAsState(if (selected) c.tint else wellFill(c.card), tween(200), label = "radioBg")
     val edge by animateColorAsState(if (selected) c.accent else c.hairline, tween(200), label = "radioEdge")
     val ring by animateColorAsState(if (selected) c.accent else c.line, tween(200), label = "radioRing")
     val edgeW by animateDpAsState(if (selected) 2.dp else c.hairlineWidth, tween(200), label = "radioEdgeW")
@@ -969,6 +998,7 @@ fun HatchedBars(
     /** When set, dragging on the chart paints values: the bar under the finger follows its height (0 bottom, 1 top). */
     onValueChange: ((index: Int, fraction: Float) -> Unit)? = null,
     onValueChangeFinished: (() -> Unit)? = null,
+    bars: Color = P.colors.onAccent,
 ) {
     val c = P.colors
     val change by rememberUpdatedState(onValueChange)
@@ -1025,18 +1055,18 @@ fun HatchedBars(
                         val top = size.height - h
                         val r = CornerRadius(10.dp.toPx())
                         // A faint full-height column behind every bar, so a mostly empty chart still reads as a chart.
-                        drawRoundRect(c.onAccent, cornerRadius = r, alpha = 0.10f)
+                        drawRoundRect(bars, cornerRadius = r, alpha = 0.10f)
                         if (solid < 1f && v > 0f) {
                             val path = Path().apply { addRoundRect(RoundRect(0f, top, size.width, size.height, r)) }
                             clipPath(path) {
                                 var x = -h
                                 while (x < size.width) {
-                                    drawLine(c.onAccent.copy(alpha = 0.42f * (1f - solid)), Offset(x, size.height), Offset(x + h, top), strokeWidth = 2.dp.toPx())
+                                    drawLine(bars.copy(alpha = 0.42f * (1f - solid)), Offset(x, size.height), Offset(x + h, top), strokeWidth = 2.dp.toPx())
                                     x += 6.dp.toPx()
                                 }
                             }
                         }
-                        if (solid > 0f) drawRoundRect(c.onAccent, Offset(0f, top), Size(size.width, h), r, alpha = solid)
+                        if (solid > 0f) drawRoundRect(bars, Offset(0f, top), Size(size.width, h), r, alpha = solid)
                     }
                     if (on && tooltip != null) {
                         Text(
@@ -1073,6 +1103,7 @@ fun HatchedBars(
 @Composable
 fun KairosSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.(close: () -> Unit) -> Unit) {
     val c = P.colors
+    val glass = glassWindow()
     val state = rememberBottomSheetState(
         SheetValue.Hidden,
         setOf(SheetValue.Hidden, SheetValue.Expanded),
@@ -1088,13 +1119,17 @@ fun KairosSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.(close: 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = state,
-        containerColor = c.sheet,
+        containerColor = glassSheet(c.sheet),
         shape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp),
-        scrimColor = Color(0x66000000),
+        scrimColor = Color(if (glass) 0x33000000 else 0x66000000),
         dragHandle = {
             Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(40.dp, 5.dp).clip(RoundedCornerShape(3.dp)).background(c.muted.copy(alpha = 0.5f)))
         },
-    ) { content(close) }
+    ) {
+        val blur by animateFloatAsState(if (state.targetValue == SheetValue.Hidden) 0f else 1f, tween(260), label = "blurBehind")
+        BlurBehind { blur }
+        CompositionLocalProvider(LocalOnGlass provides glass) { content(close) }
+    }
 }
 
 /**
@@ -1110,8 +1145,6 @@ class GlassState(
     /** Null while the page has no small title bar. */
     var title by mutableStateOf<String?>(null)
     var showBar by mutableStateOf(false)
-    /** The bar's height in px while it shows, so the page isn't drawn sharp beneath it. */
-    var barHeight by mutableIntStateOf(0)
     /** What the bar shows in place of the centred title, for a page with buttons in it (Library). */
     var content by mutableStateOf<(@Composable () -> Unit)?>(null)
     /** Small buttons at the bar's two ends, the same ones the page's own header has. */
@@ -1125,20 +1158,22 @@ val LocalGlass = staticCompositionLocalOf<GlassState?> { null }
 /**
  * iOS large-title behaviour: once the page's big title has scrolled away, a small frosted bar with
  * the title fades in at the top. Tapping it scrolls back to the top. On Android 12 and up the bar
- * blurs what is under it; older versions get a plainer, more opaque bar.
+ * blurs what is under it; older versions get a plainer, more opaque bar. [visible] is read in here and
+ * nowhere else: read by the page, it rebuilt the whole page in the very moment the bar appeared.
  */
 @Composable
 fun BoxScope.CompactTitleBar(
-    title: String, visible: Boolean, content: (@Composable () -> Unit)? = null,
+    title: String, visible: () -> Boolean, content: (@Composable () -> Unit)? = null,
     left: (@Composable () -> Unit)? = null, right: (@Composable () -> Unit)? = null, onTop: () -> Unit,
 ) {
     val glass = LocalGlass.current
+    val show = visible()
     if (glass != null) {
         // Hand over to ScreenBackground, which draws the bar above the recorded page. Written only
         // when something changed, so this never loops.
         SideEffect {
             if (glass.title != title) glass.title = title
-            if (glass.showBar != visible) glass.showBar = visible
+            if (glass.showBar != show) glass.showBar = show
             if (glass.content !== content) glass.content = content
             if (glass.left !== left) glass.left = left
             if (glass.right !== right) glass.right = right
@@ -1149,7 +1184,7 @@ fun BoxScope.CompactTitleBar(
     }
     val c = P.colors
     AnimatedVisibility(
-        visible,
+        show,
         modifier = Modifier.align(Alignment.TopCenter),
         enter = fadeIn(tween(180)),
         exit = fadeOut(tween(140)),
@@ -1187,66 +1222,52 @@ private val TITLE_GONE = 100.dp
 /** [CompactTitleBar] for a page that scrolls in [scroll]: it comes and goes by itself, and a tap goes to the top. */
 @Composable
 fun BoxScope.CompactTitleBar(title: String, scroll: ScrollState) =
-    CompactTitleBar(title, { scroll.value }) { scroll.animateScrollTo(0, Motion.sheet()) }
+    ScrolledTitleBar(title, { scroll.value }) { scroll.animateScrollTo(0, Motion.sheet()) }
 
 @Composable
 fun BoxScope.CompactTitleBar(title: String, list: LazyListState) =
-    CompactTitleBar(title, { if (list.firstVisibleItemIndex > 0) Int.MAX_VALUE else list.firstVisibleItemScrollOffset }) { list.animateScrollToItem(0) }
+    ScrolledTitleBar(title, { if (list.firstVisibleItemIndex > 0) Int.MAX_VALUE else list.firstVisibleItemScrollOffset }) { list.animateScrollToItem(0) }
 
 @Composable
 fun BoxScope.CompactTitleBar(title: String, grid: LazyGridState) =
-    CompactTitleBar(title, { if (grid.firstVisibleItemIndex > 0) Int.MAX_VALUE else grid.firstVisibleItemScrollOffset }) { grid.animateScrollToItem(0) }
+    ScrolledTitleBar(title, { if (grid.firstVisibleItemIndex > 0) Int.MAX_VALUE else grid.firstVisibleItemScrollOffset }) { grid.animateScrollToItem(0) }
 
 @Composable
-private fun BoxScope.CompactTitleBar(title: String, scrolled: () -> Int, toTop: suspend () -> Unit) {
+private fun BoxScope.ScrolledTitleBar(title: String, scrolled: () -> Int, toTop: suspend () -> Unit) {
     val scope = rememberCoroutineScope()
     val gone = with(LocalDensity.current) { TITLE_GONE.roundToPx() }
     val visible by remember(gone) { derivedStateOf { scrolled() > gone } }
-    CompactTitleBar(title, visible) { scope.launch { toTop() } }
+    CompactTitleBar(title, { visible }) { scope.launch { toTop() } }
 }
 
 /** The frosted small title bar, drawn by [ScreenBackground] above the recorded page. */
 @Composable
 internal fun BoxScope.GlassTitleBar(glass: GlassState) {
-    val c = P.colors
-    val blur = Build.VERSION.SDK_INT >= 31
-    // With a real blur the bar can be mostly see-through; without one it needs to stay readable.
-    val tint = frostTint(c.panel, blur)
-    val shape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
-    AnimatedVisibility(
-        glass.showBar,
-        modifier = Modifier.align(Alignment.TopCenter),
-        enter = fadeIn(tween(180)),
-        exit = fadeOut(tween(140)),
+    val blur = Build.VERSION.SDK_INT >= 31 && !rememberBatterySaver()
+    // The dock's glass. Without a real blur it needs to stay readable.
+    val tint = frostTint(P.colors.panel, blur, lift = -0.10f)
+    // Built once the page has settled, and then only shown and hidden: building it in the middle of a scroll was a hitch.
+    var ready by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(700); ready = true }
+    if (!ready && !glass.showBar) return
+    val shown = animateFloatAsState(if (glass.showBar) 1f else 0f, tween(if (glass.showBar) 180 else 140), label = "bar")
+    val gone by remember { derivedStateOf { shown.value <= 0f } }
+    Column(
+        Modifier.align(Alignment.TopCenter)
+            // Not placed while hidden: nothing to draw, to tap or to read out.
+            .layout { m, limits -> m.measure(limits).let { layout(it.width, it.height) { if (!gone) it.place(0, 0) } } }
+            .graphicsLayer { alpha = shown.value }
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
+            .drawBehind {
+                if (blur) drawFrost(glass.source, glass.frost, 0f, 0f, 0f, 0f, size.width, size.height, 22.dp.toPx())
+                drawRect(tint)
+            }
+            .clickable(onClickLabel = "Scroll to top", role = Role.Button) { glass.onTop() }
+            .statusBarsPadding(),
     ) {
-        Column(
-            Modifier.fillMaxWidth()
-                .onSizeChanged { glass.barHeight = it.height }
-                .clip(shape)
-                .drawBehind {
-                    if (blur) {
-                        // Only the bar's own strip, blurred at a quarter size and stretched back (as the mini
-                        // player does): blurring the whole page at full size every frame made scrolling lag.
-                        val k = 4f
-                        glass.frost.setBlur(22.dp.toPx() / k)
-                        glass.frost.record(androidx.compose.ui.unit.IntSize(kotlin.math.ceil(size.width / k).toInt(), kotlin.math.ceil(size.height / k).toInt())) {
-                            scale(1f / k, 1f / k, pivot = androidx.compose.ui.geometry.Offset.Zero) {
-                                // The page has gaps (the backdrop is not part of it). Filled first, so the blurred copy
-                                // hides the sharp page under the bar instead of mixing with it.
-                                drawRect(tint.copy(alpha = 1f), size = this@drawBehind.size)
-                                drawLayer(glass.source)
-                            }
-                        }
-                        scale(k, k, pivot = androidx.compose.ui.geometry.Offset.Zero) { drawLayer(glass.frost) }
-                    }
-                    drawRect(tint)
-                }
-                .clickable(onClickLabel = "Scroll to top", role = Role.Button) { glass.onTop() }
-                .statusBarsPadding(),
-        ) {
-            val content = glass.content
-            if (content != null) content() else CompactTitleRow(glass.title.orEmpty(), glass.left, glass.right)
-        }
+        val content = glass.content
+        if (content != null) content() else CompactTitleRow(glass.title.orEmpty(), glass.left, glass.right)
     }
 }
 
@@ -1268,7 +1289,7 @@ fun Modifier.headerPanel(pull: () -> Float = { 0f }): Modifier = this
     .fillMaxWidth()
     // See-through, tinted by the cover: on a dark cover a 92% white slab looked pasted on.
     // (Nothing scrolls under this panel, only the soft backdrop, so no blur is needed, just a lower alpha.)
-    .stretchPanel(frostTint(P.colors.panel, true, lift = if (P.colors.dark) -0.10f else -0.32f), pull = pull)
+    .stretchPanel(if (!P.colors.dark && frostFill() != null) Color.White.copy(alpha = 0.14f) else frostTint(P.colors.panel, true, lift = if (P.colors.dark) -0.10f else -0.32f), pull = pull)
     .clip(HeaderShape)
     .statusBarsPadding()
     .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 18.dp)
@@ -1304,7 +1325,8 @@ fun KairosDialog(
     val look = P.style.surfaces
     val st = P.style
     // A template's own pop-up surface replaces the plain sheet colour (callers pass that by default).
-    val surface = if (look != null && containerColor == P.colors.sheet) look.sheet else containerColor
+    val surface = if (look != null && containerColor == P.colors.sheet) look.sheet else glassSheet(containerColor)
+    val glass = look == null && glassWindow()
     val appear = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     var leaving by remember { mutableStateOf(false) }
@@ -1328,13 +1350,14 @@ fun KairosDialog(
         val view = androidx.compose.ui.platform.LocalView.current
         SideEffect { (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.setDimAmount(0f) }
         LaunchedEffect(Unit) { appear.animateTo(1f, Motion.ios(0.38f, 0.78f)) }
+        if (glass) BlurBehind { appear.value }
         // Midnight's pop-ups rise from the bottom like its menus; the others appear in the middle.
         val fromBottom = st.template == com.skarif.kairos.data.AppTemplate.MIDNIGHT
         Box(Modifier.fillMaxSize(), contentAlignment = if (fromBottom) Alignment.BottomCenter else Alignment.Center) {
             Box(
                 Modifier.fillMaxSize()
                     .graphicsLayer { alpha = appear.value.coerceIn(0f, 1f) }
-                    .background(look?.scrim ?: Color.Black.copy(alpha = 0.5f))
+                    .background(look?.scrim ?: Color.Black.copy(alpha = if (glass) 0.28f else 0.5f))
                     .clickable(interactionSource = null, indication = null, onClickLabel = "Close") { leave() },
             )
             Column(
@@ -1351,7 +1374,7 @@ fun KairosDialog(
                             scaleX = s; scaleY = s
                         }
                         alpha = v.coerceIn(0f, 1f)
-                        shadowElevation = 24.dp.toPx() * v.coerceIn(0f, 1f)
+                        if (!glass) shadowElevation = 24.dp.toPx() * v.coerceIn(0f, 1f)
                         shape = Shapes.card
                     }
                     .heightIn(max = (LocalConfiguration.current.screenHeightDp - 72).coerceIn(260, 620).dp)
@@ -1365,6 +1388,7 @@ fun KairosDialog(
                     .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
+                CompositionLocalProvider(LocalOnGlass provides glass) {
                 title?.invoke()
                 // Long text scrolls inside the dialog; the buttons stay in view.
                 if (text != null) Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { text() }
@@ -1375,6 +1399,7 @@ fun KairosDialog(
                 ) {
                     dismissButton?.invoke()
                     confirmButton()
+                }
                 }
             }
         }

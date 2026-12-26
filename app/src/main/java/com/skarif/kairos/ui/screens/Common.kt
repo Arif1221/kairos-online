@@ -178,6 +178,10 @@ fun SongArt(vm: MainViewModel, song: SongEntity?, size: Dp, modifier: Modifier =
     }
 }
 
+/** Material's text field with the song's accent, which its own colour scheme doesn't have. */
+@Composable
+internal fun fieldColors() = P.colors.accent.let { androidx.compose.material3.OutlinedTextFieldDefaults.colors(focusedBorderColor = it, cursorColor = it, focusedLabelColor = it) }
+
 /** Like [rememberCover], but a cached cover shows on the very first frame, with no flash of the old one. */
 @Composable
 fun rememberCoverNow(vm: MainViewModel, song: SongEntity?): ImageBitmap? {
@@ -470,6 +474,8 @@ fun rememberLivePosition(vm: MainViewModel, step: Long = 0L): State<Long> {
     val playing by vm.isPlaying.collectAsStateWithLifecycle()
     // The player is built ahead of time while hidden; don't run a per-frame clock for it then.
     val visible = LocalPlayerVisible.current.value
+    // In battery saver a line moves by whole pixels, a quarter as often.
+    @Suppress("NAME_SHADOWING") val step = if (com.skarif.kairos.ui.components.rememberBatterySaver()) step * 4 else step
     val initial = remember { androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { reported.value } }
     return produceState(initial, playing, visible, step) {
         if (!playing || !visible) {
@@ -486,9 +492,16 @@ fun rememberLivePosition(vm: MainViewModel, step: Long = 0L): State<Long> {
         var seen = reported.value
         var seenAt = last
         while (true) {
-            // Asleep between steps instead of waking on every refresh. At most 50 ms, so a seek still lands at once.
-            if (step > 24) delay(step.coerceAtMost(50L) - 8)
+            // Asleep between steps instead of waking on every refresh, until just before a beat. At most two, so a seek still lands at once.
+            if (step > 24) {
+                val beat = com.skarif.kairos.ui.components.BEAT_NANOS
+                delay((((last / beat + if (step < 60) 1 else 2) * beat - System.nanoTime()) / 1_000_000 - 4).coerceAtLeast(0))
+            }
+            var late = -1L
             withFrameNanos { t: Long ->
+                if (t - last < com.skarif.kairos.ui.components.SCENE_STEP_NANOS) return@withFrameNanos // 60 a second is plenty, on a 120 Hz screen too
+                // Slow bars move on the beat the wallpaper uses, so they add no frames of their own.
+                if (step > 24 && t / com.skarif.kairos.ui.components.BEAT_NANOS == last / com.skarif.kairos.ui.components.BEAT_NANOS) return@withFrameNanos
                 val frames = if (step > 24) (t - last) / 16_666_667.0 else 1.0
                 shown += (t - last) / 1_000_000.0
                 last = t
@@ -497,8 +510,10 @@ fun rememberLivePosition(vm: MainViewModel, step: Long = 0L): State<Long> {
                 val truth = seen + (t - seenAt) / 1_000_000.0
                 val err = truth - shown
                 shown = if (abs(err) > 500) truth else shown + err * (1 - 0.94.pow(frames))
-                if (abs(shown - value) >= step) value = shown.toLong()
+                if (abs(shown - value) >= step) { if (step > 24) late = shown.toLong() else value = shown.toLong() }
             }
+            // Just after the frame, where the other clocks write: written inside it, each step cost a frame of its own.
+            if (late >= 0) value = late
         }
     }
 }
@@ -512,14 +527,14 @@ fun quarterPixelMs(durationMs: Long, length: Float = 1f): Long {
 
 /** Seek bar that reads the playback position itself, so only it redraws 5 times a second. Which look it has is Settings > Seekbar. */
 @Composable
-fun LiveWaveformSeek(vm: MainViewModel, durationMs: Long, seed: Long, modifier: Modifier = Modifier, barsHeight: Dp = 66.dp, bars: Int = 26, seekCap: Dp = Dp.Unspecified, timesInside: Boolean = false) {
+fun LiveWaveformSeek(vm: MainViewModel, durationMs: Long, seed: Long, modifier: Modifier = Modifier, barsHeight: Dp = 66.dp, bars: Int = 26, seekCap: Dp = Dp.Unspecified) {
     val pos = rememberLivePosition(vm, quarterPixelMs(durationMs))
     val now by vm.now.collectAsStateWithLifecycle()
     // The bars move only while playing *and* on screen; otherwise their frame clock stops.
     val visible = LocalPlayerVisible.current.value
     val settings by vm.settings.collectAsStateWithLifecycle()
     if (settings.seekStyle == SeekStyle.BARS) {
-        WaveformSeek(pos, durationMs, seed, vm::seekTo, modifier, barsHeight, bars, playing = now.isPlaying && visible)
+        WaveformSeek(pos, durationMs, seed, vm::seekTo, modifier, barsHeight, bars, playing = now.isPlaying && visible && !com.skarif.kairos.ui.components.rememberBatterySaver())
     } else {
         // The lyrics page asks for a thin bar (28 dp of bars); the scene bar goes compact there.
         SceneSeek(
@@ -532,7 +547,6 @@ fun LiveWaveformSeek(vm: MainViewModel, durationMs: Long, seed: Long, modifier: 
             knobScale = settings.look.knobScale,
             edgeDp = settings.look.edgeDp,
             sync = settings.look.seekSync,
-            timesInside = timesInside,
         )
     }
 }
@@ -769,7 +783,8 @@ private fun NoticeContent(vm: MainViewModel, m: Notice, life: Animatable<Float, 
     // The template's own message bar (Lime and Midnight a dark pill, Lavender a white card).
     val toastLook = P.style.surfaces
     // Solid in every template: it comes up over lists and headings, and through glass their words mixed with its own.
-    val toastBg = (toastLook?.toast ?: c.sheet).compositeOver(c.sheet).copy(alpha = 1f)
+    // Kairos' own bar in the dark is a lifted grey, like its glass sheets: black on a night scene was a hole.
+    val toastBg = (toastLook?.toast ?: if (c.dark) Color(0xFF26262E) else c.sheet).compositeOver(c.sheet).copy(alpha = 1f)
     val toastFg = toastLook?.toastFg ?: c.text
     val toastShape = if (toastLook?.pillToast == true) CircleShape else Shapes.item
     val scope = rememberCoroutineScope()
@@ -916,7 +931,7 @@ fun CollectionActionsSheet(
                 text = {
                     OutlinedTextField(
                         name, { name = it }, singleLine = true, textStyle = T.body.copy(color = c.text),
-                        modifier = Modifier.fillMaxWidth(), shape = Shapes.item,
+                        modifier = Modifier.fillMaxWidth(), shape = Shapes.item, colors = fieldColors(),
                     )
                 },
                 confirmButton = { Pill("Save", { if (name.isNotBlank()) vm.renamePlaylist(pid, name.trim()); onDismiss() }, accent = true) },

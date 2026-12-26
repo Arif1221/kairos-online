@@ -64,6 +64,11 @@ object CoverTop {
     var gone by mutableStateOf(false)
 }
 
+/** A page that is a night picture for now says so here, for the clock and icons over it. */
+object DarkTop {
+    var on by mutableStateOf(false)
+}
+
 private val HERO_HEIGHT = 380.dp
 /** Scrolled this far, the title on the cover is under the status bar: the small title bar takes over. */
 val HERO_PAST = 320.dp

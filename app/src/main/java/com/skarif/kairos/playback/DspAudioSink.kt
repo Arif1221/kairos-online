@@ -112,6 +112,11 @@ class DspAudioSink(sink: AudioSink) : ForwardingAudioSink(sink) {
         val engine = dsp!!
         // Always run, even when flat, so the limiter's small delay never comes and goes mid-song.
         val touched = engine.process(work, frames)
+        if (SongLevel.wanted && n > 0) {
+            var sum = 0.0
+            for (i in 0 until n) sum += work[i].toDouble() * work[i]
+            SongLevel.heard(sum / n, frames.toDouble() / engine.rate)
+        }
 
         val need = n * if (outFloat) 4 else 2
         if (out.capacity() < need) out = ByteBuffer.allocateDirect(need * 2)

@@ -9,11 +9,12 @@
 | Add to playlist | `PlaylistOpsTest` | Ticks (all, some, none), what Save adds and removes, never a duplicate |
 | Add to playlist | `PlaylistFlowTest` | The same against the real database: pick twice, untick, select-and-remove, Undo |
 | Add to playlist (UI) | `PickRowUiTest` | A picker row on screen: name, count, ticks on tap, "has some of these" |
-| Backup and restore | `BackupFlowTest` | Back up one phone, restore onto another with different song ids: favourites, playlists, plays land on the right songs; a non-backup is refused |
+| Backup and restore | `BackupFlowTest` | Back up one phone, restore onto another with different song ids: favourites, playlists, plays land on the right songs; a non-backup is refused; own pictures come along, too big ones and unknown file names don't |
 | Download | `DownloadPlanTest` | File size from the URL, pieces that cover the file exactly once, quality never below the setting |
 | Play (queue) | `QueueOpsTest` | Removing several queue rows, stable keys |
 | Widgets | `WidgetLayoutTest` | Widget layouts use only views Android allows; anything else shows "Can't load widget" |
-| Scenes | `ScenesTest` | Which scene a song gets, when a song counts as having no lyrics, and that every scene draws at any size |
+| Scenes | `ScenesTest` | Which scene a song gets, when a song counts as having no lyrics, and that every scene draws at any size, by day and by night. Live wallpapers need a real graphics chip: look at them on a phone |
+| Moods and Zen | `AmbientSoundsTest`, `EffectsTest` | Every sound loops without a seam and has its level, mixes survive saving, tones cut the highs, and Zen's timer keeps its time while paused |
 | Listen together | `TogetherTest` | Invite in chat text, encryption (wrong key, garbage), snapshot under 4 KB, guest load/seek/play/pause decisions, send throttle, relay lines and status codes |
 | Equalizer | `EqPresetsTest`, `KairosDspTest`, `EffectsTest` | Saved curves and per-output EQ; the played curve matches the drawn one, boosts never clip, flat is exact; reverb rooms, bass enhancer, loudness, crossfeed, width and balance |
 
@@ -53,7 +54,7 @@ Tick these on a real phone. Each was added recently, and code checks alone don't
 
 **Look**
 - [ ] Each template (Kairos, Lime, Midnight, Mono, Stage): Home, a playlist, the player, the side menu, a pop-up
-- [ ] A song with no lyrics › Lyrics: a scene in the cover's colours, moving smoothly; it stops when you pause. The picture button switches Lyrics only, Lyrics on a scene, Scene only, and the scene
+- [ ] A song with no lyrics › Lyrics: a scene in the cover's colours, moving smoothly; it stops when you pause. The picture button switches Lyrics, Both, Scene, and the scene
 - [ ] Clear what is playing › menu › Watch a scene: arrows switch scenes; Play something for me starts music
 - [ ] Blur background, light and dark: the cover's shapes and colours show, nothing milky
 - [ ] Share one lyric line and several: the cover fills the card, no border
@@ -62,14 +63,28 @@ Tick these on a real phone. Each was added recently, and code checks alone don't
 
 **Sound**
 - [ ] Equalizer › Reverb: Large hall is clearly heard with the equalizer off; Off removes it; it survives a restart
+- [ ] Player › Moods (the moon) › Rainy day: rain under the song; it stops with the song. Lofi and Next room change the song itself, with no click
+- [ ] Menu › Zen, or the lotus on Home: the music pauses and the sounds play, also with the phone locked; a call pauses them; Close gives the music back. Timer 15 min, pause and play: the minutes left are kept
+
+**Wallpapers**
+- [ ] Settings › Scenes and moods › Background › Wallpaper, each of the six live ones: it moves while music plays and stands still when paused, in the light theme too (a day, not a pale night); its colours are the album's in the dark theme, and daylight with a hint of the album in the light one
+
+**Battery saver**
+- [ ] Turn on the phone's battery saver with Kairos open: a message says so once, the wallpaper, lyrics scenes and seek bar stand still, the dock and small title bar are plain and readable. Zen still moves. Turn it off: a message, and everything moves again
+
+**Glass**
+- [ ] Song menu, Sleep timer and any dialog: the page behind is blurred through them; in battery saver they are solid and still readable
+- [ ] After Kairos has closed by itself twice within ten minutes it opens with plain backgrounds, and Settings › Templates offers to turn them on again
 
 **Widgets**
 - [ ] Add Now playing, Music controls, Lyrics and Vinyl: each loads, and its seek bar moves while a song plays
 - [ ] Tap the seek bar: the song jumps there. Shuffle, repeat and the heart work with the app closed
 - [ ] Pause, go to another app and back: the widget's time has not moved
+- [ ] Add Zen: play starts the sounds with the app closed and pauses the music, the arrow goes to the next place, the picture opens Zen
 
 **Backup**
 - [ ] Back up, uninstall, reinstall, restore: favourites, playlists, stats and settings come back
+- [ ] Choose a background picture and a GIF, back up, change both, restore with Settings on: both are back
 - [ ] Automatic backup to a folder; the folder's list shows it; Restore from the list works
 
 Report anything that fails with a screenshot and the version (Settings › About).

@@ -1,6 +1,7 @@
 package com.skarif.kairos.ui.screens
 
 import androidx.compose.animation.core.LinearEasing
+import com.skarif.kairos.playback.moodName
 import com.skarif.kairos.online.ListenTogether
 import androidx.compose.ui.graphics.BlendMode
 import com.skarif.kairos.online.isStream
@@ -187,6 +188,7 @@ fun NowPlayingPane(
     onQueue: () -> Unit,
     onEqualizer: () -> Unit,
     onSleep: () -> Unit,
+    onMoods: () -> Unit,
     onAlbum: (Long) -> Unit,
     onOpenCollection: (String) -> Unit,
     onSkip: (dir: Int, velocityX: Float) -> Unit,
@@ -257,7 +259,7 @@ fun NowPlayingPane(
     val onlineNav = LocalOnlineNav.current
     var togetherSheet by remember { mutableStateOf(false) }
     if (togetherSheet) ListenTogetherSheet(vm) { togetherSheet = false }
-    if (menu) PlayerMenu(vm, s, onAlbum, { a -> onOpenCollection("artist:$a") }, onSleep, onEqualizer) { menu = false }
+    if (menu) PlayerMenu(vm, s, onAlbum, { a -> onOpenCollection("artist:$a") }, onSleep, onEqualizer, onMoods) { menu = false }
     if (speedDialog) SpeedDialog(vm) { speedDialog = false }
     videoHelp?.let { st ->
         val err = st as? VideoState.Error
@@ -344,6 +346,7 @@ fun NowPlayingPane(
             )
     }
     val orbit = settings.look.layout == PlayerLayout.ORBIT
+    val mood = moodName(settings.songTone, settings.moodMix) != "Off"
     // Scrolled: the cards fade out under the clock instead of running through it. At the top it costs nothing.
     val scrolled by remember(ctrl) { derivedStateOf { ctrl.mainScroll.value > 0 } }
     val clock = WindowInsets.statusBars
@@ -359,7 +362,7 @@ fun NowPlayingPane(
             StreamFirstPage(vm, ctrl, s, fit.pageDp, liked, onQueue, onEqualizer, onSleep, onMenu = { menu = true })
         } else if (orbit) {
             OrbitFirstPage(
-                vm, ctrl, s, fit.pageDp, liked, onSkip, hasPrev, hasNext, onLyrics, onQueue, onEqualizer, onSleep,
+                vm, ctrl, s, fit.pageDp, liked, onSkip, hasPrev, hasNext, onLyrics, onQueue, onEqualizer, onSleep, onMoods, mood,
                 onMenu = { menu = true },
                 toggle = {
                     if (showToggle) ModeToggle(
@@ -388,7 +391,7 @@ fun NowPlayingPane(
             )
         } else if (settings.look.layout == PlayerLayout.PHOTO) {
             PhotoFirstPage(
-                vm, ctrl, s, fit.pageDp, liked, from, onSkip, hasPrev, hasNext, onLyrics, onQueue,
+                vm, ctrl, s, fit.pageDp, liked, from, onSkip, hasPrev, hasNext, onLyrics, onQueue, onMoods,
                 onMenu = { menu = true },
                 toggle = {
                     if (showToggle) ModeToggle(
@@ -639,14 +642,14 @@ fun NowPlayingPane(
                     horizontalAlignment = Alignment.Start, verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     // Title first, then the artist under it (Spotify, Apple Music): the song is what you look for.
-                    Text(
-                        s.title, color = c.text, style = T.h2.copy(fontSize = ((if (stage) 44f else 30f) * k.coerceIn(0.82f, 1f)).sp, lineHeight = ((if (stage) 44f else 34f) * k.coerceIn(0.82f, 1f)).sp), textAlign = TextAlign.Start, maxLines = 1,
+                    Crossfade(s.title, animationSpec = tween(300), label = "playerTitle") { title -> Text(
+                        title, color = c.text, style = T.h2.copy(fontSize = ((if (stage) 44f else 30f) * k.coerceIn(0.82f, 1f)).sp, lineHeight = ((if (stage) 44f else 34f) * k.coerceIn(0.82f, 1f)).sp), textAlign = TextAlign.Start, maxLines = 1,
                         modifier = Modifier.liveMarquee(),
-                    )
-                    Text(
-                        (if (s.isRadio) now.streamTitle else null)
+                    ) }
+                    Crossfade((if (s.isRadio) now.streamTitle else null)
                             ?: if (stage && s.album.isNotBlank() && s.album != "YouTube" && s.album != "YouTube Music") "${s.artist} · ${s.album}" else s.artist,
-                        color = c.muted, textAlign = TextAlign.Start, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        animationSpec = tween(300), label = "playerArtist") { by -> Text(
+                        by, color = c.muted, textAlign = TextAlign.Start, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = T.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
                         modifier = Modifier.clip(Shapes.small)
                             .cardClick("Open artist") {
@@ -655,7 +658,7 @@ fun NowPlayingPane(
                                 val all = splitArtists(s.artist)
                                 if (all.size == 1) onOpenCollection("artist:${all.first()}") else artistPick = all
                             }.padding(end = 8.dp, top = 2.dp, bottom = 2.dp),
-                    )
+                    ) }
                     artistPick?.let { names ->
                         ActionSheet(
                             title = "Artists", subtitle = s.title,
@@ -700,8 +703,7 @@ fun NowPlayingPane(
                 if (s.isRadio) LiveBadge()
                 else if (!mono) LiveWaveformSeek(
                     vm, now.durationMs.takeIf { it > 0 } ?: s.durationMs, s.id,
-                    if (stage) Modifier.bleed(18.dp) else Modifier, barsHeight = (if (stage) 80 else 66).dp * k, seekCap = (settings.look.seekHeightDp * k).dp,
-                    timesInside = kairosSeek,
+                    if (stage) Modifier.bleed(18.dp) else Modifier, barsHeight = (if (stage) 68 else 54).dp * k, seekCap = (settings.look.seekHeightDp * k).dp,
                 )
                 // Spare room is shared evenly: above the controls, and between the volume and the tools bar.
                 // The controls and the volume stay together as one block.
@@ -744,11 +746,12 @@ fun NowPlayingPane(
                         style = T.small.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"), color = c.muted,
                     )
                 }
-                // Stage: three bare icons, like its reference. Radio, Timer and Share are in the ••• menu and the top bar.
+                // Stage: four bare icons, like its reference. Radio, Timer and Share are in the ••• menu and the top bar.
                 // The tools are the last thing on the page, kept clear of the gesture bar.
                 if (stage) Row(Modifier.padding(bottom = navPad + 10.dp).fillMaxWidth().padding(horizontal = 30.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     CircleButton(Ic.Mic, "Lyrics", onLyrics, size = 48.dp, container = Color.Transparent, content = c.muted, iconSize = 22.dp)
                     CircleButton(Ic.Sliders, "Equalizer", onEqualizer, size = 48.dp, container = Color.Transparent, content = c.muted, iconSize = 22.dp)
+                    CircleButton(Ic.Moon, "Moods", onMoods, size = 48.dp, container = Color.Transparent, content = if (mood) c.text else c.muted, iconSize = 22.dp)
                     CircleButton(Ic.Queue, "Queue", onQueue, size = 48.dp, container = Color.Transparent, content = c.muted, iconSize = 22.dp)
                 } else
                 // The tools, together in one bar where the thumb rests.
@@ -760,6 +763,7 @@ fun NowPlayingPane(
                     DockItem(Ic.Lyrics, "Lyrics", false, k, onLyrics)
                     DockItem(Ic.Queue, "Queue", false, k, onQueue)
                     DockItem(Ic.Radio, "Radio", false, k) { vm.startRadio(s) }
+                    DockItem(Ic.Moon, "Moods", mood, k, onMoods)
                     DockItem(Ic.Clock, "Timer", sleep.active, k, onSleep)
                     // Online songs: Download here (Share is in the ••• menu). Songs on this phone: Share.
                     if (s.volume == ONLINE_VOLUME && vm.onlineName != null && !s.isStream) DockDownload(vm, s, k)
@@ -831,7 +835,7 @@ private fun ModeButton(
     }
 }
 
-/** One tool in the bar under the transport buttons; they share the width equally. */
+/** One tool in the bar under the transport buttons; a longer label gets more of the width, so that six fit on a narrow phone. */
 @Composable
 private fun RowScope.DockItem(
     icon: ImageVector,
@@ -843,16 +847,18 @@ private fun RowScope.DockItem(
     val c = P.colors
     val press = remember { MutableInteractionSource() }
     Column(
-        Modifier.weight(1f)
+        Modifier.weight(label.length + 4f)
             .then(PressScaleHolder.modifier(press, 0.94f))
             .clip(Shapes.art)
+            // A chip, not the accent colour: that is a dim grey with a grey cover, and "on" looked switched off.
+            .background(if (active) c.text.copy(alpha = 0.16f) else Color.Transparent)
             .clickable(interactionSource = press, indication = ripple(), role = Role.Button, onClick = onClick)
             .padding(vertical = 9.dp * scale),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp * scale),
     ) {
-        Icon(icon, null, tint = if (active) c.accent else c.text, modifier = Modifier.size(25.dp * scale))
-        Text(label, style = T.small, color = if (active) c.accent else c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(icon, null, tint = c.text, modifier = Modifier.size(25.dp * scale))
+        Text(label, style = T.small, color = if (active) c.text else c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -862,7 +868,7 @@ private fun RowScope.DockDownload(vm: MainViewModel, song: SongEntity, scale: Fl
     val c = P.colors
     Column(
         // The 34 dp button has room around its 25 dp icon: with 4 dp on top, icon and label sit level with the other tools.
-        Modifier.weight(1f).padding(top = 4.dp * scale, bottom = 9.dp * scale),
+        Modifier.weight("Download".length + 4f).padding(top = 4.dp * scale, bottom = 9.dp * scale),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         DownloadButton(vm, song, 34.dp * scale, container = Color.Transparent, content = c.text, iconSize = 25.dp * scale)
@@ -1114,7 +1120,7 @@ private fun RemoteArtWide(vm: MainViewModel, url: String?, modifier: Modifier) {
 private fun OrbitFirstPage(
     vm: MainViewModel, ctrl: PlayerController, s: SongEntity, pageDp: Float, liked: Boolean,
     onSkip: (dir: Int, velocityX: Float) -> Unit, hasPrev: Boolean, hasNext: Boolean,
-    onLyrics: () -> Unit, onQueue: () -> Unit, onEqualizer: () -> Unit, onSleep: () -> Unit,
+    onLyrics: () -> Unit, onQueue: () -> Unit, onEqualizer: () -> Unit, onSleep: () -> Unit, onMoods: () -> Unit, mood: Boolean,
     onMenu: () -> Unit, toggle: @Composable () -> Unit, controls: @Composable () -> Unit,
 ) {
     val c = P.colors
@@ -1147,6 +1153,7 @@ private fun OrbitFirstPage(
                 )
                 Text(s.artist, style = T.bodyLarge.copy(fontWeight = FontWeight.Normal), color = c.text.copy(alpha = 0.78f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            OrbitIcon(Ic.Moon, "Moods", tint = if (mood) c.accent else c.text, onClick = onMoods)
             OrbitIcon(if (liked) Ic.HeartFilled else Ic.Heart, if (liked) "Remove from favourites" else "Add to favourites", tint = if (liked) c.accent else c.text) {
                 vm.toggleFavorite(s.id)
             }
@@ -1344,7 +1351,7 @@ internal fun SkipTwenty(forward: Boolean, seconds: Int = 20, tint: Color = P.col
 private fun PhotoFirstPage(
     vm: MainViewModel, ctrl: PlayerController, s: SongEntity, pageDp: Float, liked: Boolean, from: String?,
     onSkip: (dir: Int, velocityX: Float) -> Unit, hasPrev: Boolean, hasNext: Boolean,
-    onLyrics: () -> Unit, onQueue: () -> Unit, onMenu: () -> Unit, toggle: @Composable () -> Unit,
+    onLyrics: () -> Unit, onQueue: () -> Unit, onMoods: () -> Unit, onMenu: () -> Unit, toggle: @Composable () -> Unit,
 ) {
     val base = P.colors
     // White on the picture, whatever the theme.
@@ -1405,6 +1412,7 @@ private fun PhotoFirstPage(
                         Text(s.title, style = T.h1.copy(fontSize = 34.sp, lineHeight = 38.sp, fontWeight = FontWeight.Normal), color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text((if (s.isRadio) now.streamTitle else null) ?: s.artist, style = T.body, color = Color.White.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                    OrbitIcon(Ic.Moon, "Moods", tint = Color.White, onClick = onMoods)
                     OrbitIcon(if (liked) Ic.HeartFilled else Ic.Heart, if (liked) "Remove from favourites" else "Add to favourites", tint = Color.White) { vm.toggleFavorite(s.id) }
                 }
                 Spacer(Modifier.height(18.dp))

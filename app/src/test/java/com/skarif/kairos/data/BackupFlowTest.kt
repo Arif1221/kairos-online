@@ -6,6 +6,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.skarif.kairos.data.db.FavoriteEntity
 import com.skarif.kairos.data.db.PlayEventEntity
 import com.skarif.kairos.data.db.PlayerDatabase
+import com.skarif.kairos.playback.AmbientSound
+import com.skarif.kairos.playback.SongTone
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -85,6 +87,50 @@ class BackupFlowTest {
         assertEquals(setOf("$newId"), settings.load().pinnedPlaylists)
         assertEquals(PlaylistsOrder.entries.last(), settings.load().playlistsOrder)
         assertEquals(likes.toString(), restored.toString())
+    }
+
+    @Test fun moodsAndZenComeAlongAndADamagedMixIsCleaned() = runTest {
+        val settings = SettingsStore(ctx, scope)
+        val rain = mapOf(AmbientSound.RAIN to 60, AmbientSound.FIRE to 5)
+        settings.update { it.copy(songTone = SongTone.LOFI, moodMix = rain, zenMood = "Storm", zenMix = rain, zenVolume = 0.25f) }
+        val json = Backup(oldPhone, settings).export(emptyList(), appVersion = "test")
+        settings.update { it.copy(songTone = SongTone.NORMAL, moodMix = emptyMap(), zenMood = "Lofi", zenMix = emptyMap(), zenVolume = 1f) }
+        Backup(newPhone, settings).restore(json, emptyList())
+        settings.settings.value.let {
+            assertEquals(SongTone.LOFI, it.songTone)
+            assertEquals(rain, it.moodMix)
+            assertEquals("Storm", it.zenMood)
+            assertEquals(rain, it.zenMix)
+            assertEquals(0.25f, it.zenVolume)
+        }
+        // From a newer app, or damaged: what isn't known is left out, the rest stays.
+        val odd = json.replace("RAIN:60,FIRE:5", "RAIN:900,WHALES:40,FIRE:-3").replace("\"Storm\"", "\"Moon base\"")
+        Backup(newPhone, settings).restore(odd, emptyList())
+        assertEquals(mapOf(AmbientSound.RAIN to 100), settings.settings.value.moodMix)
+        assertEquals("Storm", settings.settings.value.zenMood)
+    }
+
+    @Test fun ownPicturesComeAlongButNotTooBigOnesNorOtherNames() = runTest {
+        val dir = java.io.File(ctx.cacheDir, "own").apply { mkdirs() }
+        java.io.File(dir, BACKGROUND_IMAGE_FILE).writeBytes(byteArrayOf(1, 2, 3))
+        java.io.RandomAccessFile(java.io.File(dir, "own_app.gif"), "rw").use { it.setLength(Backup.MOST_OWN_BYTES) }
+        java.io.File(dir, "own_zen.gif").writeBytes(byteArrayOf(4))
+        val (along, big) = Backup.ownFiles(dir)
+        assertEquals(listOf(BACKGROUND_IMAGE_FILE, "own_zen.gif"), along.map { it.name })
+        assertEquals(listOf("own_app.gif"), big.map { it.name })
+
+        val settings = SettingsStore(ctx, scope)
+        val json = Backup(oldPhone, settings).export(emptyList(), extras = Backup.Extras(files = along))
+        assertEquals(2, Backup(oldPhone, settings).preview(json).files)
+        // Not one of ours: a damaged or made-up file can't write anywhere else.
+        val odd = JSONObject(json).apply { getJSONObject("files").put("../databases/kairos.db", "AAAA") }.toString()
+        val saved = HashMap<String, List<Byte>>()
+        Backup(newPhone, settings).restore(odd, emptyList(), saveFile = { n, b -> saved[n] = b.toList() })
+        assertEquals(mapOf(BACKGROUND_IMAGE_FILE to listOf<Byte>(1, 2, 3), "own_zen.gif" to listOf<Byte>(4)), saved)
+        saved.clear()
+        Backup(newPhone, settings).restore(json, emptyList(), parts = Backup.Parts(settings = false), saveFile = { n, b -> saved[n] = b.toList() })
+        assertTrue(saved.isEmpty())
+        dir.deleteRecursively()
     }
 
     @Test fun notABackupIsRefused() = runTest {

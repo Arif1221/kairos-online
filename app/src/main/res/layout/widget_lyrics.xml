@@ -41,25 +41,27 @@
             android:textColor="#80FFFFFF"
             android:textSize="40sp" />
 
-        <!-- Two faces, no animation: Android replays the stored widget update on every seek-bar tick, and a flip animation replayed each time made the line blink. -->
-        <ViewFlipper
+        <!-- Two views, one over the other: the line, and the one before it on its way out (see KairosWidget.moveLyrics). -->
+        <FrameLayout
             android:id="@+id/widget_lyric_flip"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="1"
-            android:measureAllChildren="true">
+            android:layout_weight="1">
 
             <TextView
                 android:id="@+id/widget_lyric"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:autoSizeMaxTextSize="26sp"
+                android:autoSizeMaxTextSize="30sp"
                 android:autoSizeMinTextSize="14sp"
                 android:autoSizeTextType="uniform"
                 android:ellipsize="end"
-                android:fontFamily="sans-serif-medium"
+                android:fontFamily="sans-serif-black"
                 android:gravity="center_vertical"
-                android:lineSpacingMultiplier="1.08"
+                android:paddingTop="6dp"
+                android:paddingBottom="6dp"
+                android:letterSpacing="-0.02"
+                android:lineSpacingMultiplier="1.04"
                 android:maxLines="4"
                 android:text="Lyrics show here while a song plays"
                 android:textColor="#FFFFFFFF"
@@ -69,17 +71,20 @@
                 android:id="@+id/widget_lyric_b"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:autoSizeMaxTextSize="26sp"
+                android:autoSizeMaxTextSize="30sp"
                 android:autoSizeMinTextSize="14sp"
                 android:autoSizeTextType="uniform"
                 android:ellipsize="end"
-                android:fontFamily="sans-serif-medium"
+                android:fontFamily="sans-serif-black"
                 android:gravity="center_vertical"
-                android:lineSpacingMultiplier="1.08"
+                android:paddingTop="6dp"
+                android:paddingBottom="6dp"
+                android:letterSpacing="-0.02"
+                android:lineSpacingMultiplier="1.04"
                 android:maxLines="4"
                 android:textColor="#FFFFFFFF"
                 android:textSize="22sp" />
-        </ViewFlipper>
+        </FrameLayout>
 
         <TextView
             android:id="@+id/widget_lyric_next"
@@ -88,8 +93,8 @@
             android:layout_marginTop="4dp"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="#80FFFFFF"
-            android:textSize="13sp" />
+            android:textColor="#99FFFFFF"
+            android:textSize="14sp" />
 
         <include
             android:id="@+id/widget_seek"

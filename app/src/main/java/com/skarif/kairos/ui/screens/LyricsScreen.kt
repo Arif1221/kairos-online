@@ -1,5 +1,19 @@
 package com.skarif.kairos.ui.screens
 
+import kotlinx.coroutines.coroutineScope
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
+import androidx.compose.ui.graphics.drawscope.withTransform
 import com.skarif.kairos.ui.scenes.SceneMenu
 import com.skarif.kairos.data.SceneMode
 import com.skarif.kairos.ui.theme.LocalPlayerColors
@@ -27,7 +41,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -66,7 +79,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.ui.draw.blur
@@ -83,6 +95,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
@@ -108,9 +121,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.AnimationSpec
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.FlowRow
@@ -163,7 +173,7 @@ private fun Modifier.panelGlass(): Modifier =
  * Immersive lyrics over the player's blurred-cover background, in the theme's colours, with a
  * karaoke fill that sweeps across the current line. Timing controls hide behind the options button.
  */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCollapse: () -> Unit) {
     val base = P.colors
@@ -183,9 +193,7 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
     }
     var options by rememberSaveable { mutableStateOf(false) }
     var getPanel by rememberSaveable { mutableStateOf(false) }
-    // Lyrics-first: huge type, the controls tucked away. For reading along, or a phone on a stand.
-    var big by rememberSaveable { mutableStateOf(false) }
-    // The mode pill open as a choice of Lines / Focus / Kinetic.
+    // The mode pill open as a choice of Lines / Kinetic.
     var picking by rememberSaveable { mutableStateOf(false) }
     // The editor covers the pane until it is saved or left.
     var editing by rememberSaveable { mutableStateOf(false) }
@@ -209,10 +217,31 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
     val sceneMode = settings.look.sceneMode
     /** The scene has the page to itself. */
     val scene = sceneMode == SceneMode.ONLY || (settings.look.sceneNoLyrics && noWords)
+    /** And all of the page, fewer controls. */
+    var sceneBig by rememberSaveable { mutableStateOf(false) }
+    val big = sceneBig && scene
     /** The words lie over it. */
     val behind = !scene && sceneMode == SceneMode.BEHIND
-    val fullScene = behind || (scene && big)
+    val fullScene = behind || big
     var sceneMenu by rememberSaveable { mutableStateOf(false) }
+    // Full screen: only the words. The controls leave after a moment and a tap brings them back, as in Zen.
+    var fullAsked by rememberSaveable { mutableStateOf(false) }
+    val full = fullAsked && !scene && state !is LyricsState.None
+    var controls by remember { mutableStateOf(false) }
+    var touched by remember { mutableIntStateOf(0) }
+    fun fullScreen(on: Boolean) { fullAsked = on; controls = false; options = false; getPanel = false; picking = false; sceneMenu = false }
+    val patient = androidx.compose.ui.platform.LocalAccessibilityManager.current
+    val context = LocalContext.current
+    LaunchedEffect(full, controls, touched) {
+        if (!full) return@LaunchedEffect
+        // With a screen reader there is no telling a tap from a look around: the controls stay.
+        val reader = (context.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE) as? android.view.accessibility.AccessibilityManager)?.isTouchExplorationEnabled == true
+        if (reader) { controls = true; return@LaunchedEffect }
+        if (controls) { delay(patient?.calculateRecommendedTimeoutMillis(REST_MS, containsControls = true) ?: REST_MS); controls = false }
+    }
+    androidx.activity.compose.BackHandler(sceneMenu) { sceneMenu = false }
+    if (full) { PhoneBars(controls); androidx.activity.compose.BackHandler { fullScreen(false) } }
+    val controlsIn = animateFloatAsState(if (full && controls) 1f else 0f, tween(if (controls) 220 else 500), label = "fullControls")
     val pick = rememberScenePick(song?.id ?: 0L, settings.look) { id -> vm.updateSettings { it.copy(look = it.look.copy(scene = id)) } }
     val player = LocalPlayer.current
     DisposableEffect(fullScene) {
@@ -224,43 +253,64 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
         dark = true, text = Color.White, muted = Color.White.copy(alpha = 0.78f), chip = Color.White.copy(alpha = 0.18f),
         ink = Color.White, inkFg = Color.Black, card = Color(0xFF1D1B25), sheet = Color(0xFF1D1B25),
     )
+    DisposableEffect(full, controls) {
+        player.coverAway = full && !controls // the small cover of the header is drawn by the player layer
+        onDispose { player.coverAway = false }
+    }
+    val fullButton: @Composable () -> Unit = {
+        CircleButton(if (full) Ic.FitFrame else Ic.FillFrame, if (full) "Leave full screen" else "Full screen", { fullScreen(!full) }, size = 44.dp, container = ButtonGlass, content = Fg)
+    }
+    val header: @Composable () -> Unit = {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            CircleButton(Ic.Down, if (full) "Back to the lyrics page" else "Back to now playing", if (full) ({ fullScreen(false) }) else onBack, size = 44.dp, container = ButtonGlass, content = Fg)
+            // The player layer draws the cover here (it shrinks from the big hero into this spot).
+            Spacer(Modifier.size(40.dp))
+            Crossfade((song?.title ?: "") to (song?.artist ?: ""), Modifier.weight(1f), tween(300), label = "lyricsTitle") { (title, artist) ->
+                Column {
+                    Text(title, style = T.title, color = Fg, maxLines = 1, modifier = Modifier.liveMarquee())
+                    Text(artist, style = T.small.copy(fontSize = 12.sp), color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            if (!big && !full) CircleButton(
+                if (getPanel) Ic.Close else Ic.Search, if (getPanel) "Hide lyrics search" else "Find lyrics",
+                { getPanel = !getPanel; if (getPanel) options = false },
+                size = 44.dp, container = if (getPanel) c.ink else ButtonGlass, content = if (getPanel) c.inkFg else Fg,
+            )
+            // For plain lyrics too: they can be edited, and timed in the editor.
+            if (state is LyricsState.Ready && !scene && !full) {
+                CircleButton(
+                    if (options) Ic.Close else Ic.Sliders, if (options) "Hide lyrics options" else "Lyrics timing and editing", { options = !options; if (options) getPanel = false },
+                    size = 44.dp, container = if (options) c.ink else ButtonGlass, content = if (options) c.inkFg else Fg,
+                )
+            }
+        }
+    }
+    val seek: @Composable () -> Unit = {
+        val s = song
+        if (s != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            // Mono: the same thin line as its player, not the animated scene.
+            if (P.style.template == com.skarif.kairos.data.AppTemplate.MONO) MonoSeek(vm, now.durationMs.takeIf { it > 0 } ?: s.durationMs, Modifier.weight(1f))
+            else LiveWaveformSeek(vm, now.durationMs.takeIf { it > 0 } ?: s.durationMs, s.id, Modifier.weight(1f), barsHeight = 22.dp, bars = 32)
+            if (!scene && state is LyricsState.Ready) fullButton()
+        }
+    }
     CompositionLocalProvider(LocalPlayerColors provides c) {
     // The player's own background (the blurred cover) shows through, as on the main player.
     Box(Modifier.fillMaxSize()) {
         if (fullScene) {
-            Scene(pick.id, now.isPlaying, settings.seekMotion.speed, Modifier.fillMaxSize(), visible = LocalPlayerVisible.current.value)
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.55f), 0.2f to Color.Transparent, 0.75f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.6f))))
-            // Words need a calmer picture than none.
-            if (behind) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.42f)))
+            // Words need a darker picture than none. While you choose one, they step back and it is shown in full light.
+            val calm by animateFloatAsState(if (behind && !sceneMenu) 1f else 0f, tween(350), label = "calm")
+            Scene(pick.id, now.isPlaying, settings.seekMotion.speed, Modifier.fillMaxSize(), visible = LocalPlayerVisible.current.value, blur = settings.look.sceneBlur)
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.3f), 0.2f to Color.Transparent, 0.75f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.4f))))
+            Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = 0.15f * calm) })
         }
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                CircleButton(Ic.Down, "Back to now playing", onBack, size = 44.dp, container = ButtonGlass, content = Fg)
-                // The player layer draws the cover here (it shrinks from the big hero into this spot).
-                Spacer(Modifier.size(40.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        song?.title ?: "", style = T.title, color = Fg, maxLines = 1,
-                        modifier = Modifier.liveMarquee(),
-                    )
-                    Text(song?.artist ?: "", style = T.small.copy(fontSize = 12.sp), color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                if (!big) CircleButton(
-                    if (getPanel) Ic.Close else Ic.Search, if (getPanel) "Hide lyrics search" else "Find lyrics",
-                    { getPanel = !getPanel; if (getPanel) options = false },
-                    size = 44.dp, container = if (getPanel) c.ink else ButtonGlass, content = if (getPanel) c.inkFg else Fg,
-                )
-                // For plain lyrics too: they can be edited, and timed in the editor.
-                if (state is LyricsState.Ready && !big && !scene) {
-                    CircleButton(
-                        if (options) Ic.Close else Ic.Sliders, if (options) "Hide lyrics options" else "Lyrics timing and editing", { options = !options; if (options) getPanel = false },
-                        size = 44.dp, container = if (options) c.ink else ButtonGlass, content = if (options) c.inkFg else Fg,
-                    )
-                }
+        Column(Modifier.fillMaxSize()) {
+            AnimatedVisibility(!full, enter = expandVertically(tween(320)) + fadeIn(tween(320)), exit = shrinkVertically(tween(320)) + fadeOut(tween(160))) {
+                Box(Modifier.statusBarsPadding()) { header() }
             }
 
             // Find lyrics: every chosen source searched at once with words you can change, each answer shown as it comes.
@@ -269,7 +319,7 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
             }
 
             val ready = (state as? LyricsState.Ready)?.lyrics
-            AnimatedVisibility(options && !big && !scene && ready != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            AnimatedVisibility(options && !scene && ready != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                 if (ready != null) LyricsTools(
                     vm, ready, offset, translated = translation != null,
                     onEdit = { editing = true; options = false },
@@ -281,7 +331,23 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
 
             // The fade sits on the lines themselves (see edgeFade), not this box, so the share and
             // video bars drawn over the lines stay fully solid.
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            val words by animateFloatAsState(if (behind && sceneMenu) 0f else 1f, tween(250), label = "words")
+            Box(
+                Modifier.weight(1f).fillMaxWidth().pointerInput(full) {
+                    if (!full) return@pointerInput
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        touched++
+                        if (controls) return@awaitEachGesture // then a tap on a line plays from it, as usual
+                        while (true) {
+                            val e = awaitPointerEvent(PointerEventPass.Initial)
+                            val p = e.changes.firstOrNull { it.id == down.id } ?: break
+                            if ((p.position - down.position).getDistance() > viewConfiguration.touchSlop) break // reading ahead
+                            if (!p.pressed) { p.consume(); controls = true; break }
+                        }
+                    }
+                },
+            ) {
                 if (scene) {
                     val offerFetch = !settings.fetchLyricsOnline && !settings.offlineMode
                     // Why there are no words, and what to do about it. Nothing when you chose to watch.
@@ -290,17 +356,17 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
                             Text(if (wordless) "Just the music, no words" else "No lyrics for this song yet", style = T.label, color = Color.White, textAlign = TextAlign.Center)
                             if (!wordless) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (offerFetch) ScenePill("Turn on fetching") { vm.updateSettings { it.copy(fetchLyricsOnline = true) } }
-                                ScenePill("Search") { getPanel = true; options = false; big = false }
+                                ScenePill("Search") { getPanel = true; options = false; sceneBig = false }
                                 if (!offerFetch) ScenePill("Get time-synced") { vm.downloadLyrics(OnlineLyricsType.SYNCED) }
                             }
                         }
                     }
-                    if (fullScene) SceneOver(pick, full = true, onFull = { big = false }, shade = false, top = say)
+                    if (fullScene) SceneOver(pick, full = true, onFull = { sceneBig = false }, shade = false, top = say)
                     else Box(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 4.dp).clip(Shapes.card)) {
-                        Scene(pick.id, now.isPlaying, settings.seekMotion.speed, Modifier.fillMaxSize(), visible = LocalPlayerVisible.current.value)
-                        SceneOver(pick, full = false, onFull = { big = true; getPanel = false; options = false }, top = say)
+                        Scene(pick.id, now.isPlaying, settings.seekMotion.speed, Modifier.fillMaxSize(), visible = LocalPlayerVisible.current.value, blur = settings.look.sceneBlur)
+                        SceneOver(pick, full = false, onFull = { sceneBig = true; getPanel = false; options = false }, top = say)
                     }
-                } else when (val st = state) { // the menu lies over this, see below
+                } else Crossfade(state, Modifier.fillMaxSize(), tween(350), label = "lyricsOf") { st -> when (st) { // the menu lies over this, see below
                     LyricsState.Loading -> Message("Looking for lyrics…")
                     LyricsState.None -> if (downloading) Message("Searching $sourceNames…") else Column {
                         // Fetching is off: that is the likely reason, so offer it here. Turning it on looks this song up at once.
@@ -316,9 +382,9 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
                             if (!offerFetch) SmallPill("Get time-synced", "Download time-synced lyrics") { vm.downloadLyrics(OnlineLyricsType.SYNCED) }
                         }
                     }
-                    is LyricsState.Ready -> if (settings.look.lyricsKinetic && st.lyrics.synced) Box(Modifier.fillMaxSize().edgeFade()) { KineticLyrics(vm, st.lyrics, offset, rememberLivePosition(vm)) }
-                    else LyricsList(vm, st.lyrics, offset, c.accent, big, translation, romanized, settings.romanizationAsMain) { t -> vm.seekTo(t) }
-                }
+                    is LyricsState.Ready -> Box(Modifier.fillMaxSize().graphicsLayer { alpha = words }) { if (settings.look.lyricsKinetic && st.lyrics.synced) Box(Modifier.fillMaxSize().edgeFade(controlsIn::value)) { KineticLyrics(vm, st.lyrics, offset, rememberLivePosition(vm)) }
+                    else LyricsList(vm, st.lyrics, offset, c.accent, translation, romanized, settings.romanizationAsMain, controls = controlsIn::value, full = full) { t -> vm.seekTo(t) } }
+                } }
                 // Over the page, not above it: pushing the page up would change the scene's size.
                 if (sceneMenu) Box(Modifier.matchParentSize().clickable(interactionSource = null, indication = null, onClickLabel = "Close the scene menu") { sceneMenu = false })
                 androidx.compose.animation.AnimatedVisibility(
@@ -327,38 +393,27 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
                     exit = fadeOut(tween(120)) + androidx.compose.animation.slideOutVertically(tween(160)) { it / 8 },
                 ) {
                     SceneMenu(
-                        settings.look, pick, modes = !(noWords && settings.look.sceneNoLyrics),
-                        onMode = { m -> big = false; vm.updateSettings { it.copy(look = it.look.copy(sceneMode = m)) } },
+                        settings.look, pick, modes = !(noWords && settings.look.sceneNoLyrics), clear = fullScene,
+                        onMode = { m -> sceneBig = false; vm.updateSettings { it.copy(look = it.look.copy(sceneMode = m)) } },
                         onScene = { id -> pick.reset(); vm.updateSettings { it.copy(look = it.look.copy(scene = id)) } },
-                        Modifier.depth(Shapes.card),
+                        onBlur = { v -> vm.updateSettings { it.copy(look = it.look.copy(sceneBlur = v)) } },
+                        if (fullScene) Modifier else Modifier.depth(Shapes.card),
                     )
                 }
             }
 
-            // Compact transport. In lyrics-first mode only the seek bar and skip buttons step away;
-            // Queue, the mode switch and play/pause stay, so the way back is always in reach.
-            Column(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                val s = song
-                AnimatedVisibility(!big, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-                    if (s != null) {
-                        // Mono: the same thin line as its player, not the animated scene.
-                        if (P.style.template == com.skarif.kairos.data.AppTemplate.MONO) MonoSeek(vm, now.durationMs.takeIf { it > 0 } ?: s.durationMs)
-                        else LiveWaveformSeek(vm, now.durationMs.takeIf { it > 0 } ?: s.durationMs, s.id, barsHeight = 28.dp, bars = 32)
-                    }
-                }
+            // Compact transport. Under a scene that fills the page only the seek bar and skip buttons step away;
+            // Queue, the scene button and play/pause stay, so the way back is always in reach.
+            AnimatedVisibility(!full, enter = expandVertically(tween(320)) + fadeIn(tween(320)), exit = shrinkVertically(tween(320)) + fadeOut(tween(160))) {
+            Column(Modifier.navigationBarsPadding().padding(horizontal = 18.dp).padding(top = 4.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                AnimatedVisibility(!big, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) { seek() }
                 val synced = (state as? LyricsState.Ready)?.lyrics?.synced == true
-                val mode = when {
-                    settings.look.lyricsKinetic && synced -> LyricsMode.KINETIC
-                    big -> LyricsMode.FOCUS
-                    else -> LyricsMode.LINES
-                }
+                val mode = if (settings.look.lyricsKinetic && synced) LyricsMode.KINETIC else LyricsMode.LINES
                 if (picking && !scene) ModePicker(mode, synced, settings.look.kineticStyle, { k ->
                     vm.updateSettings { it.copy(look = it.look.copy(kineticStyle = k)) }
                 }, { m ->
                     // Kinetic keeps the picker open, so a style can be chosen right away.
                     picking = m == LyricsMode.KINETIC
-                    big = m == LyricsMode.FOCUS
-                    if (big) { getPanel = false; options = false }
                     if ((m == LyricsMode.KINETIC) != settings.look.lyricsKinetic) vm.updateSettings { it.copy(look = it.look.copy(lyricsKinetic = m == LyricsMode.KINETIC)) }
                 }, { picking = false })
                 else androidx.compose.foundation.layout.BoxWithConstraints {
@@ -367,7 +422,7 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
                     val narrow = maxWidth < 336.dp
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (narrow) 2.dp else 8.dp)) {
                     CircleButton(Ic.Queue, "Queue", onQueue, size = 48.dp, container = Glass, content = Fg)
-                    if (state is LyricsState.Ready && !scene) ModePill(mode, named = roomy || big, tight = narrow) { picking = true }
+                    if (state is LyricsState.Ready && !scene) ModePill(mode, named = roomy, tight = narrow) { picking = true }
                     // Stays down while its menu is open or a scene is on.
                     val down = sceneMenu || scene || behind
                     CircleButton(
@@ -384,6 +439,29 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
                         )
                         if (!big) CircleButton(Ic.Next, "Next song", vm::next, size = 48.dp, container = Glass, content = Fg)
                     }
+                    }
+                }
+            }
+            }
+        }
+        // Full screen: the controls lie over the words (which fade out under them), so nothing moves when they come and go.
+        if (full) {
+            val bars = WindowInsets.systemBarsIgnoringVisibility
+            AnimatedVisibility(controls, Modifier.align(Alignment.TopCenter), enter = fadeIn(tween(220)), exit = fadeOut(tween(500))) {
+                Box(Modifier.windowInsetsPadding(bars.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) { header() }
+            }
+            AnimatedVisibility(controls, Modifier.align(Alignment.BottomCenter), enter = fadeIn(tween(220)), exit = fadeOut(tween(500))) {
+                Column(
+                    Modifier.windowInsetsPadding(bars.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(horizontal = 18.dp).padding(bottom = 14.dp)
+                        // Any touch keeps them for another moment.
+                        .pointerInput(Unit) { awaitPointerEventScope { while (true) { awaitPointerEvent(PointerEventPass.Initial); touched++ } } },
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    seek()
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CircleButton(Ic.Prev, "Previous song", vm::previous, size = 48.dp, container = Glass, content = Fg)
+                        CircleButton(if (now.isPlaying) Ic.Pause else Ic.Play, if (now.isPlaying) "Pause" else "Play", vm::toggle, size = 56.dp, container = c.ink, content = c.inkFg)
+                        CircleButton(Ic.Next, "Next song", vm::next, size = 48.dp, container = Glass, content = Fg)
                     }
                 }
             }
@@ -435,7 +513,7 @@ private class Cascade {
         if (waves.any { frameNanos - it.startNanos > DONE_NANOS }) waves = waves.filter { frameNanos - it.startNanos <= DONE_NANOS }
     }
 
-    /** Critically damped spring (no overshoot), response 0.6 s, delayed per line behind each wave's anchor. */
+    /** Critically damped spring (no overshoot), response 0.72 s, delayed per line behind each wave's anchor. */
     fun offsetFor(index: Int): Float {
         var sum = 0f
         for (wave in waves) {
@@ -443,17 +521,39 @@ private class Cascade {
             // moving up, lines below the anchor wait; moving down (a seek back), lines above it wait.
             // Delaying the lines below on a move down made them drift up into the lines above.
             val behind = if (wave.distance > 0) index - wave.anchor else wave.anchor - index
-            val delayMs = behind.coerceIn(0, 10) * 45L
-            val elapsed = if (wave.startNanos < 0) 0L else (nowNanos - wave.startNanos) / 1_000_000L
-            val t = (elapsed - delayMs).coerceAtLeast(0L) / 1000f
-            val w = (2 * Math.PI / 0.6).toFloat()
+            val delay = behind.coerceIn(0, 9) * 0.055f
+            val elapsed = if (wave.startNanos < 0) 0f else (nowNanos - wave.startNanos) / 1e9f // not whole ms: at full speed those are uneven steps
+            val t = (elapsed - delay).coerceAtLeast(0f)
+            val w = (2 * Math.PI / 0.72).toFloat()
             sum += wave.distance * (1 + w * t) * exp(-w * t)
         }
         return sum
     }
 
-    private companion object { const val DONE_NANOS = 1_400_000_000L }
+    private companion object { const val DONE_NANOS = 1_700_000_000L }
 }
+
+/** What a line should look like now. [lit]: how far it is the one being sung, 0 to 1. */
+private data class LinePose(val alpha: Float, val scale: Float, val blur: Float, val lit: Float)
+
+/** A line's look on its way to its [LinePose], read only while drawing: when the song moves on, no line is built anew. */
+private class LineLook(p: LinePose) {
+    val alpha = Animatable(p.alpha); val scale = Animatable(p.scale); val blur = Animatable(p.blur); val lit = Animatable(p.lit)
+
+    suspend fun follow(animate: Boolean, pose: () -> LinePose) = coroutineScope {
+        snapshotFlow(pose).collect { p ->
+            if (animate) {
+                launch { alpha.animateTo(p.alpha, Motion.ios(0.6f)) }
+                launch { scale.animateTo(p.scale, Motion.ios(0.7f, 0.9f)) }
+                launch { blur.animateTo(p.blur, Motion.ios(0.6f)) }
+                launch { lit.animateTo(p.lit, Motion.ios(0.55f)) }
+            } else { alpha.snapTo(p.alpha); scale.snapTo(p.scale); blur.snapTo(p.blur); lit.snapTo(p.lit) }
+        }
+    }
+}
+
+/** The page moves on this long before a line is sung, so the line is in its place when the voice comes in. */
+private const val LEAD_MS = 180L
 
 /**
  * Apple Music-style lyrics: big bold lines, the current one bright, the rest dimmed and blurred
@@ -465,9 +565,11 @@ private class Cascade {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun LyricsList(
-    vm: MainViewModel, lyrics: Lyrics, offsetMs: Long, accent: Color, big: Boolean = false,
+    vm: MainViewModel, lyrics: Lyrics, offsetMs: Long, accent: Color,
     translation: List<String>? = null, romanized: List<String>? = null, romanizeAsMain: Boolean = false,
-    position: State<Long> = rememberLivePosition(vm), onSeek: (Long) -> Unit,
+    position: State<Long> = rememberLivePosition(vm),
+    /** Full screen: how far its controls are in (the lines fade out under them); selecting lines waits for the normal page. */
+    controls: () -> Float = { 0f }, full: Boolean = false, onSeek: (Long) -> Unit,
 ) {
     val list = rememberLazyListState()
     // Size, spacing and alignment of the lines: Settings > Lyrics > Lyrics page.
@@ -490,8 +592,8 @@ internal fun LyricsList(
     // Long-press lines, then Video: the Make a video screen for them (see VideoMaker).
     var makeVideo by remember { mutableStateOf<IntRange?>(null) }
     // Positive offset means the lyrics should show later, so compare against an earlier position.
-    val current by remember(lyrics, offsetMs) {
-        derivedStateOf { if (lyrics.synced) lyrics.shownAt(position.value - offsetMs) else -1 }
+    val current by remember(lyrics, offsetMs, lyricsLook.lyricsAnimations) {
+        derivedStateOf { if (lyrics.synced) lyrics.shownAt(position.value - offsetMs + if (lyricsLook.lyricsAnimations) LEAD_MS else 0) else -1 }
     }
     var viewport by remember { mutableIntStateOf(0) }
     val cascade = remember { Cascade() }
@@ -515,24 +617,26 @@ internal fun LyricsList(
 
     // The first time the page finds its line it jumps there: gliding from the top through every line made opening it lag.
     var placed by remember(lyrics) { mutableStateOf(false) }
-    LaunchedEffect(current, browsing, selecting, viewport, lyricsLook.lyricsAutoScroll, lyricsLook.lyricsAnimations) {
+    // The line is followed here, not read by the page: that would build every line anew just as the wave starts.
+    LaunchedEffect(lyrics, offsetMs, browsing, selecting, viewport, lyricsLook.lyricsAutoScroll, lyricsLook.lyricsAnimations) {
+        snapshotFlow { current }.collectLatest { now ->
         // Auto-scroll off: the list stays where the reader left it.
-        if (!lyricsLook.lyricsAutoScroll || current < 0 || browsing || selecting || viewport == 0) return@LaunchedEffect
-        val target = current + header
+        if (!lyricsLook.lyricsAutoScroll || now < 0 || browsing || selecting || viewport == 0) return@collectLatest
+        val target = now + header
         val info = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == target }
         if (info == null) {
             // Off screen (back from reading ahead, or a seek): glide there, unless animations are off.
             if (lyricsLook.lyricsAnimations && placed) list.animateScrollToItem(target, -(viewport / 3)) else list.scrollToItem(target, -(viewport / 3))
             placed = true
-            return@LaunchedEffect
+            return@collectLatest
         }
         val d = (info.offset - viewport / 3).toFloat()
-        if (!placed) { placed = true; list.scrollBy(d); return@LaunchedEffect }
-        if (abs(d) < 1f) return@LaunchedEffect
+        if (!placed) { placed = true; list.scrollBy(d); return@collectLatest }
+        if (abs(d) < 1f) return@collectLatest
         // Animations off: jump to the new line, no staggered wave.
         if (!lyricsLook.lyricsAnimations) {
             list.scrollBy(d)
-            return@LaunchedEffect
+            return@collectLatest
         }
         // Use how far the list really moved: at the top of the song it can't scroll up, and
         // offsetting by the full distance made the first lines jump up, then slide back.
@@ -540,6 +644,7 @@ internal fun LyricsList(
         // has the new wave at time 0 (full offset): no one-frame jump.
         val moved = list.scrollBy(d)
         cascade.add(moved, target)
+        }
     }
     // The wave's clock runs on its own, so a wave always finishes: when it ran inside the effect
     // above, starting to read ahead cancelled it and left the lines stuck halfway.
@@ -552,7 +657,7 @@ internal fun LyricsList(
     }
 
     Box(Modifier.fillMaxSize()) {
-    Box(Modifier.fillMaxSize().clipToBounds().edgeFade().onSizeChanged { viewport = it.height }) {
+    Box(Modifier.fillMaxSize().clipToBounds().edgeFade(controls).onSizeChanged { viewport = it.height }) {
     LazyColumn(
         state = list,
         // Taller than what is seen, above and below. The list jumps to the next line at once while the wave still
@@ -565,7 +670,7 @@ internal fun LyricsList(
             layout(p.width, seen) { p.place(0, -more) }
         },
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 64.dp + EDGE_ROOM, bottom = 260.dp + EDGE_ROOM),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(if (lyrics.synced) 8.dp else 14.dp),
     ) {
         item(key = "header", contentType = "header") {
             if (!lyrics.synced) {
@@ -575,7 +680,8 @@ internal fun LyricsList(
                 // Always the same height (the dots only fade): if this space collapsed when the singing
                 // started, every line jumped up at that exact moment.
                 val first = lyrics.lines.firstOrNull()?.timeMs?.plus(offsetMs) ?: 0L
-                val intro = first > 3_000 && current < 0
+                val waiting by remember(lyrics, offsetMs, lyricsLook.lyricsAnimations) { derivedStateOf { current < 0 } }
+                val intro = first > 3_000 && waiting
                 val introAlpha by animateFloatAsState(if (intro) 1f else 0f, tween(300), label = "intro")
                 Box(Modifier.fillMaxWidth(), contentAlignment = lyricsLook.lyricsAlign.side()) {
                     BreathingDots(position, 0L, first, Modifier.padding(horizontal = 12.dp, vertical = 8.dp).graphicsLayer { alpha = introAlpha })
@@ -600,32 +706,26 @@ internal fun LyricsList(
             }
             val start = line.timeMs + offsetMs
             val end = lyrics.lines.getOrNull(i + 1)?.timeMs?.plus(offsetMs) ?: (start + 10_000) // the last line: the sweep still ends when its words do
-            val isCur = i == current
+            val isCur by remember(lyrics, offsetMs, lyricsLook.lyricsAnimations, i) { derivedStateOf { i == current } }
             // A second singer sits on the other side; backing vocals ("(oh oh)") are smaller and softer.
             val align = if (lyrics.duet && line.voice == 2) {
                 if (lyricsLook.lyricsAlign == LyricsAlign.RIGHT) TextAlign.Start else TextAlign.End
             } else lyricsLook.lyricsAlign.text()
             val bg = line.isBackground()
-            val distance = abs(i - current)
-            // Animations off: brightness, blur and size change at once instead of easing.
-            val easeLine: AnimationSpec<Float> =
-                if (lyricsLook.lyricsAnimations) Motion.ios<Float>(0.5f, 1f) else snap()
-            val easeScale: AnimationSpec<Float> =
-                if (lyricsLook.lyricsAnimations) Motion.ios<Float>(0.55f, 0.8f) else snap()
-            // Brightness and blur by distance from the current line; everything sharp while browsing.
-            val alpha by animateFloatAsState(
-                when { i in picked -> 1f; browsing || selecting -> 0.8f; isCur -> 1f; i < current -> 0.3f; else -> (0.55f - 0.06f * (distance - 1)).coerceAtLeast(0.25f) },
-                easeLine, label = "lineAlpha",
-            )
-            // Blur in dp, kept as State and read only while drawing: changing it never recomposes.
-            val blur = animateFloatAsState(
-                if (!lyricsLook.lyricsBlur || browsing || selecting || isCur) 0f else distance.coerceAtMost(4) * 1.1f,
-                easeLine, label = "lineBlur",
-            )
-            // Lyrics-first mode makes the line being sung clearly the biggest; the rest step back.
-            val scale by animateFloatAsState(
-                when { isCur -> 1f; big -> 0.7f; else -> 0.94f }, easeScale, label = "lineScale",
-            )
+            // Brightness, size and blur by distance from the line being sung; everything sharp while browsing. That line is
+            // clearly the biggest. All are set at the big size and drawn smaller, so growing
+            // never wraps a line anew.
+            val pose = {
+                val sung = i == current; val far = abs(i - current); val open = browsing || picked.isNotEmpty()
+                LinePose(
+                    alpha = when { i in picked -> 1f; open -> 0.8f; sung -> 1f; i < current -> 0.28f; else -> (0.46f - 0.05f * (far - 1)).coerceAtLeast(0.24f) },
+                    scale = if (sung) 1f else 0.7f,
+                    blur = if (!lyricsLook.lyricsBlur || open || sung) 0f else far.coerceAtMost(4) * 1.1f,
+                    lit = if (sung) 1f else 0f,
+                )
+            }
+            val look = remember(lyrics, i) { LineLook(androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation(pose)) }
+            LaunchedEffect(look, offsetMs, lyricsLook.lyricsBlur, lyricsLook.lyricsAnimations) { look.follow(lyricsLook.lyricsAnimations, pose) }
             val itemIndex = i + header
             val lineMod = Modifier
                 .fillMaxWidth()
@@ -636,11 +736,11 @@ internal fun LyricsList(
                 .graphicsLayer {
                     compositingStrategy = CompositingStrategy.Offscreen
                     translationY = cascade.offsetFor(itemIndex)
-                    scaleX = scale; scaleY = scale
+                    scaleX = look.scale.value; scaleY = look.scale.value
                     transformOrigin = TransformOrigin(when (align) { TextAlign.End -> 1f; TextAlign.Center -> 0.5f; else -> 0f }, 0.5f)
-                    this.alpha = alpha * (if (bg) 0.75f else 1f)
+                    this.alpha = look.alpha.value * (if (bg) 0.75f else 1f)
                     // Whole pixels, each effect made once and shared (see blurEffect), so moving costs no new effect.
-                    val r = if (Build.VERSION.SDK_INT >= 31 && lyricsLook.lyricsBlur) kotlin.math.round(blur.value.dp.toPx()) else 0f
+                    val r = if (Build.VERSION.SDK_INT >= 31 && lyricsLook.lyricsBlur) kotlin.math.round(look.blur.value.dp.toPx()) else 0f
                     renderEffect = if (r >= 1f) blurEffect(r) else null
                 }
                 .clip(Shapes.art)
@@ -650,7 +750,7 @@ internal fun LyricsList(
                     onClickLabel = if (selecting) "Select this line" else "Play from this line",
                     onClick = { if (selecting) { if (line.text.isNotBlank()) toggle(i) } else onSeek(start) },
                     onLongClickLabel = "Share lines",
-                    onLongClick = if (line.text.isBlank()) null else ({
+                    onLongClick = if (line.text.isBlank() || full) null else ({
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         toggle(i)
                     }),
@@ -681,17 +781,17 @@ internal fun LyricsList(
                         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                         // Always in the chain, on or off: adding it when a line became current rebuilt the layer under it,
                         // and the line was blank for a frame.
-                        .karaoke(isCur, position, start, end, fillLine, offsetMs, motion = lyricsLook.lyricsAnimations) { layout }
+                        .karaoke({ look.lit.value }, position, start, end, fillLine, offsetMs, motion = lyricsLook.lyricsAnimations) { layout }
                         // The text is recorded once into its own layer and replayed: the sweep above
                         // redraws every frame, but the glyphs aren't laid out or redrawn.
                         .graphicsLayer(),
                     // One weight for every line: switching weight re-wraps the text and makes it jump.
                     // No glow or shadow on the sung line: the karaoke dim alone makes it read first.
                     style = T.h1.copy(
-                        fontSize = (if (big) 46.sp else 34.sp) * (if (bg) 0.72f else 1f) * lyricsLook.lyricsScale,
-                        // Rows about 1.24 times the type: tighter rows (52 / 40 sp) were shorter than the heavy font's
+                        fontSize = (if (full) 48.sp else 44.sp) * (if (bg) 0.72f else 1f) * lyricsLook.lyricsScale,
+                        // Rows about 1.23 times the type: tighter rows (52 / 40 sp) were shorter than the heavy font's
                         // own height, so a wrapped line's rows ran into each other.
-                        lineHeight = (if (big) 57.sp else 42.sp) * (if (bg) 0.72f else 1f) * lyricsLook.lyricsScale,
+                        lineHeight = (if (full) 59.sp else 54.sp) * (if (bg) 0.72f else 1f) * lyricsLook.lyricsScale,
                         // Each template's voice: Kairos heavy, Lime semi-bold, Midnight light and airy, Lavender bold.
                         fontWeight = when (P.style.template) {
                             com.skarif.kairos.data.AppTemplate.LIME -> if (bg) FontWeight.Medium else FontWeight.SemiBold
@@ -751,11 +851,13 @@ private fun LyricsAlign.side() = when (this) { LyricsAlign.LEFT -> Alignment.Cen
 private val EDGE_ROOM = 240.dp
 
 /** Lines fade out at the top and bottom edges instead of being cut off. */
-private fun Modifier.edgeFade(): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+private fun Modifier.edgeFade(/** 0..1: how far full screen's controls are in; the lines end short of them. */ controls: () -> Float = { 0f }): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
     .drawWithContent {
         drawContent()
+        val top = 96.dp.toPx() * controls() / size.height
+        val foot = 150.dp.toPx() * controls() / size.height
         drawRect(
-            Brush.verticalGradient(0f to Color.Transparent, 0.12f to Color.Black, 0.9f to Color.Black, 1f to Color.Transparent),
+            Brush.verticalGradient(0f to Color.Transparent, top to Color.Transparent, (top + 0.12f) to Color.Black, (0.9f - foot) to Color.Black, (1f - foot) to Color.Transparent, 1f to Color.Transparent),
             blendMode = BlendMode.DstIn,
         )
     }
@@ -771,12 +873,6 @@ private fun blurEffect(r: Float): androidx.compose.ui.graphics.RenderEffect =
  */
 @Composable
 private fun BreathingDots(position: State<Long>, startMs: Long, endMs: Long, modifier: Modifier = Modifier) {
-    val breathe = rememberInfiniteTransition(label = "breathe")
-    val b by breathe.animateFloat(
-        0.92f, 1.08f,
-        infiniteRepeatable(tween(1400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "breatheScale",
-    )
     val color = Fg
     Box(
         modifier.size(width = 88.dp, height = 34.dp).graphicsLayer {
@@ -784,7 +880,8 @@ private fun BreathingDots(position: State<Long>, startMs: Long, endMs: Long, mod
             val p = ((position.value - startMs) / span).coerceIn(0f, 1f)
             // Last 10%: swell up and fade out, handing over to the next line.
             val outro = ((p - 0.9f) / 0.1f).coerceIn(0f, 1f)
-            val s = b * (1f + 0.25f * outro)
+            // By the song's clock, so they rest, and cost nothing, while it is paused.
+            val s = (1f + 0.08f * kotlin.math.sin(position.value % 2800L / 1400f * kotlin.math.PI.toFloat())) * (1f + 0.25f * outro)
             scaleX = s; scaleY = s
             alpha = 1f - outro
             transformOrigin = TransformOrigin(0.5f, 0.5f)
@@ -810,24 +907,27 @@ private fun BreathingDots(position: State<Long>, startMs: Long, endMs: Long, mod
  * line's whole time, as it always did.
  */
 private fun Modifier.karaoke(
-    on: Boolean, position: State<Long>, startMs: Long, endMs: Long,
+    /** Comes and goes softly: words settle and the shade fades, instead of all at once when the next line starts. */
+    lit: () -> Float, position: State<Long>, startMs: Long, endMs: Long,
     line: LyricLine, offsetMs: Long,
     motion: Boolean,
     layout: () -> TextLayoutResult?,
 ): Modifier = drawWithContent {
-    if (!on) { drawContent(); return@drawWithContent }
+    val on = lit().coerceIn(0f, 1f)
+    if (on < 0.01f) { drawContent(); return@drawWithContent }
     val lw = layout()
-    if (lw == null || !motion || !line.hasWords() || !drawWords(lw, line, position.value - offsetMs, endMs - offsetMs)) drawContent()
+    if (lw == null || !motion || !line.hasWords() || !drawWords(lw, line, position.value - offsetMs, endMs - offsetMs, on)) drawContent()
     val l = layout() ?: return@drawWithContent
-    val feather = 36.dp.toPx()
-    fun dim(x: Float, top: Float, h: Float, feathered: Boolean) {
+    val shade = 0.52f * on
+    fun dim(x: Float, top: Float, h: Float, /** The row's end; the soft edge narrows towards it, so its last letters don't light up in a jump. */ end: Float, feathered: Boolean) {
+        val feather = minOf(44.dp.toPx(), (end - x).coerceAtLeast(0f) * 1.4f + 1f)
         if (feathered) {
             drawRect(
                 Brush.horizontalGradient(0f to Color.Transparent, 1f to Color.Black, startX = x - feather, endX = x),
-                topLeft = Offset(x - feather, top), size = Size(feather, h), blendMode = BlendMode.DstOut, alpha = 0.6f,
+                topLeft = Offset(x - feather, top), size = Size(feather, h), blendMode = BlendMode.DstOut, alpha = shade,
             )
         }
-        drawRect(Color.Black, topLeft = Offset(x, top), size = Size(size.width - x, h), blendMode = BlendMode.DstOut, alpha = 0.6f)
+        drawRect(Color.Black, topLeft = Offset(x, top), size = Size(size.width - x, h), blendMode = BlendMode.DstOut, alpha = shade)
     }
 
     val sung = WordFill.charAt(line, position.value - offsetMs, endMs - offsetMs)
@@ -844,7 +944,7 @@ private fun Modifier.karaoke(
         for (i in row until l.lineCount) {
             val top = l.getLineTop(i)
             val h = l.getLineBottom(i) - top
-            if (i == row) dim(x, top, h, feathered = x > l.getLineLeft(row)) else dim(l.getLineLeft(i), top, h, feathered = false)
+            if (i == row) dim(x, top, h, l.getLineRight(i), feathered = x > l.getLineLeft(row)) else dim(l.getLineLeft(i), top, h, l.getLineRight(i), feathered = false)
         }
         return@drawWithContent
     }
@@ -862,7 +962,7 @@ private fun Modifier.karaoke(
         val covered = fill.coerceIn(0f, widths[i])
         fill -= widths[i]
         if (covered >= widths[i]) continue
-        dim(left + covered, top, h, feathered = covered > 0f)
+        dim(left + covered, top, h, left + widths[i], feathered = covered > 0f)
     }
 }
 
@@ -875,7 +975,7 @@ private fun Modifier.karaoke(
  * layout, so this costs a handful of draw calls per frame for the one current line.
  * Returns false (draw the plain line) for right-to-left text, where the clip order would be wrong.
  */
-private fun ContentDrawScope.drawWords(l: TextLayoutResult, line: LyricLine, pos: Long, lineEnd: Long): Boolean {
+private fun ContentDrawScope.drawWords(l: TextLayoutResult, line: LyricLine, pos: Long, lineEnd: Long, lit: Float): Boolean {
     val text = line.text
     val starts = line.wordStarts
     val chars = line.wordChars
@@ -907,12 +1007,14 @@ private fun ContentDrawScope.drawWords(l: TextLayoutResult, line: LyricLine, pos
         // Up with the singing (ease out), then back down over 0.6 s once the word is over.
         val up = 1f - (1f - pw) * (1f - pw) * (1f - pw)
         val after = ((pos - t1) / 600f).coerceIn(0f, 1f)
-        val down = 1f - after * after * (3f - 2f * after)
+        val down = (1f - after * after * (3f - 2f * after)) * lit
         val dy = -liftMax * up * down
         val top = rowTop(row)
         val bottom = rowBottom(row)
-        clipRect(left, top, right, bottom) {
-            translate(0f, dy) { this@drawWords.drawContent() }
+        // It also swells a little, a word held long a little more, from its own foot.
+        val swell = 1f + (0.025f + 0.035f * ((t1 - t0 - 300) / 1200f).coerceIn(0f, 1f)) * up * down
+        withTransform({ scale(swell, swell, Offset((left + right) / 2, bottom)) }) {
+            clipRect(left, top, right, bottom) { translate(0f, dy) { this@drawWords.drawContent() } }
         }
     }
     // Rows where no word starts (leading text before the first timed word): drawn as they are.
@@ -920,9 +1022,9 @@ private fun ContentDrawScope.drawWords(l: TextLayoutResult, line: LyricLine, pos
     return true
 }
 
-/** How the lyrics are shown: the scrolling lines, lyrics-first (big, controls tucked away), or kinetic type. */
+/** How the lyrics are shown: the scrolling lines, or kinetic type. */
 private enum class LyricsMode(val label: String, val description: String) {
-    LINES("Lines", "Scrolling lines"), FOCUS("Focus", "Big lines, fewer controls"), KINETIC("Kinetic", "Word by word, like a reel edit"),
+    LINES("Lines", "Scrolling lines"), KINETIC("Kinetic", "Word by word, like a reel edit"),
 }
 
 /** The mode pill: "Aa" and the mode it is in, filled with the album's colour unless it is the plain lines. Tap to choose. */
@@ -946,7 +1048,7 @@ private fun ModePill(mode: LyricsMode, named: Boolean = true, tight: Boolean = f
 }
 
 /**
- * The mode pill opened: the three modes side by side, the current one filled. Kinetic needs synced lyrics;
+ * The mode pill opened: the modes side by side, the current one filled. Kinetic needs synced lyrics;
  * while it is on, its styles sit above as preview tiles.
  */
 @Composable
