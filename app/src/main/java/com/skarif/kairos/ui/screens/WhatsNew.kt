@@ -55,7 +55,7 @@ internal fun novelties(today: LocalDate) = if (today < LocalDate.of(2027, 2, 1))
 private val NOVELTIES = listOf(
     Novelty(SceneId.COAST, "Meet Zen", "The music rests and the world gets quiet: rain, waves or a campfire, somewhere to look and a ring of light to breathe with. It's the lotus on Home, and a widget for your home screen."),
     Novelty(SceneId.DEEP, "Lyrics, all of the screen", "A bigger line, softer motion, and one button that clears everything else away."),
-    Novelty(SceneId.OCEAN, "Backgrounds that move", "A meadow in the wind, a sunny sea or an autumn valley in the light theme, the night sky in the dark one. Or a still one, like silk. All in the menu, under Background."),
+    Novelty(SceneId.OCEAN, "Backgrounds that move", "A meadow in the wind, a sunny sea or a mountain lake in the light theme, the night sky in the dark one. Or a still one, like silk. All in the menu, under Background."),
     Novelty(SceneId.SHOP, "Bring your own GIF", "Behind the app, under the lyrics or in Zen. Look for Your GIF beside the scenes."),
     Novelty(SceneId.ROOM, "A mood beside the music", "Soft rain or a crackling fire under any song. Tap Moods on the player."),
 )

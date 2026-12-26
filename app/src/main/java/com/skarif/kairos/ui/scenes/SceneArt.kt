@@ -239,6 +239,7 @@ private fun radial(side: Int, r: Float, vararg stops: Pair<Float, Float>, colour
 
 /** Makes [id] ready to draw in [w] by [h] dots, in the hue of [accent] and, with an album, its [second] colour; [day] is to lie behind the app in the light theme (only the live and crayon ones have it). Slow (tens of ms): not on the main thread. */
 internal fun makeScene(id: SceneId, w: Float, h: Float, accent: Int, day: Boolean = false, second: Int? = null): SceneFrame {
+    @Suppress("NAME_SHADOWING") val id = if (day) id.inDay() else id
     val k = Kit(w, h, accent, second, if (day || id.kind == com.skarif.kairos.data.SceneKind.PIXEL) 1f else NIGHT_LIFT)
     return when (id) {
         SceneId.RAIN -> rain(k)

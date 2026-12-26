@@ -729,16 +729,20 @@ internal fun LyricsList(
             val itemIndex = i + header
             val lineMod = Modifier
                 .fillMaxWidth()
-                // One layer for the move, size, brightness and blur together. The blur used to sit on a second,
-                // inner layer; when its radius stepped up (a line moving two above the one being sung) that
-                // line was drawn out of step with the wave and slid into the line above it.
-                // Always the same kind of layer, current line or not: switching kinds left the line blank for a frame.
+                // One layer for the move, size and brightness, always of the same kind, current line or not: switching
+                // kinds left the line blank for a frame.
                 .graphicsLayer {
                     compositingStrategy = CompositingStrategy.Offscreen
                     translationY = cascade.offsetFor(itemIndex)
                     scaleX = look.scale.value; scaleY = look.scale.value
                     transformOrigin = TransformOrigin(when (align) { TextAlign.End -> 1f; TextAlign.Center -> 0.5f; else -> 0f }, 0.5f)
                     this.alpha = look.alpha.value * (if (bg) 0.75f else 1f)
+                }
+                // The blur has its own layer inside, which stands still in it: on the one that moves, every line was blurred anew
+                // in every frame of the wave, and the picture behind the words stuttered. Both stay Offscreen: a line whose
+                // blur steps is drawn out of step with the wave without the outer one, and blinks without the inner one.
+                .graphicsLayer {
+                    compositingStrategy = CompositingStrategy.Offscreen
                     // Whole pixels, each effect made once and shared (see blurEffect), so moving costs no new effect.
                     val r = if (Build.VERSION.SDK_INT >= 31 && lyricsLook.lyricsBlur) kotlin.math.round(look.blur.value.dp.toPx()) else 0f
                     renderEffect = if (r >= 1f) blurEffect(r) else null

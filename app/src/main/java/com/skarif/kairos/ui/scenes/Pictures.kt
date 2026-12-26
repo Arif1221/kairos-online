@@ -106,8 +106,9 @@ fun PictureTile(label: String, id: SceneId?, on: Boolean, modifier: Modifier = M
  */
 @Composable
 fun ScenePicker(kinds: List<SceneKind>, selected: SceneId?, gif: SceneId, modifier: Modifier = Modifier, bySong: SceneId? = null, day: Boolean = false, side: Dp = 0.dp, strip: Boolean = false, onPick: (SceneId?) -> Unit) {
+    @Suppress("NAME_SHADOWING") val selected = if (day) selected?.inDay() else selected
     var kind by rememberSaveable { mutableStateOf(selected?.kind ?: kinds.first()) }
-    val ids = (if (bySong != null && kind == kinds.first()) listOf(null) else emptyList()) + SceneId.of(kind)
+    val ids = (if (bySong != null && kind == kinds.first()) listOf(null) else emptyList()) + SceneId.of(kind).map { if (day) it.inDay() else it }.distinct()
     val tile: @Composable (SceneId?, Modifier) -> Unit = { id, m ->
         PictureTile((if (day) id?.byDay else id?.label) ?: "By song", id ?: bySong, id == selected, m, day, shape = 0.72f) { onPick(id) }
     }

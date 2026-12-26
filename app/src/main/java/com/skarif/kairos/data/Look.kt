@@ -125,13 +125,16 @@ enum class SceneKind(val label: String) {
 enum class SceneId(val label: String, val kind: SceneKind = SceneKind.MUSIC, /** What it shows in the light theme. */ val byDay: String = label) {
     RAIN("Rainy window"), DRIVE("Night drive"), FIRE("Campfire"), LIGHTS("Northern lights"), DEEP("Deep sea"), LANTERNS("Sky lanterns"),
     SILK("Silk", SceneKind.LIVE), AURORA("Northern sky", SceneKind.LIVE, "Mountain lake"), OCEAN("Moonlit sea", SceneKind.LIVE, "Sunny sea"),
-    NEBULA("Nebula", SceneKind.LIVE, "Above the clouds"), GLASS("Rain on glass", SceneKind.LIVE, "Sun and rain"), SNOW("Winter night", SceneKind.LIVE, "Autumn valley"), MEADOW("Windy meadow", SceneKind.LIVE),
+    NEBULA("Nebula", SceneKind.LIVE, "Above the clouds"), GLASS("Rain on glass", SceneKind.LIVE, "Sun and rain"), SNOW("Winter night", SceneKind.LIVE), MEADOW("Windy meadow", SceneKind.LIVE),
     SATIN("Satin", SceneKind.STILL), RIBBONS("Ribbons", SceneKind.STILL), DUNES("Dunes", SceneKind.STILL), PETALS("Petals", SceneKind.STILL),
     PAPER("Cut paper", SceneKind.STILL), GLOW("Soft glow", SceneKind.STILL), FLUTES("Ribbed glass", SceneKind.STILL),
     TOWN("Night town", SceneKind.CRAYON, "Morning town"), SEA("Underwater", SceneKind.CRAYON), HILLS("Flower hills", SceneKind.CRAYON),
     ROOM("Rainy room", SceneKind.PIXEL), TRAIN("Last train", SceneKind.PIXEL), COAST("Sunset coast", SceneKind.PIXEL),
     FALLS("Waterfall", SceneKind.PIXEL), SHOP("Noodle shop", SceneKind.PIXEL),
     OWN_LYRICS("Your GIF", SceneKind.OWN), OWN_APP("Your GIF", SceneKind.OWN), OWN_ZEN("Your GIF", SceneKind.OWN);
+
+    /** The one the light theme shows for it: winter is only a night. */
+    fun inDay() = if (this == SNOW) AURORA else this
 
     companion object {
         fun of(kind: SceneKind) = entries.filter { it.kind == kind }

@@ -11,7 +11,7 @@
 - Lyrics: a bigger line, softer motion, centred to begin with, and a full-screen button that clears everything else away
 - A control panel over the player: moods, equalizer, effects, lyrics, sleep timer and background in one place
 - Battery saver: when the phone turns it on, Kairos says so and rests its moving pictures, blurred glass and fast refresh. With music playing the app then needs about a quarter of the processor it does otherwise
-- Smoother: the small title bar no longer makes a page stutter as it appears and is the same glass as the dock, Home builds its next shelves ahead of time, backgrounds hold still while you scroll, and changing songs fades instead of jumping
+- Smoother: the small title bar no longer makes a page stutter as it appears and is the same glass as the dock, Home builds its next shelves ahead of time, backgrounds hold still while you scroll, changing songs fades instead of jumping, and the background keeps moving evenly when the lyrics go on to the next line
 - Home, Search, Library, Statistics, artist, album and playlist pages, the menu, sheets, messages and Settings are tidier and easier to read, most of all in the light theme
 - Backup also holds your background picture, font and GIFs
 - Setup is three short steps, and after an update with something to show, Kairos introduces it once

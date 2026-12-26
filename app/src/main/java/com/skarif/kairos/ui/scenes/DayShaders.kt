@@ -161,60 +161,6 @@ vec3 scene(vec2 uv, vec2 p) {
   drop = mix(drop, C[6], .32 * smoothstep(.55, 1., length(n)) * smoothstep(-.6, .5, n.y)); drop = mix(drop, C[5], .55 * smoothstep(.2, .9, -n.y) * smoothstep(1., .5, length(n)));
   c = mix(c, drop, wet); return mix(c, C[5], smoothstep(.4, .15, length(n - vec2(-.36, .46))) * step(.6, wet));
 }"""),
-    SceneId.SNOW to day(real(0x2E86DC, 0x74B6EE, 0xF6D9A8, 0x9CC760, 0xF5B443, 0xFFF6E4, 0xC4562B), ink(60, 74, -8, 73, 72, -4, 88, 62, 6, 62, 60, 0, 84, 90, 46, 98, 36, 10, 36, 46, -6),
-        """
-float hill(float x, float f) { return noise(vec2(x * 1.4 + f * 7., f * 3.)) * .7 + noise(vec2(x * 3.7 + f * 11., 5.)) * .3; }
-vec3 firs(vec3 c, vec2 p, float f, float many, float tall, float base, float rise) {
-  if (p.y < base - .012 || p.y > base + rise + 1.15 * tall) return c;
-  for (int j = -1; j <= 1; j++) {
-    float id = floor(p.x * many) + float(j), h = hash(vec2(id, f)), h2 = hash(vec2(id, f + 4.)), at = (id + .5 + (h2 - .5) * .7) / many;
-    if (h < .4 || abs(at + .05) < f * .3 * IN || abs(p.x - at) > .45 * tall) continue;
-    float high = tall * (.5 + .65 * h2), foot = base + rise * hill(at, f) - .012, y = (p.y - foot) / high, x = (p.x - at) / high;
-    if (y < 0. || y > 1.) continue;
-    float tier = fract(y * (5. + 3. * h)), wide = (1. - y) * .27 * (.5 + .7 * (1. - tier)) + .004 + (noise(p * many * 12.) - .5) * .07 * (1. - y), d = abs(x) - wide;
-    float lit = smoothstep(-.1, -.02, d) * smoothstep(.95, .3, tier) + .5 * smoothstep(.0, .1, -x) * smoothstep(.5, .2, tier);
-    vec3 leaves = h2 < .35 ? C[6] : h2 < .7 ? mix(C[4], C[6], .4) : mix(C[3], C[0], .22); // red, amber, and a fir that stays green
-    c = mix(c, mix(leaves * .92, mix(leaves, C[4], .45), clamp(lit, 0., 1.)), smoothstep(.014, -.008, d));
-  }
-  return c;
-}
-vec3 scene(vec2 uv, vec2 p) {
-  // Only what is seen is worked out: whatever a nearer hill covers is left alone. It lagged when all of it was.
-  float tops[3]; for (int i = 0; i < 3; i++) { float f = float(i); tops[i] = p.y > .63 ? 0. : .33 - f * .15 + (.13 + f * .02) * hill(p.x, f); }
-  vec2 at = vec2(.24 * IN, .77); vec3 c = C[3];
-  if (p.y > max(tops[0], max(tops[1], tops[2])) - .002) {
-  c = sun(air(p, .4), p, at, .05);
-  if (p.y > .52) c = cloud(c, heap(p * vec2(1.4, 4.2) + 11., .55), .75 * smoothstep(.52, .68, p.y));
-  if (p.y < .63) for (int i = 0; i < 2; i++) {
-    float f = float(i), v = 0., a = .5, x = p.x * (1.5 + f) + 3. + f * 7.; for (int k = 0; k < 5; k++) { v += a * (1. - abs(noise(vec2(x, f * 5. + 2.)) * 2. - 1.)); x = x * 2.1 + 3.7; a *= .46; }
-    float top = .4 + (.22 - f * .07) * v * (.5 + .6 * noise(vec2(p.x * 1.6 + f * 3., 4.))), lit = smoothstep(.35, .65, noise(vec2(p.x * 26. + p.y * 30., p.y * 9. + f * 4.)));
-    c = mix(c, mix(mix(C[1], C[0], .45), mix(C[1], C[2], .45), lit * .8 + .1), smoothstep(top + .002, top - .002, p.y) * (.75 + f * .15));
-  }
-  }
-  if (p.y < .63) for (int i = 0; i < 3; i++) {
-    if (i == 0 && p.y < max(tops[1], tops[2]) - .002 || i == 1 && p.y < tops[2] - .002) continue;
-    float f = float(i), base = .33 - f * .15, rise = .13 + f * .02, top = tops[i], deep = top - p.y, near = f * .5;
-    c = firs(c, p, f, 15. - f * 5.2, .13 + f * .1, base, rise);
-    float slope = (hill(p.x + .02, f) - hill(p.x - .02, f)) * 9., lit = clamp(.75 - slope * .8 - deep * 1.6 + (noise(vec2(p.x * 5. + f * 9., p.y * 16.)) - .5) * .5, 0., 1.);
-    vec3 grass = mix(mix(C[3], C[0], .3), mix(C[3], C[4], .3 + .25 * f * .5), lit); grass = mix(grass, C[1], .3 - f * .15); // a meadow, cooler where the sun does not reach
-    float bars = noise(vec2((p.x + deep * 1.9) * (22. - f * 7.), f * 5.)); grass = mix(grass, mix(C[3], C[0], .35), .45 * smoothstep(.56, .7, bars) * smoothstep(.0, .03, deep) * smoothstep(.24, .05, deep)); // long shadows of the trees
-    c = mix(c, passing(grass, p + f), smoothstep(top + .002, top - .002, p.y));
-    if (i == 1) {
-      vec2 q = (p - vec2(-.42 * IN, base + rise * hill(-.42 * IN, f) - .008)) / .088;
-      float wall = step(abs(q.x), .62) * step(-.1, q.y) * step(q.y, .56), roof = step(abs(q.x), .86 * (1.12 - q.y) / .6) * step(.5, q.y), chimney = step(abs(q.x - .36), .09) * step(.6, q.y) * step(q.y, 1.2);
-      c = mix(c, mix(C[4] * .82, C[6], .35 * step(.5, fract(q.y * 6.)) * .5 + .25 * step(q.x, 0.)), max(wall, chimney)); c = mix(c, mix(C[6], C[6] * .8, step(q.x, 0.)), max(roof, step(abs(q.x - .36), .12) * step(1.16, q.y) * step(q.y, 1.25)));
-      c = mix(c, mix(C[0], C[5], .3), step(abs(abs(q.x) - .3), .13) * step(abs(q.y - .26), .13) * (1. - .8 * step(abs(abs(q.x) - .3), .015)));
-      float up = q.y - 1.25, drift = .36 + up * .22 + .22 * up * (noise(vec2(up * 1.1 - T * .7, 3.)) - .4);
-      c = mix(c, C[5], step(0., up) * smoothstep(3., 0., up) * smoothstep(.1 + up * .13, 0., abs(q.x - drift)) * .6);
-    }
-  }
-  for (int i = 0; i < 3; i++) { // leaves coming down
-    float f = float(i), many = 15. - f * 4.; vec2 q = p * many + vec2(.5 * sin(T * .5 + p.y * 5. + f * 2.) + f * 3., T * (.5 + .25 * f)), id = floor(q), h = hash2(id + f * 17.);
-    vec2 l = fract(q) - .25 - .5 * h; float turn = T * (1. + h.x) + h.y * 6.; l = vec2(l.x * cos(turn) - l.y * sin(turn), l.x * sin(turn) + l.y * cos(turn));
-    c = mix(c, h.y < .5 ? C[4] : C[6], step(.45, h.x) * smoothstep(1., .75, length(l / vec2(.1, .045 + .025 * abs(sin(turn * 1.3))))));
-  }
-  return c;
-}"""),
 )
 
 /** How much of the album is in a real day's colours; more of it turns a blue sky grey. */

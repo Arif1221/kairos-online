@@ -249,6 +249,10 @@ fun LibraryScreen(
             .sortedBy { if (it.first == '#') ' ' else it.first }
     }
 
+    val strip = letters.size > 3 && shownSongs.size > 40
+    // The panel under the songs lines up with the cards above it (its own 8 dp and these make 18).
+    val panelEdge = if (com.skarif.kairos.ui.components.frostFill() != null) 10.dp else 0.dp
+
     // Selecting several songs (Select songs in a song's menu), by id.
     val picked = remember { mutableStateListOf<Long>() }
     var selecting by remember { mutableStateOf(false) }
@@ -460,7 +464,7 @@ fun LibraryScreen(
                         }
                         itemsIndexed(run.songs, key = { _, s -> s.id }, span = { _, _ -> GridItemSpan(maxLineSpan) }, contentType = { _, _ -> "song" }) { i, s ->
                             // Rows glide into place when the filter or sort changes, instead of jumping.
-                            Box(Modifier.animateItem().staggerIn(run.start + i, offsetY = 10.dp, motion = motion).padding(end = if (letters.isNotEmpty()) 22.dp else 0.dp).listPanel(i == 0, i == run.songs.lastIndex)) {
+                            Box(Modifier.animateItem().staggerIn(run.start + i, offsetY = 10.dp, motion = motion).padding(start = panelEdge, end = if (strip) 22.dp else panelEdge).listPanel(i == 0, i == run.songs.lastIndex)) {
                                 val toggle = { if (s.id in picked) picked.remove(s.id) else picked.add(s.id); if (picked.isEmpty()) selecting = false }
                                 SongRow(
                                     s, playing = s.id == nowSongId, vm, favourite = s.id in favs,
@@ -546,7 +550,7 @@ fun LibraryScreen(
         // The A-Z strip appears once the tile sections and the Songs / Albums tabs have scrolled away, so it
         // never sits on top of them (it used to cover the header count and the tab bar).
         val listInView by remember { derivedStateOf { grid.firstVisibleItemIndex >= HEADER_ITEMS } }
-        if (tab == LibTab.SONGS && letters.size > 3 && shownSongs.size > 40) {
+        if (tab == LibTab.SONGS && strip) {
             AnimatedVisibility(
                 listInView,
                 modifier = Modifier.align(Alignment.CenterEnd),

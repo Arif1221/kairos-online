@@ -122,6 +122,7 @@ class ScenesTest {
         assertEquals(SceneId.of(SceneKind.MUSIC).toSet(), (-200L..200L).map(::sceneOf).toSet())
         // Behind the app: never a music or pixel scene, they have no day.
         assertEquals(SceneId.entries.filter { it.kind == SceneKind.LIVE || it.kind == SceneKind.CRAYON }.toSet(), (-200L..200L).map(::wallpaperOf).toSet())
+        assertTrue("winter has no day", SceneId.entries.none { it.inDay() == SceneId.SNOW })
     }
 
     @Test fun theChoicesSurviveSaving() {
