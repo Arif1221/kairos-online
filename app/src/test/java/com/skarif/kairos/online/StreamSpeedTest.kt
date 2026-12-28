@@ -13,9 +13,11 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 @OptIn(UnstableApi::class)
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class StreamSpeedTest {
     private var t = 1_000_000L
     private val speed = StreamSpeed { t }
