@@ -67,7 +67,7 @@ internal class LiveArt(id: SceneId, private val o: Kit, private val day: Boolean
     private var asked = -1f
     private var last = 0L
     private var lastT = 0f
-    /** How many pictures in a row took nearly all the time there was. */
+    /** Goes up by two with each picture that took nearly all the time there was, and down by one with each that did not. */
     private var behind = 0
     private val box = RectF(0f, 0f, o.w, o.h)
 
@@ -82,9 +82,9 @@ internal class LiveArt(id: SceneId, private val o: Kit, private val day: Boolean
         spare = shown
         shown = into
         // A slow chip gets fewer dots rather than a picture that stutters.
-        // Only one that can't keep up, picture after picture: a single hitch, as a page opens, once cost a scene its detail for good.
-        behind = if (keepsUp(SystemClock.elapsedRealtime() - began, since, moved)) 0 else behind + 1
-        if (behind >= 12 && w * h > 60_000) { behind = 0; w = (w * 0.8f).toInt(); h = (h * 0.8f).toInt() }
+        // Only one where a good third come late, for a while: a single hitch, as a page opens, once cost a scene its detail for good.
+        behind = if (keepsUp(SystemClock.elapsedRealtime() - began, since, moved)) (behind - 1).coerceAtLeast(0) else behind + 2
+        if (behind >= 24 && w * h > 60_000) { behind = 0; w = (w * 0.8f).toInt(); h = (h * 0.8f).toInt() }
     }
 
     override fun draw(g: Canvas, t: Float, dt: Float, p: ScenePulse) {

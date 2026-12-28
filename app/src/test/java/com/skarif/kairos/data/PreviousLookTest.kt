@@ -67,7 +67,7 @@ class PreviousLookTest {
     }
 
     @Test fun anAppThatKeepsClosingStartsCalmOnceAndCanGoBack() {
-        val busy = mine.copy(look = mine.look.copy(background = BackgroundMode.SCENE, wallpaper = SceneId.OWN_APP, sceneMode = SceneMode.BEHIND, visualizer = VisualizerStyle.BARS))
+        val busy = mine.copy(look = mine.look.copy(background = BackgroundMode.SCENE, wallpaper = SceneId.OWN_APP, lyricsScene = true, visualizer = VisualizerStyle.BARS))
         val now = 10_000_000L
         assertFalse(PreviousLook.keepsClosing(busy, listOf(now - 5), now))
         assertFalse(PreviousLook.keepsClosing(busy, listOf(now - 5, now - PreviousLook.LOOP_MS - 1), now))

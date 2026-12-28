@@ -1,5 +1,7 @@
 package com.skarif.kairos.ui.components
 
+import com.skarif.kairos.ui.theme.OnTop
+import com.skarif.kairos.ui.theme.onNightPage
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Arrangement
@@ -46,12 +48,13 @@ private val SHUT = 48.dp
  */
 @Composable
 fun SourceToggle(online: Boolean, onSelect: (Boolean) -> Unit, modifier: Modifier = Modifier, onArt: Boolean = false) {
+    if (!onArt && onNightPage()) { OnTop { SourceToggle(online, onSelect, modifier) }; return }
     val c = P.colors
     val quiet = onArt || P.style.template == AppTemplate.MIDNIGHT // white there, like its other pills
     val pill = if (onArt) Color.White else if (quiet) c.ink else c.accent
     val onPill = if (onArt) Color.Black else if (quiet) c.inkFg else c.onAccent
     val rest = if (onArt) Color.White else c.text
-    val track = if (onArt) Color.Black.copy(alpha = 0.30f) else if (c.dark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.55f)
+    val track = if (onArt) Color.Black.copy(alpha = 0.30f) else if (c.dark) Color.White.copy(alpha = 0.10f) else if (P.nightPage) topWhite(alpha = 0.90f) else Color.White.copy(alpha = 0.55f)
     val edge = if (onArt || c.dark) Color.White.copy(alpha = 0.16f) else c.line
     val at = remember { Animatable(if (online) 1f else 0f) }
     LaunchedEffect(online) { at.animateTo(if (online) 1f else 0f, spring(dampingRatio = 0.8f, stiffness = 420f)) }

@@ -496,19 +496,17 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
      * New defaults that should reach existing installs too, applied once per round. Round 1
      * (0.9.4.7): lyrics fetched online, word-by-word sources first (all sources on), word timing
      * preferred and upgraded to, lyrics centred, Gradient background. Round 2 (0.9.4.25): everyone
-     * moves to the Kairos theme (Blur background with the Soft finish, pure black on; a new install gets the moving pictures).
+     * moves to the Kairos theme (Blur background with the Soft finish, pure black on).
      * Changing any of them afterwards sticks: a round never runs twice.
      */
     private suspend fun applyNewDefaults() {
         ds.edit { p ->
             val round = p[K.defaultsRound] ?: 0
-            val new = p.asMap().isEmpty() // just installed
             if (round < 1) applyRound1(p)
             if (round < 2) {
                 val s = AppTemplate.KAIROS.applyTo(read(p))
                 val fresh = Look()
-                // The moving pictures are how Kairos starts; whoever updates keeps the blurred cover until they choose one.
-                write(p, s.copy(blurBackground = true, look = s.look.copy(background = if (new) s.look.background else BackgroundMode.BLUR, blurEffect = fresh.blurEffect, bgBlur = fresh.bgBlur, bgVeil = fresh.bgVeil, bgColor = fresh.bgColor)))
+                write(p, s.copy(blurBackground = true, look = s.look.copy(blurEffect = fresh.blurEffect, bgBlur = fresh.bgBlur, bgVeil = fresh.bgVeil, bgColor = fresh.bgColor)))
                 p[K.defaultsRound] = 2
             }
             // Round 4: Stage now ships with a dark, smooth Blur background (it was flat); installs already on Stage get it too.

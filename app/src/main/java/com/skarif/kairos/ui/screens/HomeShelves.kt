@@ -1,5 +1,7 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.components.topGlow
+import com.skarif.kairos.ui.theme.OnTop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -56,7 +58,7 @@ import com.skarif.kairos.ui.theme.T
 /** Clear glass: a light fill, no edge line (a line round every panel made Home busy). */
 @Composable
 private fun Modifier.clearGlass(radius: Dp) = clip(RoundedCornerShape(radius))
-    .background(com.skarif.kairos.ui.components.frostFill() ?: Color.White.copy(alpha = if (P.colors.dark) 0.09f else 0.45f))
+    .background(com.skarif.kairos.ui.components.frostFill() ?: Color.White.copy(alpha = if (P.colors.dark) 0.09f else 0.45f)).topGlow()
 
 /** A heading with a small line icon before it and "See all" spelled out. */
 @Composable
@@ -125,7 +127,7 @@ internal fun ArtistPanel(vm: MainViewModel, shelf: Shelf, onSong: (SongEntity) -
     val c = P.colors
     val artist = shelf.key.removePrefix("more:")
     val face = shelf.items.firstOrNull()
-    Column(Modifier.padding(horizontal = 18.dp, vertical = 8.dp).fillMaxWidth().clearGlass(26.dp).padding(vertical = 14.dp)) {
+    OnTop { Column(Modifier.padding(horizontal = 18.dp, vertical = 8.dp).fillMaxWidth().clearGlass(26.dp).padding(vertical = 14.dp)) {
         Row(
             Modifier.fillMaxWidth().cardClick("See all from $artist", onClick = onSeeAll).padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -143,7 +145,7 @@ internal fun ArtistPanel(vm: MainViewModel, shelf: Shelf, onSong: (SongEntity) -
                 SmallCover(vm, item, 96.dp, 14.dp, null, (item as? OnlineItem.Track)?.let { t -> { onSong(t.song) } }) { onOpen(item) }
             }
         }
-    }
+    } }
 }
 
 /** Your artists: bigger circles with a light ring; the one you're playing is marked. */
@@ -209,7 +211,7 @@ internal fun ChartPanel(vm: MainViewModel, shelf: Shelf, onSong: (SongEntity) ->
     val c = P.colors
     Column {
         IconShelfHeader(Ic.Stats, shelf.title, onSeeAll)
-        Column(Modifier.padding(horizontal = 18.dp).fillMaxWidth().clearGlass(26.dp).padding(horizontal = 12.dp, vertical = 4.dp)) {
+        OnTop { Column(Modifier.padding(horizontal = 18.dp).fillMaxWidth().clearGlass(26.dp).padding(horizontal = 12.dp, vertical = 4.dp)) {
             shelf.items.take(3).forEachIndexed { i, item ->
                 if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(c.hairline))
                 Row(
@@ -226,7 +228,7 @@ internal fun ChartPanel(vm: MainViewModel, shelf: Shelf, onSong: (SongEntity) ->
                     }
                 }
             }
-        }
+        } }
     }
 }
 

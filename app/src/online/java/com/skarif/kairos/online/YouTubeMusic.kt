@@ -359,6 +359,24 @@ internal object YouTubeMusic : OnlineMusic {
         onlineSong(videoId, title, artist.ifBlank { "Unknown artist" }, info.duration.coerceAtLeast(0) * 1000, if (topic) name else VIDEO_ALBUM, art(info.thumbnails, square = topic))
     }
 
+    /** All songs of an artist, best known first: the list behind "Top songs" on their YouTube Music page. A channel tab or a search gives only about 20. */
+    private fun allSongs(channel: String): List<SongEntity> {
+        val list = songListIn(innerTube("browse", org.json.JSONObject().put("browseId", channel)) ?: return emptyList()) ?: return emptyList()
+        val yt = ServiceList.YouTube
+        val url = "https://www.youtube.com/playlist?list=$list"
+        val info = PlaylistInfo.getInfo(yt, url)
+        val items = info.relatedItems.toMutableList()
+        var next = info.nextPage
+        var pages = 0
+        while (next != null && Page.isValid(next) && pages++ < 5) {
+            val more = runCatching { PlaylistInfo.getMoreItems(yt, url, next) }.getOrNull() ?: break
+            items += more.items
+            next = more.nextPage
+        }
+        // They are the songs themselves, not their videos.
+        return items.mapNotNull { it.toSong(tidy = false)?.copy(album = this.name) }.distinctBy { it.fileName }
+    }
+
     override suspend fun artist(id: String, name: String): OnlineArtist = withContext(Dispatchers.IO) {
         artists.get("$id|$name")?.let { return@withContext it }
         init
@@ -369,6 +387,7 @@ internal object YouTubeMusic : OnlineMusic {
             // minutes on a slow network, and the page sat on "loading".)
             val byName = async { runCatching { search(name, OnlineKind.SONGS).items }.getOrDefault(emptyList()) }
             val listsByName = async { runCatching { search(name, OnlineKind.PLAYLISTS).items }.getOrDefault(emptyList()) }
+            val all = async { if ("/channel/" in id) within(12_000) { allSongs(id.substringAfter("/channel/").substringBefore('/')) }.orEmpty() else emptyList() }
             val info = if (id.isBlank()) null else within(12_000) { ChannelInfo.getInfo(yt, id) }
             val tabs = info?.tabs.orEmpty()
             fun tab(f: String) = async {
@@ -378,15 +397,16 @@ internal object YouTubeMusic : OnlineMusic {
             val videos = tab(ChannelTabs.VIDEOS)
             val albums = tab(ChannelTabs.ALBUMS)
             val lists = tab(ChannelTabs.PLAYLISTS)
-            val songs = tracks.await().ifEmpty { videos.await() }
-                .filterIsInstance<StreamInfoItem>().filterNot { it.isShortFormContent }
-                .mapNotNull { it.toSong(tidy = true) }
-                .toMutableList()
+            val songs = all.await().ifEmpty {
+                tracks.await().ifEmpty { videos.await() }
+                    .filterIsInstance<StreamInfoItem>().filterNot { it.isShortFormContent }
+                    .mapNotNull { it.toSong(tidy = true) }
+            }.toMutableList()
             val releases = (albums.await() + lists.await())
                 .filterIsInstance<PlaylistInfoItem>().map { it.toCollection() }.distinctBy { it.id }.toMutableList()
             val artistName = info?.name?.removeSuffix(" - Topic")?.takeIf { it.isNotBlank() } ?: name
             // Channel pages often come back empty; their songs and albums are still a search away.
-            if (songs.size < 5) {
+            if (songs.size < 5 && all.await().isEmpty()) {
                 val hits = (withTimeoutOrNull(12_000) { byName.await() } ?: emptyList())
                     .filterIsInstance<OnlineItem.Track>().map { it.song }
                 val theirs = hits.filter { artistName.lowercase() in it.artist.lowercase() }
@@ -400,7 +420,7 @@ internal object YouTubeMusic : OnlineMusic {
             OnlineArtist(
                 name = artistName,
                 art = info?.avatars?.let { art(it, square = true) } ?: songs.firstOrNull()?.artUrl,
-                songs = songs.take(50),
+                songs = songs,
                 collections = releases,
             ).also { artists.put("$id|$name", it) }
         }
@@ -1124,13 +1144,17 @@ internal object YouTubeMusic : OnlineMusic {
         progress(1f)
     }
 
-    /** Which quality to use for [videoId]: already pinned, else one downloaded or fully cached (plays offline), else the setting. */
+    /** Which quality to use for [videoId]: already pinned, else one downloaded, else the setting. One fully cached is used if it is as good, or without a connection. */
     private fun qualityFor(context: Context, videoId: String, setting: () -> StreamQuality): StreamQuality =
         pinned.getOrPut(videoId) {
             val saved = StreamCache.downloads(context)
             StreamQuality.values().reversed().firstOrNull { StreamCache.isComplete(saved, cacheKey(videoId, it)) }
-                ?: StreamQuality.values().reversed().firstOrNull { StreamCache.isComplete(context, cacheKey(videoId, it)) }
-                ?: setting()
+                ?: run {
+                    val kept = StreamQuality.values().reversed().firstOrNull { StreamCache.isComplete(context, cacheKey(videoId, it)) }
+                    val wanted = setting()
+                    val connected = context.getSystemService(android.net.ConnectivityManager::class.java)?.activeNetwork != null
+                    if (kept != null && (kept >= wanted || !connected)) kept else wanted
+                }
         }
 
     private val DL_CHUNK = 1L shl 21 // 2 MB
@@ -1141,17 +1165,12 @@ internal object YouTubeMusic : OnlineMusic {
             .setUserAgent(NewPipeDownloader.USER_AGENT)
             .setAllowCrossProtocolRedirects(true)
             // Every stream's download speed feeds the estimate Auto quality goes by.
-            .apply { appContext?.let { setTransferListener(meter(it)) } }
+            .setTransferListener(speed)
     }
 
-    private fun meter(context: Context) = androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.getSingletonInstance(context)
+    private val speed = StreamSpeed()
 
-    override fun measuredBitrate(): Long? {
-        val m = appContext?.let(::meter) ?: return null
-        // Before any stream has been measured the meter returns a guess for the network type; that
-        // guess is fine as a start, so it's used as is.
-        return m.bitrateEstimate.takeIf { it > 0 }
-    }
+    override fun measuredBitrate(): Long? = speed.estimate
 
     override fun releaseStreamPins(keep: Set<String>) {
         pinned.keys.retainAll(keep)
@@ -1297,3 +1316,6 @@ private const val VIDEO_MATCH_PREFS = "video_matches_v6"
 private const val STILL_CHANGE = 0.06
 /** Titles of uploads that are the song over lyrics or a visualiser, not a music video. */
 private val NOT_A_VIDEO = Regex("""\b(lyrics?|lyric video|visuali[sz]er|official audio|audio only|letra|testo)\b""", RegexOption.IGNORE_CASE)
+
+/** The id of the list with all of an artist's songs, in the answer for their YouTube Music page; null when there is none. */
+internal fun songListIn(page: String): String? = Regex("\"browseId\":\"VL(OLAK5uy_[\\w-]+)\"").find(page)?.groupValues?.get(1)

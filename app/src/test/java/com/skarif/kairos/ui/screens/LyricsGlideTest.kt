@@ -1,4 +1,5 @@
 package com.skarif.kairos.ui.screens
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -22,12 +23,13 @@ class LyricsGlideTest { @get:org.junit.Rule val compose = createAndroidComposeRu
         for (x in listOf(androidx.media3.session.MediaSessionService.SERVICE_INTERFACE, androidx.media3.session.MediaLibraryService.SERVICE_INTERFACE)) shadowOf(app).declareActionUnbindable(x)
         shadowOf(app).declareComponentUnbindable(android.content.ComponentName(app, com.skarif.kairos.playback.PlaybackService::class.java))
         val vm = MainViewModel(app); compose.mainClock.autoAdvance = false; val pos = androidx.compose.runtime.mutableLongStateOf(from)
-        compose.setContent { PlayerTheme(Settings(), null) { Box(Modifier.fillMaxSize()) { LyricsList(vm, l, 0L, P.colors.accent, position = pos) {} } } }
+        compose.setContent { PlayerTheme(Settings(), null) { Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) { // the words are white, in the light theme too
+             LyricsList(vm, l, 0L, P.colors.accent, position = pos) {} } } }
         repeat(30) { compose.mainClock.advanceTimeBy(100); shadowOf(android.os.Looper.getMainLooper()).idle(); Thread.sleep(20) }
         fun ink(): Long {
             val b = compose.onRoot().captureToImage().asAndroidBitmap(); val px = IntArray(b.width * b.height)
             b.getPixels(px, 0, b.width, 0, 0, b.width, b.height)
-            return px.sumOf { (250 - (it and 0xFF)).coerceAtLeast(0).toLong() }
+            return px.sumOf { (it and 0xFF).toLong() }
         }
         pos.longValue = to
         compose.mainClock.advanceTimeByFrame()

@@ -7,7 +7,6 @@ import com.skarif.kairos.lyrics.LyricLine
 import com.skarif.kairos.lyrics.Lyrics
 import com.skarif.kairos.data.SceneId
 import com.skarif.kairos.data.SceneKind
-import com.skarif.kairos.data.SceneMode
 import com.skarif.kairos.ui.scenes.ScenePulse
 import com.skarif.kairos.ui.scenes.makeScene
 import com.skarif.kairos.ui.scenes.moodScene
@@ -136,9 +135,12 @@ class ScenesTest {
     }
 
     @Test fun theChoicesSurviveSaving() {
-        val l = Look(scene = SceneId.FIRE, sceneNoLyrics = false, sceneMode = SceneMode.BEHIND)
+        val l = Look(scene = SceneId.FIRE, lyricsScene = true)
         assertEquals(l, Look.fromJson(l.toJson()))
         assertEquals(null, Look.fromJson(Look().toJson()).scene)
+        // Saved by 0.9.4.30, which had three modes.
+        assertTrue(Look.fromJson("""{"sceneMode":"BEHIND"}""").lyricsScene)
+        assertFalse(Look.fromJson("""{"sceneMode":"LYRICS"}""").lyricsScene)
     }
 
     @Test fun oneWordInstrumentalIsNotLyrics() {

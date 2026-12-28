@@ -116,9 +116,9 @@ fun VolumeSlider(modifier: Modifier = Modifier, scale: Float = 1f) {
                 val h = bar.toPx()
                 val y = (size.height - h) / 2f
                 val r = CornerRadius(h / 2f)
-                val accent = c.accent
+                val accent = c.fixed.accent
                 // The track.
-                drawRoundRect(c.text.copy(alpha = if (c.dark) 0.14f else 0.10f), Offset(0f, y), Size(size.width, h), r)
+                drawRoundRect(c.fixed.text.copy(alpha = if (c.fixed.dark) 0.14f else 0.10f), Offset(0f, y), Size(size.width, h), r)
                 val w = (size.width * level).coerceIn(h, size.width).let { if (level <= 0.001f) 0f else it }
                 if (w > 0f) {
                     // The glow: the same bar, wider and fainter, three times over, so it fades out softly.

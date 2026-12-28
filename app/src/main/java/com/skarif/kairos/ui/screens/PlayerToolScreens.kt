@@ -1,5 +1,7 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.components.topGlow
+import com.skarif.kairos.ui.theme.OnTop
 import com.skarif.kairos.data.REVERBS
 import com.skarif.kairos.online.isStream
 import com.skarif.kairos.ui.components.HeroCard
@@ -425,16 +427,17 @@ fun QueuePane(vm: MainViewModel, onBack: () -> Unit, onSaveAsPlaylist: () -> Uni
                                     "Remove", Ic.Close, if (playing) null else ({ vm.removeQueueItem(e.index) }),
                                 ) {
                                     val press = remember { MutableInteractionSource() }
-                                    Row(
+                                    OnTop { Row(
                                         Modifier.fillMaxWidth()
                                             .pressScale(press, 0.97f)
                                             .clip(Shapes.item)
                                             // Lifted: solid underneath, so the rows it passes over don't show through its text.
                                             .then(if (drag.key == rowKey) Modifier.background(c.sheet.copy(alpha = 1f)) else Modifier)
                                             .background(
-                                                if (playing) com.skarif.kairos.ui.components.wellFill(c.tint)
-                                                else (com.skarif.kairos.ui.components.frostFill() ?: c.card.copy(alpha = 0.8f)).let { if (played) it.copy(alpha = it.alpha / 2) else it },
+                                                if (playing) if (!c.dark && P.nightPage) androidx.compose.ui.graphics.lerp(Color.White, c.accent, 0.2f) else com.skarif.kairos.ui.components.wellFill(c.tint)
+                                                else (com.skarif.kairos.ui.components.frostFill() ?: c.card.copy(alpha = 0.8f)).let { if (played && (c.dark || !P.nightPage)) it.copy(alpha = it.alpha / 2) else it },
                                             )
+                                            .then(if (playing) Modifier else Modifier.topGlow())
                                             .combinedClickable(
                                                 interactionSource = press, indication = ripple(),
                                                 role = Role.Button, onClickLabel = "Play", onLongClickLabel = "More options",
@@ -503,7 +506,7 @@ fun QueuePane(vm: MainViewModel, onBack: () -> Unit, onSaveAsPlaylist: () -> Uni
                                                 Icon(Ic.Menu, "Drag to reorder", tint = c.muted, modifier = Modifier.size(24.dp))
                                             }
                                         }
-                                    }
+                                    } }
                                 }
                             }
                         }
@@ -576,7 +579,7 @@ private val CROSSFEEDS = listOf("Off", "Light", "Medium", "Strong")
 private val BANDS = listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k")
 
 /** The pages of the control panel. */
-enum class PanelTab(val label: String) { MOODS("Moods"), LOOK("Background"), LYRICS("Lyrics"), EQ("Equalizer"), EFFECTS("Effects"), SPACE("Space"), TIMER("Timer") }
+enum class PanelTab(val label: String) { EQ("Equalizer"), EFFECTS("Effects"), SPACE("Space"), LOOK("Background"), LYRICS("Lyrics"), TIMER("Timer") }
 
 /** Everything about how it sounds and looks, over whatever is showing. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -702,8 +705,7 @@ fun ControlPanel(vm: MainViewModel, start: PanelTab, onBack: () -> Unit) {
             }
             PillGroup(PanelTab.entries, tab, { it.label }, { tab = it }, Modifier.horizontalScroll(rememberScrollState()))
             when (tab) {
-                PanelTab.MOODS -> MoodsPanel(vm)
-                PanelTab.LYRICS -> { ScenesCard(vm); LyricsPageCard(vm) }
+                PanelTab.LYRICS -> { LyricsBackgroundCard(vm); LyricsPageCard(vm) }
                 PanelTab.TIMER -> SleepTimerBody(vm, close)
                 PanelTab.LOOK -> BackgroundCard(vm)
                 PanelTab.EQ -> {
@@ -907,7 +909,7 @@ private fun PresetCard(name: String, gains: List<Float>?, on: Boolean, modifier:
             val cell = minOf(size.width, size.height) / 3.4f
             val left = (size.width - cell * 3.4f) / 2
             for (r in 0 until 3) for (k in 0 until 3) drawRoundRect(
-                c.accent, androidx.compose.ui.geometry.Offset(left + k * cell * 1.2f, r * cell * 1.2f),
+                c.fixed.accent, androidx.compose.ui.geometry.Offset(left + k * cell * 1.2f, r * cell * 1.2f),
                 androidx.compose.ui.geometry.Size(cell, cell), androidx.compose.ui.geometry.CornerRadius(cell / 4),
             )
         }

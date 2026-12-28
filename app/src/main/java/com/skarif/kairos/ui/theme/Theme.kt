@@ -201,9 +201,77 @@ internal fun templatePalette(t: AppTemplate, dark: Boolean, paint: State<Paint>)
 internal val LimeAccent = Color(0xFFC8DC50)
 internal val OnLime = Color(0xFF15170A)
 
+/**
+ * The colours of the layer they are read on: the same `c.text` is white on the page and black on a white card inside it
+ * (see [OnTop]), wherever `c` itself was taken. Drawing code can't look that up and uses [fixed], those of where `c` was taken.
+ */
+@JvmInline
+value class Colours(val fixed: PlayerColors) {
+    val bg: Color @Composable @ReadOnlyComposable get() = LocalPlayerColors.current.bg
+    val card: Color @Composable @ReadOnlyComposable get() = LocalPlayerColors.current.card
+    val text: Color @Composable @ReadOnlyComposable get() = LocalPlayerColors.current.text
+    val muted: Color @Composable @ReadOnlyComposable get() = LocalPlayerColors.current.muted
+    val ink: Color @Composable @ReadOnlyComposable get() = LocalPlayerColors.current.ink
+    val inkFg: Color @Composable @ReadOnlyComposable get() = LocalPlayerColors.current.inkFg
+    val veil: Color @Composable @ReadOnlyComposable get() = LocalPlayerColors.current.veil
+    val line: Color @Composable @ReadOnlyComposable get() = LocalPlayerColors.current.line
+    val sheet: Color @Composable @ReadOnlyComposable get() = LocalPlayerColors.current.sheet
+    val panel: Color @Composable @ReadOnlyComposable get() = LocalPlayerColors.current.panel
+    val chip: Color @Composable @ReadOnlyComposable get() = LocalPlayerColors.current.chip
+    val mini: Color @Composable @ReadOnlyComposable get() = LocalPlayerColors.current.mini
+    val dots: Color @Composable @ReadOnlyComposable get() = LocalPlayerColors.current.dots
+    val accent: Color @Composable @ReadOnlyComposable get() = LocalPlayerColors.current.accent
+    val onAccent: Color @Composable @ReadOnlyComposable get() = LocalPlayerColors.current.onAccent
+    val tint: Color @Composable @ReadOnlyComposable get() = LocalPlayerColors.current.tint
+    val hairline: Color @Composable @ReadOnlyComposable get() = LocalPlayerColors.current.hairline
+    val hairlineSoft: Color @Composable @ReadOnlyComposable get() = LocalPlayerColors.current.hairlineSoft
+    val cardSoft: Color @Composable @ReadOnlyComposable get() = LocalPlayerColors.current.cardSoft
+    val dark: Boolean @Composable @ReadOnlyComposable get() = LocalPlayerColors.current.dark
+    val hairlineWidth: Dp @Composable @ReadOnlyComposable get() = LocalPlayerColors.current.hairlineWidth
+}
+
+/** The light theme: the page is as at night, and cards, bars and sheets on it are white. This is their palette; null when everything has the same one. */
+internal class TopLayer(
+    val colors: PlayerColors, val scheme: androidx.compose.material3.ColorScheme,
+    /** The song's colour that shines through the white. It glides to the next song's: read it while drawing. */
+    val glow: State<Color>,
+)
+internal val LocalTopLayer = staticCompositionLocalOf<TopLayer?> { null }
+
+/** Everything in [content] lies on a white card, bar or sheet in the light theme. Put it around the surface itself. */
+@Composable
+fun OnTop(on: Boolean = true, content: @Composable () -> Unit) {
+    val top = LocalTopLayer.current
+    if (!on || top == null || LocalPlayerColors.current === top.colors) { content(); return }
+    val style = LocalTextStyle.current
+    MaterialTheme(colorScheme = top.scheme) {
+        CompositionLocalProvider(LocalPlayerColors provides top.colors, LocalContentColor provides top.colors.text, LocalTextStyle provides style, content = content)
+    }
+}
+
+/** On the night page of the light theme: a card, bar or button drawn here has to go [OnTop]. */
+@Composable @ReadOnlyComposable
+internal fun onNightPage(): Boolean = LocalTopLayer.current.let { it != null && it.colors !== LocalPlayerColors.current }
+
+/** A colour picked from the page's palette, as the white layer on top has it; one of its own stays. */
+@Composable @ReadOnlyComposable
+internal fun Color.onTop(): Color {
+    val top = LocalTopLayer.current?.colors ?: return this
+    val page = LocalPlayerColors.current
+    if (page === top) return this
+    return when (this) {
+        page.text -> top.text; page.muted -> top.muted; page.card -> top.card; page.cardSoft -> top.cardSoft; page.sheet -> top.sheet
+        page.chip -> top.chip; page.tint -> top.tint; page.ink -> top.ink; page.inkFg -> top.inkFg; page.accent -> top.accent; page.onAccent -> top.onAccent
+        else -> this
+    }
+}
+
 object P {
-    val colors: PlayerColors
-        @Composable @ReadOnlyComposable get() = LocalPlayerColors.current
+    val colors: Colours
+        @Composable @ReadOnlyComposable get() = Colours(LocalPlayerColors.current)
+    /** The page is dark, also under the white cards of the light theme. */
+    val nightPage: Boolean
+        @Composable @ReadOnlyComposable get() = LocalTopLayer.current != null || LocalPlayerColors.current.dark
     /** The active template's component tokens (glass, soft tiles). */
     val style: TemplateStyle
         @Composable @ReadOnlyComposable get() = LocalTemplateStyle.current
@@ -386,6 +454,40 @@ fun mixedHeadline(vararg parts: Pair<String, Boolean>): AnnotatedString = buildA
     }
 }
 
+/**
+ * Every Material role is set, so the few Material parts (dialog, menu, text field, check box, slider)
+ * take Kairos' colours rather than Material's default purple-grey.
+ */
+private fun schemeOf(c: PlayerColors): androidx.compose.material3.ColorScheme {
+    val hairline = c.line.compositeOver(c.card)
+    val error = Color(0xFFE5484D)
+    return if (c.dark) {
+        darkColorScheme(
+            primary = c.ink, onPrimary = c.inkFg, primaryContainer = c.chip, onPrimaryContainer = c.text,
+            secondary = c.ink, onSecondary = c.inkFg, secondaryContainer = c.chip, onSecondaryContainer = c.text,
+            tertiary = c.ink, onTertiary = c.inkFg,
+            background = c.bg, onBackground = c.text, surface = c.card, onSurface = c.text,
+            surfaceVariant = c.chip, onSurfaceVariant = c.muted, surfaceTint = Color.Transparent,
+            inverseSurface = c.ink, inverseOnSurface = c.inkFg, inversePrimary = c.inkFg,
+            error = error, onError = Color.White, outline = c.muted, outlineVariant = hairline, scrim = Color.Black,
+            surfaceBright = c.chip, surfaceDim = c.bg, surfaceContainerLowest = c.bg, surfaceContainerLow = c.card,
+            surfaceContainer = c.card, surfaceContainerHigh = c.chip, surfaceContainerHighest = c.chip,
+        )
+    } else {
+        lightColorScheme(
+            primary = c.ink, onPrimary = c.inkFg, primaryContainer = c.chip, onPrimaryContainer = c.text,
+            secondary = c.ink, onSecondary = c.inkFg, secondaryContainer = c.chip, onSecondaryContainer = c.text,
+            tertiary = c.ink, onTertiary = c.inkFg,
+            background = c.bg, onBackground = c.text, surface = c.card, onSurface = c.text,
+            surfaceVariant = c.chip, onSurfaceVariant = c.muted, surfaceTint = Color.Transparent,
+            inverseSurface = c.ink, inverseOnSurface = c.inkFg, inversePrimary = c.inkFg,
+            error = error, onError = Color.White, outline = c.muted, outlineVariant = hairline, scrim = Color.Black,
+            surfaceBright = c.card, surfaceDim = c.bg, surfaceContainerLowest = c.card, surfaceContainerLow = c.card,
+            surfaceContainer = c.card, surfaceContainerHigh = c.card, surfaceContainerHighest = c.chip,
+        )
+    }
+}
+
 @Composable
 fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable () -> Unit) {
     // A template made for one mode is always in it, whatever the switch says: its layout in the other mode's colours is no look at all.
@@ -425,6 +527,10 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
     LaunchedEffect(accent, onAccent) {
         paint.value = Paint(accent, onAccent)
     }
+    // What the night page under a light theme's cards uses: the accent as the dark theme has it.
+    val nightTuned = remember(tuned, useArt, album) { ColorStyles.apply(ArtworkRepository.tuneAccent(if (useSystem) tuned else if (useArt) album.accent else settings.fixedColor, true), look.colorStyle, true) }
+    val nightPaint = remember { mutableStateOf(Paint(accent, onAccent)) }
+    LaunchedEffect(nightTuned) { nightPaint.value = Paint(Color(nightTuned), Color(ArtworkRepository.onColorFor(nightTuned))) }
 
     val template = look.template
     val templated = templatePalette(template, dark, paint)
@@ -472,7 +578,7 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
         )
         AppTemplate.KAIROS -> TemplateStyle()
     }
-    val target = if (templated != null) templated else if (dark && settings.pureBlack) {
+    fun kairos(dark: Boolean, paint: State<Paint>) = if (dark && settings.pureBlack) {
         // AMOLED: true black everywhere, surfaces only a step above it, so the whole screen goes
         // dark (before, only the page background changed and every card and button stayed grey).
         PlayerColors(
@@ -502,6 +608,9 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
             paint = paint, dark = false,
         )
     }
+    // The light theme is the dark one with a white upper layer: a picture made pale enough for dark words had no colour left.
+    val layered = !dark && templated == null && settings.blurBackground && look.background != com.skarif.kairos.data.BackgroundMode.SOLID
+    val target = templated ?: kairos(dark || layered, if (layered) nightPaint else paint)
     // Switching light/dark (or to AMOLED) fades the surfaces instead of snapping.
     val fadeSpec = tween<Color>(300)
     @Composable fun fade(to: Color): Color = animateColorAsState(to, fadeSpec, label = "themeColor").value
@@ -511,36 +620,10 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
         sheet = fade(target.sheet), panel = fade(target.panel), chip = fade(target.chip), mini = fade(target.mini),
         dots = fade(target.dots),
     )
-    // Every Material role is set, so the few Material parts (dialog, menu, text field, check box, slider)
-    // take Kairos' colours rather than Material's default purple-grey.
-    val hairline = c.line.compositeOver(c.card)
-    val error = Color(0xFFE5484D)
     // No accent in it: Material hands the scheme down in a way that redraws everything when it changes.
-    val scheme = remember(c) { if (dark) {
-        darkColorScheme(
-            primary = c.ink, onPrimary = c.inkFg, primaryContainer = c.chip, onPrimaryContainer = c.text,
-            secondary = c.ink, onSecondary = c.inkFg, secondaryContainer = c.chip, onSecondaryContainer = c.text,
-            tertiary = c.ink, onTertiary = c.inkFg,
-            background = c.bg, onBackground = c.text, surface = c.card, onSurface = c.text,
-            surfaceVariant = c.chip, onSurfaceVariant = c.muted, surfaceTint = Color.Transparent,
-            inverseSurface = c.ink, inverseOnSurface = c.inkFg, inversePrimary = c.inkFg,
-            error = error, onError = Color.White, outline = c.muted, outlineVariant = hairline, scrim = Color.Black,
-            surfaceBright = c.chip, surfaceDim = c.bg, surfaceContainerLowest = c.bg, surfaceContainerLow = c.card,
-            surfaceContainer = c.card, surfaceContainerHigh = c.chip, surfaceContainerHighest = c.chip,
-        )
-    } else {
-        lightColorScheme(
-            primary = c.ink, onPrimary = c.inkFg, primaryContainer = c.chip, onPrimaryContainer = c.text,
-            secondary = c.ink, onSecondary = c.inkFg, secondaryContainer = c.chip, onSecondaryContainer = c.text,
-            tertiary = c.ink, onTertiary = c.inkFg,
-            background = c.bg, onBackground = c.text, surface = c.card, onSurface = c.text,
-            surfaceVariant = c.chip, onSurfaceVariant = c.muted, surfaceTint = Color.Transparent,
-            inverseSurface = c.ink, inverseOnSurface = c.inkFg, inversePrimary = c.inkFg,
-            error = error, onError = Color.White, outline = c.muted, outlineVariant = hairline, scrim = Color.Black,
-            surfaceBright = c.card, surfaceDim = c.bg, surfaceContainerLowest = c.card, surfaceContainerLow = c.card,
-            surfaceContainer = c.card, surfaceContainerHigh = c.card, surfaceContainerHighest = c.chip,
-        )
-    } }
+    val scheme = remember(c) { schemeOf(c) }
+    val glow = animateColorAsState(Color(nightTuned), tween(700), label = "glow")
+    val top = remember(layered, settings.pureBlack) { if (layered) kairos(false, paint).let { TopLayer(it, schemeOf(it), glow) } else null }
     val selection = TextSelectionColors(handleColor = accent, backgroundColor = accent.copy(alpha = 0.35f))
     // Interface size: the whole UI (spacing and text together) scales, like Android's Display size.
     val base = LocalDensity.current
@@ -551,6 +634,7 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
             LocalDensity provides density,
             LocalCoverShape provides look.coverShape,
             LocalPlayerColors provides c,
+            LocalTopLayer provides top,
             LocalCoverColor provides album?.let { Color(it.accent) },
             LocalTemplateStyle provides style,
             LocalTextSelectionColors provides selection,

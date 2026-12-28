@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.components
 
+import androidx.compose.foundation.layout.fillMaxSize
 import kotlin.math.ceil
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.scale
@@ -110,8 +111,9 @@ private const val FROST_SCALE = 4f
  */
 @Composable
 fun frostTint(base: Color, real: Boolean, lift: Float = 0f): Color {
-    if (!real) return base.copy(alpha = maxOf(base.alpha, 0.94f))
     val c = P.colors
+    if (!c.dark && P.nightPage) return topWhite(alpha = 0.94f)
+    if (!real) return base.copy(alpha = maxOf(base.alpha, 0.94f))
     val b = LocalBackdrop.current
     // How bright the page really looks behind the bar: the light theme lays a pale veil over the cover.
     val eff = if (c.dark) b.luma * 0.7f else 0.4f + 0.6f * b.luma
@@ -126,6 +128,20 @@ fun frostTint(base: Color, real: Boolean, lift: Float = 0f): Color {
 }
 
 /**
+ * The page's own blurred background, recorded once for every white bar of the light theme (null in any other). They all lie on
+ * this one picture, as the cards do, so they have the cards' shade whatever passes under them, and nothing is blurred again.
+ */
+val LocalSharedBlur = staticCompositionLocalOf<GraphicsLayer?> { null }
+
+/** Records [LocalSharedBlur]; shows nothing itself. */
+@Composable
+fun SharedBlur(layer: GraphicsLayer) {
+    // One picture for all of the bars; without this each of them paints the whole background again.
+    androidx.compose.runtime.SideEffect { layer.compositingStrategy = androidx.compose.ui.graphics.layer.CompositingStrategy.Offscreen }
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().drawWithContent { layer.record { this@drawWithContent.drawContent() } }.backdrop())
+}
+
+/**
  * A frosted surface: clipped to [shape], the app under it blurred, [base] tinted over it (see
  * [frostTint]) and a hairline on the edge. Use for bars that float over scrolling content.
  */
@@ -135,6 +151,13 @@ fun Modifier.frosted(
     /** Read while drawing; false skips the blur (the bar is moving or fading away) and draws a firmer tint. */
     active: () -> Boolean = { true },
 ): Modifier {
+    val shared = LocalSharedBlur.current
+    if (shared != null && !P.colors.dark) {
+        var at by remember { mutableStateOf(Offset.Zero) }
+        val hue = P.colors.accent
+        return this.onGloballyPositioned { at = it.positionInRoot() }.depth(shape).clip(shape)
+            .drawBehind { frostBar(shared, hue, at) }.then(if (edge) Modifier.border(0.75.dp, Color.White.copy(alpha = 0.55f), shape) else Modifier)
+    }
     val app = LocalAppLayer.current
     val real = app != null && Build.VERSION.SDK_INT >= 31
     val tint = frostTint(base, real, lift)
@@ -174,7 +197,7 @@ internal fun glassWindow(): Boolean {
 /** The colour of that glass: enough of a tint to read on, thin enough to see the page's colours through. */
 @Composable
 internal fun glassSheet(solid: Color): Color =
-    if (!glassWindow()) solid else if (P.colors.dark) Color(0xFF1B1B21).copy(alpha = 0.66f) else Color.White.copy(alpha = 0.6f)
+    if (!glassWindow()) solid else if (P.colors.dark) Color(0xFF1B1B21).copy(alpha = 0.66f) else if (P.nightPage) topWhite(alpha = 0.88f) else Color.White.copy(alpha = 0.6f)
 
 /** Blurs the app behind this window, [amount] 0..1, in a few steps: each is a call to the system, so not one a frame. */
 @Composable
@@ -203,7 +226,7 @@ fun Modifier.glassBar(shape: Shape): Modifier {
     // One thin, even wash, so the page's own colour comes through. A strong white one looked milky.
     val fill = frostFill() ?: Color.White.copy(alpha = if (dark) 0.12f else 0.36f)
     val edge = Color.White.copy(alpha = if (dark) 0.16f else 0.45f)
-    return this.depth(shape).clip(shape).background(fill).border(0.5.dp, edge, shape)
+    return this.depth(shape).clip(shape).background(fill).topGlow().border(0.5.dp, edge, shape)
 }
 
 /** Corner radius of [shape] at this size, in px (0 for shapes that aren't a rounded rectangle). */

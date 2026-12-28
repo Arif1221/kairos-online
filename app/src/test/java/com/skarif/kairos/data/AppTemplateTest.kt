@@ -1,6 +1,7 @@
 package com.skarif.kairos.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -25,11 +26,11 @@ class AppTemplateTest {
         assertTrue(s.colorFromArt)
     }
 
-    @Test fun kairosAsItShipsIsPureBlackWithAPictureForEverySong() {
+    @Test fun kairosAsItShipsIsPureBlackWithTheBlurredAlbum() {
         val s = AppTemplate.KAIROS.applyTo(AppTemplate.LIME.applyTo(Settings(pureBlack = false)))
         assertTrue(s.pureBlack)
-        assertEquals(BackgroundMode.SCENE, s.look.background)
-        assertEquals(null, s.look.wallpaper)
+        assertEquals(BackgroundMode.BLUR, s.look.background)
+        assertFalse(s.look.lyricsScene)
         assertTrue(Settings().pureBlack)
         assertEquals(BlurEffect.SOFT, Look().blurEffect)
     }

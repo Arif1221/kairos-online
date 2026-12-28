@@ -1,5 +1,8 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.components.topGlow
+import com.skarif.kairos.ui.theme.onNightPage
+import com.skarif.kairos.ui.theme.OnTop
 import android.os.Environment
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -237,10 +240,10 @@ fun DownloadsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenNowPlaying: () 
                     item(key = "storage") {
                         Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             StorageCard(o, downloads.size, onFreeUp = { freeing = true }.takeIf { downloads.isNotEmpty() })
-                            Column(Modifier.fillMaxWidth().cardSurface(Radius.item, c.card).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            OnTop { Column(Modifier.fillMaxWidth().cardSurface(Radius.item, c.card).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Text("Download settings", style = T.h2, color = c.text)
                                 DownloadOptions(vm)
-                            }
+                            } }
                         }
                     }
                 }
@@ -308,7 +311,7 @@ private fun StorageCard(o: OnlineFeatures, songs: Int, onFreeUp: (() -> Unit)?) 
     val video = info.values.sumOf { it.videoBytes }
     val audio = (total - video).coerceAtLeast(0)
     val videoColor = c.accent.copy(alpha = 0.4f)
-    Column(Modifier.fillMaxWidth().cardSurface(Radius.item, c.card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    OnTop { Column(Modifier.fillMaxWidth().cardSurface(Radius.item, c.card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(DownloadShelf.size(total), style = T.h2, color = c.text)
@@ -326,7 +329,7 @@ private fun StorageCard(o: OnlineFeatures, songs: Int, onFreeUp: (() -> Unit)?) 
                 if (video > 0) Legend(videoColor, "Video ${DownloadShelf.size(video)}")
             }
         }
-    }
+    } }
 }
 
 @Composable
@@ -340,10 +343,11 @@ private fun Legend(color: Color, text: String) {
 /** One line on the Songs tab while something downloads; a tap opens the queue. */
 @Composable
 private fun QueueStrip(o: OnlineFeatures, count: Int, hold: DownloadHold, onOpen: () -> Unit) {
+    if (onNightPage()) { OnTop { QueueStrip(o, count, hold, onOpen) }; return }
     val c = P.colors
     val busy by o.downloading.collectAsStateWithLifecycle()
     Column(
-        Modifier.fillMaxWidth().cardClick("Open the queue", shape = Shapes.item) { onOpen() }.background(c.card).padding(14.dp),
+        Modifier.fillMaxWidth().cardClick("Open the queue", shape = Shapes.item) { onOpen() }.background(com.skarif.kairos.ui.components.frostedWhite(c.card)).topGlow().padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -373,7 +377,7 @@ private fun QueueCard(vm: MainViewModel, o: OnlineFeatures, busy: Map<Long, Floa
     val batch = maxOf(peak, busy.size)
     val finished = batch - busy.size
     val overall = if (batch == 0) 0f else ((finished + busy.values.sum()) / batch).coerceIn(0f, 1f)
-    Column(Modifier.fillMaxWidth().cardSurface(Radius.item, c.card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    OnTop { Column(Modifier.fillMaxWidth().cardSurface(Radius.item, c.card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f)) {
                 Text(
@@ -394,7 +398,7 @@ private fun QueueCard(vm: MainViewModel, o: OnlineFeatures, busy: Map<Long, Floa
         if (hold == DownloadHold.WIFI) Pill(
             "Use mobile data", { vm.updateSettings { it.copy(downloadWifiOnly = false) }; vm.notify("Wi-Fi only is off. Turn it on again in Settings > Online") }, small = true,
         )
-    }
+    } }
 }
 
 /** A song that is waiting or downloading: cover, title, a progress bar with its percentage, and what can be done with it. */

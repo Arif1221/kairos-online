@@ -6,9 +6,9 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * A look-ahead peak limiter, stereo-linked. The audio is held back 3 ms; in that time the limiter sees a
+ * A look-ahead peak limiter, stereo-linked. The audio is held back 5 ms; in that time the limiter sees a
  * peak coming and eases the level down to exactly what the peak needs, reaching it as the peak arrives,
- * then lets go over ~120 ms. No peak passes the ceiling, and the level never jumps, so it can work hard
+ * then lets go over ~400 ms: any faster and it follows the waves of the bass, which is heard as distortion. No peak passes the ceiling, and the level never jumps, so it can work hard
  * (a big bass boost on a loud master) without the crackle an instant limiter makes.
  *
  * How: each frame's needed gain goes through a sliding minimum over the look-ahead (so a peak is known
@@ -18,7 +18,7 @@ import kotlin.math.roundToInt
  */
 class Limiter(rate: Int, private val channels: Int) {
     /** Frames the audio comes out late. */
-    val latency = max(1, (0.003 * rate).roundToInt())
+    val latency = max(1, (0.005 * rate).roundToInt())
     private val delay = FloatArray(latency * channels)
     private var dPos = 0
 
@@ -30,7 +30,7 @@ class Limiter(rate: Int, private val channels: Int) {
     private var t = 0L
 
     private var env = 1.0
-    private val release = 1 - exp(-1.0 / (0.12 * rate))
+    private val release = 1 - exp(-1.0 / (0.4 * rate))
     private val box = DoubleArray(latency) { 1.0 }
     private var boxPos = 0
     private var boxSum = latency.toDouble()

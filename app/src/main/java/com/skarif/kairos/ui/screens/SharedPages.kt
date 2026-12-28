@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.theme.OnTop
 import androidx.compose.foundation.layout.height
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -118,7 +119,7 @@ fun LazyListScope.onlineArtistGroup(
                     if (P.style.template == com.skarif.kairos.data.AppTemplate.STAGE) SectionTitle("Popular", Modifier.padding(top = 18.dp, bottom = 8.dp))
                 }
                 itemsIndexed(shown, key = { _, song -> "oa${song.id}" }, contentType = { _, _ -> "song" }) { i, song ->
-                    Box(Modifier.animateItem().staggerIn(i, offsetY = 10.dp).listPanel(i == 0, i == shown.lastIndex)) {
+                    OnTop { Box(Modifier.animateItem().staggerIn(i, offsetY = 10.dp).listPanel(i == 0, i == shown.lastIndex)) {
                         SongRow(
                             song, song.id == nowSongId, vm, favourite = song.id in favs, sayOnline = false,
                             number = if (P.style.template == com.skarif.kairos.data.AppTemplate.STAGE) i + 1 else null,
@@ -127,7 +128,7 @@ fun LazyListScope.onlineArtistGroup(
                         ) {
                             if (selected != null) onToggle(song) else { vm.play(a.songs, i, a.name); onOpenNowPlaying() }
                         }
-                    }
+                    } }
                 }
                 if (!showAll && a.songs.size > 8) item(key = "online-more") {
                     Box(Modifier.fillMaxWidth().padding(top = 10.dp), contentAlignment = Alignment.Center) {
@@ -200,7 +201,7 @@ fun LazyListScope.onlineAlbumGroup(
             }
             if (showDownloads) item(key = "online-album-dl") { DownloadActions(vm, col.songs, Modifier.padding(horizontal = 18.dp)) }
             itemsIndexed(col.songs, key = { _, song -> "oal${song.id}" }, contentType = { _, _ -> "song" }) { i, song ->
-                Box(Modifier.animateItem().staggerIn(i, offsetY = 10.dp).listPanel(i == 0, i == col.songs.lastIndex)) {
+                OnTop { Box(Modifier.animateItem().staggerIn(i, offsetY = 10.dp).listPanel(i == 0, i == col.songs.lastIndex)) {
                     SongRow(
                         song, song.id == nowSongId, vm, number = if (numbered) i + 1 else null, favourite = song.id in favs, sayOnline = false,
                         onLongClick = { if (selected != null) onToggle(song) else onSongMenu(song) },
@@ -208,7 +209,7 @@ fun LazyListScope.onlineAlbumGroup(
                     ) {
                         if (selected != null) onToggle(song) else { vm.play(col.songs, i, col.title); onOpenNowPlaying() }
                     }
-                }
+                } }
             }
         }
     }

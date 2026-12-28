@@ -265,7 +265,7 @@ internal fun KineticLyrics(vm: MainViewModel, lyrics: Lyrics, offsetMs: Long, po
     val current by remember(lyrics, offsetMs) { derivedStateOf { lyrics.shownAt(position.value - offsetMs) } }
     val tpl = P.style.template
     val c = P.colors
-    val ink = Ink(c.text) { c.accent }
+    val ink = Ink(c.text) { c.fixed.accent }
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val layoutRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -539,7 +539,7 @@ private fun KineticTile(style: KineticStyle, clock: State<Long>, motion: Boolean
         val maxW = (constraints.maxWidth - 2 * pad).coerceAtLeast(1f)
         val maxH = constraints.maxHeight * 0.8f
         val player = remember(style, maxW, maxH, tpl, family, c, motion) {
-            KineticPlayer(DEMO, measurer, density, tpl, style, family, 13.sp, LyricsAlign.CENTER, Ink(c.text) { c.accent }, motion, pad, maxW, maxH)
+            KineticPlayer(DEMO, measurer, density, tpl, style, family, 13.sp, LyricsAlign.CENTER, Ink(c.fixed.text) { c.fixed.accent }, motion, pad, maxW, maxH)
         }
         Box(Modifier.fillMaxSize().drawBehind { with(player) { frame(clock.value) } })
     }

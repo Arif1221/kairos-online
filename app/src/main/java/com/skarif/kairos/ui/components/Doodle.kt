@@ -97,7 +97,7 @@ fun DoodleTitle(text: AnnotatedString, modifier: Modifier = Modifier) {
                     val at = y + amp * sin(f * PI.toFloat()) * sin(f * PI.toFloat() * 6f)
                     if (i == 0) path.moveTo(left, at) else path.lineTo(left + w * f, at)
                 }
-                drawPath(path, c.accent, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(path, c.fixed.accent, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             },
         style = T.h1, color = c.text, onTextLayout = { layout = it },
     )

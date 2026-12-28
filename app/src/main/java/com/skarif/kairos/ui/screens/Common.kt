@@ -1,5 +1,7 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.theme.OnTop
+import com.skarif.kairos.ui.theme.onNightPage
 import kotlin.math.pow
 import androidx.compose.ui.graphics.compositeOver
 import com.skarif.kairos.ui.components.soundDoodle
@@ -320,8 +322,10 @@ fun SongActionsDialog(
     /** Set when opened from a playlist: (playlist id, position of this song in it). */
     inPlaylist: Pair<Long, Int>? = null,
     onOpenArtist: ((String) -> Unit)? = null,
-    /** Extra rows, shown as their own group (the player adds radio, speed, sleep, EQ and info). */
+    /** Extra rows, shown as their own group (the player adds radio). */
     extra: List<SheetAction> = emptyList(),
+    /** Rows needed less often, at the end. */
+    more: List<SheetAction> = emptyList(),
     /** Lists that support it: start selecting songs, with this one picked. */
     onSelect: (() -> Unit)? = null,
     onDismiss: () -> Unit,
@@ -395,14 +399,10 @@ fun SongActionsDialog(
         }
         if (song.volume == ONLINE_VOLUME) {
             // Online songs have no album or artist page in the library: open the artist's online page.
-            splitArtists(song.artist).take(3).forEach { a ->
-                add(SheetAction("Go to $a", Ic.Person) { onlineNav.artist("_", a) })
-            }
+            artistsAction(splitArtists(song.artist).take(3)) { a -> onlineNav.artist("_", a) }?.let(::add)
         } else {
             add(SheetAction("Go to album", Ic.Disc) { onOpenAlbum(song.albumId) })
-            if (onOpenArtist != null) splitArtists(song.artist).forEach { a ->
-                add(SheetAction("Go to $a", Ic.Person) { onOpenArtist(a) })
-            }
+            if (onOpenArtist != null) artistsAction(splitArtists(song.artist), onOpenArtist)?.let(::add)
         }
     }
 
@@ -421,9 +421,16 @@ fun SongActionsDialog(
         subtitle = listOf(song.artist, song.album).filter { it.isNotBlank() }.joinToString(" · "),
         art = { SongArt(vm, song, 52.dp, corner = 12.dp) },
         quick = quick,
-        groups = listOf(here, extra, go, taste),
+        // Three rows few people touch, behind one; it is lit while one of them is on.
+        groups = listOf(here, extra, go, listOf(SheetAction("Mixes and recommendations", Ic.EyeOff, selected = taste.any { it.selected }, submenu = taste)) + more),
         onDismiss = onDismiss,
     )
+}
+
+/** The way to the song's artist, or with several to a page of them. */
+private fun artistsAction(names: List<String>, open: (String) -> Unit): SheetAction? {
+    val rows = names.map { a -> SheetAction("Go to $a", Ic.Person) { open(a) } }
+    return if (rows.size > 1) SheetAction("Go to artist", Ic.Person, submenu = rows) else rows.firstOrNull()
 }
 
 /** "Add to playlist": opens the playlist picker (ticks, search, New playlist), as on Spotify. */
@@ -499,7 +506,7 @@ fun rememberLivePosition(vm: MainViewModel, step: Long = 0L): State<Long> {
             }
             var late = -1L
             withFrameNanos { t: Long ->
-                if (t - last < com.skarif.kairos.ui.components.SCENE_STEP_NANOS) return@withFrameNanos // 60 a second is plenty, on a 120 Hz screen too
+                if (if (step > 24) t - last < com.skarif.kairos.ui.components.SCENE_STEP_NANOS else !com.skarif.kairos.ui.components.Turn.due(t)) return@withFrameNanos // 60 a second is plenty, on a 120 Hz screen too
                 // Slow bars move on the beat the wallpaper uses, so they add no frames of their own.
                 if (step > 24 && t / com.skarif.kairos.ui.components.BEAT_NANOS == last / com.skarif.kairos.ui.components.BEAT_NANOS) return@withFrameNanos
                 val frames = if (step > 24) (t - last) / 16_666_667.0 else 1.0
@@ -510,9 +517,9 @@ fun rememberLivePosition(vm: MainViewModel, step: Long = 0L): State<Long> {
                 val truth = seen + (t - seenAt) / 1_000_000.0
                 val err = truth - shown
                 shown = if (abs(err) > 500) truth else shown + err * (1 - 0.94.pow(frames))
-                if (abs(shown - value) >= step) { if (step > 24) late = shown.toLong() else value = shown.toLong() }
+                if (abs(shown - value) >= step) late = shown.toLong()
             }
-            // Just after the frame, where the other clocks write: written inside it, each step cost a frame of its own.
+            // Just after the frame, where the other clocks write: written inside it, each step cost a frame of its own, and at 60 steps a second the page was drawn 120 times.
             if (late >= 0) value = late
         }
     }
@@ -591,9 +598,9 @@ fun MonoSeek(vm: MainViewModel, durationMs: Long, modifier: Modifier = Modifier)
             .drawBehind {
                 val f = drag ?: (pos.value.toFloat() / dur).coerceIn(0f, 1f)
                 val y = size.height / 2f
-                drawLine(c.text.copy(alpha = 0.16f), Offset(0f, y), Offset(size.width, y), 2.dp.toPx())
-                drawLine(c.text, Offset(0f, y), Offset(size.width * f, y), 3.dp.toPx())
-                drawCircle(c.text, 5.dp.toPx(), Offset(size.width * f, y))
+                drawLine(c.fixed.text.copy(alpha = 0.16f), Offset(0f, y), Offset(size.width, y), 2.dp.toPx())
+                drawLine(c.fixed.text, Offset(0f, y), Offset(size.width * f, y), 3.dp.toPx())
+                drawCircle(c.fixed.text, 5.dp.toPx(), Offset(size.width * f, y))
             },
     )
 }
@@ -779,6 +786,7 @@ fun NoticeBar(vm: MainViewModel, modifier: Modifier = Modifier) {
 
 @Composable
 private fun NoticeContent(vm: MainViewModel, m: Notice, life: Animatable<Float, *>, onHold: (Boolean) -> Unit) {
+    if (onNightPage()) { OnTop { NoticeContent(vm, m, life, onHold) }; return }
     val c = P.colors
     // The template's own message bar (Lime and Midnight a dark pill, Lavender a white card).
     val toastLook = P.style.surfaces
@@ -871,7 +879,7 @@ private fun NoticeContent(vm: MainViewModel, m: Notice, life: Animatable<Float, 
         // The time left to undo, as a hairline along the bottom edge.
         if (m.undo != null) Box(
             Modifier.align(Alignment.BottomStart).fillMaxWidth().height(2.dp)
-                .drawBehind { drawRect(c.accent.copy(alpha = 0.8f), size = androidx.compose.ui.geometry.Size(size.width * life.value, size.height)) },
+                .drawBehind { drawRect(c.fixed.accent.copy(alpha = 0.8f), size = androidx.compose.ui.geometry.Size(size.width * life.value, size.height)) },
         )
     }
 }
@@ -1033,6 +1041,7 @@ fun EmptyState(
     /** Side margin; pass 0.dp inside a container that already has the page margin. */
     inset: Dp = 18.dp,
 ) {
+    if (onNightPage()) { OnTop { EmptyState(icon, title, message, modifier, action, onAction, inset) }; return }
     val c = P.colors
     val pop = remember { Animatable(0.5f) }
     LaunchedEffect(Unit) { delay(140); pop.animateTo(1f, Motion.bouncy()) }

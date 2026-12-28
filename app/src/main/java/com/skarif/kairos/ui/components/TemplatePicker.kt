@@ -91,7 +91,7 @@ fun TemplateStack(pager: PagerState, selected: AppTemplate, onUse: (AppTemplate)
                         if (i == pager.currentPage) onUse(t) else scope.launch { pager.animateScrollToPage(i, animationSpec = Motion.spatial()) }
                     },
             ) {
-                scale(DRAWN_AT, DRAWN_AT, Offset.Zero) { drawPreview(t, c.accent, size.width / DRAWN_AT, size.height / DRAWN_AT) }
+                scale(DRAWN_AT, DRAWN_AT, Offset.Zero) { drawPreview(t, c.fixed.accent, size.width / DRAWN_AT, size.height / DRAWN_AT) }
                 // The ones behind stand in shade.
                 drawRect(Color.Black, alpha = 0.22f * abs(away()).coerceAtMost(2f))
             }

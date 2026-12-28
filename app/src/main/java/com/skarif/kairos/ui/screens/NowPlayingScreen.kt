@@ -1,5 +1,7 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.theme.onNightPage
+import com.skarif.kairos.ui.theme.OnTop
 import androidx.compose.animation.core.LinearEasing
 import com.skarif.kairos.online.ListenTogether
 import androidx.compose.ui.graphics.BlendMode
@@ -246,9 +248,10 @@ fun NowPlayingPane(
     // Stage: the cover edge to edge with square corners, no caption on it; it meets the page along its foot.
     val stage = P.style.template == com.skarif.kairos.data.AppTemplate.STAGE
     // Mono: bare ink icons, on a faint paper disc so they still read on a dark cover.
-    val barContainer = if (mono) c.bg.copy(alpha = 0.55f) else if (stage) Color(0x33000000) else if (card) c.card else Color(0x59000000)
+    val barContainer = if (mono) c.bg.copy(alpha = 0.55f) else if (stage) Color(0x33000000) else if (card || onNightPage()) c.card else Color(0x59000000)
     val barRim = if (stage) Modifier.border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape) else Modifier
     val barContent = if (card || mono) c.text else Color.White
+    val barIcon = if (onNightPage()) c.text else barContent
     val ctx = LocalContext.current
     var menu by remember { mutableStateOf(false) }
     var speedDialog by remember { mutableStateOf(false) }
@@ -258,7 +261,7 @@ fun NowPlayingPane(
     val onlineNav = LocalOnlineNav.current
     var togetherSheet by remember { mutableStateOf(false) }
     if (togetherSheet) ListenTogetherSheet(vm) { togetherSheet = false }
-    if (menu) PlayerMenu(vm, s, onAlbum, { a -> onOpenCollection("artist:$a") }, onSleep, onEqualizer, onMoods) { menu = false }
+    if (menu) PlayerMenu(vm, s, onAlbum, { a -> onOpenCollection("artist:$a") }, onEqualizer) { menu = false }
     if (speedDialog) SpeedDialog(vm) { speedDialog = false }
     videoHelp?.let { st ->
         val err = st as? VideoState.Error
@@ -349,7 +352,13 @@ fun NowPlayingPane(
     // Scrolled: the cards fade out under the clock instead of running through it. At the top it costs nothing.
     val scrolled by remember(ctrl) { derivedStateOf { ctrl.mainScroll.value > 0 } }
     val clock = WindowInsets.statusBars
-    val underClock = Modifier
+    // Frosted white needs the page under it, which a layer of its own would hide: there the page's shade lies over the cards instead.
+    val shade = if (com.skarif.kairos.ui.theme.LocalTopLayer.current != null) P.colors.bg else null
+    val underClock = if (shade != null) Modifier.drawWithContent {
+        drawContent()
+        val h = clock.getTop(this) * 1.5f
+        if (scrolled && h > 0f) drawRect(Brush.verticalGradient(0f to shade.copy(alpha = 0.6f), 1f to Color.Transparent, endY = h), size = size.copy(height = h))
+    } else Modifier
         .graphicsLayer { compositingStrategy = if (scrolled) CompositingStrategy.Offscreen else CompositingStrategy.Auto }
         .drawWithContent {
             drawContent()
@@ -486,7 +495,7 @@ fun NowPlayingPane(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CircleButton(Ic.Down, "Close player", { ctrl.collapse() }, barRim, size = if (stage) 42.dp else 52.dp, container = barContainer, content = barContent, iconSize = if (stage) 18.dp else 20.dp)
+                    CircleButton(Ic.Down, "Close player", { ctrl.collapse() }, barRim, size = if (stage) 42.dp else 52.dp, container = barContainer, content = barIcon, iconSize = if (stage) 18.dp else 20.dp)
                     if (showToggle) {
                         // Online songs: Song | Video, like YouTube Music. ("Playing from" moves to the cover's caption.)
                         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -513,10 +522,10 @@ fun NowPlayingPane(
                     // Listen together, in plain sight: lit while a session is on.
                     if (vm.onlineName != null) TogetherButton(
                         vm, { togetherSheet = true }, barRim, size = if (stage) 42.dp else 52.dp, iconSize = if (stage) 18.dp else 20.dp,
-                        container = barContainer, content = barContent,
+                        container = barContainer, content = barIcon,
                     )
-                    if (stage) CircleButton(Ic.Share, "Share", { shareSong(ctx, s) }, barRim, size = 42.dp, container = barContainer, content = barContent, iconSize = 18.dp)
-                    else CircleButton(Ic.More, "More options", { menu = true }, barRim, container = barContainer, content = barContent)
+                    if (stage) CircleButton(Ic.Share, "Share", { shareSong(ctx, s) }, barRim, size = 42.dp, container = barContainer, content = barIcon, iconSize = 18.dp)
+                    else CircleButton(Ic.More, "More options", { menu = true }, barRim, container = barContainer, content = barIcon)
                 }
                 }
                 // Video is on but this song has none (or the lookup failed): the cover keeps the artwork,
@@ -674,7 +683,8 @@ fun NowPlayingPane(
                             .padding(end = 8.dp, top = 2.dp, bottom = 2.dp),
                     )
                 }
-                // Only the heart sits beside the title (it's about this song); Download is in the tools bar.
+                // Beside the title, right under the cover, is what is about this song: a small Download, and the heart.
+                if (!stage && s.volume == ONLINE_VOLUME && vm.onlineName != null && !s.isStream) DownloadButton(vm, s, 44.dp * k, content = c.muted, iconSize = 22.dp * k)
                 CircleButton(
                     if (liked) Ic.HeartFilled else Ic.Heart,
                     if (liked) "Remove from favourites" else "Add to favourites",
@@ -682,7 +692,7 @@ fun NowPlayingPane(
                     // A step smaller than the transport buttons: secondary actions, not the main ones.
                     size = if (kairosInfo && infoH > 0.dp) infoH else 46.dp * k,
                     container = if (mono || stage) Color.Transparent else if (liked) c.accent
-                        else if (P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS) c.text.copy(alpha = 0.07f) else c.card,
+                        else if (P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS && !onNightPage()) c.text.copy(alpha = 0.07f) else c.card,
                     content = if (mono) (if (liked) c.text else c.muted) else if (stage) c.text else if (liked) c.onAccent else c.text,
                     iconSize = (if (mono) 20.dp else if (stage) 26.dp else if (kairosInfo && infoH > 0.dp) infoH * 0.42f / k else 22.dp) * k,
                 )
@@ -711,7 +721,8 @@ fun NowPlayingPane(
                 val repeatMode = now.repeatMode
                 transport(settings.look.controls)
                 // The phone's volume, right under the controls it belongs with.
-                if (!stage) VolumeSlider(Modifier.padding(horizontal = 6.dp), scale = k)
+                // Clearly shorter than the seek bar: as wide as it, the two were taken for each other.
+                if (!stage) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { VolumeSlider(Modifier.fillMaxWidth(0.6f), scale = k) }
                 // The rest of the spare room, so the details lines and the tools bar under them always sit at the
                 // bottom of the screen, whatever its height.
                 Spacer(Modifier.weight(0.5f))
@@ -753,21 +764,18 @@ fun NowPlayingPane(
                     CircleButton(Ic.Moon, "Moods", onMoods, size = 48.dp, container = Color.Transparent, content = if (mood) c.text else c.muted, iconSize = 22.dp)
                     CircleButton(Ic.Queue, "Queue", onQueue, size = 48.dp, container = Color.Transparent, content = c.muted, iconSize = 22.dp)
                 } else
-                // The tools, together in one bar where the thumb rests.
-                Row(
+                // The tools, together in one bar where the thumb rests: the five used most. Radio and Share are in the ••• menu.
+                OnTop { Row(
                     Modifier.padding(bottom = navPad + 10.dp).fillMaxWidth()
                         .then(if (mono) Modifier.clip(Shapes.item).background(c.card) else Modifier.glassBar(Shapes.item))
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
                     DockItem(Ic.Lyrics, "Lyrics", false, k, onLyrics)
                     DockItem(Ic.Queue, "Queue", false, k, onQueue)
-                    DockItem(Ic.Radio, "Radio", false, k) { vm.startRadio(s) }
                     DockItem(Ic.Moon, "Moods", mood, k, onMoods)
                     DockItem(Ic.Clock, "Timer", sleep.active, k, onSleep)
-                    // Online songs: Download here (Share is in the ••• menu). Songs on this phone: Share.
-                    if (s.volume == ONLINE_VOLUME && vm.onlineName != null && !s.isStream) DockDownload(vm, s, k)
-                    else DockItem(Ic.Share, "Share", false, k) { shareSong(ctx, s) }
-                }
+                    DockItem(Ic.Sliders, "EQ", false, k, onEqualizer)
+                } }
             }
         }
             // The cards below the fold are composed after the player has finished opening, so the
@@ -834,7 +842,7 @@ private fun ModeButton(
     }
 }
 
-/** One tool in the bar under the transport buttons; a longer label gets more of the width, so that six fit on a narrow phone. */
+/** One tool in the bar under the transport buttons; a longer label gets more of the width, so that they all fit on a narrow phone. */
 @Composable
 private fun RowScope.DockItem(
     icon: ImageVector,
@@ -858,20 +866,6 @@ private fun RowScope.DockItem(
     ) {
         Icon(icon, null, tint = c.text, modifier = Modifier.size(25.dp * scale))
         Text(label, style = T.small, color = if (active) c.text else c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-/** The tools bar's Download slot: the same download button (ring while it runs, check when done), as a dock item. */
-@Composable
-private fun RowScope.DockDownload(vm: MainViewModel, song: SongEntity, scale: Float) {
-    val c = P.colors
-    Column(
-        // The 34 dp button has room around its 25 dp icon: with 4 dp on top, icon and label sit level with the other tools.
-        Modifier.weight("Download".length + 4f).padding(top = 4.dp * scale, bottom = 9.dp * scale),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        DownloadButton(vm, song, 34.dp * scale, container = Color.Transparent, content = c.text, iconSize = 25.dp * scale)
-        Text("Download", style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -906,9 +900,11 @@ private fun ModeToggle(state: VideoState, video: Boolean, onSelect: (Boolean) ->
     // The pill stretches a little toward where it's going while it travels, like a drop of liquid.
     val travel = abs(pillLeft - target.left)
     val shake = remember { Animatable(0f) }
+    // White in the light theme, like the round buttons beside it.
+    val white = onNightPage()
     Row(
         Modifier.clip(CircleShape)
-            .background(Color(0x59000000))
+            .background(if (white) com.skarif.kairos.ui.components.onPageFill() else Color(0x59000000))
             .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
             .padding(3.dp)
             .drawBehind {
@@ -916,7 +912,7 @@ private fun ModeToggle(state: VideoState, video: Boolean, onSelect: (Boolean) ->
                 val stretch = (travel * 0.35f).coerceAtMost(size.height * 0.6f)
                 val l = if (target.left > pillLeft) pillLeft else pillLeft - stretch
                 drawRoundRect(
-                    Color.White, topLeft = Offset(l, 0f), size = Size(pillWidth + stretch, size.height),
+                    if (white) Color(0xFF151515) else Color.White, topLeft = Offset(l, 0f), size = Size(pillWidth + stretch, size.height),
                     cornerRadius = CornerRadius(size.height / 2f),
                 )
             },
@@ -957,8 +953,9 @@ private fun ModeSegment(
     label: String, icon: ImageVector, selected: Boolean, available: Boolean, checking: Boolean, hint: Boolean,
     modifier: Modifier = Modifier, onClick: () -> Unit,
 ) {
+    val words = if (onNightPage()) Color(0xFF151515) else Color.White
     val fg by animateColorAsState(
-        when { selected -> Color.Black; available -> Color.White; else -> Color.White.copy(alpha = 0.42f) },
+        when { selected -> if (words == Color.White) Color.Black else Color.White; available -> words; else -> words.copy(alpha = 0.42f) },
         tween(220), label = "segmentColor",
     )
     // Looking for the video: the label breathes instead of a spinner squeezed next to it.
@@ -1252,7 +1249,7 @@ private fun OrbitRing(
             drawCircle(Color.White.copy(alpha = 0.07f), arcR, style = Stroke(3.dp.toPx()))
             if (f > 0f) {
                 drawArc(
-                    Brush.sweepGradient(listOf(c.accent.copy(alpha = 0.5f), arcTop, Color.White, c.accent.copy(alpha = 0.5f)), center),
+                    Brush.sweepGradient(listOf(c.fixed.accent.copy(alpha = 0.5f), arcTop, Color.White, c.fixed.accent.copy(alpha = 0.5f)), center),
                     startAngle = 90f, sweepAngle = 360f * f, useCenter = false,
                     topLeft = Offset(center.x - arcR, center.y - arcR), size = Size(arcR * 2, arcR * 2),
                     style = Stroke(3.dp.toPx(), cap = StrokeCap.Round),
@@ -1294,7 +1291,7 @@ private fun OrbitDock(
 ) {
     val c = P.colors
     val sleep by vm.sleep.collectAsStateWithLifecycle()
-    Row(
+    OnTop { Row(
         modifier.fillMaxWidth().height(68.dp).glassBar(RoundedCornerShape(34.dp)).padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceEvenly,
@@ -1306,14 +1303,14 @@ private fun OrbitDock(
         Box(
             Modifier.size(50.dp).semantics { contentDescription = if (now.isPlaying) "Pause" else "Play" }.drawBehind {
                 val r = size.minDimension * 0.78f
-                drawCircle(Brush.radialGradient(0.55f to c.accent.copy(alpha = 0.5f), 1f to Color.Transparent, center = center, radius = r), r)
+                drawCircle(Brush.radialGradient(0.55f to c.fixed.accent.copy(alpha = 0.5f), 1f to Color.Transparent, center = center, radius = r), r)
             }
                 .clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
                 .clickable(role = Role.Button, onClickLabel = if (now.isPlaying) "Pause" else "Play") { vm.toggle() },
         ) { SongArt(vm, s, 50.dp, corner = 25.dp) }
         OrbitIcon(Ic.Lyrics, "Lyrics", tint = c.text.copy(alpha = 0.75f), onClick = onLyrics)
         OrbitIcon(Ic.Clock, "Sleep timer", tint = if (sleep.active) c.accent else c.text.copy(alpha = 0.75f), onClick = onSleep)
-    }
+    } }
 }
 
 
@@ -1354,7 +1351,7 @@ private fun PhotoFirstPage(
 ) {
     val base = P.colors
     // White on the picture, whatever the theme.
-    val c = base.copy(text = Color.White, muted = Color.White.copy(alpha = 0.78f), card = Color.White.copy(alpha = 0.18f), chip = Color.White.copy(alpha = 0.18f), line = Color.White.copy(alpha = 0.55f))
+    val c = base.fixed.copy(text = Color.White, muted = Color.White.copy(alpha = 0.78f), card = Color.White.copy(alpha = 0.18f), chip = Color.White.copy(alpha = 0.18f), line = Color.White.copy(alpha = 0.55f))
     val density = LocalDensity.current
     val statusDp = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
     val navDp = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
@@ -1363,7 +1360,7 @@ private fun PhotoFirstPage(
     val position = rememberLivePosition(vm, quarterPixelMs(duration))
     // The album colour, deepened so white text reads on it, is what the picture melts into.
     val melt = lerp(base.accent, Color.Black, 0.25f)
-    CompositionLocalProvider(LocalPlayerColors provides c) {
+    CompositionLocalProvider(LocalPlayerColors provides c, com.skarif.kairos.ui.theme.LocalTopLayer provides null) {
         Box(
             Modifier.fillMaxWidth().height(pageDp.dp)
                 .drawBehind {
@@ -1599,9 +1596,9 @@ private fun SimpleVolume() {
         ) {
             val th = 3.dp.toPx()
             val y = size.height / 2f
-            drawLine(c.text.copy(alpha = 0.25f), Offset(0f, y), Offset(size.width, y), th, StrokeCap.Round)
-            drawLine(c.text.copy(alpha = 0.9f), Offset(0f, y), Offset(size.width * level, y), th, StrokeCap.Round)
-            drawCircle(c.text, (if (dragging) 8.dp else 5.dp).toPx(), Offset(size.width * level, y))
+            drawLine(c.fixed.text.copy(alpha = 0.25f), Offset(0f, y), Offset(size.width, y), th, StrokeCap.Round)
+            drawLine(c.fixed.text.copy(alpha = 0.9f), Offset(0f, y), Offset(size.width * level, y), th, StrokeCap.Round)
+            drawCircle(c.fixed.text, (if (dragging) 8.dp else 5.dp).toPx(), Offset(size.width * level, y))
         }
         Icon(Ic.VolumeHigh, null, tint = c.text.copy(alpha = 0.7f), modifier = Modifier.size(18.dp))
     }

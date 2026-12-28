@@ -31,15 +31,6 @@ enum class AmbientSound(val label: String, private val loud: Double, vararg val 
 /** Seconds. */
 const val LEAD = 0.3
 
-/** The sounds in the order to choose them from. */
-val SOUND_KINDS: List<Pair<String, List<AmbientSound>>> = run {
-    fun from(a: AmbientSound, b: AmbientSound) = AmbientSound.entries.subList(a.ordinal, b.ordinal + 1)
-    listOf(
-        "Rain" to from(RAIN, THUNDER), "Water and wind" to from(WAVES, PINES), "Nature" to from(BIRDS, FIRE),
-        "Places" to from(TRAIN, VINYL), "Noise" to from(WHITE, HUM), "Music" to from(PIANO, LOFI),
-    )
-}
-
 /** How the song itself sounds. The order is what [DspParams.tone] counts. */
 enum class SongTone(val label: String, val description: String) {
     NORMAL("Normal", "The song as it is"),
@@ -56,7 +47,7 @@ typealias Mix = Map<AmbientSound, Int>
 /** You hear what you see: a stream where there is water, rain where it falls. No two have the same two loudest sounds, or they couldn't be told apart. */
 val MOODS: Map<String, Mix> = linkedMapOf(
     "Off" to mapOf(),
-    "Rainy day" to mapOf(WINDOW to 60),
+    "Rainy day" to mapOf(RAIN to 60),
     "Study" to mapOf(WINDOW to 45, PIANO to 40),
     "Late café" to mapOf(DRIZZLE to 50, PIANO to 40, MURMUR to 20),
     "Lofi" to mapOf(VINYL to 45, LOFI to 40, RAIN to 25),

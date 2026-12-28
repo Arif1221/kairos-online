@@ -64,13 +64,13 @@ enum class UiSize(val label: String, val scale: Float) {
  * softened. [IMAGE]: a picture the user chose (kept as a copy inside the app).
  */
 enum class BackgroundMode(val label: String) {
-    BLUR("Blur"), GRADIENT("Gradient"), ARTWORK("Artwork"), IMAGE("Image"),
+    BLUR("Blurred album"), GRADIENT("Gradient"), ARTWORK("Artwork"), IMAGE("Image"),
     /** No cover at all: the plain theme colour. The calmest and the lightest on battery. */
     SOLID("Solid"),
     /** Two glowing orbs of the cover's colours circling each other, their light reflected from below. */
     AURORA("Aurora"),
     /** A picture that moves while music plays, see [Look.wallpaper]. */
-    SCENE("Wallpaper"),
+    SCENE("Live"),
 }
 
 /** The four pages the dock opens. Home is the root of the back stack, so it can never be hidden. */
@@ -105,7 +105,7 @@ enum class KineticStyle(val label: String, val description: String) {
 }
 
 /** Goes up by one with a release that has something to show: "What's new" then opens once (see WhatsNew.kt). */
-const val NEWS = 3
+const val NEWS = 5
 
 /** How a scene is made. [LIVE] and [CRAYON] can also lie behind the app, and [STILL] only does: it never moves. */
 enum class SceneKind(val label: String) {
@@ -152,9 +152,6 @@ enum class SceneId(val label: String, val kind: SceneKind = SceneKind.MUSIC, /**
         fun of(kind: SceneKind) = entries.filter { it.kind == kind }
     }
 }
-
-/** Lyrics, a scene, or the words over the picture. */
-enum class SceneMode(val label: String) { LYRICS("Lyrics"), BEHIND("Both"), ONLY("Scene") }
 
 /** The finish of the Blur background. Each is baked into the background picture once (see BlurEffects). */
 enum class BlurEffect(val label: String, val description: String) {
@@ -229,12 +226,10 @@ data class Look(
     val lyricsAutoScroll: Boolean = true,
     /** Kinetic type: only the line being sung, set big, its words popping in on the beat like a lyric video. */
     val lyricsKinetic: Boolean = false,
-    /** The scene to watch (see ui/scenes); null: each song has its own. */
+    /** The lyrics page has a picture of its own behind the words, instead of the app's background. */
+    val lyricsScene: Boolean = false,
+    /** Which one (see ui/scenes); null: each song has its own. */
     val scene: SceneId? = null,
-    /** A scene where a song has no lyrics, and on Now playing with nothing in it. */
-    val sceneNoLyrics: Boolean = true,
-    /** What the lyrics page shows for a song that has lyrics. */
-    val sceneMode: SceneMode = SceneMode.LYRICS,
     /** Which kinetic look: see [KineticStyle]. */
     val kineticStyle: KineticStyle = KineticStyle.STACK,
     /** Settings > Background > Veil: how much of the theme's wash covers the background. 1 = the built-in amount, 0 = none. */
@@ -303,8 +298,7 @@ data class Look(
         .put("lyricsAutoScroll", lyricsAutoScroll)
         .put("lyricsKinetic", lyricsKinetic)
         .put("scene", scene?.name ?: "")
-        .put("sceneNoLyrics", sceneNoLyrics)
-        .put("sceneMode", sceneMode.name)
+        .put("lyricsScene", lyricsScene)
         .put("kineticStyle", kineticStyle.name)
         .put("bgVeil", bgVeil.toDouble())
         .put("bgBlur", bgBlur.toDouble())
@@ -393,8 +387,8 @@ data class Look(
                 lyricsAutoScroll = o.optBoolean("lyricsAutoScroll", d.lyricsAutoScroll),
                 lyricsKinetic = o.optBoolean("lyricsKinetic", d.lyricsKinetic),
                 scene = SceneId.entries.firstOrNull { it.name == o.optString("scene") && (it.kind in SceneKind.WITH_MUSIC || it == SceneId.OWN_LYRICS) },
-                sceneNoLyrics = o.optBoolean("sceneNoLyrics", d.sceneNoLyrics),
-                sceneMode = SceneMode.entries.firstOrNull { it.name == o.optString("sceneMode") } ?: d.sceneMode,
+                // Up to 0.9.4.30 it was "Both" or "Scene".
+                lyricsScene = o.optBoolean("lyricsScene", o.optString("sceneMode") in listOf("BEHIND", "ONLY")),
                 kineticStyle = KineticStyle.parse(o.optString("kineticStyle")) ?: d.kineticStyle,
                 bgVeil = o.optDouble("bgVeil", d.bgVeil.toDouble()).toFloat().coerceIn(0f, MAX_BG_VEIL),
                 bgBlur = o.optDouble("bgBlur", d.bgBlur.toDouble()).toFloat().coerceIn(0f, 1f),

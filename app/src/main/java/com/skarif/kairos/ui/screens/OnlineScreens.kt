@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.theme.OnTop
 import com.skarif.kairos.ui.components.Tip
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.skarif.kairos.ui.components.DoodleTitle
@@ -353,7 +354,7 @@ private fun PicksShelf(vm: MainViewModel, shelf: Shelf, nowId: Long?, onSong: (S
             flingBehavior = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(state),
         ) {
             itemsIndexed(columns, key = { i, _ -> "pc$i" }) { col, group ->
-                Column(
+                OnTop { Column(
                     Modifier.staggerIn(col, offsetY = 0.dp, offsetX = 28.dp).width(colW).listPanel(inset = 4.dp).padding(vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
@@ -382,7 +383,7 @@ private fun PicksShelf(vm: MainViewModel, shelf: Shelf, nowId: Long?, onSong: (S
                             if (here && tpl != com.skarif.kairos.data.AppTemplate.KAIROS) Icon(Ic.Wave, "Playing", tint = hereFg, modifier = Modifier.padding(end = 10.dp).size(18.dp))
                         }
                     }
-                }
+                } }
             }
         }
     }
@@ -758,7 +759,7 @@ fun ExploreScreen(
 @Composable
 private fun Banner(title: String, text: String, action: (@Composable () -> Unit)? = null) {
     val c = P.colors
-    Row(
+    OnTop { Row(
         Modifier.fillMaxWidth().padding(horizontal = 18.dp)
             .cardSurface(Radius.item)
             .padding(16.dp),
@@ -769,7 +770,7 @@ private fun Banner(title: String, text: String, action: (@Composable () -> Unit)
             Text(text, style = T.small, color = c.muted)
         }
         action?.invoke()
-    }
+    } }
 }
 
 // ---- Search ---------------------------------------------------------------------------------
@@ -807,14 +808,14 @@ fun LazyGridScope.onlineSearchItems(
             results.items.forEachIndexed { i, item ->
                 item(span = full, key = "o-${item.key}", contentType = if (item is OnlineItem.Track) "song" else "page") {
                     if (i >= results.items.size - 6) LaunchedEffect(results.items.size) { vm.onlineUi.loadMore() }
-                    Box(Modifier.listPanel(i == 0, i == results.items.lastIndex, gap = 10.dp)) {
+                    OnTop { Box(Modifier.listPanel(i == 0, i == results.items.lastIndex, gap = 10.dp)) {
                         when (item) {
                             is OnlineItem.Track -> SongRow(item.song, item.song.id == nowId, vm, favourite = item.song.id in favs, sayOnline = false, onLongClick = { onSong(item.song) }) {
                                 onOpen(item)
                             }
                             else -> OnlinePageRow(vm, item) { onOpen(item) }
                         }
-                    }
+                    } }
                 }
             }
             if (results.loading) item(span = full, key = "o-more") { SkeletonRow() }
@@ -1222,12 +1223,12 @@ fun ShelfScreen(vm: MainViewModel, key: String, onBack: () -> Unit, onOpenNowPla
             }
             shelf?.let { sh ->
                 itemsIndexed(sh.items, key = { _, it -> it.key }) { i, item ->
-                    Box(Modifier.listPanel(i == 0, i == sh.items.lastIndex, gap = 6.dp)) { when (item) {
+                    OnTop { Box(Modifier.listPanel(i == 0, i == sh.items.lastIndex, gap = 6.dp)) { when (item) {
                         is OnlineItem.Track -> SongRow(item.song, item.song.id == nowSongId, vm, favourite = item.song.id in favs, onLongClick = { actionsFor = item.song }) {
                             vm.play(songs, songs.indexOf(item.song), sh.title); onOpenNowPlaying()
                         }
                         else -> OnlinePageRow(vm, item) { open(vm, item, onOpenNowPlaying, nav) }
-                    } }
+                    } } }
                 }
             }
         }

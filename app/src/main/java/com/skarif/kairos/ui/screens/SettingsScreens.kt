@@ -51,6 +51,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
@@ -154,6 +155,7 @@ import com.skarif.kairos.data.VideoQuality
 import com.skarif.kairos.perf.PerfLog
 import com.skarif.kairos.ui.Loadable
 import com.skarif.kairos.ui.components.KairosSheet
+import com.skarif.kairos.ui.components.FoldCard
 import com.skarif.kairos.ui.components.MoreOptions
 import com.skarif.kairos.ui.motion.Motion
 import java.io.File
@@ -348,7 +350,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 val kind = if (s.colorFromArt) "album colours" else "fixed colour"
                 HubGroup("Look") {
                     HubRow(Ic.Disc, "Templates", "${s.look.template.label}: the whole look in one tap") { page = "templates" }
-                    HubRow(Ic.Scene, "Scenes and moods", "Background, scenes on lyrics, sounds, Zen") { page = "moods" }
+                    HubRow(Ic.Scene, "Scenes and moods", "Backgrounds, sounds, Zen") { page = "moods" }
                     HubRow(Ic.Palette, "Appearance", "${s.themeMode.name.lowercase().replaceFirstChar { it.uppercase() }} theme, $kind, text, shapes") { page = "appearance" }
                 }
                 HubGroup("Listening") {
@@ -411,9 +413,8 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
 
             // Everything there is to look at and to hear beside the music, in one place.
             if (pg == "moods") when (tab) {
-                0 -> { BackgroundCard(vm); BlurCard(vm) }
-                1 -> ScenesCard(vm)
-                2 -> MoodsPanel(vm)
+                0 -> { BackgroundCard(vm); LyricsBackgroundCard(vm) }
+                1 -> MoodsPanel(vm)
                 else -> ZenCard(vm)
             }
 
@@ -512,8 +513,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 )
             }
 
-            if (tab == 1) Card(Modifier) {
-                SectionHeading("Font")
+            if (tab == 1) FoldCard("Font", s.look.font.label, start = true) {
                 val hasFont = remember(s.look.fontVersion) { File(ctx.filesDir, CUSTOM_FONT_FILE).exists() }
                 ChoiceRow("Typeface", AppFont.entries, s.look.font, { it.label }) { f ->
                     // "Your font" with no file yet goes straight to the picker.
@@ -527,8 +527,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 Text("Letters outside Latin (Hindi, Bengali, Japanese...) always use your phone's own font.", style = T.small, color = c.muted)
             }
 
-            if (tab == 1) Card(Modifier) {
-                SectionHeading("Shapes and size")
+            if (tab == 1) FoldCard("Shapes and size", "Covers, interface size") {
                 Text("Cover shape", Modifier.settingAnchor("Cover shape"), style = T.title, color = c.text)
                 Text("Song covers in lists, queues and sheets. The big player cover keeps its own corners.", style = T.small, color = c.muted)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -560,8 +559,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 Text("Scales text and spacing together, like Android's Display size. Compact fits more on screen but makes buttons a little smaller.", style = T.small, color = c.muted)
             }
 
-            if (tab == 1) Card(Modifier) {
-                SectionHeading("Home card")
+            if (tab == 1) FoldCard("Home card", s.homeCardStyle.label) {
                 Segmented(HomeCardStyle.entries.map { it.label }, s.homeCardStyle.ordinal, { i ->
                     vm.updateSettings { it.copy(homeCardStyle = HomeCardStyle.entries[i]) }
                 })
@@ -645,8 +643,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 }
             }
 
-            if (tab == 0) Card(Modifier) {
-                SectionHeading("Seekbar size")
+            if (tab == 0) FoldCard("Seekbar size", "Knob, height, edge line") {
                 Gate(!ownBar, barWhy) {
                 ChoiceRow("Seekbar knob", KnobStyle.entries, s.look.knob, { it.label }) { k -> vm.updateSettings { it.copy(look = it.look.copy(knob = k)) } }
                 // Still: the bar above already moves, and two running scenes cost battery for no reason.
@@ -742,8 +739,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 )
             }
 
-            if (tab == 1) Card(Modifier) {
-                SectionHeading("Mini player")
+            if (tab == 1) FoldCard("Mini player", "Buttons, progress, lyrics") {
                 Text("The bar above the dock. Play and pause are always there; swiping it sideways still changes song.", style = T.small, color = c.muted)
                 ToggleRow("Favourite button", s.look.miniLike, { v -> vm.updateSettings { it.copy(look = it.look.copy(miniLike = v)) } })
                 ToggleRow("Next button", s.look.miniNext, { v -> vm.updateSettings { it.copy(look = it.look.copy(miniNext = v)) } })
@@ -759,8 +755,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 "ta" to "Tamil", "te" to "Telugu", "es" to "Spanish", "fr" to "French", "de" to "German",
                 "pt" to "Portuguese", "ru" to "Russian", "ja" to "Japanese", "ko" to "Korean",
             )
-            if (tab == 1) Card(Modifier) {
-                SectionHeading("Online lyrics")
+            if (tab == 1) FoldCard("Online lyrics", if (s.fetchLyricsOnline) "On" else "Off", start = true) {
                 ToggleRow(
                     "Fetch lyrics online", s.fetchLyricsOnline, { v -> vm.updateSettings { it.copy(fetchLyricsOnline = v) } },
                     if (s.offlineMode) "Offline mode is on: no lookups" else
@@ -801,8 +796,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 Pill("Clear downloaded lyrics", vm::clearOnlineLyrics, icon = Ic.Close)
             }
 
-            if (tab == 1) Card(Modifier) {
-                SectionHeading("Lyrics in your files")
+            if (tab == 1) FoldCard("Lyrics in your files", "Embedded and .lrc") {
                 ToggleRow(
                     "Read embedded lyrics", s.readEmbeddedLyrics, { v -> vm.updateSettings { it.copy(readEmbeddedLyrics = v) } },
                     "Synced and plain lyrics inside MP3, FLAC and M4A files",
@@ -829,8 +823,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
 
             }
 
-            if (tab == 1) Card(Modifier) {
-                SectionHeading("Lyrics sources")
+            if (tab == 1) FoldCard("Lyrics sources", s.lyricsProviders.joinToString(", ") { it.label }) {
                 Text(
                     "Asked from the top until one has the lyrics. Used by auto-fetch and by the download button on the lyrics page. Only the ones switched on are contacted.",
                     style = T.small, color = c.muted,
@@ -1064,8 +1057,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
             }
             if (tab == 0) vm.onlineName?.let { source -> Gate(!s.offlineMode, "Offline mode is on: nothing streams.") { StreamingCard(vm, source) } }
             if (tab == 1) vm.onlineName?.let { DownloadsCard(vm); LinksCard() }
-            if (tab == 2) Card(Modifier) {
-                SectionHeading("Hide from online results")
+            if (tab == 2) FoldCard("Hide from online results", "Explicit, videos, podcasts", start = true) {
                 Gate(!s.offlineMode, "Offline mode is on: there are no online results.") {
                 Text("Songs on this phone are never hidden. Applies to search, playlists, radio and Explore.", style = T.small, color = c.muted)
                 ToggleRow(
@@ -1082,8 +1074,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 )
                 }
             }
-            if (tab == 2) Card(Modifier) {
-                SectionHeading("Default content country")
+            if (tab == 2) FoldCard("Default content country", ContentCountries.name(s.contentCountry)) {
                 Text("Decides which charts, trends and availability YouTube Music shows. Search results from before the change are dropped.", style = T.small, color = c.muted)
                 val codes = (listOf("") + ContentCountries.common).let { l -> if (s.contentCountry in l) l else l + s.contentCountry }
                 ChoiceRow("Country", codes, s.contentCountry, { ContentCountries.name(it) }) { code -> vm.updateSettings { it.copy(contentCountry = code) } }
@@ -1260,7 +1251,7 @@ private fun StreamingCard(vm: MainViewModel, source: String) {
 
 /** The tabs of the settings pages that hold more than fits a screen or two. */
 private val PAGE_TABS = mapOf(
-    "moods" to listOf("Background", "Lyrics", "Moods", "Zen"),
+    "moods" to listOf("Backgrounds", "Moods", "Zen"),
     "appearance" to listOf("Colour", "Text and shapes"),
     "player" to listOf("Seekbar", "Buttons", "Effects"),
     "lyrics" to listOf("Look", "Sources", "Language"),
@@ -1432,34 +1423,6 @@ private fun DownloadsCard(vm: MainViewModel) {
     )
 }
 
-/** The finish of the Blur background. */
-@Composable
-private fun BlurCard(vm: MainViewModel) {
-    val c = P.colors
-    val s by vm.settings.collectAsStateWithLifecycle()
-    val blurOn = s.blurBackground && s.look.background == BackgroundMode.BLUR
-    // Shown greyed only to someone who searched for it.
-    if (!blurOn && com.skarif.kairos.ui.components.LocalSettingTarget.current == null) return
-    Card(Modifier) {
-        SectionHeading("Blur")
-        Gate(blurOn, "These shape the Blur background. Pick Blur as the background style above to use them.") {
-            val lk = s.look
-            ChoiceRow("Effect", com.skarif.kairos.data.BlurEffect.entries, lk.blurEffect, { it.label }) { e ->
-                vm.updateSettings { it.copy(look = it.look.copy(blurEffect = e)) }
-            }
-            Text(lk.blurEffect.description + ".", style = T.small, color = c.muted)
-            LookSlider("Amount", "${(lk.bgBlur * 100).toInt()}%", lk.bgBlur, 0f..1f) { v ->
-                vm.updateSettings { it.copy(look = it.look.copy(bgBlur = v)) }
-            }
-            Text("Lower keeps the cover's shapes; higher leaves only its colours.", style = T.small, color = c.muted)
-            ToggleRow(
-                "Reactive glow", lk.reactiveGlow, { v -> vm.updateSettings { it.copy(look = it.look.copy(reactiveGlow = v)) } },
-                "Pulses softly with the bass while music plays",
-            )
-        }
-    }
-}
-
 /** Zen's own choices, and the way in. */
 @Composable
 private fun ZenCard(vm: MainViewModel) {
@@ -1470,20 +1433,9 @@ private fun ZenCard(vm: MainViewModel) {
         Text("The music rests, and a place fills the screen with its sounds. Choose where it opens; the sounds, their volume and a timer are inside.", style = T.small, color = c.muted)
         Pill("Open Zen", { vm.zen.open() }, icon = Ic.Zen, accent = true)
         val gif = s.look.zenGif && com.skarif.kairos.ui.scenes.OwnGifs.has(com.skarif.kairos.data.SceneId.OWN_ZEN)
-        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            (listOf<Pair<String, List<String?>>>("Yours" to listOf(null)) + com.skarif.kairos.playback.ZEN_KINDS).forEach { (kind, names) ->
-                Text(kind, style = T.small, color = c.muted)
-                names.chunked(3).forEach { row -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    row.forEach { name ->
-                        if (name == null) com.skarif.kairos.ui.scenes.GifTile(com.skarif.kairos.data.SceneId.OWN_ZEN, gif, Modifier.weight(1f)) { vm.updateSettings { it.copy(look = it.look.copy(zenGif = true)) } }
-                        else com.skarif.kairos.ui.scenes.PictureTile(name, com.skarif.kairos.ui.scenes.moodScene(name), !gif && name == s.zenMood, Modifier.weight(1f), own = true) {
-                            vm.updateSettings { it.copy(zenMood = name, zenMix = com.skarif.kairos.playback.MOODS.getValue(name), look = it.look.copy(zenGif = false)) }
-                        }
-                    }
-                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-                } }
-            }
-        }
+        com.skarif.kairos.ui.scenes.MoodPicker(s.zenMood.takeIf { !gif }, { m ->
+            com.skarif.kairos.ui.scenes.GifTile(com.skarif.kairos.data.SceneId.OWN_ZEN, gif, m, shape = 0.72f) { vm.updateSettings { it.copy(look = it.look.copy(zenGif = true)) } }
+        }) { name -> vm.updateSettings { it.copy(zenMood = name, zenMix = com.skarif.kairos.playback.MOODS.getValue(name), look = it.look.copy(zenGif = false)) } }
     }
 }
 
@@ -1504,38 +1456,48 @@ internal fun BackgroundCard(vm: MainViewModel) {
             val hasPicture = remember(s.look.bgImageVersion) {
                 File(ctx.filesDir, BACKGROUND_IMAGE_FILE).exists()
             }
-            ChoiceRow("Style", BackgroundMode.entries.sortedBy { it != BackgroundMode.SCENE }, shownMode, { it.label }) { m ->
-                // Image with no picture yet goes straight to the picker.
-                if (m == BackgroundMode.IMAGE && !hasPicture) pickBackground.launch("image/*")
-                else vm.updateSettings { it.copy(blurBackground = m != BackgroundMode.SOLID, look = it.look.copy(background = m)) }
+            Row(Modifier.settingAnchor("Style").fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                // The two most used come first, so the chosen one is mostly in view.
+                BackgroundMode.entries.sortedBy { it != BackgroundMode.BLUR && it != BackgroundMode.SCENE }.forEach { m ->
+                    com.skarif.kairos.ui.scenes.BackgroundTile(m, m == shownMode, Modifier.width(84.dp)) {
+                        // Image with no picture yet goes straight to the picker.
+                        if (m == BackgroundMode.IMAGE && !hasPicture) pickBackground.launch("image/*")
+                        else vm.updateSettings { it.copy(blurBackground = m != BackgroundMode.SOLID, look = it.look.copy(background = m)) }
+                    }
+                }
             }
             Text(
                 when (shownMode) {
-                    BackgroundMode.BLUR -> "The cover, softly blurred and still, like the lyric share card. Costs nothing while it shows."
-                    BackgroundMode.GRADIENT -> "The cover's colours as a still frosted wash, with a fine grain like frosted glass. Costs nothing while it shows."
-                    BackgroundMode.ARTWORK -> "The cover itself, sharp enough to recognise, and still."
-                    BackgroundMode.IMAGE -> "Your own picture, still. A copy is kept inside the app and goes into backups."
-                    BackgroundMode.SOLID -> "No cover: the plain theme colour. The calmest, and the lightest on battery."
-                    BackgroundMode.AURORA -> "Two glowing orbs in the cover's colours circling each other like stars, their light reflected from below (faster while music plays)."
-                    BackgroundMode.SCENE -> "A picture in the cover's colours. The still ones cost nothing while they show; the others move with the music, and slowly while it is paused. In battery saver they stand still."
+                    BackgroundMode.BLUR -> "The cover, softly blurred. Still, so it costs no battery."
+                    BackgroundMode.GRADIENT -> "The cover's colours as a still wash. Costs no battery."
+                    BackgroundMode.ARTWORK -> "The cover itself, still. Costs no battery."
+                    BackgroundMode.IMAGE -> "Your own picture. A copy stays in the app and goes into backups."
+                    BackgroundMode.SOLID -> "The plain theme colour. The lightest on the battery."
+                    BackgroundMode.AURORA -> "Two glowing lights in the cover's colours. Moves, so it uses some battery."
+                    BackgroundMode.SCENE -> "A picture in the cover's colours. Live and Crayon move and use more battery; Still ones don't."
                 },
                 style = T.small, color = c.muted,
             )
+            val lk = s.look
+            if (shownMode == BackgroundMode.BLUR) {
+                ChoiceRow("Effect", com.skarif.kairos.data.BlurEffect.entries, lk.blurEffect, { it.label }) { e -> vm.updateSettings { it.copy(look = it.look.copy(blurEffect = e)) } }
+                LookSlider("Amount", "${(lk.bgBlur * 100).toInt()}%", lk.bgBlur, 0f..1f) { v -> vm.updateSettings { it.copy(look = it.look.copy(bgBlur = v)) } }
+            }
             if (shownMode == BackgroundMode.IMAGE) {
                 ActionRow {
                     Pill("Change picture", { pickBackground.launch("image/*") }, icon = Ic.Plus)
                     Pill("Remove picture", vm::removeBackgroundImage, icon = Ic.Close)
                 }
             }
-            if (shownMode == BackgroundMode.SCENE) com.skarif.kairos.ui.scenes.ScenePicker(
-                com.skarif.kairos.data.SceneKind.BEHIND_APP, s.look.wallpaper, com.skarif.kairos.data.SceneId.OWN_APP, Modifier.settingAnchor("Wallpaper"),
-                bySong = com.skarif.kairos.ui.scenes.wallpaperOf(vm.currentSong.collectAsStateWithLifecycle().value?.id ?: 0L), day = !c.dark,
-            ) { id -> vm.updateSettings { it.copy(look = it.look.copy(wallpaper = id)) } }
-            if (shownMode == BackgroundMode.SCENE) BlurSlider("Background blur", s.look.wallBlur) { v -> vm.updateSettings { it.copy(look = it.look.copy(wallBlur = v)) } }
+            if (shownMode == BackgroundMode.SCENE) {
+                com.skarif.kairos.ui.scenes.ScenePicker(
+                    com.skarif.kairos.data.SceneKind.BEHIND_APP, lk.wallpaper, com.skarif.kairos.data.SceneId.OWN_APP, Modifier.settingAnchor("Wallpaper"),
+                    bySong = com.skarif.kairos.ui.scenes.wallpaperOf(vm.currentSong.collectAsStateWithLifecycle().value?.id ?: 0L), day = !P.nightPage,
+                ) { id -> vm.updateSettings { it.copy(look = it.look.copy(wallpaper = id)) } }
+                BlurSlider("Background blur", lk.wallBlur) { v -> vm.updateSettings { it.copy(look = it.look.copy(wallBlur = v)) } }
+            }
         }
-    }
-    Card(Modifier) {
-        MoreOptions("Fine-tune", "Glow, veil and colour of the background") {
+        MoreOptions("Fine-tune", "Glow, veil and colour") {
             Gate(shownMode != BackgroundMode.SOLID, "Solid has no cover colour to glow.") {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("Background glow", Modifier.settingAnchor("Background glow"), style = T.title, color = c.text)
@@ -1552,6 +1514,10 @@ internal fun BackgroundCard(vm: MainViewModel) {
                 ),
             )
             Text("More glow lets the cover's colour show through; less keeps text on a darker, calmer background.", style = T.small, color = c.muted)
+            if (shownMode == BackgroundMode.BLUR) ToggleRow(
+                "Reactive glow", s.look.reactiveGlow, { v -> vm.updateSettings { it.copy(look = it.look.copy(reactiveGlow = v)) } },
+                "Pulses softly with the bass while music plays",
+            )
             val lk = s.look
             LookSlider("Veil", "${(lk.bgVeil * 100).toInt()}%", lk.bgVeil, 0f..Look.MAX_BG_VEIL) { v ->
                 vm.updateSettings { it.copy(look = it.look.copy(bgVeil = v)) }
@@ -1601,6 +1567,7 @@ internal fun LyricsPageCard(vm: MainViewModel) {
             vm.updateSettings { it.copy(look = it.look.copy(lyricsAlign = LyricsAlign.entries[i])) }
         })
         Pill("Reset", { vm.updateSettings { it.copy(look = it.look.copy(lyricsScale = 1f, lyricsSpacing = 1f, lyricsAlign = Look().lyricsAlign)) } }, icon = Ic.Refresh)
+        MoreOptions("Motion and focus", "Blur, animations, auto-scroll, kinetic type") {
         ToggleRow(
             "Blur other lines", lk.lyricsBlur, { v -> vm.updateSettings { it.copy(look = it.look.copy(lyricsBlur = v)) } },
             "Lines further from the one being sung are softer. Off keeps every line sharp",
@@ -1622,37 +1589,24 @@ internal fun LyricsPageCard(vm: MainViewModel) {
             KineticStylePicker(lk.kineticStyle, { k -> vm.updateSettings { it.copy(look = it.look.copy(kineticStyle = k)) } })
             Text(lk.kineticStyle.description, style = T.small, color = c.text.copy(alpha = 0.7f))
         }
+        }
     }
 }
 
-/** The pictures on the lyrics page. Also in the control panel. */
+/** What the words lie on: the app's background, or a scene. Also in the control panel, and under the button on the lyrics page. */
 @Composable
-internal fun ScenesCard(vm: MainViewModel) {
-    val c = P.colors
+internal fun LyricsBackgroundCard(vm: MainViewModel) {
     val s by vm.settings.collectAsStateWithLifecycle()
-    val playing by vm.isPlaying.collectAsStateWithLifecycle()
+    val lk = s.look
     Card(Modifier) {
-        SectionHeading("Scenes")
-        val lk = s.look
-        Text("A drawn picture that moves with the music, in the colours of the cover. It slows down when you pause.", style = T.small, color = c.muted)
-        androidx.compose.animation.AnimatedVisibility(lk.sceneNoLyrics || lk.sceneMode != com.skarif.kairos.data.SceneMode.LYRICS) {
-            com.skarif.kairos.ui.scenes.Scene(
-                lk.scene ?: com.skarif.kairos.ui.scenes.sceneOf(vm.currentSong.collectAsStateWithLifecycle().value?.id ?: 0L),
-                playing = playing, speed = s.seekMotion.speed, Modifier.fillMaxWidth().height(200.dp).clip(Shapes.art), idle = true, blur = lk.sceneBlur,
-            )
-        }
-        ToggleRow(
-            "Where there are no lyrics", lk.sceneNoLyrics, { v -> vm.updateSettings { it.copy(look = it.look.copy(sceneNoLyrics = v)) } },
-            "Also on Now playing when nothing is",
-        )
-        ChoiceRow("Songs with lyrics", com.skarif.kairos.data.SceneMode.entries, lk.sceneMode, { it.label }) { m ->
-            vm.updateSettings { it.copy(look = it.look.copy(sceneMode = m)) }
-        }
-        Text("The picture button on the lyrics page has the same choices.", style = T.small, color = c.muted)
-        if (lk.sceneNoLyrics || lk.sceneMode != com.skarif.kairos.data.SceneMode.LYRICS) com.skarif.kairos.ui.scenes.ScenePicker(com.skarif.kairos.data.SceneKind.WITH_MUSIC, lk.scene, com.skarif.kairos.data.SceneId.OWN_LYRICS, bySong = com.skarif.kairos.ui.scenes.sceneOf(vm.currentSong.collectAsStateWithLifecycle().value?.id ?: 0L)) { id ->
-            vm.updateSettings { it.copy(look = it.look.copy(scene = id)) }
-        }
-        if (lk.sceneNoLyrics || lk.sceneMode != com.skarif.kairos.data.SceneMode.LYRICS) BlurSlider("Scene blur", lk.sceneBlur) { v -> vm.updateSettings { it.copy(look = it.look.copy(sceneBlur = v)) } }
+        SectionHeading("Lyrics background")
+        com.skarif.kairos.ui.scenes.ScenePicker(
+            com.skarif.kairos.data.SceneKind.WITH_MUSIC, lk.scene, com.skarif.kairos.data.SceneId.OWN_LYRICS,
+            bySong = com.skarif.kairos.ui.scenes.sceneOf(vm.currentSong.collectAsStateWithLifecycle().value?.id ?: 0L),
+            same = !lk.lyricsScene, onSame = { vm.updateSettings { it.copy(look = it.look.copy(lyricsScene = false)) } },
+        ) { id -> vm.updateSettings { it.copy(look = it.look.copy(lyricsScene = true, scene = id)) } }
+        if (lk.lyricsScene) BlurSlider("Lyrics blur", lk.sceneBlur) { v -> vm.updateSettings { it.copy(look = it.look.copy(sceneBlur = v)) } }
+        else Text("Scenes move with the music, and use more battery than the album does.", style = T.small, color = P.colors.muted)
     }
 }
 

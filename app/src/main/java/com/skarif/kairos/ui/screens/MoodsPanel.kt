@@ -1,36 +1,53 @@
 package com.skarif.kairos.ui.screens
 
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.SliderDefaults
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skarif.kairos.data.OutputMode
-import com.skarif.kairos.playback.AmbientSound
 import com.skarif.kairos.playback.AIRS
 import com.skarif.kairos.playback.ASIDE
+import com.skarif.kairos.playback.AmbientSound
 import com.skarif.kairos.playback.Mix
-import com.skarif.kairos.playback.SOUND_KINDS
 import com.skarif.kairos.playback.SongTone
 import com.skarif.kairos.playback.moodName
 import com.skarif.kairos.playback.with
@@ -39,17 +56,45 @@ import com.skarif.kairos.playback.withMoodFeel
 import com.skarif.kairos.ui.MainViewModel
 import com.skarif.kairos.ui.components.Card
 import com.skarif.kairos.ui.components.ChoiceRow
+import com.skarif.kairos.ui.components.CircleButton
+import com.skarif.kairos.ui.components.FoldCard
 import com.skarif.kairos.ui.components.Gate
+import com.skarif.kairos.ui.components.Ic
+import com.skarif.kairos.ui.components.KairosSheet
 import com.skarif.kairos.ui.components.Pill
-import com.skarif.kairos.ui.components.SectionHeading
 import com.skarif.kairos.ui.components.ToggleRow
+import com.skarif.kairos.ui.components.icon
 import com.skarif.kairos.ui.components.settingAnchor
+import com.skarif.kairos.ui.components.wellFill
+import com.skarif.kairos.ui.scenes.MoodPicker
 import com.skarif.kairos.ui.scenes.PictureTile
-import com.skarif.kairos.ui.scenes.moodScene
 import com.skarif.kairos.ui.theme.P
+import com.skarif.kairos.ui.theme.Shapes
 import com.skarif.kairos.ui.theme.T
 
-/** Sounds under the music: a mood in one tap, how the song sounds, and a mix of your own. In the control panel and in Settings. */
+/** The moods in a sheet of their own, from the player and the side menu. */
+@Composable
+fun MoodsSheet(vm: MainViewModel, onBack: () -> Unit) {
+    val c = P.colors
+    val s by vm.settings.collectAsStateWithLifecycle()
+    KairosSheet(onBack) { close ->
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Moods", style = T.h1.copy(fontSize = 32.sp), color = c.text)
+                    Text(moodName(s.moodMix) ?: "Your own mix", style = T.small, color = if (s.moodMix.isEmpty()) c.muted else c.accent)
+                }
+                CircleButton(Ic.Close, "Close", close)
+            }
+            MoodsPanel(vm)
+        }
+    }
+}
+
+/** Sounds under the music: a mood in one tap, how the song sounds, and a mix of your own. In [MoodsSheet] and in Settings. */
 @Composable
 internal fun MoodsPanel(vm: MainViewModel) {
     val c = P.colors
@@ -73,24 +118,12 @@ internal fun MoodsPanel(vm: MainViewModel) {
                     "Scenes change the song", s.moodFeel, { on -> vm.updateSettings { it.withMoodFeel(on) } },
                     subtitle = AIRS[mood]?.let { "$mood: ${it.label}" } ?: "It sounds as if it played there",
                 )
-                Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ASIDE.keys.chunked(3).forEach { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            row.forEach { name ->
-                                PictureTile(name, if (name == "Off") null else moodScene(name), name == mood, Modifier.weight(1f), own = true) {
-                                    vm.updateSettings { it.withMood(name) }
-                                }
-                            }
-                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-                        }
-                    }
-                }
+                MoodPicker(mood, { m -> PictureTile("Off", null, mood == "Off", m, shape = 0.72f) { vm.updateSettings { it.withMood("Off") } } }) { name -> vm.updateSettings { it.withMood(name) } }
             }
             Card {
                 ChoiceRow("Song tone", SongTone.entries, s.songTone, { it.label }, note = s.songTone.description + ".") { t -> vm.updateSettings { it.copy(songTone = t) } }
             }
-            Card {
-                SectionHeading("Mix your own")
+            FoldCard("Mix your own", if (s.moodMix.isEmpty()) "Silent" else s.moodMix.keys.joinToString(", ") { it.label }) {
                 Mixer(s.moodMix) { id, v -> vm.updateSettings { it.moodMix.with(id, v).let { mix -> if (mix.isEmpty()) it.withMood("Off") else it.copy(moodMix = mix) } } }
             }
         }
@@ -99,38 +132,57 @@ internal fun MoodsPanel(vm: MainViewModel) {
 
 private fun blendName(v: Int) = if (v == 50) "Even" else if (v < 50) "Song first" else "Sounds first"
 
-/** A slider for each sound that is on; the others wait below by kind, and a tap turns them on and off. [music]: also the tunes, which are only for Zen. */
-@OptIn(ExperimentalLayoutApi::class)
+/** Every sound as a tile that is its own volume: a tap turns it on and off, sliding across it sets how loud. [music]: also the tunes, which are only for Zen. */
 @Composable
 internal fun Mixer(mix: Mix, music: Boolean = false, put: (AmbientSound, Int) -> Unit) {
     val c = P.colors
-    Column(Modifier.animateContentSize()) {
-        if (mix.isEmpty()) Text("Silent. Pick a sound to begin.", Modifier.padding(vertical = 14.dp), style = T.small, color = c.muted)
-        AmbientSound.entries.filter { it in mix }.forEach { id ->
-            key(id) {
-                val level = mix[id] ?: 0
-                val drag = rememberDrag { put(id, Math.round(it)) }
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(id.label, Modifier.width(112.dp), style = T.label, color = c.text)
-                    Box(Modifier.weight(1f).semantics(mergeDescendants = true) { contentDescription = "${id.label}, how loud" }) {
-                        KairosSlider(
-                            value = drag.at ?: level.toFloat(), onValueChange = { drag.at = it }, valueRange = 0f..100f, steps = 19,
-                            onValueChangeFinished = drag::end,
-                            colors = SliderDefaults.colors(
-                                thumbColor = c.accent, activeTrackColor = c.accent, inactiveTrackColor = c.muted.copy(alpha = 0.25f),
-                                activeTickColor = androidx.compose.ui.graphics.Color.Transparent, inactiveTickColor = androidx.compose.ui.graphics.Color.Transparent,
-                            ),
-                        )
-                    }
-                    Text("${Math.round(drag.at ?: level.toFloat())}%", Modifier.width(40.dp), style = T.num, color = c.accent, textAlign = TextAlign.End)
-                }
+    // Zen shows only a few rows, so what is on comes first. Sorted once, or tiles would jump away from the finger.
+    val sounds = remember { if (music) AmbientSound.entries.sortedBy { it !in mix } else AmbientSound.entries.filter { !it.tune } }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Tap to add, slide across for volume", Modifier.weight(1f), style = T.small, color = c.muted)
+            if (mix.isNotEmpty()) Pill("Clear", { mix.keys.forEach { put(it, 0) } }, small = true)
+        }
+        sounds.chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { id -> SoundTile(id, mix[id] ?: 0, Modifier.weight(1f)) { put(id, it) } }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
-        SOUND_KINDS.filter { music || !it.second.first().tune }.forEach { (kind, sounds) ->
-            Text(kind, Modifier.padding(top = 10.dp, bottom = 6.dp), style = T.small, color = c.muted)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                sounds.forEach { id -> Pill(id.label, { put(id, if (id in mix) 0 else 50) }, selected = id in mix) }
+    }
+}
+
+@Composable
+private fun SoundTile(id: AmbientSound, level: Int, modifier: Modifier, put: (Int) -> Unit) {
+    val c = P.colors
+    val drag = rememberDrag { put(Math.round(it / 5) * 5) }
+    val now by rememberUpdatedState(level)
+    val shown = Math.round((drag.at ?: level.toFloat()) / 5) * 5
+    val on = shown > 0
+    val fill by animateFloatAsState(shown / 100f, tween(if (drag.at != null) 60 else 220), label = "loud")
+    val ink by animateColorAsState(if (on) c.text else c.muted, label = "ink")
+    Box(
+        modifier.height(76.dp).clip(Shapes.small).background(wellFill(if (c.dark) c.chip else c.card))
+            .drawBehind { drawRect(c.fixed.accent.copy(alpha = if (c.fixed.dark) 0.38f else 0.30f), size = size.copy(width = size.width * fill)) }
+            .border(1.dp, if (on) c.accent.copy(alpha = 0.8f) else c.muted.copy(alpha = 0.18f), Shapes.small)
+            .pointerInput(id) {
+                detectHorizontalDragGestures(onDragStart = { drag.at = now.toFloat() }, onDragEnd = drag::end, onDragCancel = drag::end) { change, dx ->
+                    change.consume()
+                    drag.at = ((drag.at ?: now.toFloat()) + dx / size.width * 100).coerceIn(0f, 100f)
+                }
             }
+            .toggleable(on, role = Role.Switch) { put(if (it) 50 else 0) }
+            .semantics {
+                contentDescription = id.label
+                stateDescription = if (on) "$shown%" else "Off"
+                progressBarRangeInfo = ProgressBarRangeInfo(shown.toFloat(), 0f..100f, 19)
+                setProgress { put(Math.round(it / 5) * 5); true }
+            },
+    ) {
+        if (on) Text("$shown", Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 8.dp).clearAndSetSemantics { }, style = T.num.copy(fontSize = 11.sp), color = c.text)
+        Column(Modifier.align(Alignment.Center).padding(horizontal = 4.dp).clearAndSetSemantics { }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(id.icon, null, Modifier.size(24.dp), tint = ink)
+            Text(id.label, style = T.small.copy(fontSize = 12.sp), color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

@@ -1,21 +1,10 @@
 package com.skarif.kairos.ui.scenes
 
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.draw.clipToBounds
 import com.skarif.kairos.ui.theme.Shapes
-import com.skarif.kairos.ui.components.pressScale
-import com.skarif.kairos.data.SceneMode
-import androidx.compose.ui.semantics.Role
+import com.skarif.kairos.ui.components.drawStill
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
-import androidx.compose.material3.ripple
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -26,7 +15,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -73,12 +61,9 @@ import com.skarif.kairos.ui.MainViewModel
 import com.skarif.kairos.ui.components.CircleButton
 import com.skarif.kairos.ui.components.Ic
 import com.skarif.kairos.ui.components.Pill
-import com.skarif.kairos.ui.components.Segmented
 import com.skarif.kairos.ui.components.BEAT_NANOS
 import com.skarif.kairos.ui.components.SCENE_STEP_NANOS
 import com.skarif.kairos.ui.components.sceneInks
-import androidx.compose.ui.graphics.BlurEffect
-import androidx.compose.ui.graphics.TileMode
 import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.T
 import kotlin.math.exp
@@ -103,6 +88,7 @@ internal class SceneRun {
     var made: Made? = null
     /** The scene before this one, standing still while the new one melts in over it. */
     var old: Made? = null
+    private var oldT = 0f
     var fade = 1f
     private var t = 20f
     private var step = 0f
@@ -110,7 +96,7 @@ internal class SceneRun {
     private val pulse = ScenePulse()
     private val raw = FloatArray(AudioLevels.BANDS)
 
-    fun show(next: Made) { old = made; made = next; fade = 0f }
+    fun show(next: Made) { old = made; oldT = t; made = next; fade = 0f }
 
     /** Nothing moves and nothing melts in: no frames are needed until something changes. */
     val resting get() = pace < 0.01f && fade >= 1f
@@ -147,34 +133,46 @@ internal class SceneRun {
         // The step is used once: a redraw for another reason moves nothing.
         val dt = step; step = 0f; t += dt
         // Made for this size, or (while the page is still changing size) stretched to cover it.
-        fun one(m: Made, dt: Float) {
+        fun one(m: Made, t: Float, dt: Float) {
             val k = maxOf(w / m.w, h / m.h)
             g.save(); g.translate((w - m.w * k) / 2, (h - m.h * k) / 2); g.scale(k, k); m.frame.draw(g, t, dt, pulse); g.restore()
         }
-        old?.let { one(it, 0f) }
+        old?.let { one(it, oldT, 0f) } // at the moment it stopped, so it isn't painted anew
         if (fade < 1f) {
             g.saveLayerAlpha(null, (fade * 255).toInt())
-            one(now, dt)
+            one(now, t, dt)
             g.restore()
-        } else one(now, dt)
+        } else one(now, t, dt)
     }
 
     private companion object { const val BEAT = 60f / 96f }
 }
 
 /** What is seen of a scene until it is painted. [dim]: under words it will be darker. */
-private class StillPicture(id: SceneId, dim: Boolean) {
-    private val b = pictureOf(id)
+private class StillPicture(id: SceneId, dim: Boolean, day: Boolean = false) {
+    private val b = pictureOf(id, day)
     private val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG).apply { if (dim) colorFilter = android.graphics.LightingColorFilter(0x999999, 0) }
     val made = SceneRun.Made({ g, _, _, _ -> g.drawBitmap(b, 0f, 0f, paint) }, b.width.toFloat(), b.height.toFloat())
 }
 
+/** Its picture in the app, for one with colours of its own. */
+internal fun stillOf(id: SceneId, day: Boolean): SceneRun.Made? = (if (day) id.inDay() else id).let { if (LIVE[it]?.pictured(own = false) == true) runCatching { StillPicture(it, dim = !day, day).made }.getOrNull() else null }
+
+/** A scene to read on: painted small and soft like the app's own background, so it leaves the phone cool. [visible]: it moves only then. */
+@Composable
+fun SoftScene(id: SceneId, playing: Boolean, blur: Float, modifier: Modifier = Modifier, reactive: Boolean = true, visible: Boolean = true) {
+    val picture = remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null, androidx.compose.runtime.neverEqualPolicy()) }
+    val seen = androidx.compose.runtime.rememberUpdatedState(visible)
+    com.skarif.kairos.ui.components.PaintScene(id, sceneInks(), dark = true, playing, reactive, blur, hold = { !seen.value }) { picture.value = it }
+    Box(modifier.background(NIGHT).drawBehind { picture.value?.let { drawStill(it, 1f) } })
+}
+
 /**
  * A drawn scene that moves with the music, in the colours of the cover. While the music is paused it goes on slowly; in battery saver it
- * is a still picture that asks for no frames at all, and in Zen, where it is what one came for, it goes slowly. Soft ([blur], 0 to 1) under words and buttons; only Zen shows it sharp. With [idle] (nothing to play) it goes on by itself.
+ * is a still picture that asks for no frames at all, and in Zen, where it is what one came for, it goes slowly. It is sharp: [SoftScene] is the one for under words. With [idle] (nothing to play) it goes on by itself.
  */
 @Composable
-fun Scene(id: SceneId, playing: Boolean, speed: Float, modifier: Modifier = Modifier, idle: Boolean = false, visible: Boolean = true, /** Instead of the cover's. */ colour: Int? = null, blur: Float = Look.DEFAULT_SCENE_BLUR) {
+fun Scene(id: SceneId, playing: Boolean, speed: Float, modifier: Modifier = Modifier, idle: Boolean = false, visible: Boolean = true, /** Instead of the cover's. */ colour: Int? = null) {
     val inks: Pair<Int, Int?> = if (colour != null) colour to null else sceneInks()
     val run = remember { SceneRun() }
     var size by remember { mutableStateOf(IntSize.Zero) }
@@ -192,23 +190,23 @@ fun Scene(id: SceneId, playing: Boolean, speed: Float, modifier: Modifier = Modi
         made++
     }
     val saver = com.skarif.kairos.ui.components.rememberBatterySaver()
-    val going = (playing || idle) && visible && !saver
+    val hot = com.skarif.kairos.ui.components.rememberHot()
+    val going = (playing || idle) && visible && !saver && !hot
     val slow = if (saver && !idle || speed <= 0f) 0f else IDLE_PACE
-    val soften = blur >= 0.025f
     DisposableEffect(going && playing) {
         val on = going && playing
         if (on) AudioLevels.acquire()
         onDispose { if (on) AudioLevels.release() }
     }
-    LaunchedEffect(going, made, speed, visible, soften, slow) {
+    LaunchedEffect(going, made, speed, visible, slow, hot) {
         if (made == 0 || !visible) return@LaunchedEffect
         // As often as its picture changes, and smoothly while one melts into the next.
-        val step = when (id.kind) { SceneKind.MUSIC -> if (soften) BEAT_NANOS else SCENE_STEP_NANOS; SceneKind.PIXEL -> 2 * BEAT_NANOS; else -> BEAT_NANOS }
+        val step = when (id.kind) { SceneKind.MUSIC -> SCENE_STEP_NANOS; else -> BEAT_NANOS }
         var last = withFrameNanos { it }
         while (true) {
             val now = withFrameNanos { it }
-            @Suppress("NAME_SHADOWING") val step = if (going) step else maxOf(step, 3 * BEAT_NANOS) // slow, a third of the steps are as fine
-            if (if (run.fade < 1f || step < BEAT_NANOS) now - last < SCENE_STEP_NANOS else now / step == last / step) continue
+            @Suppress("NAME_SHADOWING") val step = if (going) step else if (hot) 3 * BEAT_NANOS else BEAT_NANOS
+            if (if (run.fade < 1f || step < BEAT_NANOS) !com.skarif.kairos.ui.components.Turn.due(now) else now / step == last / step) continue
             run.advance(((now - last) / 1e9f).coerceAtMost(0.1f), going && speed > 0f, speed, slow)
             last = now
             tick.intValue++
@@ -216,28 +214,11 @@ fun Scene(id: SceneId, playing: Boolean, speed: Float, modifier: Modifier = Modi
             if ((!going || speed <= 0f) && run.resting) { run.made?.frame?.rest(); break }
         }
     }
-    // Blurred, a picture a third of the size looks the same and takes a ninth of the work.
-    // On Android 9 to 11, which has no live blur, being stretched is what softens it.
-    val small = if (soften) 3 else 1
-    val soft = remember(size, blur) {
-        val r = minOf(size.width, size.height) * 0.1f * blur / small
-        if (soften && r > 0f) BlurEffect(r, r, TileMode.Clamp) else null
-    }
     Canvas(
         modifier.background(NIGHT).onSizeChanged { size = it }
             .semantics { contentDescription = "${id.label}, moving with the music" }
-            .clipToBounds()
-            .layout { m, c ->
-                val p = m.measure(Constraints.fixed((c.maxWidth + small - 1) / small, (c.maxHeight + small - 1) / small))
-                layout(c.maxWidth, c.maxHeight) {
-                    // Its own picture, so the light that is added stays inside it.
-                    p.placeWithLayer(0, 0) {
-                        compositingStrategy = CompositingStrategy.Offscreen; clip = true
-                        transformOrigin = TransformOrigin(0f, 0f); scaleX = small.toFloat(); scaleY = small.toFloat()
-                        renderEffect = soft
-                    }
-                }
-            },
+            // Its own picture, so the light that is added stays inside it.
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen; clip = true },
     ) {
         tick.intValue
         val w = this.size.width; val h = this.size.height
@@ -257,65 +238,12 @@ private fun keptBy(songId: Long, from: List<SceneId>): SceneId {
     return from[(n.toLong() and 0xFFFFFFFFL).mod(from.size)]
 }
 
-/** Which scene is showing, and the arrows that change it. */
-class ScenePick(val id: SceneId, /** The song's own. */ val own: SceneId = id, /** Back to the song's own, after looking around with the arrows. */ val reset: () -> Unit = {}, val go: (Int) -> Unit)
+/** The scene picked for the lyrics, or this song's own. */
+internal fun lyricsScene(songId: Long, look: Look) = look.scene ?: sceneOf(songId)
 
-/**
- * The scene picked in Settings, or this song's own. While each song has its own, the arrows look around without
- * changing the setting, and the next song starts with its own again; with one picked, they pick another.
- */
+/** The background button's menu on the lyrics page: what the words lie on. [clear]: it lies on a scene itself, so it is dark glass over it. */
 @Composable
-fun rememberScenePick(songId: Long, look: Look, onPick: (SceneId) -> Unit): ScenePick {
-    var other by remember(songId) { mutableStateOf<SceneId?>(null) }
-    val own = sceneOf(songId)
-    val id = look.scene ?: other ?: own
-    return ScenePick(id, own, reset = { other = null }) { by ->
-        val all = SceneId.entries.filter { it.kind in SceneKind.WITH_MUSIC }
-        val next = all[(all.indexOf(id) + by).mod(all.size)]
-        if (look.scene == null) other = next else onPick(next)
-    }
-}
-
-/** What lies over a scene: [top] in the shade above, the arrows and the scene's name below. A tap hides or shows the lower part. */
-@Composable
-fun BoxScope.SceneOver(pick: ScenePick, full: Boolean, onFull: (() -> Unit)?, shade: Boolean = true, top: @Composable () -> Unit = {}) {
-    var shown by rememberSaveable { mutableStateOf(true) }
-    LaunchedEffect(shown, pick.id) { if (shown) { delay(5_000); shown = false } }
-    Box(Modifier.matchParentSize().clickable(interactionSource = null, indication = null, onClickLabel = if (shown) "Hide the scene's buttons" else "Show the scene's buttons") { shown = !shown })
-    Column(
-        Modifier.align(Alignment.TopCenter).fillMaxWidth()
-            .then(if (shade) Modifier.background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.5f), Color.Transparent))) else Modifier)
-            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 36.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) { top() }
-    AnimatedVisibility(shown, Modifier.align(Alignment.BottomCenter), enter = fadeIn(tween(200)), exit = fadeOut(tween(300))) {
-        Row(
-            Modifier.fillMaxWidth()
-                .then(if (shade) Modifier.background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f)))) else Modifier)
-                .padding(start = 8.dp, end = 8.dp, top = 36.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (onFull != null) Spacer(Modifier.size(48.dp)) // keeps the name in the middle
-            CircleButton(Ic.Back, "Previous scene", { shown = true; pick.go(-1) }, size = 48.dp, container = Color.Transparent, content = Color.White)
-            Text(
-                pick.id.label, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, style = T.label, color = Color.White,
-                textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            CircleButton(Ic.Chevron, "Next scene", { shown = true; pick.go(1) }, size = 48.dp, container = Color.Transparent, content = Color.White)
-            if (onFull != null) CircleButton(
-                if (full) Ic.FitFrame else Ic.FillFrame, if (full) "Back to the small scene" else "Full page", onFull,
-                size = 48.dp, container = Color.Transparent, content = Color.White,
-            )
-        }
-    }
-}
-
-/**
- * The picture button's menu: words, picture or both, and which picture. [modes] is false where a song has no words,
- * because then only the scene can be chosen. [clear]: it lies on the scene itself, so it is dark glass over it.
- */
-@Composable
-fun SceneMenu(look: Look, pick: ScenePick, modes: Boolean, clear: Boolean, onMode: (SceneMode) -> Unit, onScene: (SceneId?) -> Unit, onBlur: (Float) -> Unit, modifier: Modifier = Modifier) {
+fun SceneMenu(look: Look, songId: Long, clear: Boolean, onSame: () -> Unit, onScene: (SceneId?) -> Unit, onBlur: (Float) -> Unit, modifier: Modifier = Modifier) {
     val c = P.colors
     Column(
         modifier.fillMaxWidth().clip(Shapes.card).background(if (clear) Color.Black.copy(alpha = 0.5f) else c.sheet.copy(alpha = 1f))
@@ -324,9 +252,9 @@ fun SceneMenu(look: Look, pick: ScenePick, modes: Boolean, clear: Boolean, onMod
             .animateContentSize().padding(vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (modes) Segmented(SceneMode.entries.map { it.label }, look.sceneMode.ordinal, { onMode(SceneMode.entries[it]) }, Modifier.padding(horizontal = 14.dp))
-        if (!modes || look.sceneMode != SceneMode.LYRICS) ScenePicker(SceneKind.WITH_MUSIC, look.scene, SceneId.OWN_LYRICS, bySong = pick.own, side = 14.dp, strip = true, onPick = onScene)
-        if (!modes || look.sceneMode != SceneMode.LYRICS) Column(Modifier.padding(horizontal = 14.dp)) { com.skarif.kairos.ui.screens.BlurSlider("Scene blur", look.sceneBlur, onBlur) }
+        Text("Lyrics background", Modifier.padding(horizontal = 14.dp), style = T.title, color = if (clear) Color.White else c.text)
+        ScenePicker(SceneKind.WITH_MUSIC, look.scene, SceneId.OWN_LYRICS, bySong = sceneOf(songId), side = 14.dp, same = !look.lyricsScene, onSame = onSame, onPick = onScene)
+        if (look.lyricsScene) Column(Modifier.padding(horizontal = 14.dp)) { com.skarif.kairos.ui.screens.BlurSlider("Lyrics blur", look.sceneBlur, onBlur) }
     }
 }
 
@@ -337,18 +265,36 @@ fun NothingPlayingScreen(vm: MainViewModel, onBack: () -> Unit, onPlay: () -> Un
     val song by vm.currentSong.collectAsStateWithLifecycle()
     // Music started: this page has done its job.
     LaunchedEffect(song != null) { if (song != null) onBack() }
-    // Another scene each day, so it isn't always the same empty page.
-    val pick = rememberScenePick(remember { System.currentTimeMillis() / 86_400_000L }, s.look) { id -> vm.updateSettings { it.copy(look = it.look.copy(scene = id)) } }
+    // Another scene each day, so it isn't always the same empty page. The arrows look around.
+    val all = remember { SceneId.entries.filter { it.kind in SceneKind.WITH_MUSIC } }
+    var id by rememberSaveable { mutableStateOf(sceneOf(System.currentTimeMillis() / 86_400_000L)) }
+    var arrows by rememberSaveable { mutableStateOf(true) }
+    LaunchedEffect(arrows, id) { if (arrows) { delay(5_000); arrows = false } }
+    fun go(by: Int) { arrows = true; id = all[(all.indexOf(id) + by).mod(all.size)] }
     Box(Modifier.fillMaxSize().background(NIGHT)) {
-        Scene(pick.id, playing = false, speed = s.seekMotion.speed, Modifier.fillMaxSize(), idle = true, blur = s.look.sceneBlur)
+        SoftScene(id, playing = true, s.look.sceneBlur, Modifier.fillMaxSize(), reactive = false)
         // Shaded right to the edges, under the phone's own bars too.
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.55f), 0.4f to Color.Transparent, 0.8f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.55f))))
         Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            SceneOver(pick, full = true, onFull = null, shade = false) {
+            Box(Modifier.matchParentSize().clickable(interactionSource = null, indication = null, onClickLabel = if (arrows) "Hide the scene's buttons" else "Show the scene's buttons") { arrows = !arrows })
+            Column(
+                Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Spacer(Modifier.size(56.dp))
                 Text("Nothing is playing", style = T.h1, color = Color.White, textAlign = TextAlign.Center)
                 Text("Watch for a while, or start something.", style = T.body, color = Color.White.copy(alpha = 0.84f), textAlign = TextAlign.Center)
                 Pill("Play something for me", onPlay, icon = Ic.Play, accent = true)
+            }
+            androidx.compose.animation.AnimatedVisibility(arrows, Modifier.align(Alignment.BottomCenter), enter = fadeIn(tween(200)), exit = fadeOut(tween(300))) {
+                Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircleButton(Ic.Back, "Previous scene", { go(-1) }, size = 48.dp, container = Color.Transparent, content = Color.White)
+                    Text(
+                        id.label, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, style = T.label, color = Color.White,
+                        textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    CircleButton(Ic.Chevron, "Next scene", { go(1) }, size = 48.dp, container = Color.Transparent, content = Color.White)
+                }
             }
             CircleButton(Ic.Back, "Back", onBack, Modifier.padding(12.dp), size = 48.dp, container = Color.White.copy(alpha = 0.18f), content = Color.White)
         }

@@ -99,10 +99,10 @@ fun EqCurve(
             fun y(g: Float) = padY + h * (1f - (g + EQ_GAIN_LIMIT) / (2 * EQ_GAIN_LIMIT))
             fun x(i: Int) = colW * (i + 0.5f)
             // The grid: +12, +6, 0, -6, -12 dB, the 0 line a little stronger; a faint column for the picked band.
-            drawRect(c.text.copy(alpha = 0.05f), Offset(colW * selected, 0f), androidx.compose.ui.geometry.Size(colW, size.height))
+            drawRect(c.fixed.text.copy(alpha = 0.05f), Offset(colW * selected, 0f), androidx.compose.ui.geometry.Size(colW, size.height))
             for (g in listOf(12f, 6f, 0f, -6f, -12f)) {
                 drawLine(
-                    c.text.copy(alpha = if (g == 0f) 0.22f else 0.08f), Offset(0f, y(g)), Offset(size.width, y(g)),
+                    c.fixed.text.copy(alpha = if (g == 0f) 0.22f else 0.08f), Offset(0f, y(g)), Offset(size.width, y(g)),
                     strokeWidth = if (g == 0f) 1.2f * density else 1f * density,
                 )
             }
@@ -120,13 +120,13 @@ fun EqCurve(
                 addPath(curve)
                 lineTo(size.width, y(0f)); lineTo(0f, y(0f)); close()
             }
-            drawPath(fill, Brush.verticalGradient(listOf(c.accent.copy(alpha = 0.32f), c.accent.copy(alpha = 0.04f), c.accent.copy(alpha = 0.32f)), padY, size.height - padY))
-            drawPath(curve, c.accent, style = Stroke(2.5f * density, cap = StrokeCap.Round))
+            drawPath(fill, Brush.verticalGradient(listOf(c.fixed.accent.copy(alpha = 0.32f), c.fixed.accent.copy(alpha = 0.04f), c.fixed.accent.copy(alpha = 0.32f)), padY, size.height - padY))
+            drawPath(curve, c.fixed.accent, style = Stroke(2.5f * density, cap = StrokeCap.Round))
             for (i in 0 until n) {
                 val on = i == selected
                 val r = (if (on) 9f else 5.5f) * density
-                drawCircle(c.accent, r + 2f * density, Offset(x(i), y(gains[i])))
-                drawCircle(if (on) Color.White else c.bg, r, Offset(x(i), y(gains[i])))
+                drawCircle(c.fixed.accent, r + 2f * density, Offset(x(i), y(gains[i])))
+                drawCircle(if (on) Color.White else c.fixed.bg, r, Offset(x(i), y(gains[i])))
             }
         }
         Row(Modifier.fillMaxWidth()) {

@@ -69,6 +69,11 @@ object DarkTop {
     var on by mutableStateOf(false)
 }
 
+/** Something white of the light theme lies under the phone's clock and icons (the small title bar, the menu): how many. */
+object LightTop {
+    var count by androidx.compose.runtime.mutableIntStateOf(0)
+}
+
 private val HERO_HEIGHT = 380.dp
 /** Scrolled this far, the title on the cover is under the status bar: the small title bar takes over. */
 val HERO_PAST = 320.dp

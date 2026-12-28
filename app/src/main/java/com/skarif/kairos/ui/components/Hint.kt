@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.components
 
+import com.skarif.kairos.ui.theme.OnTop
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
@@ -60,7 +61,7 @@ fun HintCard(key: String, title: String, tips: List<Tip>, modifier: Modifier = M
         enter = fadeIn(tween(220, delayMillis = 80)) + expandVertically(Motion.sheet()),
         exit = fadeOut(tween(150)) + shrinkVertically(Motion.sheet()),
     ) {
-        Column(
+        OnTop { Column(
             Modifier.padding(horizontal = inset).fillMaxWidth().cardSurface(Radius.card, c.card).padding(start = 18.dp, end = 8.dp, top = 8.dp, bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -80,7 +81,7 @@ fun HintCard(key: String, title: String, tips: List<Tip>, modifier: Modifier = M
                     }
                 }
             }
-        }
+        } }
     }
 }
 

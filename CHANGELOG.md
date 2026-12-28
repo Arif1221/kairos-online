@@ -3,16 +3,24 @@
 ## 0.9.4.31 — 2027-01-01
 
 - Happy New Year! Thank you for listening with Kairos, and sorry for so many updates in such a short time
-- Zen: the music rests and the app gives way to one of 22 places, a clock and its sounds, like rain, birds, waves or a soft piano. A ring of light to breathe with, a timer that fades sound and picture out, and a widget. It's the lotus on Home
+- Zen: the music rests and the app gives way to one of 22 places, a clock and its sounds, like rain, birds, waves or a soft piano. You enter through a lotus of light that opens onto the place. A ring of light to breathe with, a timer that fades sound and picture out, and a widget. It's the lotus on Home
 - Moods: real recordings of rain, wind, birds, a crackling fire and more under any song, as one-tap moods or your own mix. A mood also makes the song sound as if it played there, like underwater or on an old radio, or only adds its sounds if you prefer. Blend sets how loud the sounds are, and there are five tones and two new reverbs, Forest and Valley, to use by themselves. They come with the app, nothing to download. Who recorded them is in Settings > Credits
-- Backgrounds that move: a gramophone that plays petals, whales over the clouds, a lantern stag, a windy meadow, silk, northern sky and more, with bright ones for the light theme. Or still ones, like satin and marble
+- Backgrounds that move: a gramophone that plays petals, whales over the clouds, a lantern stag, a windy meadow, silk, northern sky and more. Or still ones, like satin and marble
+- A new light theme: the page is the same picture as in the dark theme, only brighter, and everything on it (cards, headers, dock, mini player, menus and sheets) is frosted white that the colours shine through
+- A shorter menu: only what the bar at the bottom and the player don't have already
 - Your own GIF behind the app, under the lyrics or in Zen
-- You choose how soft the background and the lyrics scenes are
+- The lyrics can have a background of their own. The picture button there changes only that, and the blurred album is what both start with. You choose how soft each one is
+- Scenes behind the lyrics are much lighter: they no longer get stuck while the words move, and the phone stays cooler. When it does get hot, moving pictures slow down by themselves
+- Cleaner sound: equalizer presets, the bass enhancer, reverbs and song tones no longer distort loud songs, and Loudness presses them less. A boosted curve plays a little quieter for it
+- Auto quality no longer takes fast Wi-Fi for a slow connection and plays songs at the lowest quality
+- Artist pages list all the songs YouTube Music has for an artist, best known first (up to about 150), not only the first 20
+- Settings are shorter: pictures and moods are rows to swipe, and long pages show their sections closed
+- A calmer player: Lyrics, Queue, Moods, Timer and EQ in the bar at the bottom, Download as a small icon under the cover, a shorter volume bar that no longer looks like the seek bar, and a ••• menu half as long, with the sound, video and recommendation choices one tap further in. Song radio is in that menu
 - Lyrics: a bigger line, softer motion, centred to begin with, and a full-screen button that clears everything else away
-- A control panel over the player: moods, equalizer, effects, lyrics, sleep timer and background in one place
+- A control panel over the player: equalizer, effects, background, lyrics and sleep timer in one place. Moods have a panel of their own, and in Mix your own every sound is a tile with its picture: tap it to add the sound, slide across it to set how loud
 - Battery saver: when the phone turns it on, Kairos says so and rests its moving pictures, blurred glass and fast refresh. With music playing the app then needs about a quarter of the processor it does otherwise
-- Smoother: the small title bar no longer makes a page stutter as it appears and is the same glass as the dock, Home builds its next shelves ahead of time, backgrounds hold still while you scroll, changing songs fades instead of jumping, and the background keeps moving evenly when the lyrics go on to the next line
-- Home, Search, Library, Statistics, artist, album and playlist pages, the menu, sheets, messages and Settings are tidier and easier to read, most of all in the light theme
+- Smoother: the player opens and closes more smoothly, the small title bar no longer makes a page stutter as it appears and is the same glass as the dock, Home builds its next shelves ahead of time, backgrounds hold still while you scroll, changing songs fades instead of jumping, and the background keeps moving evenly when the lyrics go on to the next line
+- Home, Search, Library, Statistics, artist, album and playlist pages, the menu, sheets, messages and Settings are tidier and easier to read
 - Backup also holds your background picture, font and GIFs
 - Setup is three short steps, and after an update with something to show, Kairos introduces it once
 

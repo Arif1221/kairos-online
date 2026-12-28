@@ -1,5 +1,9 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.components.topGlow
+import com.skarif.kairos.ui.theme.OnTop
+import com.skarif.kairos.ui.theme.onNightPage
+import com.skarif.kairos.ui.theme.onTop
 import com.skarif.kairos.ui.components.Tip
 import com.skarif.kairos.ui.components.DoodleTitle
 import androidx.compose.animation.core.animateDpAsState
@@ -171,6 +175,7 @@ fun SearchField(
     /** Lets the page start typing here from elsewhere (the small title bar's Search button). */
     focusRequester: FocusRequester? = null,
 ) {
+    if (onNightPage()) { val white = container.onTop(); OnTop { SearchField(value, onChange, placeholder, modifier, white, height, onSubmit, icon, focusRequester) }; return }
     val c = P.colors
     val focus = focusRequester ?: remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
@@ -179,7 +184,7 @@ fun SearchField(
     val shape = if (square) RoundedCornerShape(8.dp) else RoundedCornerShape(height / 2)
     val midnight = P.style.template == com.skarif.kairos.data.AppTemplate.MIDNIGHT
     Row(
-        modifier.fillMaxWidth().height(height).depth(shape, 8.dp).clip(shape).background(container)
+        modifier.fillMaxWidth().height(height).depth(shape, 8.dp).clip(shape).background(if (container == c.card) com.skarif.kairos.ui.components.frostedWhite(container) else container).then(if (container == c.card) Modifier.topGlow() else Modifier)
             .border(c.hairlineWidth, c.hairlineSoft, shape)
             // Tapping anywhere on the pill (not just the text) starts typing.
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { focus.requestFocus() }
@@ -311,14 +316,14 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
                     val shown = if (results.size > maxSongs) results.take(maxSongs) else results
                     item(span = { GridItemSpan(2) }, key = "h-songs") { SearchSection("Songs", results.size) }
                     gridItemsIndexed(shown, key = { _, s -> s.id }, span = { _, _ -> GridItemSpan(2) }, contentType = { _, _ -> "song" }) { i, s ->
-                        Box(Modifier.animateItem().listPanel(i == 0, i == shown.lastIndex, gap = 10.dp)) {
+                        OnTop { Box(Modifier.animateItem().listPanel(i == 0, i == shown.lastIndex, gap = 10.dp)) {
                         SongRow(s, s.id == nowSongId, vm, favourite = s.id in favs, onLongClick = { actionsFor = s }) {
                             // A search result stands alone: it starts its radio (the song, then similar ones),
                             // the same as an online result, instead of queueing the other matches.
                             vm.startRadio(s)
                             onOpenNowPlaying()
                         }
-                        }
+                        } }
                     }
                     if (shown.size < results.size) item(span = { GridItemSpan(2) }, key = "songs-more") {
                         Row(Modifier.padding(horizontal = 18.dp)) {
@@ -689,7 +694,7 @@ fun PlaylistsScreen(vm: MainViewModel, onBack: () -> Unit, onNew: () -> Unit, on
             item(span = { GridItemSpan(2) }, key = "tabs") {
                 Row(
                     Modifier.fillMaxWidth().padding(top = 8.dp)
-                        .drawBehind { drawLine(c.line, Offset(0f, size.height), Offset(size.width, size.height), c.hairlineWidth.toPx()) },
+                        .drawBehind { drawLine(c.fixed.line, Offset(0f, size.height), Offset(size.width, size.height), c.fixed.hairlineWidth.toPx()) },
                 ) {
                     GenreTab("Yours", tab == 0) { tab = 0 }
                     if (hasSaved) GenreTab("Saved", tab == 1) { tab = 1 }
@@ -734,7 +739,7 @@ private fun PlaylistTile(
     val c = P.colors
     // Midnight and Mono: no card, the art and the name straight on the page (centred in Midnight), like their album tiles.
     val bare = P.style.template == com.skarif.kairos.data.AppTemplate.MIDNIGHT || P.style.template == com.skarif.kairos.data.AppTemplate.MONO
-    Column(
+    OnTop { Column(
         modifier.cardClick("Open $name", onLongClick = onLongClick, shape = if (bare) null else Shapes.card, onClick = onClick)
             .then(if (bare) Modifier.padding(bottom = 6.dp) else Modifier.cardSurface(Radius.card, c.card).padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 14.dp)),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -747,7 +752,7 @@ private fun PlaylistTile(
             }
             Text(sub, style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-    }
+    } }
 }
 
 /** A playlist's own cover if you picked one, otherwise a grid of its album covers. */
@@ -901,8 +906,9 @@ private fun PickRow(vm: MainViewModel, s: SongEntity, on: Boolean, onToggle: () 
 
 @Composable
 internal fun SearchFieldPlain(value: String, onChange: (String) -> Unit, placeholder: String) {
+    if (onNightPage()) { OnTop { SearchFieldPlain(value, onChange, placeholder) }; return }
     val c = P.colors
-    Box(Modifier.fillMaxWidth().height(52.dp).clip(Shapes.item).background(c.card).padding(horizontal = 18.dp), contentAlignment = Alignment.CenterStart) {
+    Box(Modifier.fillMaxWidth().height(52.dp).clip(Shapes.item).background(com.skarif.kairos.ui.components.frostedWhite(c.card)).topGlow().padding(horizontal = 18.dp), contentAlignment = Alignment.CenterStart) {
         if (value.isEmpty()) Text(placeholder, style = T.bodyLarge, color = c.muted)
         BasicTextField(value, onChange, Modifier.fillMaxWidth().semantics { contentDescription = "Playlist name" }, singleLine = true,
             keyboardOptions = KeyboardOptions(
@@ -1269,7 +1275,7 @@ fun CollectionScreen(
             if (!isArtist && genreChoices.size >= 2) {
                 item(key = "genres") {
                     ShelfRow(
-                        Modifier.fillMaxWidth().drawBehind { drawLine(c.line, Offset(0f, size.height), Offset(size.width, size.height), c.hairlineWidth.toPx()) },
+                        Modifier.fillMaxWidth().drawBehind { drawLine(c.fixed.line, Offset(0f, size.height), Offset(size.width, size.height), c.fixed.hairlineWidth.toPx()) },
                         contentPadding = PaddingValues(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         item { GenreTab("All", genreFilter == null) { genreFilter = null } }
@@ -1294,7 +1300,7 @@ fun CollectionScreen(
             if (pageParts.size > 1) item(key = "parts") {
                 Row(
                     Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp)
-                        .drawBehind { drawLine(c.line, Offset(0f, size.height), Offset(size.width, size.height), c.hairlineWidth.toPx()) }.padding(horizontal = 6.dp),
+                        .drawBehind { drawLine(c.fixed.line, Offset(0f, size.height), Offset(size.width, size.height), c.fixed.hairlineWidth.toPx()) }.padding(horizontal = 6.dp),
                 ) { pageParts.forEach { p -> GenreTab(p, p == pagePart) { pagePartPick = p } } }
             }
             // The controls end here: a line, then the songs (the genre tabs draw their own).
@@ -1310,9 +1316,9 @@ fun CollectionScreen(
                     if (popular.isNotEmpty()) {
                         item(key = "pop-h") { PageSection("Popular") }
                         itemsIndexed(popular, key = { i, s -> "pop$i-${s.id}" }, contentType = { _, _ -> "song" }) { i, s ->
-                            Box(Modifier.animateItem().staggerIn(i, offsetY = 10.dp).listPanel(i == 0, i == popular.lastIndex)) {
+                            OnTop { Box(Modifier.animateItem().staggerIn(i, offsetY = 10.dp).listPanel(i == 0, i == popular.lastIndex)) {
                                 SongRow(s, s.id == nowSongId, vm, favourite = s.id in favs, number = if (P.style.template == com.skarif.kairos.data.AppTemplate.STAGE) i + 1 else null, onLongClick = { actionsFor = s }) { vm.play(popular, i, colTitle); onOpenNowPlaying() }
-                            }
+                            } }
                         }
                     }
                     if (list.isNotEmpty()) item(key = "all-h") { PageSection("All songs") }
@@ -1330,7 +1336,7 @@ fun CollectionScreen(
                 }
                 itemsIndexed(list, key = { i, s -> "$i-${s.id}" }, contentType = { _, _ -> "song" }) { i, s ->
                     // The first screenful of songs rises in one after another when the page opens; later changes glide.
-                    Box(Modifier.animateItem().staggerIn(i, offsetY = 10.dp).listPanel(i == 0, i == list.lastIndex)) {
+                    OnTop { Box(Modifier.animateItem().staggerIn(i, offsetY = 10.dp).listPanel(i == 0, i == list.lastIndex)) {
                         val toggle = { if (i in picked) picked.remove(i) else picked.add(i); if (picked.isEmpty()) selecting = false }
                         SongRow(
                             s, s.id == nowSongId, vm, favourite = s.id in favs,
@@ -1343,7 +1349,7 @@ fun CollectionScreen(
                                 onOpenNowPlaying()
                             }
                         }
-                    }
+                    } }
                 }
                 // A streaming page's album on this phone: a way to its library page.
                 if (isRemote && twin != null) item(key = "local-open") {

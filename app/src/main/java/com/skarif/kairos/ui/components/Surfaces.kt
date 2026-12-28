@@ -1,5 +1,13 @@
 package com.skarif.kairos.ui.components
 
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import com.skarif.kairos.ui.theme.OnTop
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.FilterQuality
@@ -66,15 +74,49 @@ import com.skarif.kairos.ui.theme.T
  */
 @Composable
 internal fun frostFill(): Color? {
+    if (!P.colors.dark && P.nightPage) return topWhite()
     val back = LocalBackdrop.current
     if (!LocalOnGlass.current && (P.style.template != com.skarif.kairos.data.AppTemplate.KAIROS || !back.enabled || back.mode != com.skarif.kairos.data.BackgroundMode.SCENE)) return null
     return if (P.colors.dark) Color(0xFF3A3A45).copy(alpha = 0.46f) else Color.White.copy(alpha = 0.38f)
 }
 
+/**
+ * Frosted white: the blurred page, white with a breath of the song's colour, light falling across it and a fine grain. (A real luminosity blend
+ * looks the same this light, but made the chip read the screen back for every card: scrolling was twice as slow as in the dark theme.)
+ */
+internal const val TOP_WHITE = 0.86f
+
+/** [solid], or frosted white where that is a white card of the light theme. */
+@Composable
+internal fun frostedWhite(solid: Color): Color = if (!P.colors.dark && P.nightPage) topWhite() else solid
+
+/** That white with a [share] of the song's colour in it, for what is filled with one colour. */
+@Composable
+internal fun topWhite(share: Float = 0.04f, alpha: Float = TOP_WHITE): Color = androidx.compose.ui.graphics.lerp(Color.White, P.colors.accent, share).copy(alpha = alpha)
+
+/** The light and the grain on frosted white, over its [TOP_WHITE]. Nothing elsewhere. */
+@Composable
+internal fun Modifier.topGlow(): Modifier = if (P.colors.dark || com.skarif.kairos.ui.theme.LocalTopLayer.current == null) this else drawWithCache {
+    val sheen = paneSheen(size)
+    onDrawBehind { drawRect(sheen); drawRect(frostGrain) }
+}
+
+/** Light falling across a pane from its top corner. */
+private fun paneSheen(size: Size) =
+    Brush.linearGradient(0f to Color.White.copy(alpha = 0.30f), 0.5f to Color.White.copy(alpha = 0.04f), 1f to Color.White.copy(alpha = 0.14f), end = Offset(size.width, size.height))
+
+/** A bar's frosted white over the page's own blur ([shared], see [LocalSharedBlur]), which lies [at] this far from the bar. */
+internal fun DrawScope.frostBar(shared: GraphicsLayer, hue: Color, at: Offset = Offset.Zero) {
+    translate(-at.x, -at.y) { drawLayer(shared) }
+    drawRect(androidx.compose.ui.graphics.lerp(Color.White, hue, 0.04f), alpha = TOP_WHITE)
+    drawRect(paneSheen(size))
+    drawRect(frostGrain)
+}
+
 /** What a control is let into on a frosted card or sheet (the track of a switcher, a plain pill): a shade of the glass itself. [solid] anywhere else. */
 @Composable
 internal fun wellFill(solid: Color): Color =
-    if (frostFill() == null) solid else if (P.colors.dark) Color.Black.copy(alpha = 0.26f) else Color.White.copy(alpha = 0.4f)
+    if (!P.colors.dark && P.nightPage) Color.Black.copy(alpha = 0.06f) else if (frostFill() == null) solid else if (P.colors.dark) Color.Black.copy(alpha = 0.26f) else Color.White.copy(alpha = 0.4f)
 
 /** One row of a list that lies on a single frosted panel over the scenes: its [first] and [last] rows round the corners. [gap]: what the list leaves between rows, filled too. */
 @Composable
@@ -82,9 +124,10 @@ internal fun Modifier.listPanel(first: Boolean = true, last: Boolean = true, ins
     val fill = frostFill() ?: return this
     val top = if (first) Radius.card else 0.dp
     val end = if (last) Radius.card else 0.dp
+    val grain = !P.colors.dark && com.skarif.kairos.ui.theme.LocalTopLayer.current != null
     return padding(horizontal = inset).drawWithCache {
         val panel = RoundedCornerShape(top, top, end, end).createOutline(Size(size.width, size.height + if (last) 0f else gap.toPx()), layoutDirection, this)
-        onDrawBehind { drawOutline(panel, fill) }
+        onDrawBehind { drawOutline(panel, fill); if (grain) drawOutline(panel, frostGrain) }
     }
 }
 
@@ -95,7 +138,8 @@ internal fun Modifier.listPanel(first: Boolean = true, last: Boolean = true, ins
 @Composable
 fun Modifier.cardSurface(radius: Dp = Radius.card, color: Color = P.colors.cardSoft): Modifier {
     // One with a colour of its own keeps it.
-    @Suppress("NAME_SHADOWING") val color = frostFill()?.takeIf { color.copy(alpha = 1f) == P.colors.card } ?: color
+    val frost = frostFill()?.takeIf { color.copy(alpha = 1f) == P.colors.card }
+    @Suppress("NAME_SHADOWING") val color = frost ?: color
     val shape = RoundedCornerShape(radius)
     val st = P.style
     // Lavender: cards float on a soft lilac shadow. Glass templates: a brighter edge, like light on glass.
@@ -108,7 +152,7 @@ fun Modifier.cardSurface(radius: Dp = Radius.card, color: Color = P.colors.cardS
     val dark = P.colors.dark
     val sheen = Color.White.copy(alpha = if (dark) 0.035f else 0.25f)
     val rim = Color.White.copy(alpha = if (dark) 0.11f else 0.7f)
-    return lifted.clip(shape).background(color)
+    return lifted.clip(shape).background(color).then(if (frost != null) Modifier.topGlow() else Modifier)
         .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(sheen, Color.Transparent)))
         .border(P.colors.hairlineWidth, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(rim, edge)), shape)
 }
@@ -237,12 +281,12 @@ fun SectionTitle(
             if (count != null) Text("$count", Modifier.padding(bottom = 3.dp), style = T.smallStrong, color = c.muted)
         }
         if (action != null) {
-            Text(
+            OnTop { Text(
                 action,
                     // 48 dp to tap; the pill itself stays 29 dp.
                     Modifier.padding(vertical = 10.dp).cardSurface(16.dp).cardClick(action, onClick = onAction).padding(horizontal = 12.dp, vertical = 6.dp),
                 style = T.smallStrong, color = c.text,
-            )
+            ) }
         }
     }
 }

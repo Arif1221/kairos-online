@@ -44,7 +44,7 @@ fun AudioVisualizer(style: VisualizerStyle, playing: Boolean, modifier: Modifier
         var last = 0L
         while (playing || settle < 40) {
             val now = withFrameNanos { it }
-            if (now - last < step) continue
+            if (if (step == SCENE_STEP_NANOS) !Turn.due(now) else now - last < step) continue
             last = now
             if (!playing) settle++
             val live = playing && AudioLevels.readBands(target)

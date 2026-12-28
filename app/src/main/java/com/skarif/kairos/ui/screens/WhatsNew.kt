@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.theme.OnTop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,8 +24,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -55,10 +58,19 @@ internal fun novelties(today: LocalDate) = if (today < LocalDate.of(2027, 2, 1))
 private val NOVELTIES = listOf(
     Novelty(SceneId.GROVE, "Meet Zen", "The music rests and the world gets quiet: 22 places to look at, with real rain, birds, waves or a soft piano, and a ring of light to breathe with. It's the lotus on Home, and a widget for your home screen."),
     Novelty(SceneId.DEEP, "Lyrics, all of the screen", "A bigger line, softer motion, and one button that clears everything else away."),
-    Novelty(SceneId.GRAMOPHONE, "Backgrounds that move", "A gramophone that plays petals, whales over the clouds, a lantern stag, a carp café. Bright ones in the light theme, the night in the dark one. Or a still one, like satin. All in the menu, under Background."),
+    Novelty(SceneId.GRAMOPHONE, "Backgrounds that move", "A gramophone that plays petals, whales over the clouds, a lantern stag, a carp café. Or a still one, like satin. The light theme now has them too, under frosted white cards. All in the menu, under Background."),
     Novelty(SceneId.CAFE, "Bring your own GIF", "Behind the app, under the lyrics or in Zen. Look for Your GIF beside the scenes."),
-    Novelty(SceneId.ROOM, "A mood beside the music", "Real rain, birds or a crackling fire under any song, which then sounds as if it played there: underwater, or on an old radio. Tap Moods on the player."),
+    Novelty(SceneId.ROOM, "A mood beside the music", "Real rain, birds or a crackling fire under any song, which then sounds as if it played there: underwater, or on an old radio. Tap Moods on the player, or mix your own: tap a sound to add it, slide across it for its volume."),
+    Novelty(SceneId.SILK, "A calmer player", "Lyrics, Queue, Moods, Timer and EQ wait at the bottom, Download sits under the cover, and the ••• menu is half as long."),
+    Novelty(SceneId.LIGHTS, "Cleaner sound", "The equalizer and effects no longer distort loud songs, and Auto quality stops taking fast Wi-Fi for slow. Artist pages now show far more than 20 songs."),
 )
+
+@Composable
+private fun Words(n: Novelty, modifier: Modifier = Modifier) = Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Text(n.kicker, style = T.kicker, color = P.colors.muted)
+    Text(n.title, style = T.h1, color = P.colors.text)
+    Text(n.text, style = T.body, color = P.colors.muted)
+}
 
 /** Once after an update that has something to show; never for someone new, who has just seen the app introduced. */
 @Composable
@@ -71,19 +83,16 @@ fun WhatsNew(onZen: () -> Unit, onDone: () -> Unit) {
     Dialog(onDone, DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
         BoxWithConstraints(Modifier.padding(20.dp).widthIn(max = 420.dp)) {
             val room = maxHeight
-            Column(Modifier.fillMaxWidth().clip(Shapes.card).background(c.sheet.copy(alpha = 1f))) {
+            OnTop { Column(Modifier.fillMaxWidth().clip(Shapes.card).background(c.sheet.copy(alpha = 1f))) {
                 Box {
                     HorizontalPager(pages, Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) { i ->
                         val n = news[i]
                         Column {
-                            Scene(n.scene, playing = false, speed = 1f, Modifier.fillMaxWidth().height((room * 0.42f).coerceIn(120.dp, 300.dp)), idle = i == pages.settledPage, colour = ownColour(n.scene), blur = 0f)
-                            Column(
-                                Modifier.heightIn(min = 150.dp, max = (room * 0.4f).coerceAtLeast(150.dp)).verticalScroll(rememberScrollState()).padding(start = 22.dp, end = 22.dp, top = 20.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(n.kicker, style = T.kicker, color = c.muted)
-                                Text(n.title, style = T.h1, color = c.text)
-                                Text(n.text, style = T.body, color = c.muted)
+                            Scene(n.scene, playing = false, speed = 1f, Modifier.fillMaxWidth().height((room * 0.42f).coerceIn(120.dp, 300.dp)), idle = i == pages.settledPage, colour = ownColour(n.scene))
+                            Box(Modifier.heightIn(max = (room * 0.4f).coerceAtLeast(150.dp)).verticalScroll(rememberScrollState()).padding(start = 22.dp, end = 22.dp, top = 20.dp)) {
+                                // Every page is as tall as the longest one, or the card and its button jump from page to page.
+                                news.forEach { if (it !== n) Words(it, Modifier.alpha(0f).clearAndSetSemantics { }) }
+                                Words(n)
                             }
                         }
                     }
@@ -96,7 +105,7 @@ fun WhatsNew(onZen: () -> Unit, onDone: () -> Unit) {
                     if (last) Pill("Try Zen", onZen, icon = Ic.Zen)
                     Pill(if (last) "Done" else "Next", { if (last) onDone() else scope.launch { pages.animateScrollToPage(pages.currentPage + 1) } }, accent = true)
                 }
-            }
+            } }
         }
     }
 }

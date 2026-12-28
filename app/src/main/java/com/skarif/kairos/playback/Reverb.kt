@@ -82,9 +82,9 @@ class Reverb(private val rate: Int) {
     fun set(preset: Int, amount: Int) {
         next = if (preset in 1..ROOMS.size) preset else 0
         val x = amount.coerceIn(1, 10) / 10.0
-        nextWet = 0.9 * x.pow(1.6)
-        // The dry part steps back as the room gets wetter, so the sum seldom reaches the limiter.
-        dryTarget = if (next == 0) 1.0 else 1 - 0.45 * x
+        // Both step back as the room gets wetter, so the sum seldom reaches the limiter.
+        nextWet = 0.9 * x.pow(1.6) * (1 - 0.25 * x)
+        dryTarget = if (next == 0) 1.0 else (1 - 0.45 * x) * (1 - 0.25 * x)
         enter()
     }
 
@@ -107,7 +107,8 @@ class Reverb(private val rate: Int) {
         }
         // Not levelled by decay: a longer room is also a louder one, as in life, and that is much of
         // what tells a hall from a small room under music.
-        level = LATE
+        // Only a tail that stays bright as well (the plate) fills up so much that it has to be turned down.
+        level = LATE * minOf(1.0, 1.4 / (r.decay * r.hf))
         earlyLevel = r.early
         dense = r.dense
         lpA = exp(-2 * PI * r.brightHz / rate)

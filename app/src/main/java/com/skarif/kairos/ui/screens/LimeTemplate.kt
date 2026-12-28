@@ -490,8 +490,8 @@ private fun SpotSeek(vm: MainViewModel, duration: Long) {
                     val y = size.height / 2f
                     val w = 3.dp.toPx()
                     drawLine(Color.White.copy(alpha = 0.22f), Offset(0f, y), Offset(size.width, y), w, StrokeCap.Round)
-                    drawLine(c.accent, Offset(0f, y), Offset(size.width * f, y), w, StrokeCap.Round)
-                    drawCircle(c.accent, (if (drag != null) 10.dp else 7.dp).toPx(), Offset(size.width * f, y))
+                    drawLine(c.fixed.accent, Offset(0f, y), Offset(size.width * f, y), w, StrokeCap.Round)
+                    drawCircle(c.fixed.accent, (if (drag != null) 10.dp else 7.dp).toPx(), Offset(size.width * f, y))
                 },
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

@@ -1,5 +1,8 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.components.topGlow
+import com.skarif.kairos.ui.theme.OnTop
+import com.skarif.kairos.ui.theme.onNightPage
 import com.skarif.kairos.data.db.isOnline
 import com.skarif.kairos.online.isStream
 import com.skarif.kairos.ui.components.depth
@@ -132,7 +135,7 @@ fun shareSong(context: Context, song: SongEntity) {
 @Composable
 fun PlayerMenu(
     vm: MainViewModel, song: SongEntity, onOpenAlbum: (Long) -> Unit, onOpenArtist: (String) -> Unit,
-    onSleep: () -> Unit, onEqualizer: () -> Unit, onMoods: () -> Unit, onDismiss: () -> Unit,
+    onEqualizer: () -> Unit, onDismiss: () -> Unit,
 ) {
     var speed by remember { mutableStateOf(false) }
     var info by remember { mutableStateOf(false) }
@@ -140,42 +143,33 @@ fun PlayerMenu(
     var picker by remember { mutableStateOf(false) }
     // Always reachable for online songs, from the full player or the mini player's long-press menu:
     // pick the video right here, look again, or search the Videos tab.
-    val findVideo = if (vm.onlineName != null && song.volume == ONLINE_VOLUME) {
+    val online = vm.onlineName != null && song.volume == ONLINE_VOLUME
+    val st by vm.settings.collectAsStateWithLifecycle()
+    val videoAction = if (online) {
         listOf(SheetAction("Music video", Ic.Video, submenu = listOf(
             SheetAction("Pick a video", Ic.Search, keepOpen = true) { picker = true },
             SheetAction("Check again", Ic.Refresh) { vm.retryVideoCheck(song) },
             SheetAction("Search in Videos", Ic.Video) { onlineNav.search("${song.title} ${song.artist}".trim(), OnlineKind.VIDEOS) },
-        )))
+        ) + VideoQuality.entries.map { q ->
+            val on = st.videoQuality == q
+            SheetAction("Quality: ${q.label}", if (on) Ic.Check else null, selected = on, keepOpen = true) { vm.updateSettings { it.copy(videoQuality = q) } }
+        }))
     } else emptyList()
     // Audio and video quality for online songs, here as well as in Settings > Streaming.
     // Quality right in the menu: tap one and it's set (applies from the next song or video).
-    val st by vm.settings.collectAsStateWithLifecycle()
-    val qualityAction = if (vm.onlineName != null && song.volume == ONLINE_VOLUME) {
-        val audioNow = if (st.autoStreamQuality) "Auto" else st.streamQuality.label
-        val audio = listOf(
-            SheetAction("Auto", if (st.autoStreamQuality) Ic.Check else null, selected = st.autoStreamQuality, keepOpen = true, subtitle = "Follows how fast your connection is") {
+    val audioQuality = if (online) {
+        listOf(
+            SheetAction("Quality: Auto", if (st.autoStreamQuality) Ic.Check else null, selected = st.autoStreamQuality, keepOpen = true, subtitle = "Follows how fast your connection is") {
                 vm.updateSettings { it.copy(autoStreamQuality = true) }
             },
         ) + StreamQuality.entries.reversed().map { q ->
             val on = !st.autoStreamQuality && st.streamQuality == q
-            SheetAction(q.label, if (on) Ic.Check else null, selected = on, keepOpen = true, subtitle = "About ${q.kbps} kbps") {
+            SheetAction("Quality: ${q.label}", if (on) Ic.Check else null, selected = on, keepOpen = true, subtitle = "About ${q.kbps} kbps") {
                 vm.updateSettings { it.copy(autoStreamQuality = false, streamQuality = q) }
             }
         }
-        val video = VideoQuality.entries.map { q ->
-            val on = st.videoQuality == q
-            SheetAction(q.label, if (on) Ic.Check else null, selected = on, keepOpen = true) { vm.updateSettings { it.copy(videoQuality = q) } }
-        }
-        listOf(
-            SheetAction("Audio quality · $audioNow", Ic.Wave, submenu = audio),
-            SheetAction("Video quality · ${st.videoQuality.label}", Ic.Video, submenu = video),
-        )
     } else emptyList()
-    var togetherSheet by remember { mutableStateOf(false) }
-    val togetherAction = if (vm.onlineName == null) emptyList()
-    else listOf(SheetAction("Listen together", Ic.Together, keepOpen = true) { togetherSheet = true })
     when {
-        togetherSheet -> ListenTogetherSheet(vm) { togetherSheet = false; onDismiss() }
         picker -> VideoPickerDialog(vm, song) { picker = false; onDismiss() }
         speed -> SpeedDialog(vm) { speed = false; onDismiss() }
         info -> SongInfoDialog(vm, song) { info = false; onDismiss() }
@@ -183,13 +177,14 @@ fun PlayerMenu(
             vm, song, onOpenAlbum, onOpenArtist = onOpenArtist,
             extra = listOf(
                 SheetAction("Start song radio", Ic.Radio) { vm.startRadio(song) },
-            ) + togetherAction + findVideo + qualityAction + listOf(
-                // These two swap this menu for their own dialog, so the sheet must not close itself.
-                SheetAction("Playback speed", Ic.Speed, keepOpen = true) { speed = true },
-                SheetAction("Sleep timer", Ic.Clock) { onSleep() },
-                SheetAction("Equalizer", Ic.Sliders) { onEqualizer() },
-                SheetAction("Moods", Ic.Moon, subtitle = "Rain, fire and other sounds with your music") { onMoods() },
-                SheetAction("Zen", Ic.Zen, subtitle = "Only a scene and its sounds; the music waits") { vm.zen.open() },
+            ),
+            more = listOf(
+                // Speed and info swap this menu for their own dialog, so the sheet must not close itself.
+                SheetAction("Sound", Ic.Sliders, submenu = listOf(
+                    SheetAction("Equalizer", Ic.Sliders) { onEqualizer() },
+                    SheetAction("Playback speed", Ic.Speed, keepOpen = true) { speed = true },
+                ) + audioQuality),
+            ) + videoAction + listOf(
                 SheetAction("Song info and credits", Ic.Info, keepOpen = true) { info = true },
                 SheetAction("Clear playing", Ic.Close, subtitle = "Stops and empties the queue") { vm.clearPlaying() },
             ),
@@ -365,6 +360,7 @@ private fun InfoCard(
     title: String, icon: ImageVector, action: String? = null, onClick: (() -> Unit)? = null,
     tinted: Boolean = false, content: @Composable () -> Unit,
 ) {
+    if (onNightPage()) { OnTop { InfoCard(title, icon, action, onClick, tinted, content) }; return }
     val c = P.colors
     val shape = Shapes.card
     val interaction = remember { MutableInteractionSource() }
@@ -379,8 +375,8 @@ private fun InfoCard(
             // (Lime charcoal, Mono flat paper); Kairos keeps its tinted card with a hairline.
             .then(
                 when (template) {
-                    com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Modifier.clip(shape).drawBehind { drawLine(c.line, androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Offset(size.width, 0f), 0.5.dp.toPx()) }
-                    com.skarif.kairos.data.AppTemplate.KAIROS -> Modifier.depth(shape).clip(shape).background(if (filled) c.accent else c.card).border(c.hairlineWidth, c.hairlineSoft, shape)
+                    com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Modifier.clip(shape).drawBehind { drawLine(c.fixed.line, androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Offset(size.width, 0f), 0.5.dp.toPx()) }
+                    com.skarif.kairos.data.AppTemplate.KAIROS -> Modifier.depth(shape).clip(shape).background(if (filled) c.accent else com.skarif.kairos.ui.components.frostedWhite(c.card)).then(if (filled) Modifier else Modifier.topGlow()).border(c.hairlineWidth, c.hairlineSoft, shape)
                     else -> Modifier.cardSurface(Radius.card, c.card)
                 },
             )
@@ -430,8 +426,8 @@ fun NowPlayingCards(
             // not on every position tick (the whole Column used to recompose about every 100 ms).
             val pos = vm.position.collectAsStateWithLifecycle()
             val at by remember(l, offset) { derivedStateOf { if (l.synced) l.shownAt(pos.value - offset).coerceAtLeast(0) else 0 } }
-            val on = if (P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS) c.onAccent else c.text // on the filled card
             InfoCard("Lyrics", Ic.Lyrics, "Show all", onLyrics, tinted = true) {
+                val on = if (P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS) c.onAccent else c.text // on the filled card
                 // The block rolls up as the song moves to the next line (and down if you seek back),
                 // and the lines fade with distance from the one being sung.
                 AnimatedContent(

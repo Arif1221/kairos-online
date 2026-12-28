@@ -63,7 +63,8 @@ internal class BassEnhancer(private val rate: Int, private val channels: Int) {
         amount = if (abs(d) < 1e-4) target else amount + d * (1 - (1 - glide).pow(n))
         val db = 5.0 * amount
         if (db != shelfDb) { shelfDb = db; shelf.set(KairosDsp.LOW_SHELF, 60.0, db, rate) }
-        val hGain = 0.9 * amount
+        val hGain = 0.5 * amount
+        val room = KairosDsp.dbToGain(-db) // what the shelf lifts comes off first, or a loud song is distorted by the limiter
         for (s in 0 until n) {
             val at = (from + s) * channels
             var m = 0.0
@@ -77,7 +78,7 @@ internal class BassEnhancer(private val rate: Int, private val channels: Int) {
             // |u| brings the 2nd harmonic, 0.75u - u³ the 3rd (and none of the fundamental itself).
             val harm = e * ((abs(u) - 0.637) + 2 * (0.75 * u - u * u * u))
             val h = lp.run(hp.run(harm, 0), 0) * hGain
-            for (c in 0 until channels) x[at + c] = (shelf.run(x[at + c].toDouble(), c) + h).toFloat()
+            for (c in 0 until channels) x[at + c] = ((shelf.run(x[at + c].toDouble(), c) + h) * room).toFloat()
         }
     }
 }
@@ -106,9 +107,9 @@ internal class Compressor(private val rate: Int, private val channels: Int) {
         val a = level.coerceIn(0, 10)
         on = a > 0
         if (!on) { makeupTarget = 0.0; return }
-        threshold = -10.0 - 2.0 * a       // -12 .. -30 dBFS
-        ratio = 1.0 + 0.25 * a             // 1.25 .. 3.5
-        makeupTarget = (1 - 1 / ratio) * -threshold * 0.4
+        threshold = -10.0 - 1.2 * a       // -11 .. -22 dBFS
+        ratio = 1.0 + 0.15 * a             // 1.15 .. 2.5
+        makeupTarget = (1 - 1 / ratio) * -threshold * 0.5
     }
 
     fun reset() { power = 0.0; grDb = 0.0 }
@@ -280,17 +281,17 @@ internal class ToneShaper(private val rate: Int, private val channels: Int) {
             SongTone.RADIO -> for (s in 0 until n) {
                 var m = 0.0
                 for (c in 0 until channels) m += block[s * channels + c]
-                val y = (low.run(tanh(mid.run(high.run(m / channels, 0), 0) * 1.2) / 1.2, 0) * 1.5).toFloat()
+                val y = (low.run(tanh(mid.run(high.run(m / channels, 0), 0) * 0.6) / 0.6, 0) * 1.05).toFloat()
                 for (c in 0 until channels) block[s * channels + c] = y
             }
-            SongTone.WARM -> each(n) { v, c -> low.run(mid.run(high.run(v, c), c), c) * 0.95 }
+            SongTone.WARM -> each(n) { v, c -> low.run(mid.run(high.run(v, c), c), c) * 0.8 }
             SongTone.SEA -> {
                 slow = (slow + 0.09 * n / rate) % 1.0
                 cut(760 + 260 * sin(2 * PI * slow))
-                each(n) { v, c -> low.run(v, c) * 1.1 }
+                each(n) { v, c -> low.run(v, c) * 0.95 }
             }
             else -> {
-                each(n) { v, c -> low.run(v, c) * 1.23 } // the reverb turns it down to 0.9
+                each(n) { v, c -> low.run(v, c) * 1.4 } // the reverb turns it down
                 room?.process(block, 0, n, channels)
             }
         }
@@ -320,10 +321,10 @@ internal class ToneShaper(private val rate: Int, private val channels: Int) {
             val part = back - whole
             for (c in 0 until channels) {
                 val i = s * channels + c
-                tape[c][at] = tanh(high.run(block[i].toDouble(), c) * 1.1) / 1.1
+                tape[c][at] = tanh(high.run(block[i].toDouble(), c) * 0.6) / 0.6
                 val a = tape[c][(at - whole + len) % len]
                 val b = tape[c][(at - whole - 1 + len) % len]
-                block[i] = (low.run(a + (b - a) * part, c) * 1.25).toFloat()
+                block[i] = (low.run(a + (b - a) * part, c) * 1.03).toFloat()
             }
             at = (at + 1) % len
         }

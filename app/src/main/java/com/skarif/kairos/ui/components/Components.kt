@@ -1,5 +1,8 @@
 package com.skarif.kairos.ui.components
 
+import com.skarif.kairos.ui.theme.OnTop
+import com.skarif.kairos.ui.theme.onNightPage
+import com.skarif.kairos.ui.theme.onTop
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.LazyListState
@@ -63,6 +66,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.translate
@@ -224,6 +229,12 @@ fun CircleButton(
     /** Always filled: Mono otherwise draws a button in the card colour as a bare icon, which vanishes on its black cards. */
     solid: Boolean = false,
 ) {
+    if (onNightPage() && (container == P.colors.card || container == P.colors.chip)) {
+        // A white disc, as every button on the page in the light theme.
+        val ink = content.onTop()
+        OnTop { CircleButton(icon, contentDescription, onClick, modifier, size, onPageFill(), ink, iconSize, solid) }
+        return
+    }
     val c = P.colors
     val interaction = remember { MutableInteractionSource() }
     val view = LocalView.current
@@ -298,6 +309,7 @@ fun Pill(
     small: Boolean = false,
     icon: ImageVector? = null,
 ) {
+    if (onNightPage()) { OnPage { Pill(text, onClick, modifier, selected, accent, big, small, icon) }; return }
     val c = P.colors
     val template = P.style.template
     val bg = when {
@@ -492,6 +504,7 @@ fun HeroCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.(fg
 /** Rounded content card from the design. */
 @Composable
 fun Card(modifier: Modifier = Modifier, color: Color = P.colors.card, content: @Composable ColumnScope.() -> Unit) {
+    if (onNightPage()) { val white = color.onTop(); OnTop { Card(modifier, white, content) }; return }
     // Midnight has no boxes: each group is a flat section on black, set off by a thin line above it.
     if (P.style.template == com.skarif.kairos.data.AppTemplate.MIDNIGHT && color == P.colors.card) {
         val line = P.colors.line
@@ -529,6 +542,7 @@ fun WaveformSeek(
     bars: Int = 36,
     playing: Boolean = false,
 ) {
+    if (onNightPage()) { OnTop { WaveformSeek(position, durationMs, seed, onSeek, modifier, barsHeight, bars, playing) }; return }
     val c = P.colors
     // Stage: many thin bars standing on one line, white where played and grey ahead, on the bare page.
     val stage = P.style.template == com.skarif.kairos.data.AppTemplate.STAGE
@@ -600,8 +614,8 @@ fun WaveformSeek(
                 val playX = frac() * size.width
                 val t = clock.value
                 val radius = CornerRadius(if (stage) 0.75.dp.toPx() else minOf(w / 2, 6.dp.toPx()))
-                val unplayedColor = if (stage) c.text.copy(alpha = 0.25f) else c.muted.copy(alpha = if (c.dark) 0.28f else 0.24f)
-                val playedColor = if (stage) c.text else c.accent
+                val unplayedColor = if (stage) c.fixed.text.copy(alpha = 0.25f) else c.fixed.muted.copy(alpha = if (c.fixed.dark) 0.28f else 0.24f)
+                val playedColor = if (stage) c.fixed.text else c.fixed.accent
                 val a = appear.value
                 val push = sway.value
                 heights.forEachIndexed { i, h ->
@@ -633,11 +647,11 @@ fun WaveformSeek(
                 val ph = 3.dp.toPx()
                 val halo = (5.dp.toPx() + motion * 3.dp.toPx() * (0.5f + 0.5f * sin(t * 3f))) * (1f + lens)
                 drawRoundRect(
-                    c.accent.copy(alpha = 0.26f), Offset((playX - halo).coerceIn(0f, size.width - 2 * halo), 0f),
+                    c.fixed.accent.copy(alpha = 0.26f), Offset((playX - halo).coerceIn(0f, size.width - 2 * halo), 0f),
                     Size(2 * halo, size.height), CornerRadius(halo),
                 )
                 drawRoundRect(
-                    c.text, Offset((playX - ph / 2).coerceIn(0f, size.width - ph), 0f),
+                    c.fixed.text, Offset((playX - ph / 2).coerceIn(0f, size.width - ph), 0f),
                     Size(ph, size.height), CornerRadius(ph / 2),
                 )
             }
@@ -705,12 +719,16 @@ fun Gate(enabled: Boolean, reason: String?, content: @Composable ColumnScope.() 
     }
 }
 
+/** A card of settings that shows only its name and [hint] until it is tapped, so a page of them fits the screen. */
+@Composable
+fun FoldCard(title: String, hint: String, start: Boolean = false, content: @Composable ColumnScope.() -> Unit) = Card { MoreOptions(title, hint, start, content) }
+
 /** Settings few people touch, folded away under [title]. A search that lands on the page opens them, so it can find its row. */
 @Composable
-fun MoreOptions(title: String, hint: String, content: @Composable ColumnScope.() -> Unit) {
+fun MoreOptions(title: String, hint: String, start: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     val c = P.colors
     val searched = LocalSettingTarget.current != null
-    var open by rememberSaveable { mutableStateOf(searched) }
+    var open by rememberSaveable { mutableStateOf(searched || start) }
     LaunchedEffect(searched) { if (searched) open = true }
     val turn by animateFloatAsState(if (open) 90f else 0f, Motion.snappy(), label = "more")
     Column(Modifier.fillMaxWidth()) {
@@ -760,6 +778,7 @@ fun ToggleRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit, subt
 
 @Composable
 fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, track: Color? = null) {
+    if (onNightPage()) { OnPage { Segmented(options, selected, onSelect, modifier, onPageFill()) }; return }
     val c = P.colors
     val n = options.size.coerceAtLeast(1)
     // One highlight that slides to the chosen option on a spring, stretching a little toward where
@@ -831,6 +850,7 @@ fun <T> PillGroup(
     small: Boolean = false,
     gap: Dp = 8.dp,
 ) {
+    if (onNightPage()) { OnPage { PillGroup(options, selected, label, onSelect, modifier, icon, fill, small, gap) }; return }
     val c = P.colors
     val view = LocalView.current
     val boxes = remember { mutableStateMapOf<Int, androidx.compose.ui.geometry.Rect>() }
@@ -923,6 +943,7 @@ fun <T> PillGroup(
 
 @Composable
 fun RadioCard(title: String, description: String, selected: Boolean, onClick: () -> Unit, enabled: Boolean = true) {
+    if (onNightPage()) { OnTop { RadioCard(title, description, selected, onClick, enabled) }; return }
     val c = P.colors
     val bg by animateColorAsState(if (selected) c.tint else wellFill(c.card), tween(200), label = "radioBg")
     val edge by animateColorAsState(if (selected) c.accent else c.hairline, tween(200), label = "radioEdge")
@@ -1102,6 +1123,7 @@ fun HatchedBars(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun KairosSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.(close: () -> Unit) -> Unit) {
+    if (onNightPage()) { OnTop { KairosSheet(onDismiss, content) }; return }
     val c = P.colors
     val glass = glassWindow()
     val state = rememberBottomSheetState(
@@ -1243,9 +1265,17 @@ private fun BoxScope.ScrolledTitleBar(title: String, scrolled: () -> Int, toTop:
 /** The frosted small title bar, drawn by [ScreenBackground] above the recorded page. */
 @Composable
 internal fun BoxScope.GlassTitleBar(glass: GlassState) {
+    if (onNightPage()) {
+        // White under the phone's clock and icons, so they turn dark with it.
+        if (glass.showBar) DisposableEffect(Unit) { LightTop.count++; onDispose { LightTop.count-- } }
+        OnTop { GlassTitleBar(glass) }
+        return
+    }
     val blur = Build.VERSION.SDK_INT >= 31 && !rememberBatterySaver()
     // The dock's glass. Without a real blur it needs to stay readable.
     val tint = frostTint(P.colors.panel, blur, lift = -0.10f)
+    val shared = LocalSharedBlur.current.takeIf { !P.colors.dark }
+    val light = com.skarif.kairos.ui.theme.LocalTopLayer.current?.glow
     // Built once the page has settled, and then only shown and hidden: building it in the middle of a scroll was a hitch.
     var ready by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { delay(700); ready = true }
@@ -1260,6 +1290,7 @@ internal fun BoxScope.GlassTitleBar(glass: GlassState) {
             .fillMaxWidth()
             .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
             .drawBehind {
+                if (shared != null) { frostBar(shared, light?.value ?: Color.White); return@drawBehind }
                 if (blur) drawFrost(glass.source, glass.frost, 0f, 0f, 0f, 0f, size.width, size.height, 22.dp.toPx())
                 drawRect(tint)
             }
@@ -1289,7 +1320,7 @@ fun Modifier.headerPanel(pull: () -> Float = { 0f }): Modifier = this
     .fillMaxWidth()
     // See-through, tinted by the cover: on a dark cover a 92% white slab looked pasted on.
     // (Nothing scrolls under this panel, only the soft backdrop, so no blur is needed, just a lower alpha.)
-    .stretchPanel(if (!P.colors.dark && frostFill() != null) Color.White.copy(alpha = 0.14f) else frostTint(P.colors.panel, true, lift = if (P.colors.dark) -0.10f else -0.32f), pull = pull)
+    .stretchPanel(if (!P.nightPage && frostFill() != null) Color.White.copy(alpha = 0.14f) else if (!P.colors.dark) topWhite() else frostTint(P.colors.panel, true, lift = -0.10f), pull = pull, light = com.skarif.kairos.ui.theme.LocalTopLayer.current?.glow.takeIf { !P.colors.dark })
     .clip(HeaderShape)
     .statusBarsPadding()
     .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 18.dp)
@@ -1298,10 +1329,14 @@ fun Modifier.stretchPanel(
     color: Color,
     shape: Shape = HeaderShape,
     pull: () -> Float,
+    light: androidx.compose.runtime.State<Color>? = null,
 ): Modifier = drawBehind {
     val p = pull().coerceAtLeast(0f)
     val outline = shape.createOutline(Size(size.width, size.height + p), layoutDirection, this)
-    translate(top = -p) { drawOutline(outline, color) }
+    translate(top = -p) {
+        drawOutline(outline, color)
+        if (light != null) drawOutline(outline, frostGrain)
+    }
 }
 
 /**
@@ -1322,6 +1357,7 @@ fun KairosDialog(
     text: (@Composable () -> Unit)? = null,
     containerColor: Color = P.colors.sheet,
 ) {
+    if (onNightPage()) { val white = containerColor.onTop(); OnTop { KairosDialog(onDismissRequest, confirmButton, modifier, dismissButton, title, text, white) }; return }
     val look = P.style.surfaces
     val st = P.style
     // A template's own pop-up surface replaces the plain sheet colour (callers pass that by default).
@@ -1432,14 +1468,14 @@ fun SmoothProgressBar(progress: Float?, modifier: Modifier = Modifier, height: D
         Box(
             Modifier.matchParentSize().drawBehind {
                 val r = CornerRadius(size.height / 2f)
-                val head = lerp(c.accent, Color.White, if (c.dark) 0.22f else 0.12f)
+                val head = lerp(c.fixed.accent, Color.White, if (c.fixed.dark) 0.22f else 0.12f)
                 if (sweep == null) {
                     val w = (size.width * shown).coerceAtLeast(if (shown > 0f) size.height else 0f)
-                    if (w > 0f) drawRoundRect(Brush.horizontalGradient(listOf(c.accent, head), endX = w), size = Size(w, size.height), cornerRadius = r)
+                    if (w > 0f) drawRoundRect(Brush.horizontalGradient(listOf(c.fixed.accent, head), endX = w), size = Size(w, size.height), cornerRadius = r)
                 } else {
                     val seg = size.width * 0.34f
                     val x = -seg + (size.width + seg) * sweep.value
-                    drawRoundRect(Brush.horizontalGradient(listOf(c.accent, head), startX = x, endX = x + seg), Offset(x, 0f), Size(seg, size.height), r)
+                    drawRoundRect(Brush.horizontalGradient(listOf(c.fixed.accent, head), startX = x, endX = x + seg), Offset(x, 0f), Size(seg, size.height), r)
                 }
             },
         )
@@ -1469,6 +1505,14 @@ fun TabHeader(
     center: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.(chip: Color) -> Unit = {},
 ) {
+    if (onNightPage()) {
+        // Frosted white up to the top edge: while it is there the phone's clock and icons are dark.
+        var there by remember { mutableStateOf(true) }
+        if (there) DisposableEffect(Unit) { LightTop.count++; onDispose { LightTop.count-- } }
+        val edge = with(LocalDensity.current) { 40.dp.toPx() }
+        OnTop { TabHeader(title, left, right, modifier.onGloballyPositioned { there = it.positionInRoot().y + it.size.height > edge }, pull, center, content) }
+        return
+    }
     val c = P.colors
     val template = P.style.template
     // Midnight's top bars are plain icons on black; the others keep their (glass or tile) buttons.
@@ -1563,4 +1607,12 @@ fun Modifier.bleed(inset: Dp): Modifier = layout { measurable, constraints ->
 }
 
 /** Unselected pills inside a header panel use the panel's chip colour, so they don't vanish into it. */
+/** What a control lies on straight on the night page of the light theme (on a white card it is let into the card, see [wellFill]). */
+@Composable
+internal fun onPageFill() = topWhite(alpha = 0.90f)
+
+/** [OnTop] for a control that lies on the page itself: white, not a shade of the card it isn't on. */
+@Composable
+internal fun OnPage(content: @Composable () -> Unit) = OnTop { CompositionLocalProvider(LocalPillContainer provides onPageFill(), content = content) }
+
 val LocalPillContainer = staticCompositionLocalOf<Color?> { null }

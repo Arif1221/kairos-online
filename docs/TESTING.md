@@ -54,7 +54,7 @@ Tick these on a real phone. Each was added recently, and code checks alone don't
 
 **Look**
 - [ ] Each template (Kairos, Lime, Midnight, Mono, Stage): Home, a playlist, the player, the side menu, a pop-up
-- [ ] A song with no lyrics › Lyrics: a scene in the cover's colours, moving smoothly; it stops when you pause. The picture button switches Lyrics, Both, Scene, and the scene
+- [ ] Lyrics › the picture button: Same as app shows the app's background; a scene moves smoothly behind the words from the first second, also right after picking another; it slows down when you pause. A song with no lyrics says so, on the same background
 - [ ] Clear what is playing › menu › Watch a scene: arrows switch scenes; Play something for me starts music
 - [ ] Blur background, light and dark: the cover's shapes and colours show, nothing milky
 - [ ] Share one lyric line and several: the cover fills the card, no border
@@ -64,15 +64,21 @@ Tick these on a real phone. Each was added recently, and code checks alone don't
 **Sound**
 - [ ] Equalizer › Reverb: Large hall is clearly heard with the equalizer off; Off removes it; it survives a restart
 - [ ] Player › Moods (the moon) › Rainy day: rain under the song; it stops with the song. Each mood changes the song too (Deep sea: underwater; Farm at dusk: an old radio), with no click; Off brings back the tone and reverb from before, and so does turning off "Scenes change the song". Blend at 10 and at 100: the song first, the sounds first
-- [ ] Menu › Zen, or the lotus on Home: the music pauses and the sounds play, also with the phone locked; a call pauses them; Close gives the music back. Timer 15 min, pause and play: the minutes left are kept
+- [ ] Menu › Zen, or the lotus on Home: it goes dark, a lotus of light breathes in and the place opens out of it, then the clock, then the buttons (with the phone's animations off it is simply there). The music pauses and the sounds play, also with the phone locked; a call pauses them; Close gives the music back. Timer 15 min, pause and play: the minutes left are kept
 
 **Wallpapers**
-- [ ] Settings › Scenes and moods › Background › Wallpaper, each of the live ones: it moves while music plays and stands still when paused, in the light theme too (a day, not a pale night); silk, sky, sea and glass take the album's colours, places keep their own
+- [ ] Settings › Scenes and moods › Backgrounds › Live, each of the live ones: it moves while music plays and stands still when paused, in the light theme too (the same picture as in the dark one); silk, sky, sea and glass take the album's colours, places keep their own
+
+**Light theme**
+- [ ] Settings › Appearance › Light: the background is the dark theme's, brighter, with white titles that read on it also with a very pale cover; headers, cards, dock, mini player, menu and sheets are frosted white with dark words, all in one shade. No white words on white and no dark ones on the background. The phone's clock is dark over a white header and white over the background, the player and album pictures
 
 **Battery saver**
 - [ ] Turn on the phone's battery saver with Kairos open: a message says so once, the wallpaper, lyrics scenes and seek bar stand still, the dock and small title bar are plain and readable. Zen still moves. Turn it off: a message, and everything moves again
 
 **Glass**
+- [ ] Moods › Mix your own: a tap turns a sound on at 50 and off again, sliding across a tile changes its number, Clear silences all. The same in Zen › Sounds, where what is on comes first
+- [ ] An artist with many songs: "Show all" counts well past 20
+- [ ] Player › •••: Sound, Music video and Mixes and recommendations open a page inside the menu, a quality picked there gets its tick at once. An online song has a small Download beside the heart; it shows a ring, then a tick
 - [ ] Song menu, Sleep timer and any dialog: the page behind is blurred through them; in battery saver they are solid and still readable
 - [ ] After Kairos has closed by itself twice within ten minutes it opens with plain backgrounds, and Settings › Templates offers to turn them on again
 

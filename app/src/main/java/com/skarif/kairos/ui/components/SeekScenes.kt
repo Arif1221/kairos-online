@@ -222,6 +222,18 @@ internal class SceneField(seed: Long, n: Int = 32) {
 /** Frames closer together than this are skipped by what drifts slowly: 60 a second on a 120 Hz screen, every one at 60 or 90 Hz. */
 internal const val SCENE_STEP_NANOS = 10_500_000L
 
+/**
+ * One turn for all that moves 60 times a second. Each counting for itself, on a 120 Hz screen half of them took the even frames and half the odd ones,
+ * and the page was drawn 120 times a second. Main thread only.
+ */
+internal object Turn {
+    private var last = 0L
+    /** Whether to move in the frame of [t]: all are told the same. */
+    fun due(t: Long): Boolean = t == last || (t - last >= SCENE_STEP_NANOS).also { if (it) last = t }
+    /** Something on the beat ([BEAT_NANOS]) moves in this frame, so the others follow it. */
+    fun take(t: Long) { last = t }
+}
+
 /** About 30 a second, the same moments for all: things that move by themselves share these frames instead of each asking for its own. */
 internal const val BEAT_NANOS = 33_000_000L
 
@@ -246,7 +258,7 @@ internal fun rememberSceneClock(active: Boolean, speed: Float, pauseOnScroll: Bo
         while (true) {
             val now = withFrameNanos { it }
             // While a video is decoding, redraw the scene at ~30 fps: it frees GPU/CPU time for the video.
-            if (if (halfRate) now / BEAT_NANOS == last / BEAT_NANOS else now - last < SCENE_STEP_NANOS) continue
+            if (if (halfRate) now / BEAT_NANOS == last / BEAT_NANOS else !Turn.due(now)) continue
             if (pauseOnScroll && now - backdrop.lastScrollNanos < 250_000_000L) { last = now; continue }
             // A slow frame must not make the scene lurch ahead, so one step is capped.
             val dt = (now - last).coerceAtMost(40_000_000L)
@@ -637,7 +649,7 @@ internal fun SeekBarBody(
         if (style.flat) Canvas(modifier) {
             // The scene clock runs at BASE_SPEED; these were timed in real seconds.
             val ink = SeekInk(
-                col, faint, c.onAccent, clock.value / BASE_SPEED, frac() * size.width,
+                col, faint, c.fixed.onAccent, clock.value / BASE_SPEED, frac() * size.width,
                 (size.height / 64.dp.toPx()).coerceIn(0.55f, 1.35f), playK(), lens().coerceAtLeast(0f), sway(),
             )
             drawPlayfulSeek(style, ink, path, clip, if (style == SeekStyle.BALLOON) measurer.measure(timeText(), timeStyle, maxLines = 1) else null)
@@ -741,13 +753,15 @@ fun SceneSeek(
     sync: SeekSync = SeekSync.OFF,
 ) {
     val c = P.colors
+    // The bar itself is white in the light theme; its times stand on the page.
+    val top = com.skarif.kairos.ui.theme.LocalTopLayer.current?.colors ?: c.fixed
     // Reactive: listen to the music only while this bar is moving, so nothing is analysed otherwise.
     val reactive = motion == SeekMotion.REACTIVE && playing
     DisposableEffect(reactive) {
         if (reactive) AudioLevels.acquire()
         onDispose { if (reactive) AudioLevels.release() }
     }
-    val palette = remember(c.accent, c.bg, c.card, c.dark) { scenePalette(c.accent, 0f, if (c.dark) c.card.copy(alpha = 1f) else c.bg, day = !c.dark) }
+    val palette = remember(top) { scenePalette(top.accent, 0f, if (top.dark) top.card.copy(alpha = 1f) else top.bg, day = !top.dark) }
     val field = remember(seed) { SceneField(seed) }
     val path = remember { Path() }
     val bpm = remember(seed) { 84f + (abs(seed) % 56L).toFloat() }
@@ -814,11 +828,11 @@ fun SceneSeek(
                     )
                 },
         ) {
-            SeekBarBody(
+            com.skarif.kairos.ui.theme.OnTop { SeekBarBody(
                 style, palette, field, path, clock, motion.amp, bpm,
                 playK = { playK }, frac = { frac() }, lens = { lens }, compact = compact, knob = knob, knobScale = knobScale, edgeDp = edgeDp, reactive = reactive, sync = sync, modifier = if (compact) Modifier.align(Alignment.Center).fillMaxWidth().height(24.dp) else Modifier.fillMaxSize(),
                 sway = { sway.value }, timeText = ::bubble,
-            )
+            ) }
             // The Balloon is its own bubble.
             if (widthPx > 0 && scrub != null && style != SeekStyle.BALLOON) {
                 Text(
@@ -889,7 +903,7 @@ fun SeekPreview(
         BarsPreview(modifier.height(height), progress, animate, motion)
         return
     }
-    val palette = remember(c.accent, c.bg, c.card, c.dark) { scenePalette(c.accent, 0f, if (c.dark) c.card.copy(alpha = 1f) else c.bg, day = !c.dark) }
+    val palette = remember(c.accent, c.bg, c.card, c.dark) { scenePalette(c.fixed.accent, 0f, if (c.fixed.dark) c.fixed.card.copy(alpha = 1f) else c.fixed.bg, day = !c.fixed.dark) }
     val field = remember(style) { SceneField(style.ordinal * 977L + 11L) }
     val path = remember { Path() }
     val clock = rememberSceneClock(animate, motion.speed)
@@ -916,7 +930,7 @@ private fun BarsPreview(modifier: Modifier, progress: Float, animate: Boolean, m
             val hh = (0.35f + 0.65f * abs(sin(i * 1.7f + 0.8f))) * (1f + 0.12f * sin(t * 3f - i * 0.6f)).coerceAtLeast(0.5f)
             val bh = (size.height * 0.7f * hh).coerceIn(bw, size.height * 0.9f)
             val x = pad + i * (bw + gap)
-            val col = if (x + bw / 2 < playX) c.accent else c.muted.copy(alpha = 0.3f)
+            val col = if (x + bw / 2 < playX) c.fixed.accent else c.fixed.muted.copy(alpha = 0.3f)
             drawRoundRect(col, Offset(x, (size.height - bh) / 2f), Size(bw, bh), CornerRadius(bw / 2f))
         }
     }

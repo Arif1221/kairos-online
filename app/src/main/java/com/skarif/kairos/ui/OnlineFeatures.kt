@@ -1058,7 +1058,8 @@ class OnlineFeatures(
     suspend fun artist(id: String, name: String): Loadable<OnlineArtist> {
         return try {
             val channel = if (id.isNotBlank() && id != "_" && !id.startsWith("_:")) id else
-                (source.search(name, OnlineKind.ARTISTS).items.firstOrNull() as? OnlineItem.Artist)?.id ?: ""
+                source.search(name, OnlineKind.ARTISTS).items.filterIsInstance<OnlineItem.Artist>()
+                    .let { l -> l.firstOrNull { it.name.trim().equals(name.trim(), ignoreCase = true) } ?: l.firstOrNull() }?.id ?: "" // a fan's channel can come first
             Loadable.Ready(source.artist(channel, name).also { seen(it.songs) })
         }
         catch (e: CancellationException) { throw e } catch (e: Exception) { Loadable.Failed(failMessage(e)) }

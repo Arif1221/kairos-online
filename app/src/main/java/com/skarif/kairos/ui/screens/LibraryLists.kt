@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.theme.OnTop
 import androidx.compose.foundation.layout.Arrangement
 import com.skarif.kairos.ui.components.listPanel
 import com.skarif.kairos.ui.theme.Shapes
@@ -86,11 +87,11 @@ fun ArtistsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenCollection: (Stri
                     EmptyState(Ic.Person, "No liked artists", "Open an artist and tap Like to keep them here.")
                 }
                 itemsIndexed(liked, key = { _, it -> "ol" + it.key }) { i, item ->
-                    Box(Modifier.listPanel(i == 0, i == liked.lastIndex)) {
+                    OnTop { Box(Modifier.listPanel(i == 0, i == liked.lastIndex)) {
                         OnlinePageRow(vm, item, onLongClick = { menuFor = item }) {
                             nav.artist(if (item.id.startsWith("_:")) "_" else item.id, item.name)
                         }
-                    }
+                    } }
                 }
             } else {
                 if (artists.isEmpty()) item(key = "empty") {
@@ -99,7 +100,7 @@ fun ArtistsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenCollection: (Stri
                 itemsIndexed(artists, key = { _, it -> "ar" + it.name.lowercase() }, contentType = { _, _ -> "artist" }) { ai, a ->
                     val name = a.name
                     val list = a.songs
-                    Row(
+                    OnTop { Row(
                         Modifier.animateItem().staggerIn(ai, offsetY = 10.dp).listPanel(ai == 0, ai == artists.lastIndex).fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)
                             .cardClick("Open $name", onLongClick = { menu("artist:$name") }) { onOpenCollection("artist:$name") }
                             .clip(Shapes.item).padding(8.dp),
@@ -112,7 +113,7 @@ fun ArtistsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenCollection: (Stri
                             Text("${countLabel(list.size, "song")}, ${countLabel(a.albums, "album")}", style = T.small, color = c.muted)
                         }
                         CircleButton(Ic.Play, "Play $name", { vm.play(list, 0, name); onOpenNowPlaying() }, size = 44.dp, container = c.card)
-                    }
+                    } }
                 }
             }
         }

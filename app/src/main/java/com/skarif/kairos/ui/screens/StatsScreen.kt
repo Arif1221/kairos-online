@@ -1,5 +1,7 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.theme.onNightPage
+import com.skarif.kairos.ui.theme.OnTop
 import com.skarif.kairos.ui.components.Segmented
 import com.skarif.kairos.ui.components.DoodleTitle
 import com.skarif.kairos.ui.components.depth
@@ -136,11 +138,13 @@ fun StatsScreen(
             // Kairos: a card like the others, with only the bars in the album colour: a whole slab of it shouted over the page.
             val calm = tpl == com.skarif.kairos.data.AppTemplate.KAIROS
             val quiet = tpl == com.skarif.kairos.data.AppTemplate.MIDNIGHT || c.dark && (tpl == com.skarif.kairos.data.AppTemplate.MONO || tpl == com.skarif.kairos.data.AppTemplate.STAGE)
-            val chart = if (quiet || calm) c.copy(paint = remember(c) { derivedStateOf { com.skarif.kairos.ui.theme.Paint(c.accent, c.text) } }) else c
             Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            OnTop {
+            val p = P.colors.fixed
+            val chart = if (quiet || calm) p.copy(paint = remember(p) { derivedStateOf { com.skarif.kairos.ui.theme.Paint(p.accent, p.text) } }) else p
             Column(
                 Modifier.staggerIn(0, offsetY = 18.dp).fillMaxWidth()
-                    .then(if (calm) Modifier.cardSurface(Radius.card, cardBg) else Modifier.depth(Shapes.card).clip(Shapes.card))
+                    .then(if (calm) Modifier.cardSurface(Radius.card) else Modifier.depth(Shapes.card).clip(Shapes.card))
                     .then(if (calm) Modifier else if (quiet) Modifier.background(c.card).background(c.accent.copy(alpha = if (tpl == com.skarif.kairos.data.AppTemplate.MIDNIGHT) 0.10f else 0f)).border(1.dp, c.line, Shapes.card) else Modifier.background(c.accent)).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
@@ -175,7 +179,7 @@ fun StatsScreen(
                     onSelect = vm::selectBar,
                     bars = if (calm) c.accent else chart.onAccent,
                 ) }
-            }
+            } }
             if (st.plays == 0) {
                 EmptyState(
                     Ic.Stats, "Nothing played in this $rangeName",
@@ -184,9 +188,9 @@ fun StatsScreen(
                 )
             }
             // One part at a time under the chart, not one long page.
-            if (st.plays > 0) Segmented(listOf("Overview", "Songs", "Artists"), tab, { tab = it }, Modifier.fillMaxWidth(), track = com.skarif.kairos.ui.components.frostFill())
-            if (tab == 1 && st.top.isNotEmpty()) Column(
-                Modifier.staggerIn(1, offsetY = 18.dp).fillMaxWidth().cardSurface(Radius.card, cardBg)
+            if (st.plays > 0) Segmented(listOf("Overview", "Songs", "Artists"), tab, { tab = it }, Modifier.fillMaxWidth(), track = com.skarif.kairos.ui.components.frostFill()?.let { if (!P.colors.dark && P.nightPage) com.skarif.kairos.ui.components.onPageFill() else it })
+            if (tab == 1 && st.top.isNotEmpty()) OnTop { Column(
+                Modifier.staggerIn(1, offsetY = 18.dp).fillMaxWidth().cardSurface(Radius.card)
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
@@ -219,7 +223,7 @@ fun StatsScreen(
                     ShareBar(t.listenedMs.toFloat() / mostListened, if (i == 0) c.accent else c.accent.copy(alpha = 0.55f), Modifier.padding(start = 90.dp), height = 5.dp)
                     }
                 }
-            }
+            } }
 
             // One grid: the same gap between rows as between columns.
             if (tab == 0 && st.plays > 0) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -238,8 +242,8 @@ fun StatsScreen(
             }
 
             if (tab == 2 && st.topArtists.isNotEmpty()) {
-                Column(
-                    Modifier.staggerIn(1, offsetY = 18.dp).fillMaxWidth().cardSurface(Radius.card, cardBg)
+                OnTop { Column(
+                    Modifier.staggerIn(1, offsetY = 18.dp).fillMaxWidth().cardSurface(Radius.card)
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
@@ -259,7 +263,7 @@ fun StatsScreen(
                             ShareBar(ms.toFloat() / most, if (i == 0) c.accent else c.accent.copy(alpha = 0.55f), height = 5.dp)
                         }
                     }
-                }
+                } }
             }
             if (tab == 0 || st.plays == 0) recap?.let { Box(Modifier.staggerIn(5, offsetY = 18.dp)) { RecapCard(vm, it) } }
             Text("Stats update while you listen.", style = T.small, color = c.muted)
@@ -272,11 +276,12 @@ fun StatsScreen(
 /** Wrapped-style "your year in music", from your own listening on this phone. */
 @Composable
 private fun RecapCard(vm: MainViewModel, r: Recap) {
+    if (onNightPage()) { OnTop { RecapCard(vm, r) }; return }
     val c = P.colors
     val month = Month.of(r.topMonth).getDisplayName(TextStyle.FULL, Locale.getDefault())
     val calm = P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS
     val ink = if (calm) c.text else c.inkFg
-    Column(
+    OnTop { Column(
         (if (calm) Modifier.fillMaxWidth().cardSurface() else Modifier.fillMaxWidth().depth(Shapes.card).clip(Shapes.card).background(c.ink)).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -301,7 +306,7 @@ private fun RecapCard(vm: MainViewModel, r: Recap) {
                 Text(hoursText(ms), style = T.small, color = ink)
             }
         }
-    }
+    } }
 }
 
 @Composable
@@ -337,12 +342,12 @@ private fun StatTile(label: String, value: String, modifier: Modifier) {
         }
         else -> Unit
     }
-    Column(
+    OnTop { Column(
         modifier.cardSurface(Radius.item)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(label, style = T.kicker, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(value, style = T.big.copy(fontSize = 25.sp, lineHeight = 28.sp, fontFeatureSettings = "tnum"), color = c.text, maxLines = 1)
-    }
+    } }
 }

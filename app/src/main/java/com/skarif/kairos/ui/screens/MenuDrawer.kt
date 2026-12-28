@@ -1,5 +1,7 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.theme.OnTop
+import com.skarif.kairos.ui.theme.onNightPage
 import androidx.compose.ui.semantics.liveRegion
 import com.skarif.kairos.ui.components.depth
 import com.skarif.kairos.ui.components.frosted
@@ -103,6 +105,11 @@ import com.skarif.kairos.ui.motion.Motion
  */
 @Composable
 fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, onNavigate: (String) -> Unit) {
+    if (onNightPage()) {
+        androidx.compose.runtime.DisposableEffect(Unit) { com.skarif.kairos.ui.components.LightTop.count++; onDispose { com.skarif.kairos.ui.components.LightTop.count-- } }
+        OnTop { MenuDrawer(vm, current, onClose, onNavigate) }
+        return
+    }
     val c = P.colors
     val cur by vm.currentSong.collectAsStateWithLifecycle()
     // Only these few fields are read; derived, so the drawer rebuilds only when one of them changes.
@@ -120,7 +127,7 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
     val density = LocalDensity.current
     val screenW = LocalConfiguration.current.screenWidthDp
     // About 70% of the screen, at most 296 dp: wider left the rows with a lot of empty space.
-    val drawerW = (screenW * 0.7f).toInt().coerceIn(248, 296).dp
+    val drawerW = (screenW * 0.6f).toInt().coerceIn(228, 256).dp
     val widthPx = with(density) { drawerW.toPx() }
     // 0 closed, 1 open. The finger's pull is [dragPx] (≤ 0), applied on top in the same frame.
     val open = remember { Animatable(0f) }
@@ -146,15 +153,17 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
     @Immutable
     data class DrawerItem(val label: String, val route: String, val icon: ImageVector, val badge: String? = null, val live: Boolean = false)
 
+    // Only what isn't one tap away already: the pages in the dock, and the equalizer and timer on the player, aren't repeated.
     val browse = listOf(
         DrawerItem("Home", "home", Ic.Home),
         DrawerItem("Search", "search", Ic.Search),
         DrawerItem("Library", "library", Ic.Library),
-    )
+        DrawerItem("Statistics", "stats", Ic.Stats),
+    ).filter { item -> settings.look.dockTabs.none { it.route == item.route } }
     val music = listOfNotNull(
         DrawerItem("Playlists", "playlists", Ic.Playlist, playlists.size.takeIf { it > 0 }?.toString()),
         vm.onlineName?.let { DrawerItem("Downloads", "downloads", Ic.DownArrow) },
-        vm.onlineName?.let { DrawerItem("Import a playlist", "online/spotify", Ic.Playlist) },
+        vm.onlineName?.let { DrawerItem("Import a playlist", "online/spotify", Ic.Plus) },
         vm.onlineName?.let { DrawerItem("Radio", "radio", Ic.Radio) },
         vm.onlineName?.let { DrawerItem("Podcasts", "podcasts", Ic.Mic) },
     )
@@ -165,10 +174,8 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
     )
     val listening = listOfNotNull(
         DrawerItem("Queue", "queue", Ic.Queue, queueShown.takeIf { it > 0 }?.toString()),
-        DrawerItem("Equalizer", "eq", Ic.Sliders, if (settings.eqEnabled) "On" else null, live = settings.eqEnabled),
-        DrawerItem("Sleep timer", "sleep", Ic.Clock, if (sleepOn) "On" else null, live = sleepOn),
+        if (sleepOn) DrawerItem("Sleep timer", "sleep", Ic.Clock, "On", live = true) else null,
         vm.onlineName?.let { DrawerItem("Listen together", "together", Ic.Together, if (togetherOn) "On" else null, live = togetherOn) },
-        DrawerItem("Statistics", "stats", Ic.Stats),
     )
 
     // Each block arrives a beat after the one above, tied to the drawer's own progress.
@@ -197,7 +204,7 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
         Row(
             Modifier
                 .fillMaxWidth()
-                .height(44.dp)
+                .height(48.dp)
                 .pressScale(press, 0.97f)
                 .clip(Shapes.small)
                 .background(rowBg)
@@ -291,12 +298,12 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
             // ---- Who and what
             Column(Modifier.padding(start = 18.dp, end = 14.dp, top = 12.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    com.skarif.kairos.ui.components.KairosLogo(40.dp)
+                    com.skarif.kairos.ui.components.KairosLogo(32.dp)
                     Text(
                         mixedHeadline("Kairos " to false, "Music" to true),
-                        Modifier.weight(1f).semantics { heading() }, style = T.h2, color = c.text, maxLines = 1,
+                        Modifier.weight(1f).semantics { heading() }, style = T.h2.copy(fontSize = 18.sp), color = c.text, maxLines = 1,
                     )
-                    CircleButton(Ic.Close, "Close menu", { close() }, size = 40.dp, container = c.chip, content = c.text, iconSize = 18.dp)
+                    CircleButton(Ic.Close, "Close menu", { close() }, size = 36.dp, container = c.chip, content = c.text, iconSize = 18.dp)
                 }
                 // Online/Offline: the same switch as on the artist and album pages.
                 Row(Modifier.arrive(0), verticalAlignment = Alignment.CenterVertically) {
@@ -304,7 +311,7 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
                     SourceToggle(!settings.offlineMode, { on -> vm.setOfflineMode(!on) })
                 }
                 // Nothing loaded: the way to the scene on the empty Now playing.
-                if (cur == null && settings.look.sceneNoLyrics) Box(Modifier.arrive(1)) { DrawerRow(DrawerItem("Watch a scene", "now", Ic.Scene)) }
+                if (cur == null) Box(Modifier.arrive(1)) { DrawerRow(DrawerItem("Watch a scene", "now", Ic.Scene)) }
                 cur?.let { song ->
                     val src = if (song.volume == ONLINE_VOLUME) "Online" else "On this phone"
                     val media = if (videoActive) "Video" else "Audio"

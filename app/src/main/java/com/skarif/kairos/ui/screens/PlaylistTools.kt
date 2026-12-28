@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.theme.OnTop
 import com.skarif.kairos.ui.components.depth
 import com.skarif.kairos.ui.PlaylistUi
 import com.skarif.kairos.data.PlaylistOps
@@ -226,7 +227,7 @@ fun SelectionBar(
     val c = P.colors
     val favs by vm.favorites.collectAsStateWithLifecycle()
     val allLiked = songs.isNotEmpty() && songs.all { it.id in favs }
-    Column(
+    OnTop { Column(
         modifier.fillMaxWidth().padding(horizontal = 12.dp).cardSurface(Radius.card, c.sheet).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -250,7 +251,7 @@ fun SelectionBar(
                 vm.onlineUi.download(songs.filter { it.isOnline }); onClear()
             }
         }
-    }
+    } }
 }
 
 @Composable

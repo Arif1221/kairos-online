@@ -1,5 +1,16 @@
 package com.skarif.kairos.ui.screens
 
+import kotlin.math.hypot
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.animation.core.LinearEasing
 import com.skarif.kairos.ui.scenes.OwnGifs
 import com.skarif.kairos.ui.scenes.GifTile
 import com.skarif.kairos.data.SceneId
@@ -152,7 +163,7 @@ internal fun Modifier.swipes(onSwipe: (Int) -> Unit) = pointerInput(Unit) {
 
 /** White on a night scene, whatever the theme. */
 @Composable
-internal fun nightColors() = P.colors.copy(
+internal fun nightColors() = P.colors.fixed.copy(
     dark = true, text = Color.White, muted = Color.White.copy(alpha = 0.78f), chip = Color.White.copy(alpha = 0.18f), card = Color.White.copy(alpha = 0.12f),
     ink = Color.White, inkFg = Color.Black, paint = remember { mutableStateOf(com.skarif.kairos.ui.theme.Paint(Color.White, Color.Black)) },
 )
@@ -228,10 +239,13 @@ fun ZenScreen(vm: MainViewModel) {
     LaunchedEffect(s.zenMood) { named = true; delay(REST_MS); named = false }
     // The panel is frosted glass over the scene, on phones that can (Android 12 on).
     val behind = rememberGraphicsLayer().takeIf { Build.VERSION.SDK_INT >= 31 }
-    // The page settles as it opens, like a breath out.
-    val settle = remember { Animatable(1.08f) }
-    LaunchedEffect(Unit) { settle.animateTo(1f, tween(2600, easing = LinearOutSlowInEasing)) }
-    CompositionLocalProvider(LocalPlayerColors provides c) {
+    // The way in: it goes dark, a lotus of light breathes in, and the place opens out of it. Then the clock, then the buttons.
+    val still = rememberReducedMotion()
+    val enter = remember { Animatable(if (still) 1f else 0f) }
+    LaunchedEffect(Unit) { enter.animateTo(1f, tween(ENTER_MS, easing = LinearEasing)) }
+    fun part(from: Float, to: Float) = ((enter.value - from) / (to - from)).coerceIn(0f, 1f)
+    val arrived by remember { derivedStateOf { enter.value > 0.8f } }
+    CompositionLocalProvider(LocalPlayerColors provides c, com.skarif.kairos.ui.theme.LocalTopLayer provides null) {
         BoxWithConstraints(
             Modifier.fillMaxSize().background(Color.Black)
                 .semantics { paneTitle = "Zen"; isTraversalGroup = true; traversalIndex = -1f }
@@ -245,20 +259,31 @@ fun ZenScreen(vm: MainViewModel) {
             val tall = maxHeight
             Crossfade(if (gif) SceneId.OWN_ZEN else moodScene(s.zenMood), Modifier.fillMaxSize().then(
                 if (behind == null) Modifier else Modifier.drawWithContent { behind.record { this@drawWithContent.drawContent() }; drawLayer(behind) },
-            ).graphicsLayer { scaleX = settle.value; scaleY = settle.value }, tween(1600), label = "zenScene") { id ->
-                Scene(id, playing = false, speed = 1f, Modifier.fillMaxSize(), idle = zen.going, colour = ownColour(id), blur = 0f)
+            ).graphicsLayer {
+                val open = FastOutSlowInEasing.transform(part(0.3f, 0.88f))
+                val near = 1.35f - 0.35f * LinearOutSlowInEasing.transform(part(0.3f, 1f))
+                scaleX = near; scaleY = near
+                alpha = part(0.28f, 0.45f)
+                clip = open < 1f
+                if (clip) shape = Iris(open / near)
+            }, tween(1600), label = "zenScene") { id ->
+                Scene(id, playing = false, speed = 1f, Modifier.fillMaxSize(), idle = zen.going, colour = ownColour(id))
             }
             val bars = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
             // Dusk behind the clock, so it reads on a moon or a waterfall, and behind the buttons while they are there.
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = if (gif) 0.4f else 0.24f), 0.3f to Color.Black.copy(alpha = if (gif) 0.34f else 0.18f), 0.5f to Color.Transparent)))
-            AnimatedVisibility(shown || greeting, enter = fadeIn(tween(300)), exit = fadeOut(tween(900))) {
+            AnimatedVisibility((shown || greeting) && arrived, enter = fadeIn(tween(700)), exit = fadeOut(tween(900))) {
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.4f to Color.Transparent, 1f to Color.Black.copy(alpha = if (greeting) 0.72f else 0.4f))))
             }
             // On its side the phone has room for one of them.
             AnimatedVisibility(tall >= 480.dp || !shown, Modifier.align(Alignment.TopCenter), enter = fadeIn(tween(500)), exit = fadeOut(tween(200))) {
                 Column(
                     Modifier.windowInsetsPadding(bars).padding(top = if (tall < 480.dp) 8.dp else tall * 0.09f)
-                        .graphicsLayer { alpha = rest.value; translationX = wander.value * 5.dp.toPx(); translationY = wander.value * 2.dp.toPx() },
+                        .graphicsLayer {
+                            val inn = LinearOutSlowInEasing.transform(part(0.6f, 0.95f))
+                            alpha = rest.value * inn; scaleX = 0.92f + 0.08f * inn; scaleY = scaleX
+                            translationX = wander.value * 5.dp.toPx(); translationY = wander.value * 2.dp.toPx() + (1f - inn) * 18.dp.toPx()
+                        },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(clock, style = T.big.copy(fontSize = 96.sp, lineHeight = 100.sp, fontWeight = FontWeight.Normal, letterSpacing = (-2).sp, fontFeatureSettings = "tnum"), color = c.text, maxLines = 1)
@@ -272,9 +297,10 @@ fun ZenScreen(vm: MainViewModel) {
                 BreathRing(kind, minOf(230.dp, tall * 0.34f))
             }
             Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = dusk.value) })
-            AnimatedVisibility(greeting, Modifier.fillMaxSize(), enter = fadeIn(tween(900, 500)), exit = fadeOut(tween(400))) { ZenWelcome(Modifier.windowInsetsPadding(bars), ::greeted) }
+            if (!arrived) ZenDoor(enter)
+            AnimatedVisibility(greeting && arrived, Modifier.fillMaxSize(), enter = fadeIn(tween(900, 500)), exit = fadeOut(tween(400))) { ZenWelcome(Modifier.windowInsetsPadding(bars), ::greeted) }
             AnimatedVisibility(
-                shown && !greeting, Modifier.fillMaxSize(),
+                shown && !greeting && arrived, Modifier.fillMaxSize(),
                 enter = fadeIn(tween(300)) + slideInVertically(tween(420, easing = LinearOutSlowInEasing)) { it / 24 },
                 exit = fadeOut(tween(700)) + slideOutVertically(tween(900, easing = FastOutSlowInEasing)) { it / 24 },
             ) {
@@ -336,6 +362,40 @@ fun ZenScreen(vm: MainViewModel) {
                 }
             }
         }
+    }
+}
+
+private const val ENTER_MS = 3_000
+
+/** A round opening in the middle: [open] 0 is shut, 1 shows the corners too. */
+private class Iris(private val open: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val r = hypot(size.width, size.height) / 2f * open
+        return Outline.Rounded(RoundRect(size.width / 2f - r, size.height / 2f - r, size.width / 2f + r, size.height / 2f + r, CornerRadius(r)))
+    }
+}
+
+/** The light the place opens out of: the lotus and its rings, and the edge of the opening. */
+@Composable
+private fun ZenDoor(enter: Animatable<Float, *>) {
+    fun part(from: Float, to: Float) = ((enter.value - from) / (to - from)).coerceIn(0f, 1f)
+    Box(
+        Modifier.fillMaxSize().drawBehind {
+            val seen = part(0f, 0.18f) * (1f - part(0.62f, 0.8f))
+            if (seen <= 0f) return@drawBehind
+            val breath = FastOutSlowInEasing.transform(part(0.02f, 0.32f))
+            val out = FastOutSlowInEasing.transform(part(0.3f, 0.88f)) * hypot(size.width, size.height) / 2f
+            val r = (34f + 26f * breath).dp.toPx() + out
+            val glow = r * 1.5f
+            drawCircle(Brush.radialGradient(0.45f to Color.Transparent, 0.66f to Color.White.copy(alpha = 0.22f * seen), 1f to Color.Transparent, center = center, radius = glow), glow)
+            for (k in 0..2) drawCircle(Color.White.copy(alpha = (0.5f - 0.15f * k) * seen), r * (1f + 0.22f * k * breath), style = Stroke((1.6f - 0.4f * k).dp.toPx()))
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Ic.Zen, null, Modifier.size(40.dp).graphicsLayer {
+            val inn = LinearOutSlowInEasing.transform(part(0f, 0.2f)); val gone = part(0.3f, 0.46f)
+            alpha = inn * (1f - gone); scaleX = 0.7f + 0.3f * inn + 0.5f * gone; scaleY = scaleX
+        }, tint = Color.White)
     }
 }
 

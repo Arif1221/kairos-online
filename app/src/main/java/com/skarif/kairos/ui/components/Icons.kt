@@ -13,7 +13,7 @@ import androidx.compose.ui.unit.dp
  * Icon() tints them, so the black here is only a placeholder.
  */
 object Ic {
-    private fun stroke(name: String, d: String, width: Float = 2f) =
+    internal fun stroke(name: String, d: String, width: Float = 2f) =
         ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).addPath(
             pathData = addPathNodes(d),
             fill = null,

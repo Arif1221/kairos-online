@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.theme.OnTop
 import com.skarif.kairos.ui.theme.LocalPlayerColors
 import com.skarif.kairos.ui.scenes.ownColour
 import com.skarif.kairos.ui.scenes.Scene
@@ -344,11 +345,11 @@ private fun Claims(online: String?, onNext: () -> Unit) {
         if (at < all.lastIndex) at++
     }
     fun go(by: Int) { at = (at + by).coerceIn(all.indices) }
-    CompositionLocalProvider(LocalPlayerColors provides nightColors()) {
+    CompositionLocalProvider(LocalPlayerColors provides nightColors(), com.skarif.kairos.ui.theme.LocalTopLayer provides null) {
         BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).swipes(::go)) {
             val short = maxHeight < 600.dp
             Crossfade(all[at].scene, Modifier.fillMaxSize(), tween(900), label = "claimScene") { id ->
-                Scene(id, playing = false, speed = 1f, Modifier.fillMaxSize(), idle = !still, colour = ownColour(id), blur = 0f)
+                Scene(id, playing = false, speed = 1f, Modifier.fillMaxSize(), idle = !still, colour = ownColour(id))
             }
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.35f), 0.2f to Color.Transparent, 0.4f to Color.Transparent, 0.75f to Color.Black.copy(alpha = 0.7f), 1f to Color.Black.copy(alpha = 0.85f))))
             Row(Modifier.fillMaxSize()) {
@@ -410,7 +411,7 @@ private fun StyleStep(vm: MainViewModel) {
                 Crossfade(sel, animationSpec = tween(300), label = "stylePreview") { t ->
                     Canvas(Modifier.width(tall * 0.6f).height(tall).clip(RoundedCornerShapeOf(28.dp))) {
                         val k = size.width / 132.dp.toPx()
-                        scale(k, k, pivot = Offset.Zero) { drawPreview(t, c.accent, size.width / k, size.height / k) }
+                        scale(k, k, pivot = Offset.Zero) { drawPreview(t, c.fixed.accent, size.width / k, size.height / k) }
                     }
                 }
             }
@@ -470,7 +471,7 @@ private fun MusicStep(denied: Boolean, online: String?) {
             "Kairos plays them too, offline, and never uploads a thing." + if (online != null) " Or skip this and stream." else "",
             Modifier.rise(enter, 2), style = T.body, color = c.muted,
         )
-        if (denied) Row(
+        if (denied) OnTop { Row(
             Modifier.fillMaxWidth().cardSurface(Radius.item, c.card).padding(14.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -479,7 +480,7 @@ private fun MusicStep(denied: Boolean, online: String?) {
                 Text("Access was not allowed", style = T.title, color = c.text)
                 Text("Allow Kairos to access music in Android Settings > Permissions, then come back.", style = T.small, color = c.muted)
             }
-        }
+        } }
         Spacer(Modifier.height(4.dp))
     }
 }
@@ -509,14 +510,14 @@ private fun ScanStep(scan: ScanState) {
             Modifier.fillMaxWidth().height((room * 0.4f).coerceIn(150.dp, 240.dp)).drawBehind {
                 val r = size.minDimension / 2.4f
                 val p = pulse.value
-                val ink = if (template == AppTemplate.KAIROS) c.accent else c.text
+                val ink = if (template == AppTemplate.KAIROS) c.fixed.accent else c.fixed.text
                 if (p > 0f) drawCircle(ink.copy(alpha = 0.35f * (1f - p)), r * (0.8f + 0.5f * p), center, style = Stroke(2.dp.toPx()))
                 when (template) {
                     AppTemplate.MIDNIGHT -> {
-                        drawCircle(Brush.radialGradient(listOf(c.accent.copy(alpha = 0.35f), Color.Transparent), center, r), r, center)
+                        drawCircle(Brush.radialGradient(listOf(c.fixed.accent.copy(alpha = 0.35f), Color.Transparent), center, r), r, center)
                         drawCircle(Color.White.copy(alpha = 0.5f), r * 0.8f, center, style = Stroke(1.5.dp.toPx()))
                     }
-                    else -> drawCircle(c.accent, r * 0.8f, center)
+                    else -> drawCircle(c.fixed.accent, r * 0.8f, center)
                 }
             },
             contentAlignment = Alignment.Center,

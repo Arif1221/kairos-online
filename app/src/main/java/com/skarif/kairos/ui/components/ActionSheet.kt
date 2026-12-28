@@ -1,5 +1,7 @@
 package com.skarif.kairos.ui.components
 
+import com.skarif.kairos.ui.theme.OnTop
+import com.skarif.kairos.ui.theme.onNightPage
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.shadow
 import androidx.activity.compose.BackHandler
@@ -114,6 +116,7 @@ fun ActionSheet(
     groups: List<List<SheetAction>>,
     onDismiss: () -> Unit,
 ) {
+    if (onNightPage()) { OnTop { ActionSheet(title, subtitle, art, quick, groups, onDismiss) }; return }
     val c = P.colors
     val scope = rememberCoroutineScope()
     val shown = remember { Animatable(0f) }

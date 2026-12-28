@@ -1,5 +1,7 @@
 package com.skarif.kairos
 
+import com.skarif.kairos.ui.theme.OnTop
+import com.skarif.kairos.ui.theme.onNightPage
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.layout.size
 import com.skarif.kairos.ui.screens.SongArt
@@ -445,7 +447,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
         // Until they scroll away: then the page is behind the icons, and that follows the theme.
         val coverGone by remember { derivedStateOf { player.mainScroll.value > player.coverWidth } }
         val darkPage = zen.on || com.skarif.kairos.ui.components.DarkTop.on
-        val darkTop = darkUi || darkPage || if (playerUp) (player.page == PlayerPage.MAIN && !coverGone) || (player.page == PlayerPage.LYRICS && player.sceneTop) else route in DARK_TOP && !CoverTop.gone
+        val darkTop = com.skarif.kairos.ui.components.LightTop.count.let { it == 0 || playerUp || zen.on } && (darkUi || darkPage || if (playerUp) (player.page == PlayerPage.MAIN && !coverGone) || (player.page == PlayerPage.LYRICS && player.sceneTop) else route in DARK_TOP && !CoverTop.gone)
         if (!view.isInEditMode) {
             SideEffect {
                 val window = (view.context as Activity).window
@@ -501,14 +503,17 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
         var collectionMenu by remember { mutableStateOf<String?>(null) }
         val backdrop = remember { BackdropState() }
         SongBackdrop(vm, settings, backdrop)
-        LaunchedEffect(backdrop, zen.on) {
-            snapshotFlow { zen.on || player.sceneTop && player.page == PlayerPage.LYRICS && player.progress.value >= 1f }.collect { backdrop.covered = it }
+        LaunchedEffect(backdrop, zen.on, route == "nothing") { // a scene of its own is over it
+            snapshotFlow { zen.on || route == "nothing" || player.sceneTop && player.page == PlayerPage.LYRICS && player.progress.value >= 1f }.collect { backdrop.covered = it }
         }
         LaunchedEffect(backdrop) { snapshotFlow { player.progress.value >= 1f }.collect { backdrop.pagesHidden = it } }
         // The app, recorded once so floating bars (dock, mini player) can blur what is under them.
         // Only while something floats over it, and only where real blur exists (Android 12+).
         val appLayer = rememberGraphicsLayer()
-        val appBlur = Build.VERSION.SDK_INT >= 31 && settings.look.frostedGlass && !saver && (playerShown || route in TABS)
+        // The light theme's white bars lie on the page's own blur instead.
+        val pageBlur = rememberGraphicsLayer()
+        val sharedBlur = pageBlur.takeIf { com.skarif.kairos.ui.theme.LocalTopLayer.current != null }
+        val appBlur = Build.VERSION.SDK_INT >= 31 && settings.look.frostedGlass && !saver && sharedBlur == null && (playerShown || route in TABS)
         val onlineNav = remember(nav) {
                 OnlineNav(
                     search = { q, kind ->
@@ -529,6 +534,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                 (if (settings.look.haptics) LocalHapticFeedback.current else NoHaptics),
             LocalSeekStyling provides SeekStyling(settings.look.edgeStyle, settings.look.outlineStyle),
             LocalAppLayer provides (if (appBlur) appLayer else null),
+            com.skarif.kairos.ui.components.LocalSharedBlur provides sharedBlur,
             // Mini player: 12 dp above the nav bar, 76 dp tall, plus a little air above it.
             LocalBottomClearance provides (if (hasSong) 108.dp else 0.dp),
             // One long-press menu for every album, artist, genre, playlist and mix tile.
@@ -565,6 +571,8 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                 if (player.progress.value > 0f || sheetDepth.value > 0f) drawRect(Color.Black)
             },
         ) {
+            if (sharedBlur != null) com.skarif.kairos.ui.components.SharedBlur(sharedBlur)
+            val sinking by remember(player) { derivedStateOf { player.progress.value > 0f || sheetDepth.value > 0f } }
             NavHost(
                 nav, startDestination = start,
                 // iOS sheet depth: as the player (or a sheet) comes up, the app behind sinks back,
@@ -593,7 +601,9 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                             drawLayer(appLayer)
                         } else drawContent()
                         if (p > 0f) drawRect(Color.Black, alpha = 0.4f * p)
-                    },
+                    }
+                    // Sinking back, the page is one picture that is scaled: drawn again at every size, all its soft shadows were blurred again too.
+                    .graphicsLayer { compositingStrategy = if (sinking) androidx.compose.ui.graphics.CompositingStrategy.Offscreen else androidx.compose.ui.graphics.CompositingStrategy.Auto },
                 enterTransition = Motion.enter,
                 exitTransition = Motion.exit,
                 popEnterTransition = Motion.popEnter,
@@ -715,14 +725,15 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
             // as the player opens. Drawn under the dock and the player.
             // Over a cover in the light theme it is thinner and in the cover's colour: the plain page colour lay on it like milk.
             val fadeColors = P.colors
-            if (showPlayer) {
+            val whiteBars = com.skarif.kairos.ui.theme.LocalTopLayer.current != null
+            if (showPlayer && !whiteBars) { // over white cards a dark fade is only mud, and the white bars stand out without it
                 Box(
                     Modifier.fillMaxSize().drawBehind {
                         val p = player.progress.value.coerceIn(0f, 1f)
                         if (p >= 1f) return@drawBehind
                         // Read here, not above: a new song's colours redraw this fade and nothing else.
-                        val overCover = !fadeColors.dark && backdrop.current != null && backdrop.mode != com.skarif.kairos.data.BackgroundMode.SOLID
-                        val fadeTo = if (overCover) androidx.compose.ui.graphics.lerp(fadeColors.bg, backdrop.tintNow ?: fadeColors.bg, 0.35f) else fadeColors.bg
+                        val overCover = !fadeColors.fixed.dark && backdrop.current != null && backdrop.mode != com.skarif.kairos.data.BackgroundMode.SOLID
+                        val fadeTo = if (overCover) androidx.compose.ui.graphics.lerp(fadeColors.fixed.bg, backdrop.tintNow ?: fadeColors.fixed.bg, 0.35f) else fadeColors.fixed.bg
                         val fadeK = if (!overCover) 1f else if (backdrop.mode == com.skarif.kairos.data.BackgroundMode.SCENE) 0.2f else 0.7f
                         val top = size.height - miniBottom - 76.dp.toPx() - 48.dp.toPx()
                         drawRect(
@@ -805,8 +816,8 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
             if (menuOpen) {
                 MenuDrawer(vm, current = route, onClose = { menuOpen = false }) { r ->
                     when (r) {
-                        "now" -> if (song != null) player.expand() else if (settings.look.sceneNoLyrics) nav.push("nothing") else vm.notify("Play a song first")
-                        "queue" -> if (song != null) player.expand(PlayerPage.QUEUE) else if (settings.look.sceneNoLyrics) nav.push("nothing") else vm.notify("Play a song first")
+                        "now" -> if (song != null) player.expand() else nav.push("nothing")
+                        "queue" -> if (song != null) player.expand(PlayerPage.QUEUE) else nav.push("nothing")
                         "eq" -> tool = Tool.EQ
                         "moods" -> tool = Tool.MOODS
                         "background" -> tool = Tool.BACKGROUND
@@ -828,7 +839,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
             when (tool) {
                 Tool.SLEEP -> SleepTimerSheet(vm, onBack = { tool = null })
                 Tool.EQ -> ControlPanel(vm, PanelTab.EQ, onBack = { tool = null })
-                Tool.MOODS -> ControlPanel(vm, PanelTab.MOODS, onBack = { tool = null })
+                Tool.MOODS -> com.skarif.kairos.ui.screens.MoodsSheet(vm, onBack = { tool = null })
                 Tool.BACKGROUND -> ControlPanel(vm, PanelTab.LOOK, onBack = { tool = null })
                 Tool.SORT -> SortSheet(vm, onBack = { tool = null })
                 Tool.TOGETHER -> com.skarif.kairos.ui.screens.ListenTogetherSheet(vm, onDismiss = { tool = null })
@@ -1007,11 +1018,12 @@ private fun Dock(
     /** Midnight: the playing song's cover as a glowing orb in the middle, instead of the play button. */
     orb: (@Composable () -> Unit)? = null,
 ) {
+    if (onNightPage()) { OnTop { Dock(route, tabs, onTab, onNow, modifier, frostOn, orb) }; return }
     val c = P.colors
     val template = P.style.template
     if (template == com.skarif.kairos.data.AppTemplate.STAGE) { StageDock(route, tabs, onTab, onNow, modifier, frostOn); return }
     if (template == com.skarif.kairos.data.AppTemplate.LIME) { LimeDock(route, tabs, onTab, onNow, modifier, frostOn); return }
-    val idle = if (c.dark) Color(0x1FFFFFFF) else Color(0xB3FFFFFF)
+    val idle = if (c.dark) Color(0x1FFFFFFF) else if (P.nightPage) Color.Black.copy(alpha = 0.06f) else Color(0xB3FFFFFF)
     // Each template's own dock: Kairos' grey frosted pill, Midnight's dark
     // glass.
     val dockBase = when (template) {
@@ -1019,7 +1031,7 @@ private fun Dock(
         com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color(0xFF16131C)
         com.skarif.kairos.data.AppTemplate.MONO -> c.card
         com.skarif.kairos.data.AppTemplate.STAGE -> Color(0xFF1C1C1E)
-        com.skarif.kairos.data.AppTemplate.KAIROS -> if (c.dark) Color(0xFF3C3C3A) else Color(0xFFC4C7BE)
+        com.skarif.kairos.data.AppTemplate.KAIROS -> if (c.dark) Color(0xFF3C3C3A) else if (P.nightPage) Color.White else Color(0xFFC4C7BE)
     }
     val mono = template == com.skarif.kairos.data.AppTemplate.MONO
     val dockShape = RoundedCornerShape(40.dp)
@@ -1038,7 +1050,7 @@ private fun Dock(
             CircleButton(
                 icon, label, { onTab(r) },
                 // Midnight: a point of the album colour under the open page's icon.
-                if (on && template == com.skarif.kairos.data.AppTemplate.MIDNIGHT) Modifier.drawBehind { drawCircle(c.accent, 2.5.dp.toPx(), androidx.compose.ui.geometry.Offset(size.width / 2f, size.height - 7.dp.toPx())) } else Modifier,
+                if (on && template == com.skarif.kairos.data.AppTemplate.MIDNIGHT) Modifier.drawBehind { drawCircle(c.fixed.accent, 2.5.dp.toPx(), androidx.compose.ui.geometry.Offset(size.width / 2f, size.height - 7.dp.toPx())) } else Modifier,
                 container = when {
                     template == com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.Transparent
                     // A grey disc, not a second black one beside the play button.
@@ -1060,7 +1072,7 @@ private fun Dock(
             Modifier.size(60.dp).semantics { contentDescription = "Now playing" }.drawBehind {
                 // A glow that fades out, not a flat disc behind the cover.
                 val r = size.minDimension * 0.78f
-                drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(0.55f to c.accent.copy(alpha = 0.55f), 1f to Color.Transparent, center = center, radius = r), r)
+                drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(0.55f to c.fixed.accent.copy(alpha = 0.55f), 1f to Color.Transparent, center = center, radius = r), r)
             }
                 .clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
                 .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Now playing", onClick = onNow),

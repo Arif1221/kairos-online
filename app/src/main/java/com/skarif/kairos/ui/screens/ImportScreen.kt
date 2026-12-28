@@ -1,5 +1,7 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.components.topGlow
+import com.skarif.kairos.ui.theme.OnTop
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -138,11 +140,11 @@ fun PlaylistImportScreen(vm: MainViewModel, onBack: () -> Unit, onOpenPlaylist: 
                             "A .csv from an export site (Exportify, TuneMyMusic, Soundiiz), an .m3u, or a list with one \"Artist - Title\" on each line.",
                             Modifier.padding(horizontal = 6.dp), style = T.small, color = c.muted,
                         )
-                        if (songs.isNotEmpty()) Column(Modifier.fillMaxWidth().cardSurface(Radius.item, c.card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (songs.isNotEmpty()) OnTop { Column(Modifier.fillMaxWidth().cardSurface(Radius.item, c.card).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("${countLabel(songs.size, "song")} copied", style = T.title, color = c.text)
                             songs.take(3).forEach { Text(listOf(it.title, it.artist).filter(String::isNotBlank).joinToString(" · "), style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                             if (songs.size > 3) Text("and ${songs.size - 3} more", style = T.small, color = c.muted)
-                        }
+                        } }
                         ActionRow {
                             if (busy) Pill("Stop", { o.resetImport() }, selected = true, icon = Ic.Close)
                             else {
@@ -155,14 +157,14 @@ fun PlaylistImportScreen(vm: MainViewModel, onBack: () -> Unit, onOpenPlaylist: 
                 }
             }
             if (state != ImportState.Idle) item(key = "state") {
-                Column(
+                OnTop { Column(
                     Modifier.padding(horizontal = 18.dp).fillMaxWidth().cardSurface(Radius.card, c.card).padding(16.dp).animateContentSize(),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     ImportProgress(state, onOpenPlaylist, onAgain = { link = ""; pasted = ""; o.resetImport() }, onRetry = {
                         if (tab == 0 && link.isNotBlank()) o.importPlaylist(link) else if (pasted.isNotBlank()) o.importList("Imported playlist", pasted) else o.resetImport()
                     })
-                }
+                } }
             }
             (state as? ImportState.Done)?.missing?.takeIf { it.isNotEmpty() }?.let { missing ->
                 item(key = "missing-h") {
@@ -171,10 +173,10 @@ fun PlaylistImportScreen(vm: MainViewModel, onBack: () -> Unit, onOpenPlaylist: 
                 }
                 items(missing.size, key = { "m$it-${missing[it].title}" }) { i ->
                     val t = missing[i]
-                    Row(
+                    OnTop { Row(
                         Modifier.animateItem().fillMaxWidth().padding(horizontal = 18.dp)
                             .cardClick("Find ${t.title}", shape = Shapes.art) { fixing = t }
-                            .background(c.card).padding(12.dp),
+                            .background(com.skarif.kairos.ui.components.frostedWhite(c.card)).topGlow().padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
@@ -182,7 +184,7 @@ fun PlaylistImportScreen(vm: MainViewModel, onBack: () -> Unit, onOpenPlaylist: 
                             Text(t.artist.ifBlank { "Unknown artist" }, style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Icon(Ic.Search, null, tint = c.muted, modifier = Modifier.size(18.dp))
-                    }
+                    } }
                 }
             }
         }

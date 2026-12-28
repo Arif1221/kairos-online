@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.theme.OnTop
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -202,7 +203,7 @@ private fun ColumnScope.RadioPage(
 private fun LivePill(vm: MainViewModel, playing: Boolean) {
     val c = P.colors
     val position by vm.position.collectAsStateWithLifecycle()
-    Row(
+    OnTop { Row(
         Modifier.glassBar(CircleShape).padding(horizontal = 12.u, vertical = 5.u)
             .semantics(mergeDescendants = true) { contentDescription = "Live, listening for ${formatTime(position)}" },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.u),
@@ -210,7 +211,7 @@ private fun LivePill(vm: MainViewModel, playing: Boolean) {
         Box(Modifier.size(7.u).clip(CircleShape).background(if (playing) LIVE_RED else c.muted))
         Text("LIVE", style = T.smallBold.copy(fontSize = 12.su, letterSpacing = 2.sp), color = c.text)
         Text(formatTime(position), style = T.small.copy(fontSize = 13.su, fontFeatureSettings = "tnum"), color = c.text)
-    }
+    } }
 }
 
 /** The station's logo on a white disc, with sound waves going out from both sides while it plays. */
@@ -230,8 +231,8 @@ private fun StationLogo(vm: MainViewModel, s: SongEntity, playing: Boolean, modi
                 val r = near.toPx() + k * reach.toPx()
                 val a = (1f - k) * 0.6f
                 val tl = Offset(center.x - r, center.y - r)
-                drawArc(c.text.copy(alpha = a), 140f, 80f, false, tl, Size(r * 2, r * 2), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
-                drawArc(c.text.copy(alpha = a), -40f, 80f, false, tl, Size(r * 2, r * 2), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+                drawArc(c.fixed.text.copy(alpha = a), 140f, 80f, false, tl, Size(r * 2, r * 2), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+                drawArc(c.fixed.text.copy(alpha = a), -40f, 80f, false, tl, Size(r * 2, r * 2), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
             }
         }
         Box(
@@ -252,7 +253,7 @@ private fun OnAirCard(title: String?, earlier: List<String>, find: (String) -> U
     val parts = title?.split(" - ", limit = 2)?.map { it.trim() }
     val song = parts?.getOrNull(1) ?: title
     val artist = parts?.getOrNull(0)?.takeIf { parts.size == 2 }
-    Column(Modifier.fillMaxWidth().glassBar(RoundedCornerShape(20.u)).padding(horizontal = 14.u, vertical = 12.u)) {
+    OnTop { Column(Modifier.fillMaxWidth().glassBar(RoundedCornerShape(20.u)).padding(horizontal = 14.u, vertical = 12.u)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("NOW ON AIR", Modifier.weight(1f), style = T.smallBold.copy(fontSize = 11.su, letterSpacing = 1.5.sp), color = c.accent)
             Canvas(Modifier.size(46.u, 14.u)) {
@@ -261,7 +262,7 @@ private fun OnAirCard(title: String?, earlier: List<String>, find: (String) -> U
                     val y = size.height / 2 + sin(x / size.width * 4 * PI).toFloat() * size.height * 0.4f
                     if (x == 0) p.moveTo(0f, y) else p.lineTo(x.toFloat(), y)
                 }
-                drawPath(p, c.accent, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+                drawPath(p, c.fixed.accent, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
             }
         }
         Row(Modifier.padding(top = 4.u), verticalAlignment = Alignment.CenterVertically) {
@@ -269,13 +270,13 @@ private fun OnAirCard(title: String?, earlier: List<String>, find: (String) -> U
                 Text(song ?: "Live radio", style = T.title.copy(fontSize = 16.su, lineHeight = 21.su), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(artist ?: if (title == null) "This station doesn't say what's playing" else "", style = T.small.copy(fontSize = 13.su, lineHeight = 17.su), color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (title != null) Row(
+            if (title != null) OnTop { Row(
                 Modifier.padding(start = 8.u).glassBar(RoundedCornerShape(12.u)).clickable(role = Role.Button) { find(title) }.padding(horizontal = 10.u, vertical = 7.u),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.u),
             ) {
                 Icon(Ic.Play, null, tint = c.text, modifier = Modifier.size(14.u))
                 Text("Full song", style = T.smallStrong.copy(fontSize = 12.su), color = c.text)
-            }
+            } }
         }
         if (earlier.isNotEmpty()) Row(
             Modifier.padding(top = 10.u).horizontalScroll(rememberScrollState()),
@@ -290,7 +291,7 @@ private fun OnAirCard(title: String?, earlier: List<String>, find: (String) -> U
                 )
             }
         }
-    }
+    } }
 }
 
 /**
@@ -309,7 +310,7 @@ private fun TunerDial(vm: MainViewModel, stations: List<Pair<String, Int>>, pos:
     LaunchedEffect(pos) { drag = 0f; settle.snapTo(0f) }
     val shift = drag + settle.value
     val under = (pos + (-shift / spacing).roundToInt()).coerceIn(0, stations.lastIndex)
-    Column(
+    OnTop { Column(
         Modifier.fillMaxWidth().glassBar(RoundedCornerShape(20.u))
             .semantics { contentDescription = "Tuner dial, ${stations[pos].first}. Drag sideways to change station" }
             .pointerInput(pos, stations.size) {
@@ -353,7 +354,7 @@ private fun TunerDial(vm: MainViewModel, stations: List<Pair<String, Int>>, pos:
                     if (x > w + step) break
                     val major = Math.floorMod(k, 3) == 0
                     val top = bottom - (if (major) majorH else minorH).toPx()
-                    drawLine(c.text.copy(alpha = if (major) 0.5f else 0.35f), Offset(x, top), Offset(x, bottom), 1.dp.toPx())
+                    drawLine(c.fixed.text.copy(alpha = if (major) 0.5f else 0.35f), Offset(x, top), Offset(x, bottom), 1.dp.toPx())
                     k++
                 }
                 drawRoundRect(LIVE_RED, Offset(w / 2 - 1.5.dp.toPx(), size.height - needleH.toPx()), Size(3.dp.toPx(), needleH.toPx()), CornerRadius(1.5.dp.toPx()))
@@ -363,7 +364,7 @@ private fun TunerDial(vm: MainViewModel, stations: List<Pair<String, Int>>, pos:
             "↔  Slide to tune · ${stations.size} stations", Modifier.fillMaxWidth().padding(top = 2.u),
             style = T.small.copy(fontSize = 11.su), color = c.muted, textAlign = TextAlign.Center,
         )
-    }
+    } }
 }
 
 // ---------------------------------------------------------------- podcast
@@ -408,19 +409,19 @@ private fun ColumnScope.PodcastPage(vm: MainViewModel, ctrl: PlayerController, s
     }
     Spacer(Modifier.height(14.u))
     Row(Modifier.fillMaxWidth().padding(horizontal = 6.u), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(48.u).glassBar(CircleShape), contentAlignment = Alignment.Center) {
+        OnTop { Box(Modifier.size(48.u).glassBar(CircleShape), contentAlignment = Alignment.Center) {
             SkipTwenty(forward = false, seconds = 15) { vm.seekTo((vm.position.value - 15_000).coerceAtLeast(0)) }
-        }
+        } }
         BigButton(if (now.isPlaying) "Pause" else "Play", onClick = vm::toggle) { tint ->
             Icon(if (now.isPlaying) Ic.Pause else Ic.Play, null, tint = tint, modifier = Modifier.size(32.u))
         }
-        Box(Modifier.size(48.u).glassBar(CircleShape), contentAlignment = Alignment.Center) {
+        OnTop { Box(Modifier.size(48.u).glassBar(CircleShape), contentAlignment = Alignment.Center) {
             SkipTwenty(forward = true, seconds = 30) { vm.seekTo((vm.position.value + 30_000).coerceAtMost((duration - 1_000).coerceAtLeast(0))) }
-        }
+        } }
     }
     Spacer(Modifier.height(14.u))
     // Speeds and "stop at episode end" share one glass bar, the latter after a thin divider.
-    Row(Modifier.fillMaxWidth().glassBar(RoundedCornerShape(16.u)), verticalAlignment = Alignment.CenterVertically) {
+    OnTop { Row(Modifier.fillMaxWidth().glassBar(RoundedCornerShape(16.u)), verticalAlignment = Alignment.CenterVertically) {
         val speeds = listOf(1f, 1.25f, 1.5f, 2f)
         val i = speeds.indexOfFirst { kotlin.math.abs(it - now.speed) < 0.01f }.coerceAtLeast(0)
         Segmented(speeds.map { if (it == 1f) "1×" else "${it}×".replace(".0×", "×") }, i, { vm.setSpeed(speeds[it]) }, Modifier.weight(4f), track = Color.Transparent)
@@ -437,11 +438,11 @@ private fun ColumnScope.PodcastPage(vm: MainViewModel, ctrl: PlayerController, s
             Icon(Ic.Moon, null, tint = tint, modifier = Modifier.size(15.u))
             Text("Ep end", style = T.label.copy(fontSize = 14.sp), color = tint, maxLines = 1)
         }
-    }
+    } }
     now.queue.getOrNull(now.queuePosition + 1)?.let { next ->
         Spacer(Modifier.height(14.u))
         val nextSong = vm.anySong(next.songId)
-        Row(
+        OnTop { Row(
             Modifier.fillMaxWidth().glassBar(RoundedCornerShape(18.u)).clickable(role = Role.Button, onClickLabel = "Play next episode") { vm.next() }
                 .padding(horizontal = 12.u, vertical = 10.u),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.u),
@@ -453,7 +454,7 @@ private fun ColumnScope.PodcastPage(vm: MainViewModel, ctrl: PlayerController, s
                 nextSong?.durationMs?.takeIf { it > 0 }?.let { Text("${it / 60_000} min", style = T.small.copy(fontSize = 12.su, lineHeight = 15.su), color = c.muted) }
             }
             Icon(Ic.Play, null, tint = c.text, modifier = Modifier.size(20.u))
-        }
+        } }
     }
     Spacer(Modifier.weight(1f))
     Spacer(Modifier.height(14.u))
@@ -524,8 +525,8 @@ private fun Cassette(s: SongEntity, playing: Boolean, position: () -> Long, dura
             listOf(14f, 286f).forEach { drawCircle(Color.White.copy(alpha = 0.4f), 3 * u, Offset(it * u, 14 * u)) }
             // The label, with the cover's colour as its stripe.
             drawRoundRect(label, Offset(18 * u, 16 * u), Size(264 * u, 114 * u), CornerRadius(9 * u))
-            drawRoundRect(c.accent, Offset(18 * u, 16 * u), Size(264 * u, 26 * u), CornerRadius(9 * u))
-            drawRect(c.accent, Offset(18 * u, 32 * u), Size(264 * u, 10 * u))
+            drawRoundRect(c.fixed.accent, Offset(18 * u, 16 * u), Size(264 * u, 26 * u), CornerRadius(9 * u))
+            drawRect(c.fixed.accent, Offset(18 * u, 32 * u), Size(264 * u, 10 * u))
             // The tape window and its reels.
             drawRoundRect(Color(0xFF241D14), Offset(56 * u, 70 * u), Size(188 * u, 54 * u), CornerRadius(27 * u))
             val f = if (duration > 0) (position().toFloat() / duration).coerceIn(0f, 1f) else 0f
@@ -603,10 +604,10 @@ private fun PlainIcon(icon: ImageVector, description: String, modifier: Modifier
 
 @Composable
 private fun GlassButton(icon: ImageVector, description: String, tint: Color = P.colors.text, onClick: () -> Unit) {
-    Box(
+    OnTop { Box(
         Modifier.size(48.u).glassBar(CircleShape).clickable(role = Role.Button, onClickLabel = description, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, description, tint = tint, modifier = Modifier.size(21.u)) }
+    ) { Icon(icon, description, tint = tint, modifier = Modifier.size(21.u)) } }
 }
 
 @Composable
@@ -621,10 +622,10 @@ private fun BigButton(description: String, onClick: () -> Unit, content: @Compos
 
 @Composable
 private fun Dock(content: @Composable RowScope.() -> Unit) {
-    Row(
+    OnTop { Row(
         Modifier.fillMaxWidth().glassBar(RoundedCornerShape(20.u)).padding(horizontal = 8.u, vertical = 6.u),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, content = content,
-    )
+    ) }
 }
 
 @Composable

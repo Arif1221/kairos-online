@@ -35,7 +35,7 @@ private const val ROWS = 216
 /** Dots to one step of the layout: curves, light and rain use them, blocks stay whole. */
 private const val FINE = 2
 private const val DOT = 1f / FINE
-private const val STEP = 1 / 17f // hand-made animation has few pictures a second
+private const val STEP = 1 / 50f // less than one of the 33 ms steps scenes move in
 
 private typealias PixelFrame = (g: Canvas, t: Float, p: ScenePulse) -> Unit
 

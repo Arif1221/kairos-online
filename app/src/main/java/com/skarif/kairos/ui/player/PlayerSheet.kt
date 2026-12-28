@@ -1,5 +1,9 @@
 package com.skarif.kairos.ui.player
 
+import com.skarif.kairos.ui.components.frostBar
+import androidx.compose.ui.graphics.layer.drawLayer
+import com.skarif.kairos.ui.theme.OnTop
+import com.skarif.kairos.ui.theme.onNightPage
 import com.skarif.kairos.ui.components.LocalAppLayer
 import com.skarif.kairos.online.isStream
 import com.skarif.kairos.online.isRadio
@@ -329,6 +333,9 @@ private fun Modifier.placeAt(rect: () -> Rect): Modifier = layout { measurable, 
     layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(r.left.roundToInt(), r.top.roundToInt()) }
 }
 
+/** How far open the sheet is when its own background has faded in and covers the mini player's glass. */
+private const val BACK_IN = 0.5f
+
 private fun mix(a: Float, b: Float, t: Float) = a + (b - a) * t.coerceIn(0f, 1f)
 
 /**
@@ -449,7 +456,7 @@ fun PlayerSheet(
     // Long-press on the mini player: the full player's menu, without opening the player.
     var miniMenu by remember { mutableStateOf(false) }
     if (miniMenu) PlayerMenu(
-        vm, s, onAlbum, { a -> onOpenCollection("artist:$a") }, onSleep, onEqualizer, onMoods,
+        vm, s, onAlbum, { a -> onOpenCollection("artist:$a") }, onEqualizer,
     ) { miniMenu = false }
     // Safety net: if anything ever leaves the player resting half open, finish the move.
     LaunchedEffect(ctrl) {
@@ -587,11 +594,17 @@ fun PlayerSheet(
         // Frosted mini player: with an app layer to blur, the mini surface is see-through glass
         // (tint chosen from the cover, see frostTint); without one it stays the old near-opaque colour.
         val appLayer = LocalAppLayer.current
+        val shared = com.skarif.kairos.ui.components.LocalSharedBlur.current
         val miniFrost = rememberGraphicsLayer()
         // Mono: a flat paper card, no frost.
         // Only Mono's mini player is a flat card; the rest, Stage included, are frosted glass.
         val flatMini = P.style.template == com.skarif.kairos.data.AppTemplate.MONO
-        val miniBg = if (flatMini) c.mini else if (appLayer != null) frostTint(c.mini, true) else c.mini
+        // White in the light theme, also over its night page.
+        val whiteMini = !c.dark || onNightPage()
+        // On frosted white the sheen is only a hint, or the bar is much whiter than the cards.
+        val sheen = if (onNightPage()) 0.10f else if (whiteMini) 0.50f else 0.10f
+        val light = if (shared != null) com.skarif.kairos.ui.theme.LocalTopLayer.current?.glow else null
+        val miniBg = if (shared != null) c.bg.copy(alpha = 0f) else if (flatMini) c.mini else if (appLayer != null) frostTint(c.mini, true) else c.mini
 
         // 1. The surface: a floating card when collapsed, the whole screen when open. It is drawn
         // full size and clipped to the sheet's shape, so the blurred backdrop inside is drawn once
@@ -607,7 +620,13 @@ fun PlayerSheet(
                     shadowElevation = mix(22f, 0f, p).dp.toPx() // lifted: a mini player should float
                 },
         ) {
-            if (appLayer != null) Box(
+            if (shared != null) Box(
+                Modifier.fillMaxSize().drawBehind {
+                    if (ctrl.progress.value >= BACK_IN) return@drawBehind // the background covers it
+                    frostBar(shared, light?.value ?: Color.White)
+                },
+            )
+            else if (appLayer != null) Box(
                 Modifier.fillMaxSize().drawBehind {
                     val p = ctrl.progress.value
                     // Only the resting mini player is blurred: a growing sheet re-blurring each frame is what made opening lag.
@@ -618,13 +637,12 @@ fun PlayerSheet(
             )
             Box(
                 Modifier.fillMaxSize()
-                    // Cached as one texture, so scrolling the player page doesn't redraw the whole backdrop each frame.
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                     .drawBehind {
                         val p = ctrl.progress.value
+                        if (p >= BACK_IN) return@drawBehind
                         // The glass tint firms up to solid within the first 1% of the drag, so dropping the blur doesn't pop.
-                        val firm = miniBg.copy(alpha = miniBg.alpha + (1f - miniBg.alpha) * (p / 0.01f).coerceIn(0f, 1f))
-                        drawRect(lerp(firm, c.bg, p))
+                        val firm = if (shared != null) miniBg else miniBg.copy(alpha = miniBg.alpha + (1f - miniBg.alpha) * (p / 0.01f).coerceIn(0f, 1f))
+                        drawRect(lerp(firm, c.fixed.bg, p))
                         // Depth while it rests: a soft light on top fading to a faint shade at the bottom,
                         // and a hairline edge, so it reads as a raised pane rather than a flat strip.
                         // Mono is flat: no sheen on the mini player.
@@ -633,9 +651,9 @@ fun PlayerSheet(
                             val r = sheetRect(p)
                             drawRect(
                                 Brush.verticalGradient(
-                                    0f to Color.White.copy(alpha = (if (c.dark) 0.10f else 0.50f) * lift),
+                                    0f to Color.White.copy(alpha = sheen * lift),
                                     0.55f to Color.Transparent,
-                                    1f to Color.Black.copy(alpha = (if (c.dark) 0.18f else 0.07f) * lift),
+                                    1f to Color.Black.copy(alpha = (if (!whiteMini) 0.18f else 0.07f) * lift),
                                     startY = r.top, endY = r.bottom,
                                 ),
                                 topLeft = Offset(r.left, r.top),
@@ -643,16 +661,18 @@ fun PlayerSheet(
                             )
                             val inset = 0.5.dp.toPx()
                             drawRoundRect(
-                                (if (c.dark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.70f)).copy(alpha = (if (c.dark) 0.14f else 0.70f) * lift),
+                                (if (!whiteMini) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.70f)).copy(alpha = (if (!whiteMini) 0.14f else 0.70f) * lift),
                                 topLeft = Offset(r.left + inset, r.top + inset),
                                 size = Size(r.width - 2 * inset, r.height - 2 * inset),
                                 cornerRadius = CornerRadius(30.dp.toPx() - inset),
                                 style = Stroke(1.dp.toPx()),
                             )
                         }
-                    }
-                    .backdrop { ctrl.progress.value },
+                    },
             )
+            // The background as one picture that only fades in: painted anew for each frame of the opening, it was what made it lag.
+            val fading = Modifier.fillMaxSize().graphicsLayer { alpha = (ctrl.progress.value / BACK_IN).coerceIn(0f, 1f); compositingStrategy = CompositingStrategy.Offscreen }
+            Box(if (shared != null) fading.drawBehind { drawLayer(shared) } else fading.backdrop { if (open) 1f else 0f })
         }
         // Spotlight: the cover's own colours, blurred, light the top of the page and sink into it under the title.
         if (spot) SpotGlow(
@@ -953,6 +973,7 @@ private fun SpotGlow(art: android.graphics.Bitmap?, modifier: Modifier) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MiniContent(vm: MainViewModel, ctrl: PlayerController, songId: Long, title: String, artist: String, playing: Boolean, durationMs: Long) {
+    if (onNightPage()) { OnTop { MiniContent(vm, ctrl, songId, title, artist, playing, durationMs) }; return }
     val c = P.colors
     // Stage: the title in condensed capitals and a bare play icon, like its reference's slim mini player.
     val stage = P.style.template == com.skarif.kairos.data.AppTemplate.STAGE
@@ -1014,8 +1035,8 @@ private fun MiniContent(vm: MainViewModel, ctrl: PlayerController, songId: Long,
                 val p = pos.value.toFloat() / durationMs.coerceAtLeast(1)
                 val y = size.height - 2.dp.toPx()
                 val l = 22.dp.toPx()
-                drawLine(c.line, Offset(l, y), Offset(size.width - l, y), 3.dp.toPx(), StrokeCap.Round)
-                drawLine(c.accent, Offset(l, y), Offset(l + (size.width - 2 * l) * p.coerceIn(0f, 1f), y), 3.dp.toPx(), StrokeCap.Round)
+                drawLine(c.fixed.line, Offset(l, y), Offset(size.width - l, y), 3.dp.toPx(), StrokeCap.Round)
+                drawLine(c.fixed.accent, Offset(l, y), Offset(l + (size.width - 2 * l) * p.coerceIn(0f, 1f), y), 3.dp.toPx(), StrokeCap.Round)
             },
     ) {
         Row(

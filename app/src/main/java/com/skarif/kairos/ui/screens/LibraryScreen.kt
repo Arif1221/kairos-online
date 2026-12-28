@@ -1,5 +1,7 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.theme.onNightPage
+import com.skarif.kairos.ui.theme.OnTop
 import com.skarif.kairos.ui.components.DoodleTitle
 import androidx.compose.runtime.mutableStateListOf
 import androidx.activity.compose.BackHandler
@@ -290,9 +292,6 @@ fun LibraryScreen(
             dismissButton = { Pill("Cancel", { creating = false }) },
         )
     }
-    val chip = c.chip
-    val fg = c.text
-    val soft = c.muted
 
     OnTabReselected(vm, "library") { grid.animateScrollToItem(0) }
 
@@ -322,8 +321,8 @@ fun LibraryScreen(
                 Column {
                     TabHeader(
                         "My Music",
-                        left = { chipCol -> CircleButton(Ic.Menu, "Menu", onMenu, container = chipCol, content = fg) },
-                        right = { chipCol -> CircleButton(Ic.More, "Search, sort and more", { limeMenu = true }, container = chipCol, content = fg) },
+                        left = { chipCol -> CircleButton(Ic.Menu, "Menu", onMenu, container = chipCol, content = c.text) },
+                        right = { chipCol -> CircleButton(Ic.More, "Search, sort and more", { limeMenu = true }, container = chipCol, content = c.text) },
                         pull = { 0f },
                     ) {
                         if (searchOpen || filter.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -337,11 +336,11 @@ fun LibraryScreen(
                 TabHeader(
                     "Your library",
                     // Menu on the left, like every other tab (Settings is in the menu).
-                    left = { chipCol -> CircleButton(Ic.Menu, "Menu", onMenu, container = chipCol, content = fg) },
+                    left = { chipCol -> CircleButton(Ic.Menu, "Menu", onMenu, container = chipCol, content = c.text) },
                     right = { chipCol ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            CircleButton(Ic.Folder, "Music folders", onFolders, container = chipCol, content = fg)
-                            CircleButton(Ic.Plus, "New playlist", { creating = true }, container = chipCol, content = fg)
+                            CircleButton(Ic.Folder, "Music folders", onFolders, container = chipCol, content = c.text)
+                            CircleButton(Ic.Plus, "New playlist", { creating = true }, container = chipCol, content = c.text)
                         }
                     },
                     pull = { 0f },
@@ -350,12 +349,12 @@ fun LibraryScreen(
                     val playlistCount = vm.playlists.collectAsStateWithLifecycle().value.size
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         DoodleTitle(mixedHeadline("Your " to false, "library" to true), Modifier.semantics { heading() })
-                        Text(countLabel(allSongs.size, "song") + if (playlistCount > 0) " · ${countLabel(playlistCount, "playlist")}" else "", style = T.body, color = soft)
+                        Text(countLabel(allSongs.size, "song") + if (playlistCount > 0) " · ${countLabel(playlistCount, "playlist")}" else "", style = T.body, color = c.muted)
                     }
                     // The search bar stays visible now, with the sort control beside it.
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SearchField(filter, { filter = it }, "Search your library", Modifier.weight(1f), container = chipCol, height = 48.dp)
-                        CircleButton(Ic.Sort, "Sort", onSort, container = chipCol, content = fg)
+                        CircleButton(Ic.Sort, "Sort", onSort, container = chipCol, content = c.text)
                     }
                 }
             }
@@ -418,7 +417,7 @@ fun LibraryScreen(
                         }
                     } else if (shownSongs.isEmpty() && settled) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
-                            Column(
+                            OnTop { Column(
                                 Modifier.padding(horizontal = 18.dp, vertical = 14.dp)
                                     .cardSurface(Radius.item).padding(18.dp).fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -450,7 +449,7 @@ fun LibraryScreen(
                                     }
                                 }, accent = true, icon = Ic.Settings)
                                 else if (scan != ScanState.Scanning) Pill("Choose folders", onFolders, accent = true, icon = Ic.Folder)
-                            }
+                            } }
                         }
                     }
                     runs.forEach { run ->
@@ -458,13 +457,13 @@ fun LibraryScreen(
                             item(span = { GridItemSpan(maxLineSpan) }, key = "h${run.start}", contentType = "letter") {
                                 Text(
                                     "${run.letter}", Modifier.animateItem().padding(start = 18.dp, top = 14.dp, bottom = 4.dp),
-                                    style = T.title.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold), color = if (com.skarif.kairos.ui.components.frostFill() != null) c.text else c.accent,
+                                    style = T.title.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold), color = if (com.skarif.kairos.ui.components.frostFill() != null || onNightPage()) c.text else c.accent,
                                 )
                             }
                         }
                         itemsIndexed(run.songs, key = { _, s -> s.id }, span = { _, _ -> GridItemSpan(maxLineSpan) }, contentType = { _, _ -> "song" }) { i, s ->
                             // Rows glide into place when the filter or sort changes, instead of jumping.
-                            Box(Modifier.animateItem().staggerIn(run.start + i, offsetY = 10.dp, motion = motion).padding(start = panelEdge, end = if (strip) 22.dp else panelEdge).listPanel(i == 0, i == run.songs.lastIndex)) {
+                            OnTop { Box(Modifier.animateItem().staggerIn(run.start + i, offsetY = 10.dp, motion = motion).padding(start = panelEdge, end = if (strip) 22.dp else panelEdge).listPanel(i == 0, i == run.songs.lastIndex)) {
                                 val toggle = { if (s.id in picked) picked.remove(s.id) else picked.add(s.id); if (picked.isEmpty()) selecting = false }
                                 SongRow(
                                     s, playing = s.id == nowSongId, vm, favourite = s.id in favs,
@@ -476,7 +475,7 @@ fun LibraryScreen(
                                         onOpenNowPlaying()
                                     }
                                 }
-                            }
+                            } }
                         }
                     }
                 }
@@ -536,13 +535,13 @@ fun LibraryScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Library", style = T.title, color = fg)
-                    Text("${fmt.format(count)} $noun", style = T.small.copy(fontFeatureSettings = "tnum"), color = soft)
+                    Text("Library", style = T.title, color = c.text)
+                    Text("${fmt.format(count)} $noun", style = T.small.copy(fontFeatureSettings = "tnum"), color = c.muted)
                 }
                 // What you reach for while scrolling a long list, without going back to the top first.
-                CircleButton(Ic.Search, "Search ${tab.label.lowercase()}", { scope.launch { grid.animateScrollToItem(0) } }, size = 40.dp, container = chip, content = fg)
-                if (hasLocal) CircleButton(Ic.Shuffle, "Shuffle ${tab.label.lowercase()}", { vm.shuffleAll(shownSongs); onOpenNowPlaying() }, size = 40.dp, container = chip, content = fg)
-                if (tab == LibTab.SONGS) CircleButton(Ic.Sort, "Sort songs", onSort, size = 40.dp, container = chip, content = fg)
+                CircleButton(Ic.Search, "Search ${tab.label.lowercase()}", { scope.launch { grid.animateScrollToItem(0) } }, size = 40.dp, container = c.chip, content = c.text)
+                if (hasLocal) CircleButton(Ic.Shuffle, "Shuffle ${tab.label.lowercase()}", { vm.shuffleAll(shownSongs); onOpenNowPlaying() }, size = 40.dp, container = c.chip, content = c.text)
+                if (tab == LibTab.SONGS) CircleButton(Ic.Sort, "Sort songs", onSort, size = 40.dp, container = c.chip, content = c.text)
                 CircleButton(Ic.Up, "Back to top", { scope.launch { grid.animateScrollToItem(0) } }, size = 40.dp, container = c.ink, content = c.inkFg)
             }
         })
@@ -732,7 +731,7 @@ private fun LibrarySections(
             }
             return
         }
-        Box(
+        OnTop { Box(
             modifier.staggerIn(i, offsetY = 14.dp, startScale = 0.94f, motion = motion)
                 .cardClick("Open ${t.label}", onClick = t.go)
                 .cardSurface(Radius.medium).height(88.dp),
@@ -757,7 +756,7 @@ private fun LibrarySections(
                 Text(t.label, style = T.rowTitle, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(t.count, style = T.small.copy(fontFeatureSettings = "tnum"), color = c.muted, maxLines = 1)
             }
-        }
+        } }
     }
     if (tiles.size > 4) {
         // Two rows always; past four tiles the rest wait to the right, and a peek of the next says so.

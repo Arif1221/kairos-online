@@ -45,7 +45,7 @@ data class DspParams(
  * - Equalizer: ten bell filters, one per octave. Neighbouring bells overlap, so their gains are solved
  *   together ([graphicGains]) and what is played matches the drawn curve at every band.
  * - Tone: true low and high shelves for bass and treble.
- * - Headroom: a third of the curve's highest boost comes off the input, so a boost is heard as a boost.
+ * - Headroom: what the curve boosts comes off the input ([headroom]), so a loud song still fits and the limiter rests.
  * - Then the effects (Effects.kt): bass enhancer, loudness compressor, tone, stereo width, crossfeed.
  * - Room reverb ([Reverb]), balance, then a look-ahead limiter ([Limiter]) that catches the peaks a boost pushes up.
  * Filters run in double precision and every change glides over ~20 ms, so dragging the curve never clicks.
@@ -121,9 +121,7 @@ class KairosDsp(val rate: Int, val channels: Int) {
         bands.copyInto(tgtDb)
         tgtDb[EQ_BANDS] = if (on) p.bass.toDouble() else 0.0
         tgtDb[EQ_BANDS + 1] = if (on) p.treble.toDouble() else 0.0
-        // Only a third of the biggest boost is taken off the whole song: taking it all off made a bass
-        // boost sound like quieter mids, not more bass. The limiter catches the peaks the rest lets through.
-        tgtGain = if (on) dbToGain(-HEADROOM_SHARE * max(0.0, peakBoost(tgtDb, rate)) + p.preamp) else 1.0
+        tgtGain = if (on) dbToGain(p.preamp - headroom(tgtDb, rate)) else 1.0
         reverb?.set(if (p.bypass) 0 else p.reverb, p.reverbAmount)
         enhancer.set(if (p.bypass) 0 else p.enhance)
         compressor.set(if (p.bypass) 0 else p.loudness)
@@ -184,7 +182,6 @@ class KairosDsp(val rate: Int, val channels: Int) {
         @Volatile var params = DspParams()
 
         private const val BLOCK = 32
-        private const val HEADROOM_SHARE = 1.0 / 3
         /** Bandwidth of each bell: wide enough for a smooth curve, narrow enough that the solve stays tame. */
         private const val BELL_Q = 0.9
         private const val MAX_BAND_DB = 24.0
@@ -262,12 +259,19 @@ class KairosDsp(val rate: Int, val channels: Int) {
             return sum
         }
 
-        /** The highest boost anywhere from 20 Hz to 20 kHz. */
-        fun peakBoost(db: DoubleArray, rate: Int): Double {
+        /**
+         * How many dB to take off so that a loud song still fits after the boosts [db]. All of a boost in the bass and the middle, where
+         * songs are full: with a third, as it once was, the limiter worked all the time and was heard as distortion. Less of one in
+         * the highs, where there is little: all of it would only make the song quieter.
+         */
+        fun headroom(db: DoubleArray, rate: Int): Double {
             if (db.all { it == 0.0 }) return 0.0
             val top = min(20000.0, 0.48 * rate)
             var best = 0.0
-            for (j in 0..120) best = max(best, responseDb(db, 20.0 * (top / 20.0).pow(j / 120.0), rate))
+            for (j in 0..120) {
+                val hz = 20.0 * (top / 20.0).pow(j / 120.0)
+                best = max(best, responseDb(db, hz, rate) * (1 - 0.6 * (log10(hz / 1000) / log10(8.0)).coerceIn(0.0, 1.0)))
+            }
             return best
         }
 

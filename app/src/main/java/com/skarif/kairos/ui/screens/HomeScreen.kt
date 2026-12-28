@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.theme.OnTop
 import com.skarif.kairos.ui.components.PillGroup
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.horizontalScroll
@@ -123,7 +124,6 @@ fun HomeScreen(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { hour = LocalTime.now().hour }
     val part = when (hour) { in 5..11 -> "morning"; in 12..16 -> "afternoon"; in 17..21 -> "evening"; else -> "night" }
     // Same chip colour as the Library header.
-    val chip = c.chip
     val card = c.cardSoft
 
     val scroll = rememberScrollState()
@@ -163,11 +163,11 @@ fun HomeScreen(
                 "Home",
                 left = { chip ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CircleButton(Ic.Menu, "Menu", onMenu, container = chip, content = c.text)
-                        CircleButton(Ic.Zen, "Zen", { vm.zen.open() }, container = chip, content = c.text)
+                        CircleButton(Ic.Menu, "Menu", onMenu, container = c.chip, content = c.text)
+                        CircleButton(Ic.Zen, "Zen", { vm.zen.open() }, container = c.chip, content = c.text)
                     }
                 },
-                right = { chip -> CircleButton(Ic.Search, "Search", onSearch, container = chip, content = c.text) },
+                right = { chip -> CircleButton(Ic.Search, "Search", onSearch, container = c.chip, content = c.text) },
                 pull = { 0f },
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -213,10 +213,10 @@ fun HomeScreen(
             val gem = byKey["forgotten"]?.songs?.firstOrNull()?.takeIf { rightNow?.key != "forgotten" }
             val hairline = c.hairline
             if (tab == 0 && gem != null) {
-                Row(
+                OnTop { Row(
                     Modifier.staggerIn(1, offsetY = 16.dp, motion = settings.seekMotion).padding(horizontal = 18.dp).fillMaxWidth()
                         .cardClick("Play ${gem.title}", onLongClick = { songMenu = gem }) { vm.play(listOf(gem), 0, "Rediscover"); onOpenNowPlaying() }
-                        .cardSurface(Radius.item, card)
+                        .cardSurface(Radius.item)
                         .padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -228,7 +228,7 @@ fun HomeScreen(
                     Box(Modifier.size(36.dp).clip(CircleShape).background(c.accent), contentAlignment = Alignment.Center) {
                         Icon(Ic.Play, null, Modifier.size(18.dp), tint = c.onAccent)
                     }
-                }
+                } }
             }
 
             // Quick picks: only the ones that have songs, so a new install isn't a wall of "0 songs".
@@ -251,9 +251,9 @@ fun HomeScreen(
             val song = cur
             if (tab == 0 && album != null && song != null) {
                 val idx = album.songs.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
-                Column(
+                OnTop { Column(
                     Modifier.staggerIn(3, offsetY = 16.dp, motion = settings.seekMotion).padding(horizontal = 18.dp).fillMaxWidth().cardClick("Open player", onClick = onOpenNowPlaying)
-                        .cardSurface(Radius.card, card)
+                        .cardSurface(Radius.card)
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
@@ -271,7 +271,7 @@ fun HomeScreen(
                         val segs = album.songs.size.coerceIn(1, 12)
                         PillMeter(((idx + 1f) / album.songs.size.coerceAtLeast(1) * segs).let { Math.round(it) }.coerceIn(1, segs), segs, c.accent, height = 14.dp)
                     }
-                }
+                } }
             }
 
             }
@@ -378,9 +378,9 @@ internal fun QuickPick(vm: MainViewModel, m: Collection, card: Color, modifier: 
     val c = P.colors
     val hairline = c.hairline
     val menu = LocalCollectionMenu.current
-    Row(
+    OnTop { Row(
         modifier.height(72.dp).cardClick("Open ${m.title}", onLongClick = { menu(m.key) }, onClick = onOpen)
-            .cardSurface(Radius.item, card)
+            .cardSurface(Radius.item)
             .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -389,7 +389,7 @@ internal fun QuickPick(vm: MainViewModel, m: Collection, card: Color, modifier: 
             Text(m.title, style = T.title.copy(fontSize = 15.sp, lineHeight = 18.sp), color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(countLabel(m.songs.size, "song"), style = T.small.copy(fontFeatureSettings = "tnum"), color = c.muted, maxLines = 1)
         }
-    }
+    } }
 }
 
 /**

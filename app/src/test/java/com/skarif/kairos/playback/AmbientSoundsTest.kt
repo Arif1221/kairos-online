@@ -14,7 +14,6 @@ class AmbientSoundsTest {
         assertEquals(files.sorted(), File("src/main/assets/sounds").list()!!.sorted())
         val ours = setOf(AmbientSound.VINYL, AmbientSound.WHITE, AmbientSound.FOREST).map { it.name.lowercase() }
         for (f in files) if (ours.none(f::startsWith)) assertTrue("$f has no credit", "`$f`" in credits)
-        assertEquals("each is in one group", AmbientSound.entries.toList(), SOUND_KINDS.flatMap { it.second })
     }
 
     @Test fun mixesSurviveSavingAndDropWhatIsUnknown() {
