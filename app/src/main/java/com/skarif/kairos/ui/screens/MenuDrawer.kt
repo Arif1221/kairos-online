@@ -85,6 +85,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -105,11 +106,16 @@ import com.skarif.kairos.ui.motion.Motion
  */
 @Composable
 fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, onNavigate: (String) -> Unit) {
+    // Moved, not built again, when the theme changes under it: a new menu slid in from closed, as if the old one had shut.
+    val menu = remember { movableContentOf { route: String?, close: () -> Unit, go: (String) -> Unit -> Menu(vm, route, close, go) } }
     if (onNightPage()) {
         androidx.compose.runtime.DisposableEffect(Unit) { com.skarif.kairos.ui.components.LightTop.count++; onDispose { com.skarif.kairos.ui.components.LightTop.count-- } }
-        OnTop { MenuDrawer(vm, current, onClose, onNavigate) }
-        return
-    }
+        OnTop { menu(current, onClose, onNavigate) }
+    } else menu(current, onClose, onNavigate)
+}
+
+@Composable
+private fun Menu(vm: MainViewModel, current: String?, onClose: () -> Unit, onNavigate: (String) -> Unit) {
     val c = P.colors
     val cur by vm.currentSong.collectAsStateWithLifecycle()
     // Only these few fields are read; derived, so the drawer rebuilds only when one of them changes.
@@ -134,6 +140,8 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
     var dragPx by remember { mutableFloatStateOf(0f) }
     var closing by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { open.animateTo(1f, Motion.sheet()) }
+    val backdrop = com.skarif.kairos.ui.components.LocalBackdrop.current
+    LaunchedEffect(open.isRunning) { if (open.isRunning) backdrop.holdStill() }
     fun close(then: (() -> Unit)? = null) {
         if (closing) return
         closing = true

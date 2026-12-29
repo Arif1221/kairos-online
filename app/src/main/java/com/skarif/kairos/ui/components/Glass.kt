@@ -155,7 +155,7 @@ fun Modifier.frosted(
     if (shared != null && !P.colors.dark) {
         var at by remember { mutableStateOf(Offset.Zero) }
         val hue = P.colors.accent
-        return this.onGloballyPositioned { at = it.positionInRoot() }.depth(shape).clip(shape)
+        return this.onGloballyPositioned { if (active()) at = it.positionInRoot() }.depth(shape).clip(shape) // moving away it keeps its picture
             .drawBehind { frostBar(shared, hue, at) }.then(if (edge) Modifier.border(0.75.dp, Color.White.copy(alpha = 0.55f), shape) else Modifier)
     }
     val app = LocalAppLayer.current

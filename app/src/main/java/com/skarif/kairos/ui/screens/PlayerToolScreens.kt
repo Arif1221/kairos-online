@@ -600,6 +600,11 @@ fun ControlPanel(vm: MainViewModel, start: PanelTab, onBack: () -> Unit) {
     val customMatch = s.eqPresets.firstOrNull { it.gains == gains }
     val activeName = BUILTIN_EQ_PRESETS.entries.firstOrNull { it.value == gains }?.key ?: customMatch?.name
     val flat = List(EQ_BANDS) { 0f }
+    // What takes back each change made in one go, the newest last. Each output has a curve of its own.
+    val undo = remember(s.eqOutput, s.eqPerOutput) { androidx.compose.runtime.mutableStateListOf<(com.skarif.kairos.data.Settings) -> com.skarif.kairos.data.Settings>() }
+    fun keep(back: (com.skarif.kairos.data.Settings) -> com.skarif.kairos.data.Settings) { undo.add(back); if (undo.size > 30) undo.removeAt(0) }
+    fun keepCurve() { val old = gains; val on = s.eqEnabled; keep { it.copy(eqEnabled = on, eqGains = old) } }
+    var deleting by remember { mutableStateOf<EqPreset?>(null) }
 
     /** One edit made in a single step (a preset, a flattened band, a reset): saved at once. */
     fun push(g: List<Float>) { live = g; vm.updateSettings { it.copy(eqEnabled = true, eqGains = g) } }
@@ -671,7 +676,18 @@ fun ControlPanel(vm: MainViewModel, start: PanelTab, onBack: () -> Unit) {
         )
     }
 
-    if (picking) EqPresetPicker(gains, s.eqPresets, activeName, onPick = { push(it) }, onDismiss = { picking = false })
+    if (picking) EqPresetPicker(gains, s.eqPresets, activeName, onPick = { keepCurve(); push(it) }, onDismiss = { picking = false })
+    deleting?.let { p ->
+        KairosDialog(
+            onDismissRequest = { deleting = null }, containerColor = c.sheet,
+            title = { Text("Delete ${p.name}?", style = T.h2, color = c.text) },
+            text = { Text("The curve stays as it is now; only the saved preset goes.", style = T.body, color = c.muted) },
+            confirmButton = {
+                TextButton({ vm.updateSettings { st -> st.copy(eqPresets = st.eqPresets.filterNot { it.name == p.name }) }; deleting = null }) { Text("Delete", color = c.text, style = T.title) }
+            },
+            dismissButton = { TextButton({ deleting = null }) { Text("Cancel", color = c.muted) } },
+        )
+    }
 
     KairosSheet(onBack) { close ->
         Column(
@@ -717,26 +733,21 @@ fun ControlPanel(vm: MainViewModel, start: PanelTab, onBack: () -> Unit) {
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             PresetCard("All presets", null, false, Modifier.width(96.dp)) { picking = true }
-                            val quick = listOfNotNull(activeName) + QUICK_PRESETS + s.eqPresets.map { it.name }
-                            quick.distinct().forEach { name ->
+                            // They keep their places: a card that moved to the front when tapped put another one under the finger.
+                            val quick = QUICK_PRESETS + s.eqPresets.map { it.name }
+                            (listOfNotNull(activeName?.takeIf { it !in quick }) + quick).forEach { name ->
                                 val g = BUILTIN_EQ_PRESETS[name] ?: s.eqPresets.firstOrNull { it.name == name }?.gains ?: return@forEach
-                                PresetCard(name, g, name == activeName, Modifier.width(96.dp)) { push(g) }
-                            }
-                        }
-                        if (activeName == null || customMatch != null) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (activeName == null) Pill("Save this curve", { saving = true }, icon = Ic.Plus, accent = true)
-                                if (customMatch != null) Pill("Delete ${customMatch.name}", {
-                                    vm.updateSettings { st -> st.copy(eqPresets = st.eqPresets.filterNot { it.name == customMatch.name }) }
-                                }, icon = Ic.Close)
+                                PresetCard(name, g, name == activeName, Modifier.width(96.dp)) { if (name != activeName) { keepCurve(); push(g) } }
                             }
                         }
                         Card {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("${BANDS[band]} Hz", style = T.title, color = c.text)
-                                Text("  ${formatDb(gains[band])}", style = T.num, color = c.accent, modifier = Modifier.weight(1f))
+                                Column(Modifier.weight(1f)) {
+                                    Text(formatDb(gains[band]), style = T.h2, color = c.accent)
+                                    Text(if (BANDS[band].endsWith("k")) "${BANDS[band].dropLast(1)} kHz" else "${BANDS[band]} Hz", style = T.small, color = c.muted)
+                                }
                                 // Half-dB nudges for the selected band, for what a finger can't place exactly.
-                                fun nudge(by: Float) = push(gains.toMutableList().also { it[band] = (it[band] + by).coerceIn(-EQ_GAIN_LIMIT, EQ_GAIN_LIMIT) })
+                                fun nudge(by: Float) { keepCurve(); push(gains.toMutableList().also { it[band] = (it[band] + by).coerceIn(-EQ_GAIN_LIMIT, EQ_GAIN_LIMIT) }) }
                                 CircleButton(Ic.Minus, "Lower ${BANDS[band]} Hz", { nudge(-0.5f) })
                                 Spacer(Modifier.width(8.dp))
                                 CircleButton(Ic.Plus, "Raise ${BANDS[band]} Hz", { nudge(0.5f) })
@@ -744,33 +755,37 @@ fun ControlPanel(vm: MainViewModel, start: PanelTab, onBack: () -> Unit) {
                             EqCurve(
                                 gains = gains, labels = BANDS, selected = band,
                                 onSelect = { band = it },
+                                onPaintStart = ::keepCurve,
                                 onPaint = { i, g ->
                                     val base = live ?: s.eqGains
                                     if (base[i] != g) live = base.toMutableList().also { it[i] = g }
                                 },
                                 onPaintEnd = { live?.let { push(it) } },
-                                onFlatten = { i -> push(gains.toMutableList().also { it[i] = 0f }) },
+                                onFlatten = { i -> keepCurve(); push(gains.toMutableList().also { it[i] = 0f }) },
                             )
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Drag across the curve to shape it. Double-tap a band to flatten it.", Modifier.weight(1f), style = T.small, color = c.muted)
+                            // Always here, under the curve: a row that came and went above it moved the curve away from the finger.
+                            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Pill("Undo", { undo.removeLastOrNull()?.let { back -> live = null; vm.updateSettings(back) } }, Modifier.alpha(if (undo.isEmpty()) 0.4f else 1f))
                                 Pill("Reset", {
+                                    val old = gains; val was = s
+                                    keep { it.copy(eqEnabled = was.eqEnabled, eqGains = old, eqPreamp = was.eqPreamp, eqBass = was.eqBass, eqTreble = was.eqTreble) }
                                     live = flat
                                     vm.updateSettings { it.copy(eqEnabled = true, eqGains = flat, eqPreamp = 0f, eqBass = 0f, eqTreble = 0f) }
-                                }, icon = Ic.Close)
+                                })
+                                if (activeName == null) Pill("Save", { saving = true }, icon = Ic.Plus, accent = true)
+                                if (customMatch != null) Pill("Delete", { deleting = customMatch }, icon = Ic.Trash)
                             }
+                            Text("Hold a point, then drag it. Swipe sideways to draw a curve. Double-tap a band to flatten it.", style = T.small, color = c.muted)
                         }
                         Card {
                             fun tone(v: Float) = (Math.round(v * 2f) / 2f).coerceIn(-EQ_TONE_LIMIT, EQ_TONE_LIMIT)
                             LookSlider("Bass", formatDb(s.eqBass), s.eqBass, -EQ_TONE_LIMIT..EQ_TONE_LIMIT, format = { formatDb(tone(it)) }) { v -> vm.updateSettings { it.copy(eqEnabled = true, eqBass = tone(v)) } }
                             LookSlider("Treble", formatDb(s.eqTreble), s.eqTreble, -EQ_TONE_LIMIT..EQ_TONE_LIMIT, format = { formatDb(tone(it)) }) { v -> vm.updateSettings { it.copy(eqEnabled = true, eqTreble = tone(v)) } }
-                            Text("Tone works on top of the curve: bass below about 120 Hz, treble above about 6 kHz.", style = T.small, color = c.muted)
-                        }
-                        Card {
                             val headroom = (gains.maxOrNull() ?: 0f).coerceAtLeast(0f)
                             LookSlider("Preamp", formatDb(s.eqPreamp), s.eqPreamp, EQ_PREAMP_MIN..EQ_PREAMP_MAX, format = { formatDb(Math.round(it * 2f) / 2f) }) { v -> setPreamp(Math.round(v * 2f) / 2f) }
                             Text(
-                                if (headroom > 0f) "Your boosts are already balanced so they don't distort; this adds or takes level on top."
-                                else "Raise it for a quiet recording, lower it if the sound distorts.",
+                                if (headroom > 0f) "Boosts are already balanced so they don't distort. Preamp adds or takes level on top."
+                                else "Raise the preamp for a quiet recording, lower it if the sound distorts.",
                                 style = T.small, color = c.muted,
                             )
                         }

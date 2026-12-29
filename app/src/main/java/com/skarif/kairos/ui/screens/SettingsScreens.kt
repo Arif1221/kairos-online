@@ -64,6 +64,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.skarif.kairos.ui.components.detectSidewaysFirst
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
@@ -1625,10 +1629,31 @@ internal fun KairosSlider(
     colors: SliderColors = SliderDefaults.colors(thumbColor = P.colors.accent, activeTrackColor = P.colors.accent),
     onValueChangeFinished: (() -> Unit)? = null,
     modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier,
-) = Slider(
-    modifier = modifier, value = value, onValueChange = onValueChange, valueRange = valueRange, steps = steps, colors = colors,
-    onValueChangeFinished = onValueChangeFinished,
-)
+) {
+    val now by rememberUpdatedState(value)
+    val change by rememberUpdatedState(onValueChange)
+    val finished by rememberUpdatedState(onValueChangeFinished)
+    Slider(
+        value = value, onValueChange = onValueChange, valueRange = valueRange, steps = steps, colors = colors,
+        onValueChangeFinished = onValueChangeFinished,
+        // Moved only by a sideways drag, from anywhere on it and by as much as the finger moves: Material's own
+        // touch made it jump to wherever a finger landed, also one that was only scrolling the page.
+        modifier = modifier
+            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { if (it.changedToDown()) it.consume() } } }
+            .pointerInput(valueRange, steps) {
+                val span = valueRange.endInclusive - valueRange.start
+                var raw = 0f
+                detectSidewaysFirst(
+                    onStart = { raw = now },
+                    onDrag = { dx ->
+                        raw = (raw + dx / size.width * span).coerceIn(valueRange)
+                        change(if (steps == 0) raw else valueRange.start + Math.round((raw - valueRange.start) / span * (steps + 1)) * span / (steps + 1))
+                    },
+                    onEnd = { finished?.invoke() }, onCancel = { finished?.invoke() },
+                )
+            },
+    )
+}
 
 /** A finger on a slider: [at] is where it is, or null. What it changes is told about ten times a second (see [LookSlider]). */
 internal class SliderDrag(private val change: (Float) -> Unit) {

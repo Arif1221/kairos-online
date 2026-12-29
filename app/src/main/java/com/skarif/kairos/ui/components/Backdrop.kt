@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.components
 
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -171,6 +172,9 @@ class BackdropState {
     /** When something in the app last scrolled (System.nanoTime). Plain field: nothing recomposes for it. */
     @Volatile internal var lastScrollNanos: Long = 0L
 
+    /** Rests the moving background until cancelled: a page or the menu is sliding and needs the chip. */
+    internal suspend fun holdStill(): Nothing { while (true) { lastScrollNanos = System.nanoTime(); withFrameNanos { } } }
+
     /**
      * Put this on the app root with Modifier.nestedScroll: every list below reports its drags and
      * flings through it, and the living motion pauses meanwhile so scrolling gets the whole GPU.
@@ -277,15 +281,43 @@ internal fun rememberBatterySaver(): Boolean {
 /** Whether the phone has become hot enough to slow itself down: what moves only for its looks then takes it easy. */
 @Composable
 internal fun rememberHot(): Boolean {
-    if (android.os.Build.VERSION.SDK_INT < 29) return false
+    val slowed = rememberSlowed()
+    if (android.os.Build.VERSION.SDK_INT < 29) return slowed
     val context = LocalContext.current.applicationContext
-    return produceState(false) {
+    return slowed or produceState(false) {
         val power = context.getSystemService(android.os.PowerManager::class.java)
         val told = android.os.PowerManager.OnThermalStatusChangedListener { value = it >= android.os.PowerManager.THERMAL_STATUS_MODERATE }
         power.addThermalStatusListener(told) // tells how it is now, too
         awaitDispose { power.removeThermalStatusListener(told) }
     }.value
 }
+
+/** The same, from the speed limit on the fastest processor core: some phones slow down for heat and still tell apps they are cool. */
+@Composable
+private fun rememberSlowed(): Boolean {
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    return produceState(false, lifecycle) {
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                val limit = withContext(Dispatchers.IO) { fastestCoreLimit() }
+                val now = slowed(limit, value)
+                if (now != value) { android.util.Log.i("KairosHeat", "slowed=$now, the fastest core may use $limit"); value = now }
+                delay(10_000)
+            }
+        }
+    }.value
+}
+
+/** How much of its full speed the fastest core may use now, 0..1; null when the phone won't tell. */
+private fun fastestCoreLimit(): Float? = runCatching {
+    fun read(core: File, name: String) = File(core, "cpufreq/$name").readText().trim().toLong()
+    File("/sys/devices/system/cpu").listFiles { f -> f.name.matches(Regex("cpu\\d+")) }!!
+        .mapNotNull { runCatching { read(it, "cpuinfo_max_freq") to read(it, "scaling_max_freq") }.getOrNull() }
+        .maxBy { it.first }.let { (full, now) -> now.toFloat() / full }
+}.getOrNull()
+
+/** Slowed below three quarters, and until it is nearly back: one limit for both would switch to and fro. */
+internal fun slowed(limit: Float?, before: Boolean): Boolean = limit != null && limit < if (before) 0.88f else 0.75f
 
 /** Keeps [BackdropState] in step with the playing song's artwork. Call once, at the app root. */
 @Composable

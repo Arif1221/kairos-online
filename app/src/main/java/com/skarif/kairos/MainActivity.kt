@@ -187,7 +187,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        preferRefresh(saver = getSystemService(android.os.PowerManager::class.java).isPowerSaveMode)
+        preferRefresh(calm = getSystemService(android.os.PowerManager::class.java).isPowerSaveMode)
         if (savedInstanceState == null) { IncomingLinks.take(intent); openZen(intent) }
         // A first run (or a restore without the music permission) starts on the welcome screen.
         // Load asynchronously so we don't block the main thread on DataStore disk I/O in onCreate.
@@ -281,20 +281,20 @@ class MainActivity : ComponentActivity() {
 /**
  * HyperOS (Xiaomi) and some other phones keep an app at 60 Hz on a 120 Hz screen unless it asks:
  * ask for the fastest mode at the current resolution, so scrolling and animations match the rest of the phone.
- * In battery saver for 60 instead: half the pictures to draw, and the screen itself takes less.
+ * In battery saver, or slowed down by heat, for 60 instead ([calm]): half the pictures to draw, and the screen itself takes less.
  */
-private fun Activity.preferRefresh(saver: Boolean) {
+private fun Activity.preferRefresh(calm: Boolean) {
     @Suppress("DEPRECATION")
     val d = (if (Build.VERSION.SDK_INT >= 30) display else windowManager.defaultDisplay) ?: return
     val now = d.mode
     val modes = d.supportedModes.filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
-    val rate = refreshFor(modes.map { it.refreshRate }, saver)
+    val rate = refreshFor(modes.map { it.refreshRate }, calm)
     val best = modes.firstOrNull { it.refreshRate == rate } ?: return
     window.attributes = window.attributes.also { it.preferredDisplayModeId = best.modeId }
 }
 
-/** The fastest of [rates], or in battery saver the slowest that is still smooth. */
-internal fun refreshFor(rates: List<Float>, saver: Boolean): Float? = (if (saver) rates.filter { it >= 59f }.minOrNull() else null) ?: rates.maxOrNull()
+/** The fastest of [rates], or when [calm] the slowest that is still smooth. */
+internal fun refreshFor(rates: List<Float>, calm: Boolean): Float? = (if (calm) rates.filter { it >= 59f }.minOrNull() else null) ?: rates.maxOrNull()
 
 private val TABS = Motion.TABS
 
@@ -322,7 +322,9 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
     // Settings > Audio > Keep screen on > "While playing": awake while music plays and the app is open.
     // (The lyrics page sets its own flag on its view, so the two never undo each other.)
     val saver = com.skarif.kairos.ui.components.rememberBatterySaver()
-    LaunchedEffect(hostWindow, saver) { (hostWindow?.context as? Activity)?.preferRefresh(saver) }
+    // A chip slowed down by heat can't draw 120 pictures a second: they came late and unevenly, and trying kept it hot.
+    val calm = com.skarif.kairos.ui.components.rememberHot() || saver
+    LaunchedEffect(hostWindow, calm) { (hostWindow?.context as? Activity)?.preferRefresh(calm) }
     SideEffect { Haptics.enabled = settings.look.haptics }
     // The window's own background only covers the moment before the first frame. After it, every page
     // paints the whole screen itself, so drop it: otherwise it is one more full-screen fill on every frame.
@@ -922,7 +924,17 @@ private fun SongGlow(vm: MainViewModel, edgeLighting: Boolean) {
 
 /** A NavHost destination that also tells shared-card transitions which animation it is in. */
 private fun NavGraphBuilder.screen(route: String, content: @Composable (NavBackStackEntry) -> Unit) =
-    composable(route) { entry -> ProvideNavScope(this) { content(entry) } }
+    composable(route) { entry ->
+        // While pages change places the moving background holds still, as it does while a list scrolls.
+        val backdrop = LocalBackdrop.current
+        val moving by remember(transition) { derivedStateOf { transition.currentState != transition.targetState } }
+        LaunchedEffect(moving) { if (moving) backdrop.holdStill() }
+        // And each page is one picture then: drawn anew for every step, all the cards of both pages made it lag, the light theme's most.
+        Box(
+            Modifier.fillMaxSize().graphicsLayer { compositingStrategy = if (moving) androidx.compose.ui.graphics.CompositingStrategy.Offscreen else androidx.compose.ui.graphics.CompositingStrategy.Auto },
+            propagateMinConstraints = true,
+        ) { ProvideNavScope(this@composable) { content(entry) } }
+    }
 
 /**
  * Opening and going back are guarded separately. They shared one 320 ms lock, so a Back tapped

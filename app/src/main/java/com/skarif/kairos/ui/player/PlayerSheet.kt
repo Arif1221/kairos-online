@@ -621,10 +621,12 @@ fun PlayerSheet(
                 },
         ) {
             if (shared != null) Box(
-                Modifier.fillMaxSize().drawBehind {
-                    if (ctrl.progress.value >= BACK_IN) return@drawBehind // the background covers it
-                    frostBar(shared, light?.value ?: Color.White)
-                },
+                // One picture while the sheet grows: its four see-through layers over the whole screen in every frame made the opening lag.
+                Modifier.fillMaxSize().graphicsLayer {
+                    val p = ctrl.progress.value
+                    alpha = if (p >= BACK_IN) 0f else 1f // the background covers it
+                    compositingStrategy = if (p > 0f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+                }.drawBehind { frostBar(shared, light?.value ?: Color.White) },
             )
             else if (appLayer != null) Box(
                 Modifier.fillMaxSize().drawBehind {

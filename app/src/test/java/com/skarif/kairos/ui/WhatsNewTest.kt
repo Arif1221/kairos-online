@@ -18,9 +18,9 @@ class WhatsNewTest {
 
     @Test fun batterySaverAsksForSixtyPictures() {
         val phone = listOf(120f, 60.000004f, 90f, 30f)
-        assertEquals(120f, refreshFor(phone, saver = false))
-        assertEquals(60.000004f, refreshFor(phone, saver = true))
-        assertEquals("nothing smooth to choose", 50f, refreshFor(listOf(50f), saver = true))
-        assertEquals(null, refreshFor(emptyList(), saver = true))
+        assertEquals(120f, refreshFor(phone, calm = false))
+        assertEquals(60.000004f, refreshFor(phone, calm = true))
+        assertEquals("nothing smooth to choose", 50f, refreshFor(listOf(50f), calm = true))
+        assertEquals(null, refreshFor(emptyList(), calm = true))
     }
 }

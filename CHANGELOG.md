@@ -21,6 +21,10 @@
 - A calmer player: Lyrics, Queue, Moods, Timer and EQ in the bar at the bottom, Download as a small icon under the cover, a shorter volume bar that no longer looks like the seek bar, and a ••• menu half as long, with the sound, video and recommendation choices one tap further in. Song radio is in that menu
 - Lyrics: a bigger line, softer motion, centred to begin with, and a full-screen button that clears everything else away
 - Lyrics no longer slide over the lines already sung, and the tops of Hindi and other tall letters are no longer cut off
+- Kairos now notices when the phone slows down from heat, also on phones that don't say so, and then moves at an even 60 frames a second and rests its moving pictures. They also hold still while pages and the menu slide
+- The player, albums, playlists and Quick picks open more smoothly, most of all in the light theme
+- Changing the theme in the menu no longer closes and reopens it
+- A clearer equalizer that no longer changes by accident: scrolling over it does nothing, hold a point to move it alone or swipe sideways to draw, with dB numbers beside the curve and an Undo button. Sliders everywhere move only when you slide them, never from a stray touch
 - A control panel over the player: equalizer, effects, background, lyrics and sleep timer in one place. Moods have a panel of their own, and in Mix your own every sound is a tile with its picture: tap it to add the sound, slide across it to set how loud
 - Battery saver: when the phone turns it on, Kairos says so and rests its moving pictures, blurred glass and fast refresh. With music playing the app then needs about a quarter of the processor it does otherwise
 - Smoother: the player opens and closes more smoothly, the small title bar no longer makes a page stutter as it appears and is the same glass as the dock, Home builds its next shelves ahead of time, backgrounds hold still while you scroll, changing songs fades instead of jumping, and the background keeps moving evenly when the lyrics go on to the next line
