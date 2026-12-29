@@ -217,7 +217,6 @@ fun DevicesScreen(vm: MainViewModel, onBack: () -> Unit) {
 private fun Device(name: String, says: String, big: Boolean, on: Boolean, there: Boolean, playing: Boolean, modifier: Modifier, art: (@Composable () -> Unit)?, onClick: () -> Unit) {
     val c = P.colors
     val lit by animateFloatAsState(if (on) 1f else 0f, tween(260), label = "device")
-    val body = Color(0xFF3B3B44)
     Column(
         modifier.clip(RoundedCornerShape(20.dp)).clickable(role = Role.RadioButton, onClickLabel = "Play on $name", onClick = onClick).semantics { selected = on }.padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -226,23 +225,31 @@ private fun Device(name: String, says: String, big: Boolean, on: Boolean, there:
             Modifier.height(116.dp).graphicsLayer { val s = 0.93f + 0.07f * lit; scaleX = s; scaleY = s; alpha = 0.6f + 0.4f * lit },
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
         ) {
-            val shape = RoundedCornerShape(if (big) 12.dp else 16.dp)
-            val size = if (big) Modifier.size(140.dp, 88.dp) else Modifier.size(60.dp, 112.dp)
-            if (!there) Box(size.dashed(c.text.copy(alpha = 0.4f), 12.dp), contentAlignment = Alignment.Center) { Icon(Ic.Plus, null, tint = c.text, modifier = Modifier.size(22.dp)) }
-            else Box(size.clip(shape).background(Color(0xFF2A2A30)).border(4.dp, body, shape).border(1.dp, Color.White.copy(alpha = 0.16f), shape).padding(4.dp), contentAlignment = Alignment.Center) {
-                Box(Modifier.matchParentSize().clip(RoundedCornerShape(if (big) 8.dp else 12.dp)), contentAlignment = Alignment.Center) {
-                    if (art != null) Box(Modifier.requiredSize(if (big) 132.dp else 112.dp), contentAlignment = Alignment.Center) { art() }
-                    else Icon(Ic.Music, null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(22.dp))
-                }
-                if (playing) Bars()
-            }
-            if (big) {
-                Box(Modifier.size(18.dp, 14.dp).background(body.copy(alpha = if (there) 1f else 0f)))
-                Box(Modifier.size(58.dp, 5.dp).clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)).background(body.copy(alpha = if (there) 1f else 0f)))
-            }
+            DevicePic(big, there, playing, art)
         }
         Text(name, Modifier.padding(top = 14.dp), style = T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(says, Modifier.padding(top = 2.dp, start = 4.dp, end = 4.dp), style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+    }
+}
+
+/** A screen on its stand, or a phone: the drawing alone, for a column that centres it. */
+@Composable
+internal fun DevicePic(big: Boolean, there: Boolean, playing: Boolean, art: (@Composable () -> Unit)?) {
+    val c = P.colors
+    val body = Color(0xFF3B3B44)
+    val shape = RoundedCornerShape(if (big) 12.dp else 16.dp)
+    val size = if (big) Modifier.size(140.dp, 88.dp) else Modifier.size(60.dp, 112.dp)
+    if (!there) Box(size.dashed(c.text.copy(alpha = 0.4f), 12.dp), contentAlignment = Alignment.Center) { Icon(Ic.Plus, null, tint = c.text, modifier = Modifier.size(22.dp)) }
+    else Box(size.clip(shape).background(Color(0xFF2A2A30)).border(4.dp, body, shape).border(1.dp, Color.White.copy(alpha = 0.16f), shape).padding(4.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.matchParentSize().clip(RoundedCornerShape(if (big) 8.dp else 12.dp)), contentAlignment = Alignment.Center) {
+            if (art != null) Box(Modifier.requiredSize(if (big) 132.dp else 112.dp), contentAlignment = Alignment.Center) { art() }
+            else Icon(Ic.Music, null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(22.dp))
+        }
+        if (playing) Bars()
+    }
+    if (big) {
+        Box(Modifier.size(18.dp, 14.dp).background(body.copy(alpha = if (there) 1f else 0f)))
+        Box(Modifier.size(58.dp, 5.dp).clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)).background(body.copy(alpha = if (there) 1f else 0f)))
     }
 }
 

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -38,6 +39,7 @@ import com.skarif.kairos.ui.components.CircleButton
 import com.skarif.kairos.ui.components.Ic
 import com.skarif.kairos.ui.components.Pill
 import com.skarif.kairos.ui.scenes.Scene
+import com.skarif.kairos.ui.scenes.ScenePicture
 import com.skarif.kairos.ui.scenes.ownColour
 import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.Shapes
@@ -45,7 +47,7 @@ import com.skarif.kairos.ui.theme.T
 import java.time.LocalDate
 import kotlinx.coroutines.launch
 
-internal class Novelty(val scene: SceneId, val title: String, val text: String, val kicker: String = "NEW IN KAIROS")
+internal class Novelty(val scene: SceneId, val title: String, val text: String, val kicker: String = "NEW IN KAIROS", /** Drawn over the scene. */ val over: (@Composable () -> Unit)? = null)
 
 /** Only while it is still a new year: someone who updates in spring gets just the news. */
 private val NEW_YEAR = Novelty(
@@ -57,6 +59,11 @@ internal fun novelties(today: LocalDate) = if (today < LocalDate.of(2027, 2, 1))
 /** For [com.skarif.kairos.data.NEWS]: change both together. */
 private val NOVELTIES = listOf(
     Novelty(SceneId.GROVE, "Meet Zen", "The music rests and the world gets quiet: 22 places to look at, with real rain, birds, waves or a soft piano, and a ring of light to breathe with. It's the lotus on Home, and a widget for your home screen."),
+    Novelty(
+        SceneId.AURA, "Your PC and your phone, one Kairos",
+        "Scan a code in Kairos on your Windows PC and this phone is its remote. Tap either one and the music goes there, at the same second. It's My devices in the menu. Listen together has a code to scan now too, for a friend beside you.",
+        over = { Pair() },
+    ),
     Novelty(SceneId.DEEP, "Lyrics, all of the screen", "A bigger line, softer motion, and one button that clears everything else away."),
     Novelty(SceneId.GRAMOPHONE, "Backgrounds that move", "A gramophone that plays petals, whales over the clouds, a lantern stag, a carp café. Or a still one, like satin. The light theme now has them too, under frosted white cards. All in the menu, under Background."),
     Novelty(SceneId.CAFE, "Bring your own GIF", "Behind the app, under the lyrics or in Zen. Look for Your GIF beside the scenes."),
@@ -64,6 +71,16 @@ private val NOVELTIES = listOf(
     Novelty(SceneId.SILK, "A calmer player", "Lyrics, Queue, Moods, Timer and EQ wait at the bottom, Download sits under the cover, and the ••• menu is half as long."),
     Novelty(SceneId.LIGHTS, "Cleaner sound", "The equalizer and effects no longer distort loud songs, and Auto quality stops taking fast Wi-Fi for slow. Artist pages now show far more than 20 songs."),
 )
+
+/** A PC and a phone with the same picture on. */
+@Composable
+private fun Pair() = Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
+    listOf(true, false).forEach { pc ->
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            DevicePic(big = pc, there = true, playing = pc) { ScenePicture(SceneId.GRAMOPHONE, day = false, own = true, Modifier.fillMaxSize()) }
+        }
+    }
+}
 
 @Composable
 private fun Words(n: Novelty, modifier: Modifier = Modifier) = Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -88,7 +105,10 @@ fun WhatsNew(onZen: () -> Unit, onDone: () -> Unit) {
                     HorizontalPager(pages, Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) { i ->
                         val n = news[i]
                         Column {
-                            Scene(n.scene, playing = false, speed = 1f, Modifier.fillMaxWidth().height((room * 0.42f).coerceIn(120.dp, 300.dp)), idle = i == pages.settledPage, colour = ownColour(n.scene))
+                            Box(contentAlignment = Alignment.Center) {
+                                Scene(n.scene, playing = false, speed = 1f, Modifier.fillMaxWidth().height((room * 0.42f).coerceIn(120.dp, 300.dp)), idle = i == pages.settledPage, colour = ownColour(n.scene))
+                                n.over?.invoke()
+                            }
                             Box(Modifier.heightIn(max = (room * 0.4f).coerceAtLeast(150.dp)).verticalScroll(rememberScrollState()).padding(start = 22.dp, end = 22.dp, top = 20.dp)) {
                                 // Every page is as tall as the longest one, or the card and its button jump from page to page.
                                 news.forEach { if (it !== n) Words(it, Modifier.alpha(0f).clearAndSetSemantics { }) }

@@ -83,7 +83,7 @@ private fun tileOf(id: SceneId, day: Boolean): Bitmap = pictureOf(id, day).let {
 
 /** One still picture of a scene, small, to choose it by. */
 @Composable
-private fun ScenePicture(id: SceneId, day: Boolean, own: Boolean, modifier: Modifier) {
+internal fun ScenePicture(id: SceneId, day: Boolean, own: Boolean, modifier: Modifier) {
     @Suppress("NAME_SHADOWING") val id = if (day) id.inDay() else id
     val want = Still(id, if (own) ownColour(id) to null else sceneInks(), day, if (id.kind == SceneKind.OWN) OwnGifs.version else 0)
     val picture by produceState(stills[want], want) {
