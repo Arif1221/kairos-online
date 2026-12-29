@@ -14,11 +14,13 @@
 - The lyrics can have a background of their own. The picture button there changes only that, and the blurred album is what both start with. You choose how soft each one is
 - Scenes behind the lyrics are much lighter: they no longer get stuck while the words move, and the phone stays cooler. When it does get hot, moving pictures slow down by themselves
 - Cleaner sound: equalizer presets, the bass enhancer, reverbs and song tones no longer distort loud songs, and Loudness presses them less. A boosted curve plays a little quieter for it
+- Online songs no longer stutter on good internet: YouTube slowed each song down to about the speed it plays, so there was never much in hand. Songs now come in short pieces, at full speed
 - Auto quality no longer takes fast Wi-Fi for a slow connection and plays songs at the lowest quality
 - Artist pages list all the songs YouTube Music has for an artist, best known first (up to about 150), not only the first 20
 - Settings are shorter: pictures and moods are rows to swipe, and long pages show their sections closed
 - A calmer player: Lyrics, Queue, Moods, Timer and EQ in the bar at the bottom, Download as a small icon under the cover, a shorter volume bar that no longer looks like the seek bar, and a ••• menu half as long, with the sound, video and recommendation choices one tap further in. Song radio is in that menu
 - Lyrics: a bigger line, softer motion, centred to begin with, and a full-screen button that clears everything else away
+- Lyrics no longer slide over the lines already sung, and the tops of Hindi and other tall letters are no longer cut off
 - A control panel over the player: equalizer, effects, background, lyrics and sleep timer in one place. Moods have a panel of their own, and in Mix your own every sound is a tile with its picture: tap it to add the sound, slide across it to set how loud
 - Battery saver: when the phone turns it on, Kairos says so and rests its moving pictures, blurred glass and fast refresh. With music playing the app then needs about a quarter of the processor it does otherwise
 - Smoother: the player opens and closes more smoothly, the small title bar no longer makes a page stutter as it appears and is the same glass as the dock, Home builds its next shelves ahead of time, backgrounds hold still while you scroll, changing songs fades instead of jumping, and the background keeps moving evenly when the lyrics go on to the next line

@@ -1161,11 +1161,12 @@ internal object YouTubeMusic : OnlineMusic {
     private val DL_PARALLEL = 4
 
     private val http by lazy {
-        DefaultHttpDataSource.Factory()
+        val requests = DefaultHttpDataSource.Factory()
             .setUserAgent(NewPipeDownloader.USER_AGENT)
             .setAllowCrossProtocolRedirects(true)
             // Every stream's download speed feeds the estimate Auto quality goes by.
             .setTransferListener(speed)
+        DataSource.Factory { PiecesDataSource(requests.createDataSource(), DL_CHUNK) }
     }
 
     private val speed = StreamSpeed()

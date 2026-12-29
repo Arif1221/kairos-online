@@ -107,6 +107,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skarif.kairos.lyrics.Lyrics
 import com.skarif.kairos.lyrics.WordFill
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import com.skarif.kairos.ui.LyricsState
 import com.skarif.kairos.ui.MainViewModel
@@ -465,7 +466,7 @@ private fun NoWords(title: String, text: String, buttons: @Composable () -> Unit
  * than the one above it. One frame clock drives all lines; each reads it in its draw phase.
  */
 @Stable
-private class Cascade {
+internal class Cascade {
     /** One move of the list: how far it jumped, the line it moved to, and when (-1 = not drawn yet, time 0). */
     class Wave(val distance: Float, val anchor: Int, var startNanos: Long = -1L)
 
@@ -486,13 +487,16 @@ private class Cascade {
     /** Critically damped spring (no overshoot), response 0.72 s, delayed per line behind each wave's anchor. */
     fun offsetFor(index: Int): Float {
         var sum = 0f
+        // Read before the first tick too: a line redraws only for what it read last time, so one that skipped the clock
+        // stood still while the next line slid over it.
+        val now = nowNanos
         for (wave in waves) {
             // The lines the list moves away from go first and the rest follow, so gaps open and never close up:
             // moving up, lines below the anchor wait; moving down (a seek back), lines above it wait.
             // Delaying the lines below on a move down made them drift up into the lines above.
             val behind = if (wave.distance > 0) index - wave.anchor else wave.anchor - index
             val delay = behind.coerceIn(0, 9) * 0.055f
-            val elapsed = if (wave.startNanos < 0) 0f else (nowNanos - wave.startNanos) / 1e9f // not whole ms: at full speed those are uneven steps
+            val elapsed = if (wave.startNanos < 0) 0f else (now - wave.startNanos) / 1e9f // not whole ms: at full speed those are uneven steps
             val t = (elapsed - delay).coerceAtLeast(0f)
             val w = (2 * Math.PI / 0.72).toFloat()
             sum += wave.distance * (1 + w * t) * exp(-w * t)
@@ -748,6 +752,8 @@ internal fun LyricsList(
             // the original words, not the Latin ones), so the line is drawn without word times.
             val mainText = if (romanizeAsMain) romanized?.getOrNull(i) ?: line.text else line.text
             val fillLine = if (mainText != line.text) LyricLine(line.timeMs, mainText, line.voice, null, null, -1) else line
+            // Hindi, Urdu, Thai and their neighbours reach higher and lower than Latin letters: in rows made for those, their tops were cut off.
+            val tall = remember(mainText) { mainText.any { it in '\u0600'..'\u0EFF' } }
             Column(lineMod) {
                 Text(
                     mainText,
@@ -765,7 +771,8 @@ internal fun LyricsList(
                         fontSize = (if (full) 48.sp else 44.sp) * (if (bg) 0.72f else 1f) * lyricsLook.lyricsScale,
                         // Rows about 1.23 times the type: tighter rows (52 / 40 sp) were shorter than the heavy font's
                         // own height, so a wrapped line's rows ran into each other.
-                        lineHeight = (if (full) 59.sp else 54.sp) * (if (bg) 0.72f else 1f) * lyricsLook.lyricsScale,
+                        lineHeight = (if (full) 59.sp else 54.sp) * (if (tall) 1.25f else 1f) * (if (bg) 0.72f else 1f) * lyricsLook.lyricsScale,
+                        lineHeightStyle = if (tall) LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None) else T.h1.lineHeightStyle,
                         // Each template's voice: Kairos heavy, Lime semi-bold, Midnight light and airy, Lavender bold.
                         fontWeight = when (P.style.template) {
                             com.skarif.kairos.data.AppTemplate.LIME -> if (bg) FontWeight.Medium else FontWeight.SemiBold
