@@ -61,7 +61,7 @@ private val NOVELTIES = listOf(
     Novelty(SceneId.GROVE, "Meet Zen", "The music rests and the world gets quiet: 22 places to look at, with real rain, birds, waves or a soft piano, and a ring of light to breathe with. It's the lotus on Home, and a widget for your home screen."),
     Novelty(
         SceneId.AURA, "Your PC and your phone, one Kairos",
-        "Scan a code in Kairos on your Windows PC and this phone is its remote. Tap either one and the music goes there, at the same second. It's My devices in the menu. Listen together has a code to scan now too, for a friend beside you.",
+        "Scan a code in Kairos on your Windows PC and this phone is its remote. Tap either one and the music goes there, at the same second. It's My devices in the menu. And a Listen together invite is a link now: your friend taps it and Kairos opens.",
         over = { Pair() },
     ),
     Novelty(SceneId.DEEP, "Lyrics, all of the screen", "A bigger line, softer motion, and one button that clears everything else away."),

@@ -14,6 +14,7 @@ class TogetherTest {
     @Test fun inviteRoundTrips() {
         val a = TogetherInvite.create()
         val b = TogetherInvite.parse(a.text())!!
+        assertTrue(a.text().contains(" https://kairos-music.vercel.app/join#kairos-together:${a.room}."))
         assertEquals(a.room, b.room)
         assertArrayEquals(a.key, b.key)
         assertEquals("kairos-${a.room}", b.topic)

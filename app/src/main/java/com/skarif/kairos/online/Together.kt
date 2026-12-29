@@ -16,7 +16,8 @@ import javax.crypto.spec.SecretKeySpec
 class TogetherInvite(val room: String, val key: ByteArray) {
     val topic: String get() = "kairos-$room"
 
-    fun text(): String = "Listen with me on Kairos Music: kairos-together:$room.${URL.encodeToString(key)}"
+    /** A link friends can tap. The room and key come after the #, so the website never gets them; every version of Kairos finds them there. */
+    fun text(): String = "Listen with me on Kairos Music: https://kairos-music.vercel.app/join#kairos-together:$room.${URL.encodeToString(key)}"
 
     /** AES-256-GCM with a fresh 12-byte nonce: base64(nonce || ciphertext). */
     fun seal(plain: String): String {

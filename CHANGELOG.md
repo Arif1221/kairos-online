@@ -7,7 +7,7 @@
 - Moods: real recordings of rain, wind, birds, a crackling fire and more under any song, as one-tap moods or your own mix. A mood also makes the song sound as if it played there, like underwater or on an old radio, or only adds its sounds if you prefer. Blend sets how loud the sounds are, and there are five tones and two new reverbs, Forest and Valley, to use by themselves. They come with the app, nothing to download. Who recorded them is in Settings > Credits
 - Backgrounds that move: a gramophone that plays petals, whales over the clouds, a lantern stag, a windy meadow, silk, northern sky and more. Or still ones, like satin and marble
 - My devices, in the menu: scan a code in Kairos on your Windows PC once, and this phone is its remote (queue, volume, any song you pick) and the music moves between the two at the same second. Over your own Wi-Fi, encrypted, no account. It needs a version of Kairos for Windows that has My devices
-- Listen together has a page of its own, with a code a friend beside you can scan. An invite is a link that opens Kairos
+- Listen together has a page of its own, with a code a friend beside you can scan. An invite is a link: tap it and Kairos opens
 - A new light theme: the page is the same picture as in the dark theme, only brighter, and everything on it (cards, headers, dock, mini player, menus and sheets) is frosted white that the colours shine through
 - A shorter menu: only what the bar at the bottom and the player don't have already
 - Your own GIF behind the app, under the lyrics or in Zen

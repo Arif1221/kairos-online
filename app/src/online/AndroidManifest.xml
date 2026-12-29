@@ -72,6 +72,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="kairos-together" />
             </intent-filter>
+            <!-- The link in an invite. The website vouches for this app (.well-known/assetlinks.json), so a tap opens Kairos, not the browser. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="kairos-music.vercel.app" android:path="/join" />
+            </intent-filter>
             <intent-filter android:label="Open in Kairos">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
