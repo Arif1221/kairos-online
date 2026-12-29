@@ -5,7 +5,8 @@
 - Happy New Year! Thank you for listening with Kairos, and sorry for so many updates in such a short time
 - Zen: the music rests and the app gives way to one of 22 places, a clock and its sounds, like rain, birds, waves or a soft piano. You enter through a lotus of light that opens onto the place. A ring of light to breathe with, a timer that fades sound and picture out, and a widget. It's the lotus on Home
 - Moods: real recordings of rain, wind, birds, a crackling fire and more under any song, as one-tap moods or your own mix. A mood also makes the song sound as if it played there, like underwater or on an old radio, or only adds its sounds if you prefer. Blend sets how loud the sounds are, and there are five tones and two new reverbs, Forest and Valley, to use by themselves. They come with the app, nothing to download. Who recorded them is in Settings > Credits
-- Backgrounds that move: a gramophone that plays petals, whales over the clouds, a lantern stag, a windy meadow, silk, northern sky and more. Or still ones, like satin and marble
+- Backgrounds that move, behind the app and the player: nine silks (silk, satin, velvet, drape, swirl, smoke, flow, northern lights, liquid) and eight live ones (hologram, light sweep, butterfly, ember, blue pour, tunnel, pink silk, coils), in the colours of each cover or in their own
+- Scenes under the lyrics: a gramophone that plays petals, whales over the clouds, a lantern stag, a windy meadow, a moonlit sea and more. Most are places in Zen too
 - My devices, in the menu: scan a code in Kairos on your Windows PC once, and this phone is its remote (queue, volume, any song you pick) and the music moves between the two at the same second. Over your own Wi-Fi, encrypted, no account. It needs a version of Kairos for Windows that has My devices
 - Listen together has a page of its own, with a code a friend beside you can scan. An invite is a link: tap it and Kairos opens
 - A new light theme: the page is the same picture as in the dark theme, only brighter, and everything on it (cards, headers, dock, mini player, menus and sheets) is frosted white that the colours shine through
@@ -15,14 +16,18 @@
 - Scenes behind the lyrics are much lighter: they no longer get stuck while the words move, and the phone stays cooler. When it does get hot, moving pictures slow down by themselves
 - Cleaner sound: equalizer presets, the bass enhancer, reverbs and song tones no longer distort loud songs, and Loudness presses them less. A boosted curve plays a little quieter for it
 - Online songs no longer stutter on good internet: YouTube slowed each song down to about the speed it plays, so there was never much in hand. Songs now come in short pieces, at full speed
+- Playable songs are no longer skipped or stuck after about a minute: YouTube now stops serving some songs partway, and Kairos then gets a new address while the song keeps playing
 - Auto quality no longer takes fast Wi-Fi for a slow connection and plays songs at the lowest quality
 - Artist pages list all the songs YouTube Music has for an artist, best known first (up to about 150), not only the first 20
-- Settings are shorter: pictures and moods are rows to swipe, and long pages show their sections closed
+- Clearing what is playing works at once: the player slides away, songs no longer come back, also not the next time you open Kairos, and Undo brings everything back
+- Reset all settings, at the end of Settings, with Undo. Your music, playlists and downloads stay
+- Settings are shorter: backgrounds have a page of their own, pictures and moods are rows to swipe, and long pages show their sections closed
 - A calmer player: Lyrics, Queue, Moods, Timer and EQ in the bar at the bottom, Download as a small icon under the cover, a shorter volume bar that no longer looks like the seek bar, and a ••• menu half as long, with the sound, video and recommendation choices one tap further in. Song radio is in that menu
 - Lyrics: a bigger line, softer motion, centred to begin with, and a full-screen button that clears everything else away
+- Lyrics stand clear of the picture behind them: it goes a little softer and deeper in the song's own colour, and the lines to come are easier to read
 - Lyrics no longer slide over the lines already sung, and the tops of Hindi and other tall letters are no longer cut off
 - Kairos now notices when the phone slows down from heat, also on phones that don't say so, and then moves at an even 60 frames a second and rests its moving pictures. They also hold still while pages and the menu slide
-- The player, albums, playlists and Quick picks open more smoothly, most of all in the light theme
+- The player, the menu, albums, playlists and Quick picks open more smoothly, most of all in the light theme
 - Changing the theme in the menu no longer closes and reopens it
 - A clearer equalizer that no longer changes by accident: scrolling over it does nothing, hold a point to move it alone or swipe sideways to draw, with dB numbers beside the curve and an Undo button. Sliders everywhere move only when you slide them, never from a stray touch
 - A control panel over the player: equalizer, effects, background, lyrics and sleep timer in one place. Moods have a panel of their own, and in Mix your own every sound is a tile with its picture: tap it to add the sound, slide across it to set how loud

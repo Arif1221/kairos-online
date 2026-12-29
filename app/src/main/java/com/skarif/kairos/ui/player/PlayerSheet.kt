@@ -347,7 +347,8 @@ private fun mix(a: Float, b: Float, t: Float) = a + (b - a) * t.coerceIn(0f, 1f)
 fun PlayerSheet(
     vm: MainViewModel,
     ctrl: PlayerController,
-    miniBottomPx: Float,
+    /** Read while placing and drawing, not here: read here, its glide to another page rebuilt the whole player on every frame. */
+    miniBottomPx: () -> Float,
     onAlbum: (Long) -> Unit,
     onOpenCollection: (String) -> Unit,
     onSleep: () -> Unit,
@@ -363,6 +364,8 @@ fun PlayerSheet(
     val s = song
     LaunchedEffect(s == null) { if (s == null) ctrl.progress.snapTo(0f) }
     if (s == null) return
+    // Cleared: the player slides away with its last song still on it, not cut off.
+    if (now.queueSize == 0) LaunchedEffect(Unit) { ctrl.collapse() }
 
     val density = LocalDensity.current
     val statusTop = WindowInsets.statusBars.getTop(density).toFloat()
@@ -530,11 +533,11 @@ fun PlayerSheet(
         ctrl.coverWidth = slotPx
         val miniH = px(76f)
         val inset = px(14f)
-        val miniTop = h - miniBottomPx - miniH
-        ctrl.rangePx = miniTop.coerceAtLeast(1f)
+        fun miniTop() = h - miniBottomPx() - miniH
+        LaunchedEffect(h, miniH) { snapshotFlow { miniTop() }.collect { ctrl.rangePx = it.coerceAtLeast(1f) } }
         ctrl.density = LocalDensity.current.density
 
-        fun sheetRect(p: Float) = Rect(mix(inset, 0f, p), mix(miniTop, 0f, p), mix(w - inset, w, p), mix(miniTop + miniH, h, p))
+        fun sheetRect(p: Float): Rect { val top = miniTop(); return Rect(mix(inset, 0f, p), mix(top, 0f, p), mix(w - inset, w, p), mix(top + miniH, h, p)) }
 
         // Where the cover sits on each page of the full player; animated when the page changes.
         fun pageTarget(page: PlayerPage) = when (page) {
@@ -621,11 +624,10 @@ fun PlayerSheet(
                 },
         ) {
             if (shared != null) Box(
-                // One picture while the sheet grows: its four see-through layers over the whole screen in every frame made the opening lag.
+                // Never a picture of its own: Android paints a picture again on every frame if [shared] is in it and also elsewhere on the screen.
                 Modifier.fillMaxSize().graphicsLayer {
                     val p = ctrl.progress.value
                     alpha = if (p >= BACK_IN) 0f else 1f // the background covers it
-                    compositingStrategy = if (p > 0f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
                 }.drawBehind { frostBar(shared, light?.value ?: Color.White) },
             )
             else if (appLayer != null) Box(
@@ -673,8 +675,10 @@ fun PlayerSheet(
                     },
             )
             // The background as one picture that only fades in: painted anew for each frame of the opening, it was what made it lag.
-            val fading = Modifier.fillMaxSize().graphicsLayer { alpha = (ctrl.progress.value / BACK_IN).coerceIn(0f, 1f); compositingStrategy = CompositingStrategy.Offscreen }
-            Box(if (shared != null) fading.drawBehind { drawLayer(shared) } else fading.backdrop { if (open) 1f else 0f })
+            // [shared] is that picture already. A second one around it was painted on every frame of the app, also with the player closed.
+            val fading = Modifier.fillMaxSize().graphicsLayer { alpha = (ctrl.progress.value / BACK_IN).coerceIn(0f, 1f); compositingStrategy = if (shared != null) CompositingStrategy.ModulateAlpha else CompositingStrategy.Offscreen }
+            val up by remember(ctrl) { derivedStateOf { ctrl.progress.value > 0f } }
+            Box(if (shared != null) fading.drawBehind { if (up) drawLayer(shared) } else fading.backdrop { if (open) 1f else 0f })
         }
         // Spotlight: the cover's own colours, blurred, light the top of the page and sink into it under the title.
         if (spot) SpotGlow(

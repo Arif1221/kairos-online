@@ -180,7 +180,7 @@ private fun Header(title: String, onBack: () -> Unit, content: @Composable Colum
 
 private fun pageTitle(page: String) = when (page) {
     "templates" -> "Templates"; "appearance" -> "Appearance"; "player" -> "Player"; "lyrics" -> "Lyrics"
-    "audio" -> "Audio and playback"; "library" -> "Library"; "online" -> "Online"; "backup" -> "Backup and data"; "general" -> "General"; "moods" -> "Scenes and moods"; else -> "About"
+    "audio" -> "Audio and playback"; "library" -> "Library"; "online" -> "Online"; "backup" -> "Backup and data"; "general" -> "General"; "moods" -> "Moods and Zen"; "backgrounds" -> "Backgrounds"; else -> "About"
 }
 
 /** One tappable category on the Settings hub: an icon in an accent circle, a title, a one-line summary of the current choices. */
@@ -311,6 +311,13 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
         confirm = "Clear", dismiss = "Keep",
         onConfirm = { vm.clearHistory(); confirmClear = false }, onDismiss = { confirmClear = false },
     )
+    var confirmReset by remember { mutableStateOf(false) }
+    if (confirmReset) ConfirmDialog(
+        "Reset all settings?",
+        "Look, player, lyrics, sound and online settings go back to how Kairos comes, and Offline mode turns off. Your music, playlists, downloads, history, folders and saved equalizer presets stay.",
+        confirm = "Reset", dismiss = "Keep",
+        onConfirm = { vm.resetSettings(); confirmReset = false }, onDismiss = { confirmReset = false },
+    )
 
     // Every page opens at its top; going back returns to where the list was left.
     val scroll = rememberScrollState()
@@ -354,7 +361,8 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 val kind = if (s.colorFromArt) "album colours" else "fixed colour"
                 HubGroup("Look") {
                     HubRow(Ic.Disc, "Templates", "${s.look.template.label}: the whole look in one tap") { page = "templates" }
-                    HubRow(Ic.Scene, "Scenes and moods", "Backgrounds, sounds, Zen") { page = "moods" }
+                    HubRow(Ic.Scene, "Backgrounds", "Behind the app and player, and behind the lyrics") { page = "backgrounds" }
+                    HubRow(Ic.Moon, "Moods and Zen", "Sounds beside the music, and places to rest") { page = "moods" }
                     HubRow(Ic.Palette, "Appearance", "${s.themeMode.name.lowercase().replaceFirstChar { it.uppercase() }} theme, $kind, text, shapes") { page = "appearance" }
                 }
                 HubGroup("Listening") {
@@ -387,6 +395,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                         },
                     ) { if (u is UpdateState.Available) vm.onlineUi.showUpdate() else vm.onlineUi.checkForUpdate() }
                     HubRow(Ic.Info, "About", "Kairos, credits and services") { page = "about" }
+                    HubRow(Ic.Trash, "Reset all settings", "Back to how Kairos comes. Your music stays") { confirmReset = true }
                 }
                 }
             } else {
@@ -415,12 +424,9 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 }
             }
 
-            // Everything there is to look at and to hear beside the music, in one place.
-            if (pg == "moods") when (tab) {
-                0 -> { BackgroundCard(vm); LyricsBackgroundCard(vm) }
-                1 -> MoodsPanel(vm)
-                else -> ZenCard(vm)
-            }
+            if (pg == "moods") { if (tab == 0) MoodsPanel(vm) else ZenCard(vm) }
+
+            if (pg == "backgrounds") { if (tab == 0) BackgroundCard(vm) else LyricsBackgroundCard(vm) }
 
             if (pg == "templates") {
                 TemplatesPage(s, onApply = vm::pickTemplate, onGoBack = vm::previousLook)
@@ -1255,7 +1261,8 @@ private fun StreamingCard(vm: MainViewModel, source: String) {
 
 /** The tabs of the settings pages that hold more than fits a screen or two. */
 private val PAGE_TABS = mapOf(
-    "moods" to listOf("Backgrounds", "Moods", "Zen"),
+    "backgrounds" to listOf("App and player", "Lyrics"),
+    "moods" to listOf("Moods", "Zen"),
     "appearance" to listOf("Colour", "Text and shapes"),
     "player" to listOf("Seekbar", "Buttons", "Effects"),
     "lyrics" to listOf("Look", "Sources", "Language"),
@@ -1478,7 +1485,7 @@ internal fun BackgroundCard(vm: MainViewModel) {
                     BackgroundMode.IMAGE -> "Your own picture. A copy stays in the app and goes into backups."
                     BackgroundMode.SOLID -> "The plain theme colour. The lightest on the battery."
                     BackgroundMode.AURORA -> "Two glowing lights in the cover's colours. Moves, so it uses some battery."
-                    BackgroundMode.SCENE -> "A picture in the cover's colours. Live and Crayon move and use more battery; Still ones don't."
+                    BackgroundMode.SCENE -> "They all move, in the colours of the cover or in their own. They use some battery, and rest in battery saver."
                 },
                 style = T.small, color = c.muted,
             )
@@ -1496,8 +1503,12 @@ internal fun BackgroundCard(vm: MainViewModel) {
             if (shownMode == BackgroundMode.SCENE) {
                 com.skarif.kairos.ui.scenes.ScenePicker(
                     com.skarif.kairos.data.SceneKind.BEHIND_APP, lk.wallpaper, com.skarif.kairos.data.SceneId.OWN_APP, Modifier.settingAnchor("Wallpaper"),
-                    bySong = com.skarif.kairos.ui.scenes.wallpaperOf(vm.currentSong.collectAsStateWithLifecycle().value?.id ?: 0L), day = !P.nightPage,
+                    bySong = com.skarif.kairos.ui.scenes.wallpaperOf(vm.currentSong.collectAsStateWithLifecycle().value?.id ?: 0L), day = !P.nightPage, own = !lk.wallAlbum,
                 ) { id -> vm.updateSettings { it.copy(look = it.look.copy(wallpaper = id)) } }
+                if (lk.wallpaper != com.skarif.kairos.data.SceneId.OWN_APP) ToggleRow(
+                    "Album colours", lk.wallAlbum, { v -> vm.updateSettings { it.copy(look = it.look.copy(wallAlbum = v)) } },
+                    "Dyed in the colours of the cover. Off, each has its own",
+                )
                 BlurSlider("Background blur", lk.wallBlur) { v -> vm.updateSettings { it.copy(look = it.look.copy(wallBlur = v)) } }
             }
         }

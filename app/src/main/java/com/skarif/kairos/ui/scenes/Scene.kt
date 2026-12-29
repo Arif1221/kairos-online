@@ -149,14 +149,14 @@ internal class SceneRun {
 }
 
 /** What is seen of a scene until it is painted. [dim]: under words it will be darker. */
-private class StillPicture(id: SceneId, dim: Boolean, day: Boolean = false) {
-    private val b = pictureOf(id, day)
+private class StillPicture(id: SceneId, dim: Boolean) {
+    private val b = pictureOf(id)
     private val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG).apply { if (dim) colorFilter = android.graphics.LightingColorFilter(0x999999, 0) }
     val made = SceneRun.Made({ g, _, _, _ -> g.drawBitmap(b, 0f, 0f, paint) }, b.width.toFloat(), b.height.toFloat())
 }
 
 /** Its picture in the app, for one with colours of its own. */
-internal fun stillOf(id: SceneId, day: Boolean): SceneRun.Made? = (if (day) id.inDay() else id).let { if (LIVE[it]?.pictured(own = false) == true) runCatching { StillPicture(it, dim = !day, day).made }.getOrNull() else null }
+internal fun stillOf(id: SceneId): SceneRun.Made? = if (LIVE[id]?.pictured(own = false) == true) runCatching { StillPicture(id, dim = true).made }.getOrNull() else null
 
 /** A scene to read on: painted small and soft like the app's own background, so it leaves the phone cool. [visible]: it moves only then. */
 @Composable
@@ -229,8 +229,8 @@ fun Scene(id: SceneId, playing: Boolean, speed: Float, modifier: Modifier = Modi
 /** Each song keeps its own scene. */
 internal fun sceneOf(songId: Long): SceneId = keptBy(songId, SceneId.of(SceneKind.MUSIC) + SceneId.of(SceneKind.LIVE))
 
-/** And its own wallpaper: one of those that move. */
-internal fun wallpaperOf(songId: Long): SceneId = keptBy(songId, SceneId.of(SceneKind.LIVE) + SceneId.of(SceneKind.CRAYON))
+/** And its own wallpaper. */
+internal fun wallpaperOf(songId: Long): SceneId = keptBy(songId, SceneKind.BEHIND_APP.flatMap(SceneId::of))
 
 private fun keptBy(songId: Long, from: List<SceneId>): SceneId {
     var n = 7

@@ -8,8 +8,10 @@ import androidx.media3.datasource.ByteArrayDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSourceUtil
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.HttpDataSource
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -53,5 +55,42 @@ class PiecesDataSourceTest {
     @Test fun anUnknownSizeIsOneRequest() {
         assertArrayEquals(file, read("https://x.test/v", 0).second)
         assertEquals(1, asked.size)
+    }
+
+    /** A source that gives [good] whole, and only the first piece of any other address; [next] is what a refused one is swapped for. */
+    private fun refusing(good: String, next: (Int) -> String): Pair<PiecesDataSource, () -> Int> {
+        val real = ByteArrayDataSource(file)
+        var swaps = 0
+        var now = next(0)
+        val http = object : DataSource by real {
+            override fun open(dataSpec: DataSpec): Long {
+                if (dataSpec.uri.toString() != good && dataSpec.position > 0) throw HttpDataSource.InvalidResponseCodeException(403, null, null, emptyMap(), dataSpec, ByteArray(0))
+                return real.open(dataSpec)
+            }
+        }
+        return PiecesDataSource(http, 1000) { uri, refused ->
+            assertEquals("yt:a", uri.toString())
+            if (refused != null) { assertEquals(now, refused.toString()); now = next(++swaps) }
+            Uri.parse(now)
+        } to { swaps }
+    }
+
+    @Test fun aRefusedAddressIsSwappedInTheMiddleOfTheSong() {
+        val (source, swaps) = refusing("https://x.test/3?clen=2500") { "https://x.test/$it?clen=2500" }
+        source.open(DataSpec(Uri.parse("yt:a")))
+        assertArrayEquals(file, DataSourceUtil.readToEnd(source))
+        assertEquals(3, swaps())
+    }
+
+    @Test fun itGivesUpWhenEveryAddressIsRefused() {
+        val (source, _) = refusing("none") { "https://x.test/$it?clen=2500" }
+        source.open(DataSpec(Uri.parse("yt:a")))
+        assertThrows(HttpDataSource.InvalidResponseCodeException::class.java) { DataSourceUtil.readToEnd(source) }
+    }
+
+    @Test fun anotherFileIsNotMixedIn() {
+        val (source, _) = refusing("https://x.test/1?clen=2400") { if (it == 0) "https://x.test/0?clen=2500" else "https://x.test/1?clen=2400" }
+        source.open(DataSpec(Uri.parse("yt:a")))
+        assertThrows(HttpDataSource.InvalidResponseCodeException::class.java) { DataSourceUtil.readToEnd(source) }
     }
 }

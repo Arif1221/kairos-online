@@ -4,8 +4,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -15,8 +17,10 @@ import androidx.compose.ui.unit.dp
 import com.skarif.kairos.data.SeekMotion
 import com.skarif.kairos.data.SeekStyle
 import com.skarif.kairos.data.Settings
+import com.skarif.kairos.data.ThemeMode
 import com.skarif.kairos.ui.theme.PlayerTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -44,6 +48,29 @@ class PlayfulSeeksTest {
         }
         compose.mainClock.advanceTimeBy(300)
         compose.onRoot().captureToImage()
+    }
+
+    /** It kept the colours of the first song. */
+    @Test fun theBarTakesTheColourOfTheNextSong() {
+        val themes = listOf(ThemeMode.DARK, ThemeMode.LIGHT)
+        val s = mutableStateOf(Settings(colorFromArt = false))
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            PlayerTheme(s.value, null) { SceneSeek(mutableLongStateOf(100_000L), 200_000L, 7L, {}, SeekStyle.WAVE, SeekMotion.NORMAL, Modifier.width(300.dp)) }
+        }
+        fun redness(theme: ThemeMode, colour: Int): Float {
+            compose.runOnUiThread { s.value = s.value.copy(themeMode = theme, fixedColor = colour) }
+            // The colour, then what is drawn with it: each needs the change before it to arrive.
+            repeat(3) { compose.waitForIdle(); compose.mainClock.advanceTimeBy(500) }
+            val p = compose.onNodeWithContentDescription("Seek bar").captureToImage().toPixelMap()
+            var sum = 0f
+            for (y in 0 until p.height step 4) for (x in 0 until p.width step 4) sum += p[x, y].red - p[x, y].blue
+            return sum
+        }
+        for (t in themes) {
+            val red = redness(t, 0xFFD03030.toInt()); val blue = redness(t, 0xFF3050D0.toInt())
+            assertTrue("$t: $red, then $blue", red > blue + 20f)
+        }
     }
 
     @Test fun dragSeeksOnceOnRelease() {

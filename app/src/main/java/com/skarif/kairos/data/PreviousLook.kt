@@ -30,7 +30,7 @@ object PreviousLook {
         val l = Look.fromJson(o.optString("look"))
         // One saved by an older Kairos doesn't know of the scenes, so they stay as they are.
         val scenes = if (!JSONObject(o.optString("look")).has("wallpaper")) s.look else s.look.copy(
-            wallpaper = l.wallpaper, scene = l.scene, lyricsScene = l.lyricsScene, zenGif = l.zenGif, wallBlur = l.wallBlur, sceneBlur = l.sceneBlur,
+            wallpaper = l.wallpaper, wallAlbum = l.wallAlbum, scene = l.scene, lyricsScene = l.lyricsScene, zenGif = l.zenGif, wallBlur = l.wallBlur, sceneBlur = l.sceneBlur,
             reactiveGlow = l.reactiveGlow, edgeDp = l.edgeDp, seekHeightDp = l.seekHeightDp,
         )
         return s.copy(

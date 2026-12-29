@@ -255,6 +255,7 @@ private fun Menu(vm: MainViewModel, current: String?, onClose: () -> Unit, onNav
         // The dim follows the drawer, including while it's being dragged.
         Box(
             Modifier.fillMaxSize()
+                .graphicsLayer() // its own, or each step of the dim records the app's whole root again
                 .drawBehind { drawRect(Color(0x80000000), alpha = shownFraction()) }
                 .clickable(interactionSource = null, indication = null, onClickLabel = "Close menu") { close() },
         )

@@ -16,6 +16,7 @@ import com.skarif.kairos.data.SceneId
 internal class LiveScene(
     val colours: List<Triple<Float, Float, Float>>, val sheets: Int = 0, val bits: Int = 0, val at: Float = 0f, val wide: Float = 0f, val low: Float = 0.5f,
     val place: Boolean = false, val rolls: Boolean = false, /** Photos the code reads as P: by night, by day. */ val photo: Pair<Int, Int>? = null,
+    /** How fast its time goes, so that all of them move about as much. */ val pace: Float = 1f, /** It is a drawn picture that moves: what pic.glsl needs to know. */ val move: String? = null,
 ) {
     /** It is slow to paint the first time, so a picture of it is in the app: to choose it by, and until it is there. [own]: in its own colours, not a cover's. */
     fun pictured(own: Boolean) = place || own && sheets > 0
@@ -24,11 +25,17 @@ internal class LiveScene(
 private fun ink(vararg v: Int) = v.toList().chunked(3).map { (l, s, turn) -> Triple(l.toFloat(), s.toFloat(), turn.toFloat()) }
 private val PLAIN = ink(8, 50, 0, 20, 50, 0, 36, 55, 0, 54, 60, 0, 70, 60, 0, 90, 40, 0, 44, 60, -50)
 
+/** Soft cloth, smoke and light. An upright screen sees more of them than its shape would show. */
+private fun silk(colours: List<Triple<Float, Float, Float>>, pace: Float = 1f) = LiveScene(colours, wide = 0.6f, pace = pace)
+/** A picture, <name>0.webp, that slides along its own folds as <name>1.webp says. Dyed in satin's colours. */
+private fun moving(slide: Float, sway: Float, hue: Float, shine: Float, rush: Boolean = false) = LiveScene(
+    SATIN, move = "#define SLIDE $slide\n#define SWAY $sway\n#define HUE $hue\n#define SHINE $shine\n" + if (rush) "#define RUSH\n" else "",
+)
+private val SATIN = ink(5, 58, -20, 15, 60, -12, 32, 62, 0, 50, 66, 10, 66, 66, 22, 93, 44, 14, 40, 60, -44)
+
 internal val LIVE: Map<SceneId, LiveScene> = mapOf(
-    SceneId.SILK to LiveScene(ink(7, 55, -26, 17, 60, -16, 32, 64, 0, 48, 68, 16, 62, 66, 30, 90, 40, 16, 40, 66, -50)),
     SceneId.AURORA to LiveScene(ink(4, 60, -20, 11, 60, -10, 24, 56, 6, 58, 78, 46, 50, 76, -60, 92, 40, 10, 8, 46, -10), sheets = 2, at = 0.45f, wide = 0.7f, low = 0.8f),
     SceneId.OCEAN to LiveScene(ink(4, 62, -16, 12, 60, -8, 26, 56, 4, 46, 58, 20, 68, 60, 30, 94, 50, 24, 7, 66, -20), sheets = 1, at = 0.3f, wide = 0.6f),
-    SceneId.NEBULA to LiveScene(ink(3, 60, -16, 13, 66, -40, 34, 72, -20, 54, 78, 16, 66, 80, 56, 95, 40, 10, 40, 74, -76)),
     SceneId.GLASS to LiveScene(ink(5, 56, -20, 12, 56, -10, 22, 56, 4, 40, 64, 20, 60, 74, 34, 92, 40, 20, 54, 74, -60), sheets = 1),
     SceneId.SNOW to LiveScene(ink(5, 52, -14, 13, 50, -6, 34, 44, 4, 7, 40, -10, 52, 34, 0, 95, 30, 6, 22, 44, -4), sheets = 1, bits = 3808, at = -0.25f, wide = 0.8f, low = 0.8f),
     SceneId.GRAMOPHONE to LiveScene(PLAIN, sheets = 2, bits = 35, at = 0.13f, wide = 0.7f, place = true, rolls = true),
@@ -44,16 +51,22 @@ internal val LIVE: Map<SceneId, LiveScene> = mapOf(
     SceneId.THUNDER to LiveScene(PLAIN, sheets = 2, bits = 200, at = -0.2f, wide = 0.7f, place = true),
     // The user's flower hill. The colours are only for a phone whose chip can't draw it: a wash from sky to grass.
     SceneId.MEADOW to LiveScene(ink(34, 60, 0, 48, 55, 0, 60, 50, 40, 16, 40, 0, 60, 50, 40, 90, 20, 0, 40, 50, 0), photo = R.drawable.scene_meadow to R.drawable.scene_meadow_day),
-    // These never move.
-    SceneId.FIELD to LiveScene(PLAIN, wide = 0.7f, place = true),
-    SceneId.PRISM to LiveScene(PLAIN, at = 0.15f, wide = 0.7f, place = true),
-    SceneId.SUNUP to LiveScene(PLAIN, wide = 0.7f, place = true),
-    SceneId.SATIN to LiveScene(ink(5, 58, -20, 15, 60, -12, 32, 62, 0, 50, 66, 10, 66, 66, 22, 93, 44, 14, 40, 60, -36)),
-    SceneId.WAVES to LiveScene(ink(5, 60, -24, 14, 64, -16, 30, 68, -4, 48, 72, 10, 64, 78, 26, 94, 50, 20, 38, 70, -54)),
-    SceneId.BLOOM to LiveScene(ink(4, 56, -20, 12, 58, -14, 30, 62, -4, 50, 68, 8, 68, 72, 20, 95, 46, 16, 44, 66, -46)),
-    SceneId.MARBLE to LiveScene(ink(4, 48, -16, 10, 50, -12, 22, 52, -2, 38, 56, 8, 62, 70, 24, 90, 62, 26, 28, 56, -50)),
-    SceneId.SMOKE to LiveScene(ink(3, 56, -20, 9, 58, -14, 26, 62, -4, 48, 72, 10, 66, 78, 30, 95, 44, 18, 44, 74, -58)),
-    SceneId.REEDED to LiveScene(ink(4, 60, -20, 14, 62, -12, 32, 68, 0, 52, 76, 14, 66, 84, 34, 96, 50, 24, 44, 74, -62)),
-    SceneId.DUNES to LiveScene(ink(6, 50, -22, 16, 54, -14, 36, 58, -4, 54, 62, 6, 70, 64, 14, 92, 50, 18, 24, 50, -44)),
-    SceneId.AURA to LiveScene(ink(4, 60, -24, 13, 66, -14, 34, 74, 0, 54, 82, 16, 66, 86, 42, 95, 50, 24, 46, 76, -66)),
+    // Behind the app.
+    SceneId.SILK to silk(ink(7, 55, -26, 17, 60, -16, 32, 64, 0, 48, 68, 16, 62, 66, 30, 90, 40, 16, 40, 66, -50)),
+    SceneId.SATIN to silk(SATIN),
+    SceneId.VELVET to silk(ink(4, 60, -22, 13, 64, -14, 30, 68, 0, 46, 70, 12, 62, 70, 26, 90, 42, 16, 40, 68, -46), 2.4f),
+    SceneId.DRAPE to silk(ink(5, 58, -20, 15, 60, -12, 33, 64, 0, 50, 68, 12, 66, 68, 24, 94, 44, 14, 42, 64, -48), 2.7f),
+    SceneId.SWIRL to silk(ink(5, 58, -20, 14, 60, -12, 32, 64, 0, 50, 68, 12, 66, 68, 24, 94, 44, 14, 42, 64, -50), 2.8f),
+    SceneId.SMOKE to silk(ink(3, 56, -20, 9, 58, -14, 26, 62, -4, 48, 72, 10, 66, 78, 30, 95, 44, 18, 44, 74, -58)),
+    SceneId.FLOW to silk(ink(4, 58, -20, 14, 62, -12, 33, 66, 0, 50, 70, 12, 66, 70, 24, 94, 44, 14, 42, 68, -52), 1.3f),
+    SceneId.NORTH to silk(ink(3, 58, -20, 9, 60, -12, 28, 72, -4, 50, 82, 8, 66, 84, 26, 94, 52, 16, 46, 78, -62), 2.4f),
+    SceneId.LIQUID to silk(ink(5, 60, -20, 16, 64, -10, 34, 70, 0, 54, 76, 14, 70, 80, 30, 96, 46, 18, 44, 72, -56)),
+    SceneId.HOLO to moving(0.09f, 0.02f, 0.3f, 0.3f),
+    SceneId.SWEEP to moving(0.1f, 0.04f, 0.1f, 0.25f),
+    SceneId.MORPHO to moving(0.02f, 0.016f, 0.35f, 0.55f),
+    SceneId.EMBER to moving(0.09f, 0.02f, 0.1f, 0.6f),
+    SceneId.POUR to moving(0.09f, 0.022f, 0.12f, 0.15f),
+    SceneId.TUNNEL to moving(0.3f, 0.004f, 0f, 0.9f, rush = true),
+    SceneId.SASH to moving(0.09f, 0.024f, 0.2f, 0.2f),
+    SceneId.COILS to moving(0.08f, 0.02f, 0.12f, 0.55f),
 )

@@ -60,12 +60,12 @@ internal fun novelties(today: LocalDate) = if (today < LocalDate.of(2027, 2, 1))
 private val NOVELTIES = listOf(
     Novelty(SceneId.GROVE, "Meet Zen", "The music rests and the world gets quiet: 22 places to look at, with real rain, birds, waves or a soft piano, and a ring of light to breathe with. It's the lotus on Home, and a widget for your home screen."),
     Novelty(
-        SceneId.AURA, "Your PC and your phone, one Kairos",
+        SceneId.LIQUID, "Your PC and your phone, one Kairos",
         "Scan a code in Kairos on your Windows PC and this phone is its remote. Tap either one and the music goes there, at the same second. It's My devices in the menu. And a Listen together invite is a link now: your friend taps it and Kairos opens.",
         over = { Pair() },
     ),
     Novelty(SceneId.DEEP, "Lyrics, all of the screen", "A bigger line, softer motion, and one button that clears everything else away."),
-    Novelty(SceneId.GRAMOPHONE, "Backgrounds that move", "A gramophone that plays petals, whales over the clouds, a lantern stag, a carp café. Or a still one, like satin. The light theme now has them too, under frosted white cards. All in the menu, under Background."),
+    Novelty(SceneId.EMBER, "Backgrounds that move", "Silk, velvet, smoke, northern lights, flowing paint: 17 of them behind the app and the player, in the colours of each cover or in their own. The light theme has them too, under frosted white cards. All in the menu, under Background."),
     Novelty(SceneId.CAFE, "Bring your own GIF", "Behind the app, under the lyrics or in Zen. Look for Your GIF beside the scenes."),
     Novelty(SceneId.ROOM, "A mood beside the music", "Real rain, birds or a crackling fire under any song, which then sounds as if it played there: underwater, or on an old radio. Tap Moods on the player, or mix your own: tap a sound to add it, slide across it for its volume."),
     Novelty(SceneId.SILK, "A calmer player", "Lyrics, Queue, Moods, Timer and EQ wait at the bottom, Download sits under the cover, and the ••• menu is half as long."),

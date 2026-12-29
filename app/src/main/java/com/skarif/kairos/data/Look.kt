@@ -107,46 +107,34 @@ enum class KineticStyle(val label: String, val description: String) {
 /** Goes up by one with a release that has something to show: "What's new" then opens once (see WhatsNew.kt). */
 const val NEWS = 5
 
-/** How a scene is made. [LIVE] and [CRAYON] can also lie behind the app, and [STILL] only does: it never moves. */
+/** How a scene is made, and where it belongs: [APP] lies behind the app, the others are places to look at, under the lyrics and in Zen. */
 enum class SceneKind(val label: String) {
-    MUSIC("Music"), STILL("Still"), LIVE("Live"), CRAYON("Crayon"), /** Only in Zen, by its mood. */ PIXEL("Pixel art"),
+    MUSIC("Music"), LIVE("Live"), CRAYON("Crayon"), /** Behind the app and the player. */ APP("Live"), /** Only in Zen, by its mood. */ PIXEL("Pixel art"),
     /** A GIF of one's own, one for each place. */ OWN("Yours");
 
     companion object {
         /** What can be picked for a song. */
         val WITH_MUSIC = listOf(MUSIC, LIVE, CRAYON)
 
-        /** The others are always nights, and the app can be light. */
-        val BEHIND_APP = listOf(LIVE, STILL, CRAYON)
+        val BEHIND_APP = listOf(APP)
     }
 }
 
 /** The pictures that move: instead of lyrics, in Zen and behind the app. */
-enum class SceneId(val label: String, val kind: SceneKind = SceneKind.MUSIC, /** What it shows in the light theme. */ val byDay: String = label) {
+enum class SceneId(val label: String, val kind: SceneKind = SceneKind.MUSIC) {
     RAIN("Rainy window"), DRIVE("Night drive"), FIRE("Campfire"), LIGHTS("Northern lights"), DEEP("Deep sea"), LANTERNS("Sky lanterns"),
     GRAMOPHONE("Petal gramophone", SceneKind.LIVE), GROVE("Lantern stag", SceneKind.LIVE), ABOVE("Cloud whales", SceneKind.LIVE), CLIFF("Balloon cliff", SceneKind.LIVE),
-    RIBBON("Endless story", SceneKind.LIVE), MEADOW("Windy meadow", SceneKind.LIVE), SILK("Silk", SceneKind.LIVE),
+    RIBBON("Endless story", SceneKind.LIVE), MEADOW("Windy meadow", SceneKind.LIVE),
     AURORA("Northern sky", SceneKind.LIVE), OCEAN("Moonlit sea", SceneKind.LIVE), SNOW("Winter night", SceneKind.LIVE), DANDELION("Dandelion moon", SceneKind.LIVE),
     CAFE("Carp café", SceneKind.LIVE), STUDY("Desk by the window", SceneKind.LIVE), CAMP("Tent in the rain", SceneKind.LIVE), THUNDER("Distant thunder", SceneKind.LIVE),
-    FARM("Record mill", SceneKind.LIVE), GLASS("Rain on glass", SceneKind.LIVE), NEBULA("Nebula", SceneKind.LIVE),
-    FIELD("Birdsong", SceneKind.STILL), SUNUP("Paper cranes", SceneKind.STILL), PRISM("The other sky", SceneKind.STILL),
-    SATIN("Satin", SceneKind.STILL), WAVES("Paper waves", SceneKind.STILL), BLOOM("Bloom", SceneKind.STILL), MARBLE("Marble", SceneKind.STILL),
-    SMOKE("Smoke", SceneKind.STILL), REEDED("Ribbed glass", SceneKind.STILL), DUNES("Dunes", SceneKind.STILL), AURA("Aura", SceneKind.STILL),
-    TOWN("Night town", SceneKind.CRAYON, "Morning town"), SEA("Underwater", SceneKind.CRAYON), HILLS("Flower hills", SceneKind.CRAYON),
+    FARM("Record mill", SceneKind.LIVE), GLASS("Rain on glass", SceneKind.LIVE),
+    SILK("Silk", SceneKind.APP), SATIN("Satin", SceneKind.APP), VELVET("Velvet", SceneKind.APP), DRAPE("Drape", SceneKind.APP), SWIRL("Swirl", SceneKind.APP),
+    SMOKE("Smoke", SceneKind.APP), FLOW("Flow", SceneKind.APP), NORTH("Northern lights", SceneKind.APP), LIQUID("Liquid", SceneKind.APP),
+    HOLO("Hologram", SceneKind.APP), SWEEP("Light sweep", SceneKind.APP), MORPHO("Butterfly", SceneKind.APP), EMBER("Ember", SceneKind.APP),
+    POUR("Blue pour", SceneKind.APP), TUNNEL("Tunnel", SceneKind.APP), SASH("Pink silk", SceneKind.APP), COILS("Coils", SceneKind.APP),
+    TOWN("Night town", SceneKind.CRAYON), SEA("Underwater", SceneKind.CRAYON), HILLS("Flower hills", SceneKind.CRAYON),
     ROOM("Rainy room", SceneKind.PIXEL), TRAIN("Last train", SceneKind.PIXEL), FALLS("Waterfall", SceneKind.PIXEL),
     OWN_LYRICS("Your GIF", SceneKind.OWN), OWN_APP("Your GIF", SceneKind.OWN), OWN_ZEN("Your GIF", SceneKind.OWN);
-
-    /** The one the light theme shows for it: a night made pale is no day, so each night has a bright one that stands in. */
-    fun inDay() = when (this) {
-        AURORA, NEBULA -> RIBBON
-        OCEAN, THUNDER -> ABOVE
-        SNOW, GLASS -> SILK
-        DANDELION, FARM -> GRAMOPHONE
-        CAMP, STUDY -> GROVE
-        CAFE -> CLIFF
-        PRISM -> SUNUP
-        else -> this
-    }
 
     companion object {
         fun of(kind: SceneKind) = entries.filter { it.kind == kind }
@@ -248,6 +236,8 @@ data class Look(
     val template: AppTemplate = AppTemplate.KAIROS,
     /** The picture of [BackgroundMode.SCENE]; null: each song has its own. */
     val wallpaper: SceneId? = null,
+    /** It is dyed in the colours of the cover. Off: each has its own. */
+    val wallAlbum: Boolean = true,
     /** How soft that picture is, 0 (sharp) to 1, in steps of 0.05; and a scene under the lyrics. */
     val wallBlur: Float = DEFAULT_SCENE_BLUR,
     val sceneBlur: Float = DEFAULT_SCENE_BLUR,
@@ -308,6 +298,7 @@ data class Look(
         .put("libraryColumns", libraryColumns)
         .put("template", template.name)
         .put("wallpaper", wallpaper?.name ?: BY_SONG)
+        .put("wallAlbum", wallAlbum)
         .put("wallBlur", wallBlur.toDouble())
         .put("sceneBlur", sceneBlur.toDouble())
         .put("zenGif", zenGif)
@@ -322,7 +313,7 @@ data class Look(
         const val MAX_BG_COLOR = 2f
         /** A clear, premium Blur: a 94 px soft cover (see Backdrop's blurSide). */
         const val DEFAULT_BG_BLUR = 0.5f
-        const val DEFAULT_SCENE_BLUR = 0.1f
+        const val DEFAULT_SCENE_BLUR = 0.15f
         const val DEFAULT_SEEK_HEIGHT = 54
         const val DEFAULT_EDGE_DP = 1.5f
         const val MIN_SEEK_HEIGHT = 40
@@ -398,6 +389,7 @@ data class Look(
                 libraryColumns = o.optInt("libraryColumns", d.libraryColumns).coerceIn(MIN_LIBRARY_COLUMNS, MAX_LIBRARY_COLUMNS),
                 template = AppTemplate.parse(o.optString("template")) ?: d.template,
                 wallpaper = if (o.optString("wallpaper") == BY_SONG) null else SceneId.entries.firstOrNull { it.name == o.optString("wallpaper") && (it.kind in SceneKind.BEHIND_APP || it == SceneId.OWN_APP) } ?: d.wallpaper,
+                wallAlbum = o.optBoolean("wallAlbum", d.wallAlbum),
                 wallBlur = o.optDouble("wallBlur", d.wallBlur.toDouble()).toFloat().coerceIn(0f, 1f),
                 sceneBlur = o.optDouble("sceneBlur", d.sceneBlur.toDouble()).toFloat().coerceIn(0f, 1f),
                 zenGif = o.optBoolean("zenGif", d.zenGif),

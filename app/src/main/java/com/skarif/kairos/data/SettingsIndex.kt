@@ -21,12 +21,13 @@ object SettingsIndex {
     private const val BACKUP = "backup"
     private const val ABOUT = "about"
     private const val MOODS = "moods"
+    private const val BACKGROUNDS = "backgrounds"
 
     private fun e(title: String, page: String, keywords: String = "", row: String? = null) = SettingEntry(title, page, labelOf(page), keywords, row)
 
     fun labelOf(page: String) = when (page) {
         TEMPLATES -> "Templates"; APPEARANCE -> "Appearance"; PLAYER -> "Player"; LYRICS -> "Lyrics"
-        AUDIO -> "Audio and playback"; LIBRARY -> "Library"; ONLINE -> "Online"; BACKUP -> "Backup and data"; GENERAL -> "General"; MOODS -> "Scenes and moods"; else -> "About"
+        AUDIO -> "Audio and playback"; LIBRARY -> "Library"; ONLINE -> "Online"; BACKUP -> "Backup and data"; GENERAL -> "General"; MOODS -> "Moods and Zen"; BACKGROUNDS -> "Backgrounds"; else -> "About"
     }
 
     val entries: List<SettingEntry> = listOf(
@@ -39,13 +40,13 @@ object SettingsIndex {
         e("Cover shape", APPEARANCE, "squircle circle cookie rounded artwork"),
         e("Interface size", APPEARANCE, "scale text size display density zoom compact"),
         e("Font", APPEARANCE, "typeface urbanist custom text", row = "Typeface"),
-        e("Background", MOODS, "album background blur aurora gradient wallpaper glow picture solid off", row = "Background"),
-        e("Fine-tune background", MOODS, "background glow veil colour vivid brightness darker lighter", row = "Fine-tune"),
+        e("Background", BACKGROUNDS, "album background blur aurora gradient wallpaper glow picture solid off", row = "Background"),
+        e("Fine-tune background", BACKGROUNDS, "background glow veil colour vivid brightness darker lighter", row = "Fine-tune"),
         e("Seekbar height", PLAYER, "seek progress thicker thinner size", row = "Height in the player"),
-        e("Wallpaper", MOODS, "background live moving still day night gif animated picture scene crayon silk aurora nebula meadow flowers snow sea rain gramophone stag whales café farm satin marble", row = "Background"),
-        e("Background blur", MOODS, "wallpaper picture soft sharp clear amount", row = "Background"),
-        e("Lyrics blur", MOODS, "scene lyrics picture soft sharp clear amount", row = "Lyrics background"),
-        e("Blur effect", MOODS, "blur fractal ribbed fluted glass frosted matte smoke glassmorphism", row = "Effect"),
+        e("Wallpaper", BACKGROUNDS, "background live moving gif animated picture scene album colours silk satin velvet drape swirl smoke flow northern lights liquid hologram light sweep butterfly ember pour tunnel coils", row = "Background"),
+        e("Background blur", BACKGROUNDS, "wallpaper picture soft sharp clear amount", row = "Background"),
+        e("Lyrics blur", BACKGROUNDS, "scene lyrics picture soft sharp clear amount", row = "Lyrics background"),
+        e("Blur effect", BACKGROUNDS, "blur fractal ribbed fluted glass frosted matte smoke glassmorphism", row = "Effect"),
         e("Start page", GENERAL, "navigation default open tab home library startup"),
         e("Dock buttons", GENERAL, "navigation tabs hide show library statistics search bottom bar"),
         e("Seekbar style", PLAYER, "seek progress slider wave", row = "Seekbar"),
@@ -56,7 +57,7 @@ object SettingsIndex {
         e("Edge lighting", PLAYER, "glow screen chorus"),
         e("Power saving", PLAYER, "battery still motion animations off look preset minimal"),
         e("Frosted glass", PLAYER, "blur dock mini player transparent"),
-        e("Reactive glow", MOODS, "bass pulse beat"),
+        e("Reactive glow", BACKGROUNDS, "bass pulse beat"),
         e("Haptics", GENERAL, "vibration vibrate feedback buzz touch"),
         e("Mini player buttons", PLAYER, "heart favourite like next skip progress line", row = "Mini player"),
         e("Home card", APPEARANCE, "time of day seekbar"),
@@ -65,7 +66,7 @@ object SettingsIndex {
         e("Lyrics alignment", LYRICS, "left right centre center position", row = "Alignment"),
         e("Blur other lines", LYRICS, "progressive blur focus sharp soft lyrics"),
         e("Line animations", LYRICS, "animation motion reduce glide fade lyrics"),
-        e("Lyrics background", MOODS, "scenes lyrics animation watch picture no lyrics instrumental rain campfire northern lights aurora night drive deep sea jellyfish lanterns"),
+        e("Lyrics background", BACKGROUNDS, "scenes lyrics animation watch picture no lyrics instrumental rain campfire northern lights aurora night drive deep sea jellyfish lanterns"),
         e("Auto-scroll", LYRICS, "follow scroll lyrics list stay"),
         e("Read embedded lyrics", LYRICS, "tags mp3 flac m4a"),
         e("Use .lrc files", LYRICS, "folder allow synced"),

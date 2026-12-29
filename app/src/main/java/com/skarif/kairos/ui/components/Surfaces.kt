@@ -53,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -152,8 +153,8 @@ fun Modifier.cardSurface(radius: Dp = Radius.card, color: Color = P.colors.cardS
     val dark = P.colors.dark
     val sheen = Color.White.copy(alpha = if (dark) 0.035f else 0.25f)
     val rim = Color.White.copy(alpha = if (dark) 0.11f else 0.7f)
-    return lifted.clip(shape).background(color).then(if (frost != null) Modifier.topGlow() else Modifier)
-        .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(sheen, Color.Transparent)))
+    // Fill and sheen in one go: each see-through layer over a whole card costs the graphics chip as much as the card itself.
+    return lifted.clip(shape).background(Brush.verticalGradient(listOf(sheen.compositeOver(color), color))).then(if (frost != null) Modifier.topGlow() else Modifier)
         .border(P.colors.hairlineWidth, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(rim, edge)), shape)
 }
 

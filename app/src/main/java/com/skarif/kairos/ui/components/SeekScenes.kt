@@ -761,7 +761,7 @@ fun SceneSeek(
         if (reactive) AudioLevels.acquire()
         onDispose { if (reactive) AudioLevels.release() }
     }
-    val palette = remember(top) { scenePalette(top.accent, 0f, if (top.dark) top.card.copy(alpha = 1f) else top.bg, day = !top.dark) }
+    val palette = remember(top, top.accent) { scenePalette(top.accent, 0f, if (top.dark) top.card.copy(alpha = 1f) else top.bg, day = !top.dark) }
     val field = remember(seed) { SceneField(seed) }
     val path = remember { Path() }
     val bpm = remember(seed) { 84f + (abs(seed) % 56L).toFloat() }

@@ -7,7 +7,6 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheWriter
@@ -745,9 +744,7 @@ internal object YouTubeMusic : OnlineMusic {
 
     private fun videoDataSourceFactory(context: Context, videoId: String, quality: StreamQuality, tier: VideoQuality = videoTier()): CacheDataSource.Factory {
         val key = videoCacheKey(videoId, quality, tier)
-        val upstream = ResolvingDataSource.Factory(http) { spec ->
-            spec.withUri(Uri.parse(videoStreamUrl(videoId, quality, tier)))
-        }
+        val upstream = http { videoStreamUrl(videoId, quality, tier) }
         return CacheDataSource.Factory()
             .setCache(StreamCache.videos(context))
             .setUpstreamDataSourceFactory(upstream)
@@ -760,10 +757,7 @@ internal object YouTubeMusic : OnlineMusic {
             val app = context.applicationContext
             appContext = app
             // Resolve by the requested id per DataSpec, preserving the quality chosen for that item.
-            val upstream = ResolvingDataSource.Factory(http) { spec ->
-                val id = spec.uri.schemeSpecificPart
-                spec.withUri(Uri.parse(videoStreamUrl(id, qualityFor(app, id, quality))))
-            }
+            val upstream = http { id -> videoStreamUrl(id, qualityFor(app, id, quality)) }
             val streamed = CacheDataSource.Factory()
                 .setCache(StreamCache.videos(app))
                 .setUpstreamDataSourceFactory(upstream)
@@ -1160,13 +1154,26 @@ internal object YouTubeMusic : OnlineMusic {
     private val DL_CHUNK = 1L shl 21 // 2 MB
     private val DL_PARALLEL = 4
 
-    private val http by lazy {
-        val requests = DefaultHttpDataSource.Factory()
+    private val requests by lazy {
+        DefaultHttpDataSource.Factory()
             .setUserAgent(NewPipeDownloader.USER_AGENT)
             .setAllowCrossProtocolRedirects(true)
             // Every stream's download speed feeds the estimate Auto quality goes by.
             .setTransferListener(speed)
-        DataSource.Factory { PiecesDataSource(requests.createDataSource(), DL_CHUNK) }
+    }
+
+    /** Reads what [address] gives for a video id. Our Uris become it only when bytes are actually fetched, so it is always fresh. */
+    private fun http(address: (String) -> String) = DataSource.Factory {
+        PiecesDataSource(requests.createDataSource(), DL_CHUNK) { uri, refused ->
+            val id = uri.schemeSpecificPart
+            if (refused != null) forgetAddress(id, refused.toString())
+            Uri.parse(address(id))
+        }
+    }
+
+    /** Only while it is still the one in use: of several requests refused together, the first gets the new address for all. */
+    private fun forgetAddress(id: String, url: String) {
+        if (streamUrls.values.removeIf { it.url == url } or videoUrls.values.removeIf { it.url == url }) extracted.remove(id)
     }
 
     private val speed = StreamSpeed()
@@ -1177,11 +1184,7 @@ internal object YouTubeMusic : OnlineMusic {
         pinned.keys.retainAll(keep)
     }
 
-    /** Our Uris become the real stream URL only when bytes are actually fetched, so URLs are always fresh. */
-    private fun resolving(quality: (String) -> StreamQuality) = ResolvingDataSource.Factory(http) { spec ->
-        val id = spec.uri.schemeSpecificPart
-        spec.withUri(Uri.parse(streamUrl(id, quality(id))))
-    }
+    private fun resolving(quality: (String) -> StreamQuality) = http { id -> streamUrl(id, quality(id)) }
 
     override fun dataSourceFactory(context: Context, quality: () -> StreamQuality): DataSource.Factory {
         val app = context.applicationContext

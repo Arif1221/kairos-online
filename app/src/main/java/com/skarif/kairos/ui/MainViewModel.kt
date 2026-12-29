@@ -41,6 +41,7 @@ import com.skarif.kairos.PlayerApp
 import com.skarif.kairos.data.AlbumColors
 import com.skarif.kairos.data.FolderInfo
 import com.skarif.kairos.data.Settings
+import com.skarif.kairos.data.reset
 import com.skarif.kairos.data.SongSort
 import com.skarif.kairos.data.db.FavoriteEntity
 import com.skarif.kairos.data.db.PlayEventEntity
@@ -341,7 +342,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val currentSong: StateFlow<SongEntity?> = currentSongRaw
         .transformLatest { s ->
             if (s != null) emit(s) else {
-                delay(4_000)
+                // Cleared by hand: only long enough for an open player to slide away.
+                delay(if (ct.player.emptied) 450 else 4_000)
                 Log.w("KairosNow", "currentSong -> null after grace: queue=${now.value.queueSize} index=${now.value.queueIndex} playing=${now.value.isPlaying} video=${now.value.videoActive}")
                 emit(null)
             }
@@ -1000,6 +1002,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun saveQueue() {
         val n = now.value
+        // A queue that was cleared must not be back the next time the app opens.
+        if (n.queue.isEmpty() && ct.player.emptied) {
+            viewModelScope.launch(queueIo) { queueFile.delete(); queueIdsFile.delete(); queueIdsSaved = null }
+            return
+        }
         if (n.queue.isEmpty() || !settings.value.resumeQueue || ct.player.filling.value) return
         // Play order, so a shuffled queue comes back in the order you were hearing it.
         // Only the cheap values are read here; the (possibly thousands of ids) text is built off the main thread.
@@ -1599,8 +1606,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Clears what's playing (the mini player goes away), with Undo. */
     fun clearPlaying() {
         val undo = ct.player.clear() ?: return
+        val from = _playingFrom.value
         _playingFrom.value = null
-        notify("Cleared what was playing", undo = undo)
+        notify("Cleared what was playing") { _playingFrom.value = from; undo() }
     }
 
     fun play(list: List<SongEntity>, index: Int, from: String? = null) { if (ct.remote.play(list, index)) return; ct.together.userControl(); keepOnline(list); _playingFrom.value = from; ct.player.play(list, index) }
@@ -2084,6 +2092,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updateSettings(change: (Settings) -> Settings) {
         viewModelScope.launch { ct.settings.update(change) }
+    }
+
+    fun resetSettings() {
+        val before = settings.value
+        updateSettings { it.reset() }
+        notify("Settings are back to how Kairos comes") { updateSettings { before } }
     }
 
     /** A template, with the way back: Undo now, or "Go back" on the Templates page later. */

@@ -90,7 +90,7 @@ class ScenesTest {
     @Test fun aSceneIsInTheTwoColoursOfTheAlbum() {
         val hsv = FloatArray(3)
         for ((name, main, second) in listOf(Triple("blue", 0xFF2C78C4.toInt(), 0xFFE0A040.toInt()), Triple("grey", 0xFF777777.toInt(), 0xFF777777.toInt())))
-            for (id in SceneId.entries.filter { it.kind != SceneKind.LIVE && it.kind != SceneKind.STILL }) { // these need a graphics chip
+            for (id in SceneId.entries.filter { it.kind != SceneKind.LIVE && it.kind !in SceneKind.BEHIND_APP }) { // these need a graphics chip
                 val b = Bitmap.createBitmap(180, 390, Bitmap.Config.ARGB_8888)
                 makeScene(id, 180f, 390f, main, second = second).draw(Canvas(b), 20f, 0f, ScenePulse())
                 System.getenv("KAIROS_SCENE_PICTURES")?.let { java.io.File(it, "$id-$name.png").outputStream().use { o -> b.compress(Bitmap.CompressFormat.PNG, 100, o) } }
@@ -119,18 +119,17 @@ class ScenesTest {
     @Test fun aSongKeepsItsSceneAndEverySceneComesUp() {
         assertEquals(sceneOf(42), sceneOf(42))
         assertEquals((SceneId.of(SceneKind.MUSIC) + SceneId.of(SceneKind.LIVE)).toSet(), (-500L..500L).map(::sceneOf).toSet())
-        // Behind the app: never a music or pixel scene, they have no day.
-        assertEquals(SceneId.entries.filter { it.kind == SceneKind.LIVE || it.kind == SceneKind.CRAYON }.toSet(), (-200L..200L).map(::wallpaperOf).toSet())
-        assertTrue("what stands in by day stays", SceneId.entries.all { it.inDay() == it.inDay().inDay() })
+        // Behind the app: the nine silks and eight pictures, never a place.
+        assertEquals(17, SceneKind.BEHIND_APP.flatMap(SceneId::of).size)
+        assertEquals(SceneKind.BEHIND_APP.flatMap(SceneId::of).toSet(), (-300L..300L).map(::wallpaperOf).toSet())
     }
 
     @Test fun everyLiveSceneIsInTheApp() {
         fun there(name: String) = java.io.File("src/main/assets/scenes/$name").length() > 0
-        for (id in SceneId.of(SceneKind.LIVE) + SceneId.of(SceneKind.STILL)) {
+        for (id in SceneId.of(SceneKind.LIVE) + SceneKind.BEHIND_APP.flatMap(SceneId::of)) {
             val name = id.name.lowercase(); val scene = com.skarif.kairos.ui.scenes.LIVE.getValue(id)
-            assertTrue("$name.glsl", there("$name.glsl"))
+            for (file in if (scene.move == null) listOf("$name.glsl") else listOf("pic.glsl", "${name}0.webp", "${name}1.webp")) assertTrue(file, there(file))
             if (scene.pictured(own = true)) assertTrue("$name.webp", there("$name.webp"))
-            if (scene.pictured(own = true) && id.inDay() == id) assertTrue("$name-day.webp", there("$name-day.webp"))
         }
     }
 

@@ -3,6 +3,7 @@ package com.skarif.kairos.ui.components
 import androidx.compose.foundation.layout.fillMaxSize
 import kotlin.math.ceil
 import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.scale
 import android.os.Build
 import androidx.compose.foundation.background
@@ -138,7 +139,9 @@ val LocalSharedBlur = staticCompositionLocalOf<GraphicsLayer?> { null }
 fun SharedBlur(layer: GraphicsLayer) {
     // One picture for all of the bars; without this each of them paints the whole background again.
     androidx.compose.runtime.SideEffect { layer.compositingStrategy = androidx.compose.ui.graphics.layer.CompositingStrategy.Offscreen }
-    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().drawWithContent { layer.record { this@drawWithContent.drawContent() } }.backdrop())
+    // In a layer of its own: straight on the app's root it was painted again, blends and all, on every frame that anything there
+    // moved (the dim behind the menu, the fade under the player), and the light theme lagged where the dark one didn't.
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().graphicsLayer().drawWithContent { layer.record { this@drawWithContent.drawContent() } }.backdrop())
 }
 
 /**

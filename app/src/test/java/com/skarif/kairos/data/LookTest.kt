@@ -15,7 +15,7 @@ class LookTest {
             lyricsScale = 1.2f, lyricsSpacing = 1.25f, lyricsAlign = LyricsAlign.CENTER, blockScreenshots = true,
             lyricsBlur = false, lyricsAnimations = false, lyricsAutoScroll = false, haptics = false, libraryColumns = 3,
             lyricsKinetic = true, kineticStyle = com.skarif.kairos.data.KineticStyle.LETTER_DROP,
-            bgVeil = 0.4f, bgBlur = 0.9f, bgColor = 1.5f, wallpaper = SceneId.TOWN, wallBlur = 0.3f, sceneBlur = 0f,
+            bgVeil = 0.4f, bgBlur = 0.9f, bgColor = 1.5f, wallpaper = SceneId.EMBER, wallAlbum = false, wallBlur = 0.3f, sceneBlur = 0f,
         )
         assertEquals(look, Look.fromJson(look.toJson()))
     }
@@ -42,8 +42,9 @@ class LookTest {
         assertEquals("so is a pixel scene for the lyrics", null, Look.fromJson("""{"scene":"TRAIN"}""").scene)
         assertEquals(null, Look.fromJson("""{"wallpaper":"RAIN"}""").wallpaper)
         assertEquals(null, Look.fromJson("""{"wallpaper":"NOPE"}""").wallpaper)
-        assertEquals(SceneId.MARBLE, Look.fromJson(Look(wallpaper = SceneId.MARBLE).toJson()).wallpaper)
-        assertEquals("the still ones only lie behind the app", null, Look.fromJson("""{"scene":"PETALS"}""").scene)
+        for (old in listOf("MARBLE", "GRAMOPHONE", "TOWN")) assertEquals("$old no longer lies behind the app: by song", null, Look.fromJson("""{"wallpaper":"$old"}""").wallpaper)
+        assertEquals(SceneId.SATIN, Look.fromJson(Look(wallpaper = SceneId.SATIN).toJson()).wallpaper)
+        assertEquals("these only lie behind the app", null, Look.fromJson("""{"scene":"SILK"}""").scene)
         assertEquals("one's own GIF stays in its own place", SceneId.OWN_APP, Look.fromJson(Look(wallpaper = SceneId.OWN_APP).toJson()).wallpaper)
         assertEquals(SceneId.OWN_LYRICS, Look.fromJson(Look(scene = SceneId.OWN_LYRICS).toJson()).scene)
         assertEquals(null, Look.fromJson("""{"wallpaper":"OWN_ZEN"}""").wallpaper)

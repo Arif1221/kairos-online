@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.isSupported
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.roundToInt
@@ -165,6 +166,9 @@ class BackdropState {
     internal var wall by mutableStateOf<ImageBitmap?>(null)
     /** Settings > Background > Colour, for the wallpaper: the other looks have it baked in. */
     internal var wallColor by mutableStateOf<ColorFilter?>(null)
+
+    /** Lyrics lie on it: the wallpaper goes further out of focus, so that only the words are sharp. */
+    internal var reading by mutableStateOf(false)
 
     /** Bass pulse 0..1 for the Reactive glow. Read only while drawing. */
     internal var pulse by mutableFloatStateOf(0f)
@@ -331,7 +335,7 @@ fun KeepBackdrop(
     /** Settings > Background: veil multiplier, Blur-look blur 0..1, and saturation (1 = as built). */
     veil: Float = 1f, blur: Float = com.skarif.kairos.data.Look.DEFAULT_BG_BLUR, color: Float = 1f,
     effect: com.skarif.kairos.data.BlurEffect = com.skarif.kairos.data.BlurEffect.FROSTED,
-    wallpaper: SceneId = SceneId.SILK, wallBlur: Float = com.skarif.kairos.data.Look.DEFAULT_SCENE_BLUR,
+    wallpaper: SceneId = SceneId.SILK, /** In the cover's colours, not its own. */ wallAlbum: Boolean = true, wallBlur: Float = com.skarif.kairos.data.Look.DEFAULT_SCENE_BLUR,
 ) {
     val pictureCache = remember { DecodedPicture() }
     if (mode != BackgroundMode.IMAGE) pictureCache.clear() // don't hold it for other looks
@@ -343,7 +347,7 @@ fun KeepBackdrop(
     val dark = c.dark
     val saver = rememberBatterySaver() // then it is a still picture
     @Suppress("NAME_SHADOWING") val playing = playing && !saver
-    if (enabled && mode == BackgroundMode.SCENE) PaintScene(wallpaper, sceneInks(state.tints), dark, playing, reactive, wallBlur, hold = { state.covered }, scrolled = { if (com.skarif.kairos.ui.motion.PlayerMotion.animating) System.nanoTime() else state.lastScrollNanos }) { state.wall = it }
+    if (enabled && mode == BackgroundMode.SCENE) PaintScene(wallpaper, if (wallAlbum) sceneInks(state.tints) else com.skarif.kairos.ui.scenes.ownColour(wallpaper) to null, dark, playing, reactive, wallBlur, hold = { state.covered }, scrolled = { if (com.skarif.kairos.ui.motion.PlayerMotion.animating) System.nanoTime() else state.lastScrollNanos }, reading = state.reading) { state.wall = it }
     else SideEffect { state.wall = null }
     LaunchedEffect(color) { state.wallColor = if (color == 1f) null else ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(color) }) }
     // The living background: ticks at about 30 fps while music plays (15 when paused), and the frame
@@ -511,6 +515,8 @@ fun KeepBackdrop(
 /** Rows of dots of the wallpaper: blurred it needs few, but with fewer than this the blur showed as blocks once it filled the screen. */
 private const val WALL_ROWS = 480
 private const val SHARP_ROWS = 800
+/** Half rows more of blur while lyrics are read: takes the edge off thin streaks, and the picture stays itself. */
+private const val READING_SOFT = 2
 
 /**
  * Paints a scene that lies behind words, softly blurred ([blur], 0 to 1) so that the page on it stays calm, off the main thread: behind the app and behind
@@ -519,8 +525,8 @@ private const val SHARP_ROWS = 800
  */
 @Composable
 internal fun PaintScene(
-    id: SceneId, inks: Pair<Int, Int>, dark: Boolean, playing: Boolean, reactive: Boolean, blur: Float,
-    hold: () -> Boolean, scrolled: () -> Long = { 0L }, show: (ImageBitmap) -> Unit,
+    id: SceneId, inks: Pair<Int, Int?>, dark: Boolean, playing: Boolean, reactive: Boolean, blur: Float,
+    hold: () -> Boolean, scrolled: () -> Long = { 0L }, /** It goes further out of focus, softly. */ reading: Boolean = false, show: (ImageBitmap) -> Unit,
 ) {
     val screen = LocalWindowInfo.current.containerSize
     val run = remember { SceneRun() }
@@ -529,16 +535,15 @@ internal fun PaintScene(
     val saver = rememberBatterySaver(); val hot = rememberHot()
     if (screen.width == 0 || screen.height == 0) return
     val gif = if (id.kind == SceneKind.OWN) com.skarif.kairos.ui.scenes.OwnGifs.version else 0
-    // One that never moves is painted once, so it can be sharp.
-    val still = id.kind == SceneKind.STILL
-    @Suppress("NAME_SHADOWING") val playing = playing && !still && !saver && !hot
-    val idle = if (still || saver) 0f else com.skarif.kairos.ui.scenes.IDLE_PACE
+    @Suppress("NAME_SHADOWING") val playing = playing && !saver && !hot
+    val idle = if (saver) 0f else com.skarif.kairos.ui.scenes.IDLE_PACE
     // Rows for a phone held upright; on its side it has as many columns.
     val long = maxOf(screen.width, screen.height)
-    val rows = minOf(long, if (still) 1600 else if (blur < 0.025f) SHARP_ROWS else WALL_ROWS)
-    // The crayons are full of strokes, and dark words got lost in them: a little softer by day.
+    val rows = minOf(long, if (blur < 0.025f) SHARP_ROWS else WALL_ROWS)
     // Counted in half rows, a step of the slider each.
-    val soft = ((blur * 20).roundToInt().let { if (it > 0 && !dark && id.kind == SceneKind.CRAYON) it + 2 else it } * rows / WALL_ROWS.toFloat()).roundToInt()
+    val soft = (((blur * 20).roundToInt() + if (reading) READING_SOFT else 0) * rows / WALL_ROWS.toFloat()).roundToInt()
+    /** How soft it is right now, on its way to [soft]. */
+    val softNow = remember { intArrayOf(-1) }
     val w = ceil(screen.width * rows / long.toFloat()).toInt(); val h = ceil(screen.height * rows / long.toFloat()).toInt()
     LaunchedEffect(run, id, w, h, inks, dark, gif) {
         // The song's colours arrive in steps (the cover, then its tints): paint once, for the last of them.
@@ -547,7 +552,7 @@ internal fun PaintScene(
         val frame = async(com.skarif.kairos.ui.scenes.Painting) { makeScene(id, w.toFloat(), h.toFloat(), inks.first, day = !dark, inks.second) }
         // A detailed one can take the chip a second or two the first time, and the old one can't move meanwhile: a picture of it comes at once.
         if (was[0] != id && withTimeoutOrNull(150) { frame.join() } == null)
-            withContext(com.skarif.kairos.ui.scenes.Painting) { com.skarif.kairos.ui.scenes.stillOf(id, day = !dark) }?.let { run.show(it); made++ }
+            withContext(com.skarif.kairos.ui.scenes.Painting) { com.skarif.kairos.ui.scenes.stillOf(id) }?.let { run.show(it); made++ }
         was[0] = id
         run.show(SceneRun.Made(frame.await(), w.toFloat(), h.toFloat()))
         made++
@@ -559,7 +564,8 @@ internal fun PaintScene(
         try {
             // Two in turn: the one on screen is never painted on.
             val pages = List(2) { Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) }
-            val px = IntArray(if (soft == 0) 0 else w * h); val tmp = IntArray(px.size)
+            if (softNow[0] < 0) softNow[0] = soft
+            val px = IntArray(if (soft == 0 && softNow[0] == 0) 0 else w * h); val tmp = IntArray(px.size)
             var tick = withFrameNanos { it }
             /** The beat the last picture was for. */
             var beat = tick / BEAT_NANOS
@@ -580,6 +586,8 @@ internal fun PaintScene(
                 withContext(com.skarif.kairos.ui.scenes.Painting) {
                     run.advance(dt, playing, 1f, idle)
                     run.draw(Canvas(page), w.toFloat(), h.toFloat())
+                    softNow[0] += (soft - softNow[0]).coerceIn(-1, 1)
+                    @Suppress("NAME_SHADOWING") val soft = softNow[0]
                     if (soft == 0) return@withContext
                     page.getPixels(px, 0, w, 0, 0, w, h)
                     if (soft <= 2) lightBlur(px, tmp, w, h, half = soft == 1) else repeat(2) {
@@ -593,7 +601,7 @@ internal fun PaintScene(
                 do { tick = withFrameNanos { it } } while (tick / BEAT_NANOS < due)
                 Turn.take(tick)
                 show(page.asImageBitmap())
-                if (!playing && run.resting) break
+                if (!playing && run.resting && softNow[0] == soft) break
             }
         } finally {
             if (live) AudioLevels.release()
@@ -694,7 +702,8 @@ fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
             drawRect(c.fixed.bg, alpha = a)
             val cur = state.current
             val hasCover = cur != null || state.previous != null
-            if (state.enabled && state.mode != BackgroundMode.SOLID && (hasCover || !pure)) {
+            // (The light theme is never pure black: with nothing playing its page was, under white cards.)
+            if (state.enabled && state.mode != BackgroundMode.SOLID && (hasCover || !pure || day)) {
                 val f = state.fade.value
                 // The colour layers only, a little under full strength; the page colour shows through (no extra veil).
                 val ca = a * COLOUR_STRENGTH
@@ -771,6 +780,11 @@ fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
                     val rich = richTint(state.tintNow ?: c.fixed.accent, 0.72f - 0.04f * pale)
                     if (pale > 0f) drawRect(androidx.compose.ui.graphics.lerp(Color.White, rich, 0.8f * pale), alpha = a, blendMode = BlendMode.Multiply)
                     drawRect(rich, alpha = a * 0.36f)
+                    // Whiter, as light and not as a layer of white: that lifted the darks most, and the cover under it lost its shapes.
+                    if (BlendMode.Softlight.isSupported()) {
+                        drawRect(Color.White, alpha = a * 0.5f, blendMode = BlendMode.Softlight)
+                        drawRect(Color.White, alpha = a * 0.05f)
+                    } else drawRect(Color.White, alpha = a * 0.16f)
                 }
                 // Blur in the dark theme: clear at the top, deeper toward the bottom, and a soft vignette
                 // that pulls the eye to the middle, like a lens. Then a whisper of film grain, which also

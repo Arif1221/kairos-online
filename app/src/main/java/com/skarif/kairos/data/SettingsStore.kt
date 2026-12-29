@@ -332,6 +332,15 @@ data class Settings(
         get() = if (translateTo == "system") Locale.getDefault().language.takeIf { it.isNotBlank() } ?: "en" else translateTo
 }
 
+/** Every setting as Kairos comes. What the listener made or chose about the music itself stays, and so do folders and the ListenBrainz account. */
+fun Settings.reset() = Settings(
+    onboarded = onboarded, scrobble = scrobble, listenBrainzToken = listenBrainzToken,
+    lrcFolderUris = lrcFolderUris, excludedFolders = excludedFolders,
+    pinnedPlaylists = pinnedPlaylists, hiddenSongs = hiddenSongs, snoozedSongs = snoozedSongs, tasteExcluded = tasteExcluded,
+    eqPresets = eqPresets, eqOutput = eqOutput,
+    look = Look(bgImageVersion = look.bgImageVersion, fontVersion = look.fontVersion, zenSeen = look.zenSeen, news = look.news),
+)
+
 const val DEFAULT_MIN_SONG_SECONDS = 30
 const val MAX_MIN_SONG_SECONDS = 180
 

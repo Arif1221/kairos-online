@@ -433,13 +433,19 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
     fun playQueueItem(index: Int) = controller?.run { seekToDefaultPosition(index); play() }
     fun moveQueueItem(from: Int, to: Int) = controller?.moveMediaItem(from, to)
 
+    /** The listener emptied the queue: no song is meant, unlike the moments without one while a song swaps its sound for its video. */
+    var emptied = false
+        private set
+
     /** Stops and empties the queue, so the mini player goes away. Returns the way back: the same queue, song and place, paused. */
     fun clear(): (() -> Unit)? = controller?.run {
         if (mediaItemCount == 0) return@run null
+        stopFilling() // or the rest of a long list is added to the empty queue
         val items = (0 until mediaItemCount).map { getMediaItemAt(it) }
         val index = currentMediaItemIndex
         val at = currentPosition
         stop()
+        emptied = true
         clearMediaItems()
         val undo: () -> Unit = { controller?.run { setMediaItems(items, index, at); prepare() } }
         undo
@@ -463,6 +469,7 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
         if (index !in 0 until c.mediaItemCount) return null
         // The item itself is kept for the undo, so a streamed song needs no lookup to come back.
         val item = c.getMediaItemAt(index)
+        if (c.mediaItemCount == 1) emptied = true
         c.removeMediaItem(index)
         val sizeAfter = c.mediaItemCount
         return QueueUndo(1, item.mediaMetadata.title?.toString().orEmpty()) {
@@ -587,6 +594,7 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
      */
     private fun publish(rebuildQueue: Boolean = true) {
         val c = controller ?: return
+        if (c.mediaItemCount > 0) emptied = false
         _position.value = c.currentPosition
         // Walk the timeline in play order, so the queue matches what you hear when shuffle is on.
         if (rebuildQueue || lastOrder.size != c.mediaItemCount) {

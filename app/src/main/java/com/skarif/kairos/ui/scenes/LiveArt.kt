@@ -15,7 +15,6 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import com.skarif.kairos.data.SceneId
-import com.skarif.kairos.data.SceneKind
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -39,11 +38,10 @@ internal const val ALBUM_HINT = 0.22f
 
 /**
  * A live wallpaper: the graphics chip works it out dot by dot on a thread of its own, and a frame only shows the
- * newest picture. Without a chip that can, it is a still wash of the scene's colours. A still one is painted once, in full detail.
+ * newest picture. Without a chip that can, it is a still wash of the scene's colours.
  */
 internal class LiveArt(id: SceneId, private val o: Kit, private val day: Boolean) : SceneFrame {
     private val scene = LIVE.getValue(id)
-    private val still = id.kind == SceneKind.STILL
     private val inks = scene.colours.map { (l, s, turn) ->
         if (!day) return@map o.c(l, s, turn)
         var light = 58 + l * 0.4f
@@ -53,10 +51,10 @@ internal class LiveArt(id: SceneId, private val o: Kit, private val day: Boolean
         o.day(light, s * 1.1f, turn)
     }
     private val look = Chip.Look(
-        id, scene, still, day, FloatArray(inks.size * 3) { i -> val c = inks[i / 3]; when (i % 3) { 0 -> Color.red(c); 1 -> Color.green(c); else -> Color.blue(c) } / 255f },
+        id, scene, day, if (scene.move != null && !o.album) FloatArray(21) /* its own */ else FloatArray(inks.size * 3) { i -> val c = inks[i / 3]; when (i % 3) { 0 -> Color.red(c); 1 -> Color.green(c); else -> Color.blue(c) } / 255f },
         if (o.album && (scene.place || scene.photo != null)) ALBUM_HINT else 0f, keep = scene.place || !o.album,
     )
-    private val k = min(1f, sqrt((if (still) STILL_MOST else if (scene.photo != null) PHOTO_MOST else if (scene.place) PLACE_MOST else MOST) / (o.w * o.h)))
+    private val k = min(1f, sqrt((if (scene.photo != null) PHOTO_MOST else if (scene.place) PLACE_MOST else MOST) / (o.w * o.h)))
     @Volatile private var w = (o.w * k).toInt().coerceAtLeast(1)
     @Volatile private var h = (o.h * k).toInt().coerceAtLeast(1)
 
@@ -109,7 +107,6 @@ internal class LiveArt(id: SceneId, private val o: Kit, private val day: Boolean
 
     private companion object {
         const val MOST = 3e5f
-        const val STILL_MOST = 1.3e6f
         /** Most of a place is on its sheets, so its frames are quick. */
         const val PLACE_MOST = 4.5e5f
         /** A photo shows it sooner when it has few dots. */
@@ -132,7 +129,7 @@ internal fun keepsUp(took: Long, since: Long, moved: Float) = took < 20 || took 
 /** OpenGL without a window. Only for the wallpaper thread. */
 private object Chip {
     /** A scene in its colours. [hint]: how much of the album is in one that has its own. [keep]: it will come again just like this, so its sheets are saved. */
-    class Look(val id: SceneId, val scene: LiveScene, val still: Boolean, val day: Boolean, val colours: FloatArray, val hint: Float, val keep: Boolean)
+    class Look(val id: SceneId, val scene: LiveScene, val day: Boolean, val colours: FloatArray, val hint: Float, val keep: Boolean)
 
     /** What the sheets of a scene were painted for. */
     private data class Sheets(val id: SceneId, val w: Int, val h: Int, val day: Boolean, val colours: List<Float>)
@@ -178,14 +175,15 @@ private object Chip {
                 fun at(name: String) = glGetUniformLocation(all, name)
                 glUseProgram(all)
                 glUniform2f(at("R"), wide, high); glUniform2f(at("S"), dotsW.toFloat(), h.toFloat()); glUniform4fv(at("V"), 1, v, 0)
-                glUniform1f(at("T"), t); glUniform1f(at("L"), level); glUniform1f(at("K"), kick); glUniform1f(at("D"), if (look.day) 1f else 0f); glUniform1f(at("M"), look.hint)
+                glUniform1f(at("T"), t * scene.pace); glUniform1f(at("L"), level); glUniform1f(at("K"), kick); glUniform1f(at("D"), if (look.day) 1f else 0f); glUniform1f(at("M"), look.hint)
                 glUniform3fv(at("C"), 7, look.colours, 0)
                 glUniform1i(at("A"), 0); glUniform1i(at("B"), 1); glUniform1i(at("P"), 2)
                 return all
             }
-            if (scene.sheets > 0) {
-                val key = Sheets(look.id, w, h, look.day && !scene.place, if (scene.place) emptyList() else look.colours.asList())
-                val made = sheets[key] ?: IntArray(scene.sheets) { n ->
+            if (scene.sheets > 0 || scene.move != null) {
+                val name = look.id.name.lowercase()
+                val key = if (scene.move != null) Sheets(look.id, 0, 0, false, emptyList()) else Sheets(look.id, w, h, look.day && !scene.place, if (scene.place) emptyList() else look.colours.asList())
+                val made = sheets[key] ?: (if (scene.move != null) IntArray(2) { n -> photo(checkNotNull(sceneResources).assets.open("scenes/$name$n.webp").use(BitmapFactory::decodeStream)) } else IntArray(scene.sheets) { n ->
                     val sheetW = ceil(wide).toInt()
                     // Only what is seen of it, and a little more: it sways.
                     val margin = sheetW * 0.03f
@@ -193,7 +191,7 @@ private object Chip {
                     val to = if (n == 1 && scene.rolls) sheetW else ceil(((v[0] + v[2]) / (wide / high) + 0.5f) * sheetW + margin).toInt().coerceAtMost(sheetW)
                     val file = if (look.keep) sceneCache?.let { File(it, "${look.id}-$n-$w-$h-${key.day}-${key.colours.hashCode()}") } else null
                     paint(n, sheetW, h, from, to, file) { glUniform1i(glGetUniformLocation(use(Part.SHEET, sheetW), "N"), n) }
-                }.also {
+                }).also {
                     sheets[key] = it
                     if (sheets.size > KEEP) sheets.entries.first().let { (old, them) -> glDeleteTextures(them.size, them, 0); sheets.remove(old) }
                 }
@@ -202,7 +200,7 @@ private object Chip {
             scene.photo?.let { (night, day) ->
                 val res = if (look.day) day else night
                 glActiveTexture(GL_TEXTURE2)
-                glBindTexture(GL_TEXTURE_2D, photos.getOrPut(res) { photo(res) })
+                glBindTexture(GL_TEXTURE_2D, photos.getOrPut(res) { photo(BitmapFactory.decodeResource(sceneResources, res, BitmapFactory.Options().apply { inScaled = false })) })
             }
             glViewport(0, 0, w, h)
             use(Part.MAIN, w)
@@ -310,8 +308,8 @@ private object Chip {
         return id[0]
     }
 
-    private fun photo(res: Int): Int {
-        val pic = checkNotNull(BitmapFactory.decodeResource(sceneResources, res, BitmapFactory.Options().apply { inScaled = false })) { "no photo" }
+    private fun photo(read: Bitmap?): Int {
+        val pic = checkNotNull(read) { "no photo" }
         val id = texture(GL_CLAMP_TO_EDGE)
         GLUtils.texImage2D(GL_TEXTURE_2D, 0, pic, 0)
         pic.recycle()
@@ -321,10 +319,10 @@ private object Chip {
     private fun build(look: Look, part: Part): Int {
         fun file(name: String) = checkNotNull(sceneResources).assets.open("scenes/$name.glsl").use { it.reader().readText() }
         val place = look.scene.place
-        val head = "#version 300 es\n" + (if (place) "#define PLACE\n" else "") + file("head") + (if (place) file("place") else "") + file(look.id.name.lowercase())
+        val head = "#version 300 es\n" + (if (place) "#define PLACE\n" else "") + file("head") + (if (place) file("place") else "") + (look.scene.move?.let { it + file("pic") } ?: file(look.id.name.lowercase()))
         val all = glCreateProgram()
         val codes = when (part) {
-            Part.MAIN -> CORNERS to head + file("look") + file(if (look.still) "still" else "main")
+            Part.MAIN -> CORNERS to head + file("look") + file("main")
             Part.SHEET -> CORNERS to head + file("sheet")
             Part.BITS -> head + file("spot") to head + file("look") + file("bit")
         }

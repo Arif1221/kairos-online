@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.withTransform
 import com.skarif.kairos.ui.scenes.SceneMenu
 import com.skarif.kairos.ui.theme.LocalPlayerColors
@@ -164,6 +165,17 @@ private val ButtonGlass: Color @Composable get() = when (P.style.template) {
 private val Dim: Color @Composable get() = P.colors.text.copy(alpha = 0.7f)
 private val Fg: Color @Composable get() = P.colors.text
 
+/** Sets the picture back behind the words: a deep tone of the song's own colour (black would only look dirty), most of it where the lines are. */
+@Composable
+private fun Depth(strength: () -> Float) {
+    val backdrop = com.skarif.kairos.ui.components.LocalBackdrop.current
+    val accent = P.colors.fixed.accent
+    Box(Modifier.fillMaxSize().drawBehind {
+        val deep = com.skarif.kairos.ui.components.richTint(backdrop.tintNow ?: accent, 0.24f); val a = strength()
+        if (a > 0f) drawRect(Brush.verticalGradient(0f to deep.copy(alpha = a * 0.5f), 0.22f to deep.copy(alpha = a), 0.78f to deep.copy(alpha = a), 1f to deep.copy(alpha = a * 0.7f)))
+    })
+}
+
 /** The tools and search panels: the same clear glass as the player's tools bar. */
 @Composable
 private fun Modifier.panelGlass(): Modifier =
@@ -238,6 +250,12 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
         player.sceneTop = scene
         onDispose { player.sceneTop = false }
     }
+    val backdrop = com.skarif.kairos.ui.components.LocalBackdrop.current
+    val reading = LocalPlayerVisible.current.value && player.page == PlayerPage.LYRICS
+    DisposableEffect(reading) {
+        backdrop.reading = reading
+        onDispose { backdrop.reading = false }
+    }
     // Over a scene everything is white, whatever the theme.
     val palette = if (!scene) base.fixed else base.fixed.copy(
         dark = true, text = Color.White, muted = Color.White.copy(alpha = 0.78f), chip = Color.White.copy(alpha = 0.18f),
@@ -295,9 +313,13 @@ fun LyricsPane(vm: MainViewModel, onBack: () -> Unit, onQueue: () -> Unit, onCol
         if (scene) {
             // Words need a darker picture than none. While you choose one, they step back and it is shown in full light.
             val calm by animateFloatAsState(if (!sceneMenu) 1f else 0f, tween(350), label = "calm")
-            SoftScene(lyricsScene(song?.id ?: 0L, settings.look), now.isPlaying, settings.look.sceneBlur, Modifier.fillMaxSize(), visible = LocalPlayerVisible.current.value && player.page == PlayerPage.LYRICS)
+            SoftScene(lyricsScene(song?.id ?: 0L, settings.look), now.isPlaying, settings.look.sceneBlur, Modifier.fillMaxSize(), visible = reading)
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.3f), 0.2f to Color.Transparent, 0.75f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.4f))))
             Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = 0.15f * calm) })
+            Depth { 0.3f * calm }
+        } else if (backdrop.enabled && c.fixed.text.luminance() > 0.5f) {
+            // The blurred album has a shade of its own already.
+            Depth { when (backdrop.mode) { com.skarif.kairos.data.BackgroundMode.SOLID -> 0f; com.skarif.kairos.data.BackgroundMode.BLUR -> 0.22f; else -> 0.42f } }
         }
         Column(Modifier.fillMaxSize()) {
             AnimatedVisibility(!full, enter = expandVertically(tween(320)) + fadeIn(tween(320)), exit = shrinkVertically(tween(320)) + fadeOut(tween(160))) {
@@ -692,9 +714,9 @@ internal fun LyricsList(
             val pose = {
                 val sung = i == current; val far = abs(i - current); val open = browsing || picked.isNotEmpty()
                 LinePose(
-                    alpha = when { i in picked -> 1f; open -> 0.8f; sung -> 1f; i < current -> 0.28f; else -> (0.46f - 0.05f * (far - 1)).coerceAtLeast(0.24f) },
+                    alpha = when { i in picked -> 1f; open -> 0.8f; sung -> 1f; i < current -> 0.45f; else -> (0.72f - 0.08f * (far - 1)).coerceAtLeast(0.42f) },
                     scale = if (sung) 1f else 0.7f,
-                    blur = if (!lyricsLook.lyricsBlur || open || sung) 0f else far.coerceAtMost(4) * 1.1f,
+                    blur = if (!lyricsLook.lyricsBlur || open || sung) 0f else far.coerceAtMost(4) * 0.6f,
                     lit = if (sung) 1f else 0f,
                 )
             }

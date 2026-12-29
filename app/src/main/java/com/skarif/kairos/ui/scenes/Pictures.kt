@@ -72,11 +72,11 @@ private val stills = LruCache<Still, ImageBitmap>(48)
 private val painting = Mutex() // one at a time: a page of them must not take every core
 
 /** The picture in the app of a scene that is [LiveScene.pictured], as tall as a phone. */
-internal fun pictureOf(id: SceneId, day: Boolean = false): Bitmap =
-    checkNotNull(sceneResources).assets.open("scenes/${id.name.lowercase()}${if (day) "-day" else ""}.webp").use(BitmapFactory::decodeStream)
+internal fun pictureOf(id: SceneId): Bitmap =
+    checkNotNull(sceneResources).assets.open("scenes/${id.name.lowercase()}.webp").use(BitmapFactory::decodeStream)
 
 /** Its part to choose it by: without the sky and ground that only a tall page shows. */
-private fun tileOf(id: SceneId, day: Boolean): Bitmap = pictureOf(id, day).let { b ->
+private fun tileOf(id: SceneId): Bitmap = pictureOf(id).let { b ->
     val high = b.width * 4 / 3
     Bitmap.createBitmap(b, 0, ((b.height - high) * LIVE.getValue(id).low).toInt(), b.width, high)
 }
@@ -84,12 +84,11 @@ private fun tileOf(id: SceneId, day: Boolean): Bitmap = pictureOf(id, day).let {
 /** One still picture of a scene, small, to choose it by. */
 @Composable
 internal fun ScenePicture(id: SceneId, day: Boolean, own: Boolean, modifier: Modifier) {
-    @Suppress("NAME_SHADOWING") val id = if (day) id.inDay() else id
     val want = Still(id, if (own) ownColour(id) to null else sceneInks(), day, if (id.kind == SceneKind.OWN) OwnGifs.version else 0)
     val picture by produceState(stills[want], want) {
         value = stills[want] ?: painting.withLock {
             stills[want] ?: withContext(Painting) {
-                (if (LIVE[id]?.pictured(own) == true) tileOf(id, day) else Bitmap.createBitmap(162, 216, Bitmap.Config.ARGB_8888).also {
+                (if (LIVE[id]?.pictured(own) == true) tileOf(id) else Bitmap.createBitmap(162, 216, Bitmap.Config.ARGB_8888).also {
                     makeScene(id, 162f, 216f, want.inks.first, day, want.inks.second).draw(Canvas(it), 20f, 0f, ScenePulse())
                 }).asImageBitmap()
             }.also { stills.put(want, it) }
@@ -156,15 +155,14 @@ internal fun MoodPicker(selected: String?, first: @Composable (Modifier) -> Unit
 
 /**
  * Choose a scene by its picture, a kind at a time: tabs, and under them one row to swipe. With [bySong], the first choice (null) leaves it to
- * each song, shown as this song's own scene. [gif]: the place for one's own. [same], if given, adds the app's own background as the first choice, on when true.
+ * each song, shown as this song's own scene. [own]: in their own colours, not the cover's. [gif]: the place for one's own. [same], if given, adds the app's own background as the first choice, on when true.
  */
 @Composable
-fun ScenePicker(kinds: List<SceneKind>, selected: SceneId?, gif: SceneId, modifier: Modifier = Modifier, bySong: SceneId? = null, day: Boolean = false, side: Dp = 0.dp, same: Boolean? = null, onSame: () -> Unit = {}, onPick: (SceneId?) -> Unit) {
-    @Suppress("NAME_SHADOWING") val selected = if (day) selected?.inDay() else selected
+fun ScenePicker(kinds: List<SceneKind>, selected: SceneId?, gif: SceneId, modifier: Modifier = Modifier, bySong: SceneId? = null, day: Boolean = false, own: Boolean = false, side: Dp = 0.dp, same: Boolean? = null, onSame: () -> Unit = {}, onPick: (SceneId?) -> Unit) {
     var kind by rememberSaveable { mutableStateOf(selected?.kind ?: kinds.first()) }
-    val ids = (if (bySong != null && kind == kinds.first()) listOf(null) else emptyList()) + SceneId.of(kind).map { if (day) it.inDay() else it }.distinct()
+    val ids = (if (bySong != null && kind == kinds.first()) listOf(null) else emptyList()) + SceneId.of(kind)
     val tile: @Composable (SceneId?, Modifier) -> Unit = { id, m ->
-        PictureTile((if (day) id?.byDay else id?.label) ?: "By song", id ?: bySong, same != true && id == selected, m, day, shape = SHAPE) { onPick(id) }
+        PictureTile(id?.label ?: "By song", id ?: bySong, same != true && id == selected, m, day, own, shape = SHAPE) { onPick(id) }
     }
     Column(modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         PillGroup(kinds + SceneKind.OWN, kind, { it.label }, { kind = it }, Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = side))
@@ -227,5 +225,13 @@ internal fun ownColour(id: SceneId): Int = when (id) {
     SceneId.FALLS -> 0xFF1F9A80
     SceneId.TOWN -> 0xFF2F5FC8
     SceneId.HILLS -> 0xFF3F9A5A
+    SceneId.SILK -> 0xFF9A2A78
+    SceneId.SATIN -> 0xFFC8265E
+    SceneId.VELVET -> 0xFF6A2AB8
+    SceneId.DRAPE, SceneId.NORTH -> 0xFF1FB58C
+    SceneId.SWIRL -> 0xFFC87A2A
+    SceneId.SMOKE -> 0xFF3A6AD0
+    SceneId.FLOW -> 0xFFC83A9A
+    SceneId.LIQUID -> 0xFF2A50E0
     else -> 0xFF4A62D0
 }.toInt()

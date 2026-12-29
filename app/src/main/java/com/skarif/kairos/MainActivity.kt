@@ -575,13 +575,11 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
         // nestedScroll(scrollWatch): the living background pauses while any list scrolls.
         // Only painted while the app has sunk back (it shows round its corners); otherwise every page covers it,
         // and a full-screen fill nobody sees still cost the GPU a pass on every frame.
+        val sinking by remember(player) { derivedStateOf { player.progress.value > 0f || sheetDepth.value > 0f } }
         Box(
-            Modifier.fillMaxSize().nestedScroll(backdrop.scrollWatch).drawBehind {
-                if (player.progress.value > 0f || sheetDepth.value > 0f) drawRect(Color.Black)
-            },
+            Modifier.fillMaxSize().nestedScroll(backdrop.scrollWatch).drawBehind { if (sinking) drawRect(Color.Black) },
         ) {
             if (sharedBlur != null) com.skarif.kairos.ui.components.SharedBlur(sharedBlur)
-            val sinking by remember(player) { derivedStateOf { player.progress.value > 0f || sheetDepth.value > 0f } }
             NavHost(
                 nav, startDestination = start,
                 // iOS sheet depth: as the player (or a sheet) comes up, the app behind sinks back,
@@ -729,7 +727,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
             val density = LocalDensity.current
             val navBar = WindowInsets.navigationBars.getBottom(density).toFloat()
             val targetBottom = navBar + with(density) { (if (route in TABS) 12.dp + 76.dp + 10.dp else 12.dp).toPx() }
-            val miniBottom by animateFloatAsState(targetBottom, Motion.spatial(), label = "miniBottom")
+            val miniBottom = animateFloatAsState(targetBottom, Motion.spatial(), label = "miniBottom")
 
             // A soft fade from just above the mini player down to the bottom edge, so content
             // scrolling underneath recedes. It follows the mini player as it moves and fades out
@@ -739,14 +737,14 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
             val whiteBars = com.skarif.kairos.ui.theme.LocalTopLayer.current != null
             if (showPlayer && !whiteBars) { // over white cards a dark fade is only mud, and the white bars stand out without it
                 Box(
-                    Modifier.fillMaxSize().drawBehind {
+                    Modifier.fillMaxSize().graphicsLayer().drawBehind {
                         val p = player.progress.value.coerceIn(0f, 1f)
                         if (p >= 1f) return@drawBehind
                         // Read here, not above: a new song's colours redraw this fade and nothing else.
                         val overCover = !fadeColors.fixed.dark && backdrop.current != null && backdrop.mode != com.skarif.kairos.data.BackgroundMode.SOLID
                         val fadeTo = if (overCover) androidx.compose.ui.graphics.lerp(fadeColors.fixed.bg, backdrop.tintNow ?: fadeColors.fixed.bg, 0.35f) else fadeColors.fixed.bg
                         val fadeK = if (!overCover) 1f else if (backdrop.mode == com.skarif.kairos.data.BackgroundMode.SCENE) 0.2f else 0.7f
-                        val top = size.height - miniBottom - 76.dp.toPx() - 48.dp.toPx()
+                        val top = size.height - miniBottom.value - 76.dp.toPx() - 48.dp.toPx()
                         drawRect(
                             Brush.verticalGradient(
                                 0f to fadeTo.copy(alpha = 0f), 0.35f to fadeTo.copy(alpha = 0.8f * fadeK), 1f to fadeTo.copy(alpha = 0.95f * fadeK),
@@ -800,7 +798,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
             // The player: mini player above the dock, the whole screen when open.
             if (showPlayer) {
                 PlayerSheet(
-                    vm, player, miniBottom,
+                    vm, player, { miniBottom.value },
                     onAlbum = { id -> if (song?.volume != ONLINE_VOLUME) openAlbum(id) },
                     onOpenCollection = { key ->
                         // An online song's artist isn't in the library: look them up online instead.
@@ -889,7 +887,7 @@ private fun SongBackdrop(vm: MainViewModel, settings: com.skarif.kairos.data.Set
     KeepBackdrop(
         state, art, settings.blurBackground, playing, settings.backgroundGlow, look.background, file, look.bgImageVersion,
         reactive = look.reactiveGlow, veil = look.bgVeil, blur = look.bgBlur, color = look.bgColor, effect = look.blurEffect, wallBlur = look.wallBlur,
-        wallpaper = look.wallpaper ?: com.skarif.kairos.ui.scenes.wallpaperOf(artSong),
+        wallAlbum = look.wallAlbum, wallpaper = look.wallpaper ?: com.skarif.kairos.ui.scenes.wallpaperOf(artSong),
     )
 }
 
