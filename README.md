@@ -69,7 +69,8 @@ Kairos Music plays the music already on your phone (MP3, FLAC, M4A/AAC, OGG, Opu
 - Drag to reorder the queue; shake to reshuffle what's coming up
 - Playlist menu: sort (title, artist, album, newest, oldest, shuffle order), duplicate, and remove duplicate songs, all with undo
 - Scrobbling to [ListenBrainz](https://listenbrainz.org): paste your token once; a song counts after half of it or four minutes, and listens made offline wait and go out later. Off until you connect, never sent in Offline mode
-- **Listen together** with friends anywhere: tap the people button in the player and share the invite. Everyone hears the same song, audio or video, kept in step by gently speeding up or slowing down. Anyone can play, pause, seek or skip, or the host can keep control. The button pulses and shows how many friends are listening. No account: messages go through the free [ntfy.sh](https://ntfy.sh) relay, end-to-end encrypted so it can't read them; its free daily limit is about 250 messages per phone, roughly 10–12 hours of hosting a day
+- **Listen together** with friends anywhere: tap the people button in the player and share the link, or let a friend beside you scan the code. Everyone hears the same song, audio or video, kept in step by gently speeding up or slowing down. Anyone can play, pause, seek or skip, or the host can keep control. The button pulses and shows how many friends are listening. No account: messages go through the free [ntfy.sh](https://ntfy.sh) relay, end-to-end encrypted so it can't read them; its free daily limit is about 250 messages per phone, roughly 10–12 hours of hosting a day
+- **My devices**: scan a code in Kairos for Windows once, and the phone is its remote and the music moves between the two, straight over your own Wi-Fi, encrypted, without an account
 - Backup and restore of favourites, playlists (with their covers), history, lyrics edits, online songs and settings to one file, with your own background picture, font and GIFs (up to 12 MB together). Restore lets you pick what comes back (library, history, settings), only adds, and tells you which songs aren't on the phone. Automatic weekly backups to a folder you choose; older backups still restore
 
 **Design**
@@ -229,6 +230,7 @@ Kairos Music is built with these, and thanks everyone behind them:
 | [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor) | Team NewPipe | GPL 3.0 |
 | [OkHttp](https://square.github.io/okhttp/) and Okio | Square | Apache 2.0 |
 | [Rhino](https://github.com/mozilla/rhino) | Mozilla | MPL 2.0 |
+| [ZXing Android Embedded](https://github.com/journeyapps/zxing-android-embedded) and ZXing | JourneyApps and the ZXing authors | Apache 2.0 |
 | [jsoup](https://jsoup.org) | Jonathan Hedley | MIT |
 | [nanojson](https://github.com/mmastrac/nanojson) | Matt Mastracci | MIT / Apache 2.0 |
 | [Protocol Buffers Lite](https://protobuf.dev) | Google | BSD 3-Clause |

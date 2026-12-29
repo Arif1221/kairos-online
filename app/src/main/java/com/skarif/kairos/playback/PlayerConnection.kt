@@ -356,12 +356,12 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
      * thread and froze the player's opening animation for a moment. The tapped song starts at
      * once on its own; the rest is added in small batches once the player has opened.
      */
-    fun play(songs: List<SongEntity>, startIndex: Int, shuffle: Boolean = false) {
+    fun play(songs: List<SongEntity>, startIndex: Int, shuffle: Boolean = false, positionMs: Long = 0L) {
         val c = controller ?: return
         if (songs.isEmpty()) return
         val start = if (shuffle) songs.indices.random() else startIndex.coerceIn(0, songs.lastIndex)
         c.shuffleModeEnabled = shuffle
-        loadQueue(c, songs, start, 0L, playNow = true)
+        loadQueue(c, songs, start, positionMs, playNow = true)
     }
 
     /**

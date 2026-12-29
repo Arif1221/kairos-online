@@ -2,7 +2,7 @@
 
 > This is the policy for **Kairos Music** (`com.skarif.kairos.online`, formerly Kairos Online). The offline Kairos app has its own policy in [Arif1221/kairos](https://github.com/Arif1221/kairos/blob/main/PRIVACY.md).
 
-_Last updated: 19 November 2026_
+_Last updated: 29 December 2026_
 
 Kairos Music is a music player made by SK Arif Hossain that plays music on your phone and streams from YouTube. This policy explains what the app does with your information.
 
@@ -28,6 +28,7 @@ To stream, the app connects directly from your phone to:
 - **Apple Music** (music.apple.com, itunes.apple.com): only when you import or open an Apple Music link, its public page or the song id in the link, to read the song names. No account, nothing about you.
 - **Deezer** (api.deezer.com, link.deezer.com): only when you import or open a Deezer link, the id in the link, to read its song names. No account, nothing about you. Importing a YouTube Music playlist uses YouTube, listed above.
 - **ntfy.sh** (ntfy.sh), only while a Listen together session is on: a free public relay that passes messages between the phones in the session. Each message (the song's YouTube id, title, artist, album, cover address, where and whether it is playing, a skip request, or a guest's "I'm here" every 5 minutes so the host can count listeners). While a session is on, each phone also asks Google's time server (time.android.com, the one Android itself uses) for the exact time, so the phones measure "now" alike; nothing about you or the music is sent is encrypted on the phone that sends it with a key that is only in the invite you share, so ntfy.sh cannot read it. It sees a random room name, encrypted messages, your IP address and when messages are sent. It keeps messages for up to about 12 hours.
+- **Your own PC**, only if you pair it in My devices: while Kairos is open on both and they are on the same Wi-Fi, the phone and the PC talk straight to each other. They exchange the song and queue, where it is and the volume, and the phone's model name. Every message is encrypted with the key in the code you scanned, and nothing goes through the internet. Remove the PC in My devices to end it.
 - **GitHub** (api.github.com): once per launch, to check for a newer Kairos Music release. Nothing about you is sent.
 
 To build Explore (Quick picks and Your artists), the app searches YouTube for the titles and artists of the few songs you play most, including songs on your phone. Nothing else about your music library (files, folders, playlists, history) is sent anywhere.
@@ -40,10 +41,11 @@ To work, Kairos keeps the following in its private storage on your device:
 - your playlists, favourites and settings
 - your listening history (which song, when, and for how long), used for statistics, auto playlists and Discover
 - online songs you played, favourited or added to a playlist (title, artist, YouTube video id, cover address)
+- the PCs you paired in My devices: their name and key
 - a cache of streamed audio (up to 1 GB), so songs replay without a connection; Settings > Streaming can clear it
 - the text of the last crash, if the app crashes, so you can choose to copy it into a bug report
 
-This data never leaves your phone. Uninstalling Kairos, or clearing its storage in Android settings, deletes all of it. If Android's own backup is turned on, Android may include this data in your device backup, under Google's backup terms.
+This data never leaves your phone, except what My devices shares with a PC you paired. Uninstalling Kairos, or clearing its storage in Android settings, deletes all of it. If Android's own backup is turned on, Android may include this data in your device backup, under Google's backup terms.
 
 ## Permissions
 
@@ -53,6 +55,8 @@ This data never leaves your phone. Uninstalling Kairos, or clearing its storage 
 | Notifications | To show playback controls in the notification |
 | Foreground service (media playback) | To keep playing when the app is in the background |
 | Change audio settings | For bit-perfect USB output on Android 14+ |
+| Camera | Only when you scan a code, for My devices or Listen together. Pictures are read on the phone and not kept |
+| Devices on your network (Android 17+), and Wi-Fi multicast | Only for My devices, so your PC can find this phone |
 | Internet, network state | To stream, and to know when you are offline |
 
 Folder access for `.lrc` lyrics files is only requested when you choose a folder, and is only used to read lyrics.

@@ -70,6 +70,7 @@ val CREDITS = listOf(
     Credit("lrc.red", "Free timed lyrics catalogue", "Free public API", "https://lrc.red", kind = Credit.Kind.SERVICE),
     Credit("NetEase Cloud Music", "NetEase. Lyrics only, when switched on", "Public web API", "https://music.163.com", kind = Credit.Kind.SERVICE),
     Credit("Kugou", "Kugou. Lyrics only, when switched on", "Public web API", "https://www.kugou.com", kind = Credit.Kind.SERVICE),
+    Credit("ZXing Android Embedded", "JourneyApps and the ZXing authors. Reads the code that pairs a PC", "Apache 2.0", "https://github.com/journeyapps/zxing-android-embedded"),
     Credit("ntfy.sh", "Philipp C. Heckel. Carries Listen together's encrypted messages", "Free public service", "https://ntfy.sh", onlineOnly = true, kind = Credit.Kind.SERVICE),
     Credit("Android time server", "Google. Lines up the clocks in Listen together", "Public SNTP service", "https://developer.android.com", onlineOnly = true, kind = Credit.Kind.SERVICE),
     Credit("Spotify", "Spotify AB. Song names of playlists you import and links you open", "Public web pages", "https://open.spotify.com", onlineOnly = true, kind = Credit.Kind.SERVICE),

@@ -83,10 +83,7 @@ data class Snapshot(
     fun json(): String = JSONObject().apply {
         put("v", 1); put("seq", seq); put("at", at); put("playing", playing); put("pos", pos)
         // Radio and podcast streams have no shared timeline: guests treat them like the host's own files.
-        put("song", song?.takeIf { it.isOnline && !it.isStream }?.let {
-            JSONObject().put("id", it.fileName).put("t", it.title).put("a", it.artist).put("d", it.durationMs)
-                .put("al", it.album).put("art", it.artUrl ?: "")
-        } ?: JSONObject.NULL)
+        put("song", song?.takeIf { it.isOnline && !it.isStream }?.let(::songJson) ?: JSONObject.NULL)
         if (end) put("end", true)
         put("from", from)
         if (!host) put("h", false)
@@ -102,7 +99,7 @@ data class Snapshot(
             val s = o.optJSONObject("song")
             Snapshot(
                 seq = o.getLong("seq"), at = o.getLong("at"), playing = o.getBoolean("playing"), pos = o.getLong("pos"),
-                song = s?.let { onlineSong(it.getString("id"), it.getString("t"), it.getString("a"), it.optLong("d"), it.optString("al"), it.optString("art")) },
+                song = s?.let(::songOf),
                 end = o.optBoolean("end"),
                 from = o.optString("from"),
                 host = o.optBoolean("h", true),
@@ -113,6 +110,12 @@ data class Snapshot(
         }.getOrNull()
     }
 }
+
+/** A song as phones and PCs send it to each other. */
+fun songJson(s: SongEntity): JSONObject = JSONObject().put("id", s.fileName).put("t", s.title).put("a", s.artist).put("d", s.durationMs)
+    .put("al", s.album).put("art", s.artUrl ?: "")
+
+fun songOf(o: JSONObject): SongEntity = onlineSong(o.getString("id"), o.getString("t"), o.getString("a"), o.optLong("d"), o.optString("al"), o.optString("art"))
 
 /** A guest's Next or Previous: only the host has the queue, so the host does it and sends the new song. */
 data class TogetherSkip(val seq: Long, val from: String, val forward: Boolean) {

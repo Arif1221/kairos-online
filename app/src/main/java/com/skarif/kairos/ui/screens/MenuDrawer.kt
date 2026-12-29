@@ -176,6 +176,7 @@ fun MenuDrawer(vm: MainViewModel, current: String? = null, onClose: () -> Unit, 
         DrawerItem("Queue", "queue", Ic.Queue, queueShown.takeIf { it > 0 }?.toString()),
         if (sleepOn) DrawerItem("Sleep timer", "sleep", Ic.Clock, "On", live = true) else null,
         vm.onlineName?.let { DrawerItem("Listen together", "together", Ic.Together, if (togetherOn) "On" else null, live = togetherOn) },
+        DrawerItem("My devices", "devices", Ic.Devices, vm.remote.view.collectAsStateWithLifecycle().value?.pc?.name),
     )
 
     // Each block arrives a beat after the one above, tied to the drawer's own progress.

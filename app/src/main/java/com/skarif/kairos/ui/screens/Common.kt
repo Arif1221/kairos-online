@@ -1119,6 +1119,8 @@ fun rememberSourceView(vm: MainViewModel): SourceView {
 
 /** Opens the full player. Provided once by the app, so a menu deep in a page can show the player after Play, like every other Play button. */
 val LocalOpenPlayer = staticCompositionLocalOf<() -> Unit> { {} }
+/** Opens the Listen together page, from the player too. */
+val LocalOpenTogether = staticCompositionLocalOf<() -> Unit> { {} }
 
 /** A row swipe needs this much more sideways than vertical movement; anything steeper is the list's scroll. */
 private const val SWIPE_ANGLE = 1.5f

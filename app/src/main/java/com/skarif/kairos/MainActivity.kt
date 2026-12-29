@@ -302,7 +302,7 @@ private val TABS = Motion.TABS
 private val DARK_TOP = setOf("nothing", "collection/{key}", "online/artist/{id}?name={name}", "online/collection/{id}")
 
 /** Bottom sheets opened over whatever is showing, including the player. */
-private enum class Tool { SLEEP, EQ, MOODS, BACKGROUND, SORT, TOGETHER }
+private enum class Tool { SLEEP, EQ, MOODS, BACKGROUND, SORT }
 
 
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -397,8 +397,11 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
         val openScope = rememberCoroutineScope()
         // Open only once there is a song to show: the very first play used to start the opening
         // animation before the player existed, so it popped in halfway through.
+        val onPcBar = vm.remote.onPc.collectAsStateWithLifecycle().value && vm.remote.view.collectAsStateWithLifecycle().value != null
         val openPlayer: () -> Unit = {
             openScope.launch {
+                // The song went to the PC, so what opens is its remote, not this phone's player.
+                if (vm.remote.onPc.value && vm.remote.view.value != null) { nav.push("devices"); return@launch }
                 // Wait briefly for a song that's just been started; with none, don't open. Opening
                 // with no song once left the player "open" but not on screen, and the app behind it
                 // stops drawing while the player covers it: a black screen.
@@ -536,17 +539,21 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
             LocalAppLayer provides (if (appBlur) appLayer else null),
             com.skarif.kairos.ui.components.LocalSharedBlur provides sharedBlur,
             // Mini player: 12 dp above the nav bar, 76 dp tall, plus a little air above it.
-            LocalBottomClearance provides (if (hasSong) 108.dp else 0.dp),
+            LocalBottomClearance provides ((if (hasSong) 108.dp else 0.dp) + if (onPcBar) 60.dp else 0.dp),
             // One long-press menu for every album, artist, genre, playlist and mix tile.
             LocalCollectionMenu provides { k -> collectionMenu = k },
             LocalOnlineNav provides onlineNav,
             com.skarif.kairos.ui.screens.LocalOpenPlayer provides openPlayer,
+            com.skarif.kairos.ui.screens.LocalOpenTogether provides { player.collapse(); nav.push("together?invite=") },
         ) {
         // Links tapped or shared from other apps. During first-run setup they wait until it is finished.
         val setUp = settings.onboarded
         LaunchedEffect(setUp) {
             if (setUp && vm.onlineName != null) IncomingLinks.waiting.filterNotNull().collect { text ->
                 IncomingLinks.waiting.value = null
+                // A pairing link, or a friend's invite: each has a page of its own that asks before it does anything.
+                if (text.startsWith(com.skarif.kairos.online.RemotePc.LINK)) { if (vm.remote.offer(text)) nav.push("devices") else vm.notify("That link isn't complete"); return@collect }
+                if (com.skarif.kairos.online.TogetherInvite.parse(text) != null) { nav.push("together?invite=${Uri.encode(text)}"); return@collect }
                 vm.notify("Opening link…")
                 try {
                     when (val to = vm.onlineUi.openLink(text)) {
@@ -672,6 +679,8 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                     val p = com.skarif.kairos.online.Podcast(arg("feed"), arg("title"), arg("author"), arg("art").ifBlank { null })
                     com.skarif.kairos.ui.screens.PodcastScreen(vm, p, onBack = { nav.back() }, onOpenNowPlaying = openPlayer)
                 }
+                screen("together?invite={invite}") { e -> com.skarif.kairos.ui.screens.TogetherScreen(vm, e.arguments?.getString("invite").orEmpty(), onBack = { nav.back() }) }
+                screen("devices") { com.skarif.kairos.ui.screens.DevicesScreen(vm, onBack = { nav.back() }) }
                 screen("radio") { com.skarif.kairos.ui.screens.RadioScreen(vm, onBack = { nav.back() }, onOpenNowPlaying = openPlayer) }
                 screen("online/collection/{id}") { e ->
                     val id = Uri.decode(e.arguments?.getString("id") ?: "")
@@ -805,6 +814,14 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                 )
             }
 
+            // A paired PC finds this phone while the app is on screen.
+            androidx.lifecycle.compose.LifecycleStartEffect(Unit) { vm.remote.listen(true); onStopOrDispose { vm.remote.listen(false) } }
+            if (!playerUp && route != "devices") com.skarif.kairos.ui.screens.OnPcBar(
+                vm,
+                Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 24.dp)
+                    .padding(bottom = when { hasSong && route in TABS -> 182.dp; hasSong -> 108.dp; route in TABS -> 96.dp; else -> 24.dp }),
+            ) { nav.push("devices") }
+
             // "Removed from queue — Undo" and other short messages, above the mini player and dock.
             NoticeBar(
                 vm,
@@ -823,7 +840,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                         "background" -> tool = Tool.BACKGROUND
                         "zen" -> vm.zen.open()
                         "sleep" -> tool = Tool.SLEEP
-                        "together" -> tool = Tool.TOGETHER
+                        "together" -> nav.push("together?invite=")
                         in TABS -> nav.tab(r)
                         "newplaylist" -> nav.push("newplaylist?fromQueue=false")
                         else -> nav.push(r)
@@ -842,7 +859,6 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                 Tool.MOODS -> com.skarif.kairos.ui.screens.MoodsSheet(vm, onBack = { tool = null })
                 Tool.BACKGROUND -> ControlPanel(vm, PanelTab.LOOK, onBack = { tool = null })
                 Tool.SORT -> SortSheet(vm, onBack = { tool = null })
-                Tool.TOGETHER -> com.skarif.kairos.ui.screens.ListenTogetherSheet(vm, onDismiss = { tool = null })
                 null -> Unit
             }
 

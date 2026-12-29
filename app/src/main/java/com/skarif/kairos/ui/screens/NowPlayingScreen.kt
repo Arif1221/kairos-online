@@ -259,8 +259,7 @@ fun NowPlayingPane(
     var videoPicker by remember { mutableStateOf(false) }
     if (videoPicker) VideoPickerDialog(vm, s) { videoPicker = false }
     val onlineNav = LocalOnlineNav.current
-    var togetherSheet by remember { mutableStateOf(false) }
-    if (togetherSheet) ListenTogetherSheet(vm) { togetherSheet = false }
+    val openTogether = LocalOpenTogether.current
     if (menu) PlayerMenu(vm, s, onAlbum, { a -> onOpenCollection("artist:$a") }, onEqualizer) { menu = false }
     if (speedDialog) SpeedDialog(vm) { speedDialog = false }
     videoHelp?.let { st ->
@@ -521,7 +520,7 @@ fun NowPlayingPane(
                     }
                     // Listen together, in plain sight: lit while a session is on.
                     if (vm.onlineName != null) TogetherButton(
-                        vm, { togetherSheet = true }, barRim, size = if (stage) 42.dp else 52.dp, iconSize = if (stage) 18.dp else 20.dp,
+                        vm, openTogether, barRim, size = if (stage) 42.dp else 52.dp, iconSize = if (stage) 18.dp else 20.dp,
                         container = barContainer, content = barIcon,
                     )
                     if (stage) CircleButton(Ic.Share, "Share", { shareSong(ctx, s) }, barRim, size = 42.dp, container = barContainer, content = barIcon, iconSize = 18.dp)

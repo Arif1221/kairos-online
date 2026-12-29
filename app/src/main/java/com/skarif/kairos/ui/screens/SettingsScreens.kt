@@ -1624,8 +1624,9 @@ internal fun KairosSlider(
     steps: Int = 0,
     colors: SliderColors = SliderDefaults.colors(thumbColor = P.colors.accent, activeTrackColor = P.colors.accent),
     onValueChangeFinished: (() -> Unit)? = null,
+    modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier,
 ) = Slider(
-    value = value, onValueChange = onValueChange, valueRange = valueRange, steps = steps, colors = colors,
+    modifier = modifier, value = value, onValueChange = onValueChange, valueRange = valueRange, steps = steps, colors = colors,
     onValueChangeFinished = onValueChangeFinished,
 )
 

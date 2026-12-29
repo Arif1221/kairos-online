@@ -1507,6 +1507,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // A friend switched audio/video: take the same one (shown once this phone finds the video, with the player open).
         ct.together.videoSwitch = { on -> minimizeVideoGraceJob?.cancel(); videoPreferred.value = on; videoWanted.value = on }
         viewModelScope.launch { ct.together.notices.collect { notify(it) } }
+        ct.remote.lookup = ::anySong
+        ct.remote.keep = { list -> list.filter { it.id !in songById.value }.let { if (it.isNotEmpty()) ct.db.songs().upsertAll(it) } }
+        viewModelScope.launch { ct.remote.notices.collect { notify(it) } }
         // Keeps what plays in step with what was asked. Prepare a short video range while audio
         // continues, then swap. A failed prefetch is non-fatal: normal streaming remains the fallback.
         viewModelScope.launch {
@@ -1600,7 +1603,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         notify("Cleared what was playing", undo = undo)
     }
 
-    fun play(list: List<SongEntity>, index: Int, from: String? = null) { ct.together.userControl(); keepOnline(list); _playingFrom.value = from; ct.player.play(list, index) }
+    fun play(list: List<SongEntity>, index: Int, from: String? = null) { if (ct.remote.play(list, index)) return; ct.together.userControl(); keepOnline(list); _playingFrom.value = from; ct.player.play(list, index) }
 
     /** Song radio: this song, then similar songs from your library. */
     /**
@@ -1650,10 +1653,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun shuffle(list: List<SongEntity>, smart: Boolean = settings.value.smartShuffle, from: String? = null) {
         if (list.isEmpty()) return
-        ct.together.userControl()
-        _playingFrom.value = from
         val r = Random.Default
         val order = if (smart) smartShuffle(list, songs.value, historyFlow.value.taste, r, blocked.value) else spreadShuffle(list, r)
+        if (ct.remote.play(order, 0)) return
+        ct.together.userControl()
+        _playingFrom.value = from
         keepOnline(order)
         ct.player.play(order, 0)
     }
@@ -1864,7 +1868,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun toast(text: String) = withContext(Dispatchers.Main) { notify(text) }
     fun playNext(list: List<SongEntity>) {
-        if (list.isEmpty()) return
+        if (list.isEmpty() || ct.remote.playNext(list)) return
         keepOnline(list)
         ct.player.playNext(list)
         notify(if (list.size == 1) "${list[0].title} plays next" else "${list.size} songs play next")
@@ -1872,7 +1876,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun firstPlayedAt(songId: Long): Long? = ct.db.playEvents().firstPlayedAt(songId)
     /** Adds to the end of the queue. */
     fun addToQueue(list: List<SongEntity>) {
-        if (list.isEmpty()) return
+        if (list.isEmpty() || ct.remote.playNext(list)) return
         keepOnline(list)
         ct.player.append(list)
         notify(if (list.size == 1) "Added to queue" else "${list.size} songs added to queue")
@@ -1887,6 +1891,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun previousTrack() { if (ct.together.blocked()) return; ct.together.userAct(); if (!ct.together.skip(forward = false)) ct.player.previousTrack() }
     fun seekTo(ms: Long) { if (ct.together.blocked()) return; ct.together.userAct(); ct.player.seekTo(ms) }
     fun playQueueItem(i: Int) { ct.together.userControl(); ct.player.playQueueItem(i) }
+
+    /** This phone as a remote for a PC. */
+    val remote = ct.remote
 
     // Listen together (the session itself lives in the app container).
     val together = ct.together.mode

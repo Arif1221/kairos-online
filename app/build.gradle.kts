@@ -103,6 +103,8 @@ dependencies {
 
     implementation(libs.datastore.preferences)
     implementation(libs.palette.ktx)
+    // Reads the QR code that pairs a PC.
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
 
     testImplementation(libs.junit)
     // Android's org.json is a stub in unit tests; the real one lets the Spotify parser be tested.
