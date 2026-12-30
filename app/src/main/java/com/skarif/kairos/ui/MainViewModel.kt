@@ -91,7 +91,7 @@ import android.media.ExifInterface
 import android.net.ConnectivityManager
 import android.provider.OpenableColumns
 import android.util.Log
-import android.view.TextureView
+import android.view.View
 import androidx.compose.runtime.mutableStateOf
 import androidx.media3.common.Player
 import com.skarif.kairos.data.AppFont
@@ -1412,6 +1412,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         videoWanted.value = on
     }
 
+    /** Picks the picture's quality and, unlike in Settings, shows it at once: over to the sound and back to the new stream. */
+    fun switchVideoQuality(q: com.skarif.kairos.data.VideoQuality) {
+        if (settings.value.videoQuality == q) return
+        updateSettings { it.copy(videoQuality = q) }
+        if (!wantsVideo.value) return
+        val sid = now.value.songId
+        viewModelScope.launch {
+            withTimeoutOrNull(1_000) { settings.first { it.videoQuality == q } }
+            videoWanted.value = false
+            withTimeoutOrNull(3_000) { now.first { !it.videoActive } }
+            if (playerOpen.value && videoPreferred.value && now.value.songId == sid) videoWanted.value = true
+        }
+    }
+
     /**
      * App sent to the background: stop the picture (no data, no decoding) but keep the listener's
      * Song/Video choice, so coming back resumes the same mode instead of silently reverting to audio.
@@ -1441,8 +1455,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun attachVideo(view: TextureView) = ct.player.attachVideo(view)
-    fun detachVideo(view: TextureView) = ct.player.detachVideo(view)
+    fun attachVideo(view: View) = ct.player.attachVideo(view)
+    fun detachVideo(view: View) = ct.player.detachVideo(view)
 
     init {
         // Keep the user's Video preference across tracks. Tracks without a match remain audio-only;

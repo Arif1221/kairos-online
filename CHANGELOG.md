@@ -16,6 +16,7 @@
 - Scenes behind the lyrics are much lighter: they no longer get stuck while the words move, and the phone stays cooler. When it does get hot, moving pictures slow down by themselves
 - Cleaner sound: equalizer presets, the bass enhancer, reverbs and song tones no longer distort loud songs, and Loudness presses them less. A boosted curve plays a little quieter for it
 - Online songs no longer stutter on good internet: YouTube slowed each song down to about the speed it plays, so there was never much in hand. Songs now come in short pieces, at full speed
+- Full-screen video: tap the corner button or turn the phone. Double-tap the sides to skip 10 seconds, hold for double speed, pinch to fill, swipe the left side for brightness, the right for volume and sideways to seek, with a lock, speed, quality and lyrics as subtitles
 - Playable songs are no longer skipped or stuck after about a minute: YouTube now stops serving some songs partway, and Kairos then gets a new address while the song keeps playing
 - Auto quality no longer takes fast Wi-Fi for a slow connection and plays songs at the lowest quality
 - Artist pages list all the songs YouTube Music has for an artist, best known first (up to about 150), not only the first 20

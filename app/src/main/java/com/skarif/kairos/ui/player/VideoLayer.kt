@@ -67,7 +67,7 @@ import kotlinx.coroutines.CancellationException
  * background behind the TextureView; no per-frame video processing is used.
  */
 @Composable
-fun VideoLayer(vm: MainViewModel, fill: Boolean, showSubtitles: Boolean = true, onToggleFill: () -> Unit) {
+fun VideoLayer(vm: MainViewModel, fill: Boolean, showSubtitles: Boolean = true, /** The full-screen player has the picture. */ away: Boolean = false) {
     val size by vm.videoSize.collectAsStateWithLifecycle()
     val firstFrame by vm.videoFirstFrame.collectAsStateWithLifecycle()
     val now by vm.now.collectAsStateWithLifecycle()
@@ -107,7 +107,7 @@ fun VideoLayer(vm: MainViewModel, fill: Boolean, showSubtitles: Boolean = true, 
 
     val context = LocalContext.current
     val texture = remember { TextureView(context) }
-    DisposableEffect(texture) {
+    if (!away) DisposableEffect(texture) {
         vm.attachVideo(texture)
         onDispose { vm.detachVideo(texture) }
     }
@@ -151,9 +151,7 @@ fun VideoLayer(vm: MainViewModel, fill: Boolean, showSubtitles: Boolean = true, 
         } while (true)
     }
 
-    val ratio = if (size.width > 0 && size.height > 0 && size.pixelWidthHeightRatio.isFinite() && size.pixelWidthHeightRatio > 0f) {
-        (size.width * size.pixelWidthHeightRatio / size.height).coerceIn(0.25f, 4f)
-    } else 16f / 9f
+    val ratio = videoRatio(size)
     BoxWithConstraints(
         // The dark backing comes in with the picture, not before it.
         Modifier.fillMaxSize().clipToBounds().drawBehind { drawRect(Color(0xFF050609).copy(alpha = fade)) },
@@ -234,7 +232,7 @@ fun VideoLayer(vm: MainViewModel, fill: Boolean, showSubtitles: Boolean = true, 
  * itself changes, not on every position tick.
  */
 @Composable
-private fun VideoSubtitle(vm: MainViewModel, lyrics: Lyrics, offsetMs: Long, modifier: Modifier) {
+internal fun VideoSubtitle(vm: MainViewModel, lyrics: Lyrics, offsetMs: Long, modifier: Modifier, style: androidx.compose.ui.text.TextStyle = T.body) {
     val position = rememberLivePosition(vm)
     val line by remember(lyrics, offsetMs) {
         derivedStateOf {
@@ -247,7 +245,7 @@ private fun VideoSubtitle(vm: MainViewModel, lyrics: Lyrics, offsetMs: Long, mod
         Text(
             line,
             color = Color.White,
-            style = T.body.copy(fontWeight = FontWeight.SemiBold),
+            style = style.copy(fontWeight = FontWeight.SemiBold),
             textAlign = TextAlign.Center,
             maxLines = 3,
             modifier = modifier
@@ -258,3 +256,9 @@ private fun VideoSubtitle(vm: MainViewModel, lyrics: Lyrics, offsetMs: Long, mod
         )
     }
 }
+
+/** How wide the picture is for its height; 16:9 until the video says. */
+internal fun videoRatio(size: androidx.media3.common.VideoSize): Float =
+    if (size.width > 0 && size.height > 0 && size.pixelWidthHeightRatio.isFinite() && size.pixelWidthHeightRatio > 0f)
+        (size.width * size.pixelWidthHeightRatio / size.height).coerceIn(0.25f, 4f)
+    else 16f / 9f

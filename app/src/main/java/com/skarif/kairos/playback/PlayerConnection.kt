@@ -5,7 +5,9 @@ import com.skarif.kairos.online.isStream
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
+import android.view.SurfaceView
 import android.view.TextureView
+import android.view.View
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -131,7 +133,7 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
     private var lastAudioErrorId: String? = null
 
     private var controller: MediaController? = null
-    private var pendingVideoView: TextureView? = null
+    private var pendingVideoView: View? = null
     private var ticker: Job? = null
     private var extras: Bundle = Bundle.EMPTY
     private val transitionListeners = mutableListOf<() -> Unit>()
@@ -155,7 +157,7 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
                     }
                 }
             controller = c
-            pendingVideoView?.let { c.setVideoTextureView(it) }
+            pendingVideoView?.let { c.show(it) }
             c.addListener(object : Player.Listener {
                 override fun onEvents(player: Player, events: Player.Events) = publish(
                     rebuildQueue = events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED),
@@ -274,16 +276,18 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
     }
 
     /** Draws the video into [view]. Call [detachVideo] when the view goes away. */
-    fun attachVideo(view: TextureView) {
-        Log.i("KairosVideo", "UI: attach texture (controller=${controller != null}, available=${view.isAvailable}, attached=${view.isAttachedToWindow})")
+    fun attachVideo(view: View) {
+        Log.i("KairosVideo", "UI: attach ${view.javaClass.simpleName} (controller=${controller != null}, attached=${view.isAttachedToWindow})")
         pendingVideoView = view
-        controller?.setVideoTextureView(view)
+        controller?.show(view)
     }
 
-    fun detachVideo(view: TextureView) {
+    fun detachVideo(view: View) {
         if (pendingVideoView === view) pendingVideoView = null
-        controller?.clearVideoTextureView(view)
+        if (view is SurfaceView) controller?.clearVideoSurfaceView(view) else controller?.clearVideoTextureView(view as TextureView)
     }
+
+    private fun MediaController.show(view: View) = if (view is SurfaceView) setVideoSurfaceView(view) else setVideoTextureView(view as TextureView)
 
     /**
      * Plays the current song from [uri] instead (its sound only, or with its picture), from the

@@ -113,6 +113,7 @@ import com.skarif.kairos.ui.player.LocalPlayer
 import com.skarif.kairos.ui.player.PlayerSheet
 import com.skarif.kairos.ui.player.PlayerPage
 import com.skarif.kairos.ui.player.PlayerController
+import com.skarif.kairos.ui.player.awayUnderVideo
 import com.skarif.kairos.ui.screens.SortSheet
 import com.skarif.kairos.ui.screens.SleepTimerSheet
 import com.skarif.kairos.ui.screens.ControlPanel
@@ -283,7 +284,9 @@ class MainActivity : ComponentActivity() {
  * ask for the fastest mode at the current resolution, so scrolling and animations match the rest of the phone.
  * In battery saver, or slowed down by heat, for 60 instead ([calm]): half the pictures to draw, and the screen itself takes less.
  */
-private fun Activity.preferRefresh(calm: Boolean) {
+private fun Activity.preferRefresh(calm: Boolean, video: Boolean = false) {
+    // A full-screen video asks for a rate that fits its own pictures (24 a second doesn't go into 60).
+    if (video && !calm) { window.attributes = window.attributes.also { it.preferredDisplayModeId = 0 }; return }
     @Suppress("DEPRECATION")
     val d = (if (Build.VERSION.SDK_INT >= 30) display else windowManager.defaultDisplay) ?: return
     val now = d.mode
@@ -324,7 +327,6 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
     val saver = com.skarif.kairos.ui.components.rememberBatterySaver()
     // A chip slowed down by heat can't draw 120 pictures a second: they came late and unevenly, and trying kept it hot.
     val calm = com.skarif.kairos.ui.components.rememberHot() || saver
-    LaunchedEffect(hostWindow, calm) { (hostWindow?.context as? Activity)?.preferRefresh(calm) }
     SideEffect { Haptics.enabled = settings.look.haptics }
     // The window's own background only covers the moment before the first frame. After it, every page
     // paints the whole screen itself, so drop it: otherwise it is one more full-screen fill on every frame.
@@ -356,6 +358,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
         val nav = rememberNavController()
         val scope = rememberCoroutineScope()
         val player = remember { PlayerController(scope) }
+        LaunchedEffect(hostWindow, calm, player.videoFull) { (hostWindow?.context as? Activity)?.preferRefresh(calm, player.videoFull) }
         var menuOpen by remember { mutableStateOf(false) }
         var tool by remember { mutableStateOf<Tool?>(null) }
         val sheetDepth = animateFloatAsState(if (tool != null) 1f else 0f, Motion.sheet(), label = "sheetDepth")
@@ -509,7 +512,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
         val backdrop = remember { BackdropState() }
         SongBackdrop(vm, settings, backdrop)
         LaunchedEffect(backdrop, zen.on, route == "nothing") { // a scene of its own is over it
-            snapshotFlow { zen.on || route == "nothing" || player.sceneTop && player.page == PlayerPage.LYRICS && player.progress.value >= 1f }.collect { backdrop.covered = it }
+            snapshotFlow { zen.on || player.videoFull || route == "nothing" || player.sceneTop && player.page == PlayerPage.LYRICS && player.progress.value >= 1f }.collect { backdrop.covered = it }
         }
         LaunchedEffect(backdrop) { snapshotFlow { player.progress.value >= 1f }.collect { backdrop.pagesHidden = it } }
         // The app, recorded once so floating bars (dock, mini player) can blur what is under them.
@@ -586,7 +589,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                 // rounds its corners and darkens. Darkening is drawn as a scrim, not alpha: alpha
                 // on a full-screen layer forces an extra full-screen pass every frame. Once the
                 // player covers it completely, the app isn't drawn at all.
-                modifier = Modifier
+                modifier = Modifier.awayUnderVideo(player)
                     .graphicsLayer {
                         val p = maxOf(player.progress.value.coerceIn(0f, 1f), sheetDepth.value * 0.6f)
                         // Skip drawing the app only while the player really covers it.
@@ -822,6 +825,8 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                     .padding(bottom = when { hasSong && route in TABS -> 182.dp; hasSong -> 108.dp; route in TABS -> 96.dp; else -> 24.dp }),
             ) { nav.push("devices") }
 
+            com.skarif.kairos.ui.player.VideoFullHost(vm, player)
+
             // "Removed from queue — Undo" and other short messages, above the mini player and dock.
             NoticeBar(
                 vm,
@@ -864,7 +869,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
 
             // Edge glow: the album's colour arriving with each new song, and a lighter one at the
             // "Kairos moment" (the chorus first hitting). Over everything, draw-only.
-            SongGlow(vm, settings.look.edgeLighting)
+            SongGlow(vm, settings.look.edgeLighting && !player.videoFull)
 
             // Over everything, wherever it was opened from.
             androidx.compose.animation.AnimatedVisibility(zen.on, enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(400)), exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(300))) {

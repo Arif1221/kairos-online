@@ -590,10 +590,8 @@ fun NowPlayingPane(
                     VideoButton(
                         Ic.EyeOff, if (settings.videoAutoHide) "Keep buttons showing" else "Hide buttons while the video plays", settings.videoAutoHide,
                     ) { vm.updateSettings { it.copy(videoAutoHide = !it.videoAutoHide) } }
-                    VideoButton(
-                        if (ctrl.videoFill) Ic.FillFrame else Ic.FitFrame,
-                        if (ctrl.videoFill) "Video fills cover; switch to fit" else "Video fits cover; switch to fill", false,
-                    ) { ctrl.videoFill = !ctrl.videoFill }
+                    // (Fill or fit is a double tap on the picture.)
+                    VideoButton(Ic.FillFrame, "Full screen video", false) { ctrl.videoFull = true }
                 } }
                 if (!wantsVideo && !card && !mono && !stage) Column(
                     Modifier.align(Alignment.BottomStart).padding(start = 18.dp, bottom = 34.dp, end = 110.dp),

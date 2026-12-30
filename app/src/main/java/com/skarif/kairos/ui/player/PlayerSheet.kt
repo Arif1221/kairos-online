@@ -206,6 +206,8 @@ class PlayerController(private val scope: CoroutineScope) {
     internal var pendingSkip = 0
     /** Video defaults to filling/cropping the cover; double-tap switches to fit-the-whole-frame. */
     var videoFill by mutableStateOf(true)
+    /** The video has the whole screen, see [VideoFullHost]. */
+    var videoFull by mutableStateOf(false)
     /** A full-page scene is showing: its sky is dark in every theme, so the status bar needs light icons. */
     var sceneTop by mutableStateOf(false)
     /** Full-screen lyrics have hidden their header, and with it the small cover. */
@@ -505,7 +507,7 @@ fun PlayerSheet(
                 )
             }
     }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.awayUnderVideo(ctrl).fillMaxSize()) {
         val w = constraints.maxWidth.toFloat()
         val h = constraints.maxHeight.toFloat()
         val px = { d: Float -> with(density) { d.dp.toPx() } }
@@ -834,7 +836,7 @@ fun PlayerSheet(
                     visible = ctrl.page == PlayerPage.MAIN && wantsVideo,
                     enter = androidx.compose.animation.EnterTransition.None,
                     exit = fadeOut(tween(320)),
-                ) { VideoLayer(vm, ctrl.videoFill, showSubtitles = ctrl.isOpen) { ctrl.videoFill = !ctrl.videoFill } }
+                ) { VideoLayer(vm, ctrl.videoFill, showSubtitles = ctrl.isOpen, away = ctrl.videoFull) }
             }
         }
         // Neighbours only once the cover has settled in the hero; during the move between pages
@@ -893,7 +895,7 @@ fun PlayerSheet(
                     clip = true
                 },
             ) {
-                val visibleState = remember { derivedStateOf { ctrl.progress.value > 0.001f } }
+                val visibleState = remember { derivedStateOf { ctrl.progress.value > 0.001f && !ctrl.videoFull } }
                 CompositionLocalProvider(LocalPlayerVisible provides visibleState) {
                 AnimatedContent(
                     ctrl.page,

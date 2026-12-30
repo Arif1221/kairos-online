@@ -95,5 +95,6 @@ object Ic {
     val Scene by lazy { stroke("scene", "M3 5.5h18v13H3zM3 16l5-5 4 4 3-3 6 5M16.5 9.2h.01") }
     val FillFrame by lazy { stroke("fillFrame", "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5") }
     val FitFrame by lazy { stroke("fitFrame", "M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5") }
+    val Lock by lazy { stroke("lock", "M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3") }
     val PlaylistAdd by lazy { stroke("playlistAdd", "M3 6h12M3 12h12M3 18h7M17 14v7M13.5 17.5h7") }
 }
