@@ -184,7 +184,12 @@ private fun pageTitle(page: String) = when (page) {
 
 /** One tappable category on the Settings hub: an icon in an accent circle, a title, a one-line summary of the current choices. */
 @Composable
-internal fun HubRow(icon: ImageVector, title: String, summary: String, onClick: () -> Unit) {
+internal fun HubRow(icon: ImageVector, title: String, summary: String, onClick: () -> Unit) = HubRow(icon, title, summary, false, onClick)
+
+/** [open]: for a row that unfolds in place, its arrow turns down when open. */
+@Composable
+internal fun HubRow(icon: ImageVector, title: String, summary: String, open: Boolean, onClick: () -> Unit) {
+    val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 90f else 0f, label = "hubArrow")
     val c = P.colors
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -203,7 +208,7 @@ internal fun HubRow(icon: ImageVector, title: String, summary: String, onClick: 
             Text(title, style = T.label, color = c.text, maxLines = 1)
             Text(summary, style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Icon(Ic.Chevron, null, tint = c.muted, modifier = Modifier.size(20.dp).graphicsLayer { translationX = nudge.toPx() })
+        Icon(Ic.Chevron, null, tint = c.muted, modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = turn; translationX = nudge.toPx() })
     }
 }
 

@@ -12,6 +12,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
 import com.skarif.kairos.AppContainer
+import com.skarif.kairos.data.PLAY_SHOWN_MS
 import com.skarif.kairos.data.PhoneSaver
 import com.skarif.kairos.data.DownloadInfo
 import com.skarif.kairos.data.DownloadMode
@@ -237,7 +238,7 @@ class OnlineFeatures(
     val recentlyStreamed: StateFlow<List<SongEntity>> =
         combine(ct.db.songs().observeAll(), ct.db.playEvents().observeAll()) { songs, events ->
             val online = songs.filter { it.isOnline }.associateBy { it.id }
-            events.sortedByDescending { it.startedAt }.map { it.songId }.distinct().mapNotNull { online[it] }.take(40)
+            events.filter { it.listenedMs >= PLAY_SHOWN_MS }.sortedByDescending { it.startedAt }.map { it.songId }.distinct().mapNotNull { online[it] }.take(40)
         }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val cacheChanged = MutableStateFlow(0)
@@ -310,7 +311,7 @@ class OnlineFeatures(
 
     /** When each song was last played. */
     val lastPlayed: StateFlow<Map<Long, Long>> = ct.db.playEvents().observeAll()
-        .map { events -> HashMap<Long, Long>().apply { events.forEach { put(it.songId, maxOf(it.startedAt, get(it.songId) ?: 0L)) } } }
+        .map { events -> HashMap<Long, Long>().apply { events.forEach { if (it.listenedMs >= PLAY_SHOWN_MS) put(it.songId, maxOf(it.startedAt, get(it.songId) ?: 0L)) } } }
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     /** Video ids saved to the phone as files (kept across launches), and where each file is ("ids:<video id>"). */

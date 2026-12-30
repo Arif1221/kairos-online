@@ -322,7 +322,7 @@ fun SongActionsDialog(
     /** Set when opened from a playlist: (playlist id, position of this song in it). */
     inPlaylist: Pair<Long, Int>? = null,
     onOpenArtist: ((String) -> Unit)? = null,
-    /** Extra rows, shown as their own group (the player adds radio). */
+    /** Extra rows, shown as their own group. */
     extra: List<SheetAction> = emptyList(),
     /** Rows needed less often, at the end. */
     more: List<SheetAction> = emptyList(),
@@ -390,7 +390,9 @@ fun SongActionsDialog(
         }
     }
 
+    val openPlayer = LocalOpenPlayer.current
     val go = buildList {
+        if (!song.isStream) add(SheetAction("Start song radio", Ic.Radio) { vm.startRadio(song); openPlayer() })
         add(addToPlaylistAction(vm, playlists, listOf(song.id)))
         // Online songs: Download takes Share's quick slot (in the queue menu it goes here instead).
         if (downloadAction != null) add(if (queueIndex == null) shareAction else downloadAction)

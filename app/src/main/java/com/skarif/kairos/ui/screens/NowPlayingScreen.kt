@@ -254,8 +254,8 @@ fun NowPlayingPane(
     val mono = P.style.template == com.skarif.kairos.data.AppTemplate.MONO
     // Stage: the cover edge to edge with square corners, no caption on it; it meets the page along its foot.
     val stage = P.style.template == com.skarif.kairos.data.AppTemplate.STAGE
-    // Bare icons on the cover's own shade. Mono: on a faint paper disc, it has no shade on its cover.
-    val barContainer = if (mono) c.bg.copy(alpha = 0.55f) else Color.Transparent
+    // On the cover each has its own disc, so it reads on a light cover too: dark glass, and paper in Mono.
+    val barContainer = when { mono -> c.bg.copy(alpha = 0.55f); card -> Color.Transparent; else -> Color(0x66000000) }
     val barContent = if (card || mono) c.text else Color.White
     val ctx = LocalContext.current
     var menu by remember { mutableStateOf(false) }
@@ -265,14 +265,13 @@ fun NowPlayingPane(
     val onlineNav = LocalOnlineNav.current
     val openTogether = LocalOpenTogether.current
     val open by remember(ctrl) { derivedStateOf { ctrl.progress.value > 0.99f } }
-    // These two layouts have no Sound button and no words on the cover.
+    // These two layouts have no Sound button.
     val ownPage = settings.look.layout == PlayerLayout.SPOTLIGHT || settings.look.layout == PlayerLayout.ORBIT
     TipPopup(
         vm, "player2", "The player",
         listOfNotNull(
             Tip(Ic.Sliders, "Sound", if (ownPage) "Speed, equalizer and sleep timer, under the three dots" else "Volume, speed, equalizer and sleep timer in one place"),
             if (vm.onlineName != null) Tip(Ic.Together, "Listen together", "The two people at the top: play in step with a friend") else null,
-            if (ownPage) null else Tip(Ic.Lyrics, "Words on the cover", "Tap the line being sung to open the lyrics"),
         ),
         ready = open && !s.isStream,
     )
@@ -506,8 +505,8 @@ fun NowPlayingPane(
                 )
                 if (stage) StageStats(vm, s, Modifier.align(Alignment.BottomCenter))
                 if (!wantsVideo && !card && !mono && !stage) Box(
-                    Modifier.fillMaxWidth().height(200.dp).align(Alignment.BottomCenter)
-                        .background(Brush.verticalGradient(0f to Color.Transparent, 0.5f to Color(0x59000000), 1f to Color(0x99000000))),
+                    Modifier.fillMaxWidth().height(110.dp).align(Alignment.BottomCenter)
+                        .background(Brush.verticalGradient(0f to Color.Transparent, 0.5f to Color(0x66000000), 1f to Color(0x99000000))),
                 )
                 androidx.compose.animation.AnimatedVisibility(chrome, Modifier.align(Alignment.TopCenter), chromeIn, chromeOut) {
                 Row(
@@ -528,7 +527,7 @@ fun NowPlayingPane(
                                     vm.setVideo(video)
                                 },
                                 onUnavailable = { st -> videoHelp = st },
-                                words = barContent, paper = if (mono) c.bg.copy(alpha = 0.55f) else Color.Transparent,
+                                words = barContent, paper = barContainer,
                             )
                         }
                     } else {
@@ -543,7 +542,7 @@ fun NowPlayingPane(
                     }
                     // Listen together, in plain sight: lit while a session is on.
                     if (vm.onlineName != null) TogetherButton(vm, openTogether, Modifier, size = 48.dp, iconSize = 22.dp, container = barContainer, content = barContent)
-                    if (mono) Spacer(Modifier.width(6.dp)) // its buttons have discs
+                    if (!card) Spacer(Modifier.width(6.dp)) // the buttons have discs
                     if (stage) CircleButton(Ic.Share, "Share", { shareSong(ctx, s) }, size = 48.dp, container = barContainer, content = barContent, iconSize = 22.dp)
                     else CircleButton(Ic.More, "More options", { menu = true }, size = 48.dp, container = barContainer, content = barContent, iconSize = 22.dp)
                 }
@@ -615,7 +614,7 @@ fun NowPlayingPane(
                     VideoButton(Ic.FillFrame, "Full screen video", false) { ctrl.videoFull = true }
                 } }
                 if (!wantsVideo && !card && !mono && !stage) CoverWords(
-                    vm, s, if (showToggle) from else null, onLyrics, { onAlbum(s.albumId) },
+                    s, if (showToggle) from else null, { onAlbum(s.albumId) },
                     Modifier.align(Alignment.BottomStart).padding(start = 20.dp, end = 28.dp, bottom = 26.dp),
                 )
             }
@@ -695,7 +694,7 @@ fun NowPlayingPane(
                 if (s.isRadio) LiveBadge()
                 else if (!mono) LiveWaveformSeek(
                     vm, now.durationMs.takeIf { it > 0 } ?: s.durationMs, s.id,
-                    if (stage) Modifier.bleed(18.dp) else Modifier, barsHeight = (if (stage) 68 else 34).dp * k, seekCap = (settings.look.seekHeightDp * k).dp,
+                    if (stage) Modifier.bleed(18.dp) else Modifier, barsHeight = (if (stage) 68 else 40).dp * k, seekCap = (settings.look.seekHeightDp * k).dp,
                 )
                 // Spare room is shared evenly: above the controls, and between the volume and the tools bar.
                 // The controls and the volume stay together as one block.
@@ -869,39 +868,16 @@ private fun ModeToggle(
     }
 }
 
-/**
- * The words at the foot of the cover: the line being sung and the one after it (tap for the lyrics page), or,
- * with no timed lyrics or before the first line, where the song is playing [from].
- */
+/** At the foot of the cover: where the song is playing [from], or its album (tap to open it). */
 @Composable
-private fun CoverWords(vm: MainViewModel, s: SongEntity, from: String?, onLyrics: () -> Unit, onAlbum: () -> Unit, modifier: Modifier) {
-    val state by vm.lyrics.collectAsStateWithLifecycle()
-    val offset by vm.lyricsOffset.collectAsStateWithLifecycle()
-    val pos = vm.position.collectAsStateWithLifecycle()
-    val lyrics = (state as? LyricsState.Ready)?.lyrics?.takeIf { it.synced && !it.isEmpty() }
-    val at by remember(lyrics, offset) { derivedStateOf { lyrics?.indexAt(pos.value - offset) ?: -1 } }
-    Crossfade(at, modifier, tween(260), label = "coverLyric") { i ->
-        val line = lyrics?.lines?.getOrNull(i)?.text?.trim()
-        if (line != null) {
-            val next = lyrics.lines.drop(i + 1).firstOrNull { it.text.isNotBlank() }?.text?.trim()
-            Column(
-                Modifier.clip(Shapes.small).clickable(role = Role.Button, onClickLabel = "Open lyrics", onClick = onLyrics),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                val big = T.h2.copy(fontSize = 23.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
-                Text(line.ifEmpty { "♪" }, style = big, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (next != null) Text(next, style = big, color = Color.White.copy(alpha = 0.62f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        } else {
-            // Online songs have no real album ("YouTube" is just the source).
-            val album = s.album.takeIf { it.isNotBlank() && it != "YouTube" && it != "YouTube Music" }
-            val words = (from ?: album) ?: return@Crossfade
-            Text(
-                "Playing from $words", style = T.smallStrong, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = if (album != null && s.volume != ONLINE_VOLUME) Modifier.clip(Shapes.small).clickable(role = Role.Button, onClickLabel = "Open album", onClick = onAlbum).padding(vertical = 8.dp) else Modifier.padding(vertical = 8.dp),
-            )
-        }
-    }
+private fun CoverWords(s: SongEntity, from: String?, onAlbum: () -> Unit, modifier: Modifier) {
+    // Online songs have no real album ("YouTube" is just the source).
+    val album = s.album.takeIf { it.isNotBlank() && it != "YouTube" && it != "YouTube Music" }
+    val words = from ?: album ?: return
+    Text(
+        "Playing from $words", style = T.smallStrong, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        modifier = if (album != null && s.volume != ONLINE_VOLUME) modifier.clip(Shapes.small).clickable(role = Role.Button, onClickLabel = "Open album", onClick = onAlbum).padding(vertical = 4.dp) else modifier,
+    )
 }
 
 

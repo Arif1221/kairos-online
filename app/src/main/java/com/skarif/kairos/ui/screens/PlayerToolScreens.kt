@@ -981,8 +981,13 @@ fun SoundSheet(vm: MainViewModel, onEqualizer: () -> Unit, onSleep: () -> Unit, 
                     else -> "At ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(sleep.endsAt))}"
                 }, onSleep,
             )
-            Text("Speed", Modifier.padding(top = 4.dp), style = T.title, color = c.text)
-            SpeedChoice(vm)
+            val now by vm.now.collectAsStateWithLifecycle()
+            var speeds by remember { mutableStateOf(false) }
+            // One group, so a closed fold leaves no gap at the end.
+            Column {
+                HubRow(Ic.Speed, "Speed", if (now.speed == 1f) "Normal" else speedLabel(now.speed), speeds) { speeds = !speeds }
+                androidx.compose.animation.AnimatedVisibility(speeds) { Box(Modifier.padding(top = 10.dp)) { SpeedChoice(vm) } }
+            }
         }
     }
 }

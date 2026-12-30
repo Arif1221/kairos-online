@@ -16,6 +16,7 @@ import java.time.ZoneOffset
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class PicksTest {
+    private val noTaste = Taste(emptyMap(), emptySet(), emptyMap())
     private fun s(id: String, artist: String, title: String = id, ms: Long = 200_000): SongEntity = onlineSong(id, title, artist, ms, "", null)
     private val a = s("a", "Anna")
     private val b = s("b", "Ben")
@@ -28,13 +29,13 @@ class PicksTest {
 
     @Test fun `picks are new, varied and name the song they go with`() {
         val old = Picks(no = listOf(no.id to "nora"))
-        val out = choosePicks(found, known, emptyMap(), old)
+        val out = choosePicks(found, known, noTaste, old)
         val ids = out.map { it.song.fileName }
         for (gone in listOf("a", "a2", "long", "no", "liked")) assertFalse("$gone in $ids", gone in ids)
         assertEquals(10, ids.size)
         assertEquals("b" to "Ben", out.first { it.song.fileName == "z" }.let { it.why to it.by })
         // Shown before: others first.
-        val next = choosePicks(found, known, emptyMap(), Picks(songs = out.filter { it.song.fileName == "x0" }))
+        val next = choosePicks(found, known, noTaste, Picks(songs = out.filter { it.song.fileName == "x0" }))
         assertNotEquals("x0", next.first { it.song.artist == "Xavi" }.song.fileName)
     }
 
@@ -44,7 +45,7 @@ class PicksTest {
         val songs = listOf(a, b, s("loud", "ANNA"), s("m", "Mia"), s("n", "Noa"), s("o", "Oto"), s("p", "Pia"), s("morning", "Max"))
         val byId = songs.associateBy { it.id }
         // Six artists played last night, most to least; one always at eight, long ago.
-        val plays = songs.take(7).flatMapIndexed { i, x -> List(8 - i) { x.id to now - 10 * 3_600_000L } } + List(5) { songs.last().id to now - (40 + it) * day }
+        val plays = songs.take(7).flatMapIndexed { i, x -> List(8 - i) { Listen(x.id, now - 10 * 3_600_000L) } } + List(5) { Listen(songs.last().id, now - (40 + it) * day) }
         val seeds = pickSeeds(plays, byId, emptySet(), now, 0, ZoneOffset.UTC).map { it.fileName }
         assertEquals(listOf("a", "b", "m"), seeds.take(3))
         assertFalse("loud" in seeds)

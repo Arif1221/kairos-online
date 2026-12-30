@@ -3,6 +3,8 @@ package com.skarif.kairos.data
 import com.skarif.kairos.data.db.SongEntity
 import java.net.URLDecoder
 import java.text.Normalizer
+import kotlin.math.exp
+import kotlin.math.tanh
 import kotlin.math.ln
 import kotlin.random.Random
 import android.graphics.Bitmap
@@ -155,7 +157,6 @@ fun groupGenres(all: List<SongEntity>): List<GenreGroup> {
 /** What your listening says about each song. Built once per history change. */
 class Taste(
     val plays: Map<Long, Int>,
-    val skips: Map<Long, Int>,
     val favourites: Set<Long>,
     /** Listening time per artist (normalized name), for "you like this artist" boosts. */
     val artistMs: Map<String, Long>,
@@ -163,6 +164,7 @@ class Taste(
     val together: Map<Long, Map<Long, Float>> = emptyMap(),
     /** When each song was last played (epoch ms). */
     val lastPlayedAt: Map<Long, Long> = emptyMap(),
+    val liking: Liking = Liking(),
 ) {
     /**
      * Pushes back what you heard very recently, so radio and suggestions don't replay yesterday:
@@ -183,15 +185,25 @@ class Taste(
     /** Higher = more likely to be picked. Never zero, so everything can still turn up. */
     fun score(s: SongEntity): Double {
         val p = plays[s.id] ?: 0
-        val k = skips[s.id] ?: 0
         var w = 1.0 + 1.5 * ln(1.0 + p)
         if (s.id in favourites) w += 3.0
         val artistShare = splitArtists(s.artist).maxOf { (artistMs[normalize(it)] ?: 0L).toDouble() } / maxArtistMs
         w += 2.0 * artistShare
         // Songs you keep skipping sink, but don't vanish.
-        if (k >= 2 && k > p) w *= 0.25
-        return w
+        return w * minOf(1.0, songFit(s))
     }
+
+    /** One skip about halves it, three leave a sixth; finishing a song often doubles it. */
+    private fun songFit(s: SongEntity) = exp(0.6 * (liking.songs[s.id] ?: 0.0).coerceIn(-3.0, 1.2))
+
+    /** How well a suggested song fits you, times 1 for one you know nothing about: from the song itself and its artist. */
+    fun fit(s: SongEntity): Double {
+        val by = splitArtists(s.artist).maxOf { liking.artists[normalize(it)] ?: 0.0 }
+        return songFit(s) * exp(0.7 * tanh(by / 3)) * if (s.id in favourites) 1.3 else 1.0
+    }
+
+    /** By someone you haven't listened to yet. */
+    fun isNew(s: SongEntity) = splitArtists(s.artist).none { normalize(it) in artistMs }
 
     /** A new song by an artist you already like scores higher than a random one. */
     fun discoveryScore(s: SongEntity): Double {

@@ -362,6 +362,9 @@ enum class KeepScreenOn(val label: String) {
 fun minSongSecondsFrom(stored: Int?, legacySkipShort: Boolean?): Int =
     (stored ?: if (legacySkipShort == false) 0 else DEFAULT_MIN_SONG_SECONDS).coerceIn(0, MAX_MIN_SONG_SECONDS)
 
+/** The last round of changed defaults; a backup says which one it is from. */
+internal const val DEFAULTS_ROUND = 10
+
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
 class SettingsStore(context: Context, scope: CoroutineScope) {
@@ -556,6 +559,12 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
                 val s = read(p)
                 if (s.look.seekHeightDp == 54) write(p, s.copy(look = s.look.copy(seekHeightDp = Look.DEFAULT_SEEK_HEIGHT)))
                 p[K.defaultsRound] = 9
+            }
+            // Round 10: 28 turned out a bit too thin.
+            if (round < DEFAULTS_ROUND) {
+                val s = read(p)
+                if (s.look.seekHeightDp == 28) write(p, s.copy(look = s.look.copy(seekHeightDp = Look.DEFAULT_SEEK_HEIGHT)))
+                p[K.defaultsRound] = DEFAULTS_ROUND
             }
         }
     }

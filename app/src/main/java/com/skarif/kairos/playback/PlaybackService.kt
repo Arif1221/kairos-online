@@ -758,7 +758,7 @@ class PlaybackService : MediaSessionService() {
     private fun saveListening(tick: Boolean = false) {
         val id = currentSongId?.takeUnless { currentIsStream } ?: return
         val total = listenedMs + if (playingSince > 0) System.currentTimeMillis() - playingSince else 0
-        if (total < 5_000) return
+        if (total < 2_000) return // a quick skip still says something
         noteLength()
         val duration = songLengthMs.takeIf { it > 0 } ?: Long.MAX_VALUE
         val row = eventRow

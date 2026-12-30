@@ -92,7 +92,7 @@ object CoverLayout {
         // at scale 1. The chips row (track details) comes after the tools and may sit below the fold.
         val gap = 14f
         val info = if (card) 92f else 64f
-        val seekBlock = if (stage) 68f + 36f else if (barsStyle) 34f + 34f else maxOf(seekSettingDp, 48f) + 24f
+        val seekBlock = if (stage) 68f + 36f else if (barsStyle) 40f + 34f else maxOf(seekSettingDp, 48f) + 24f
         // The tools row (Stage: bare icons) and the column gaps around it.
         val dock = if (stage) 48f + 3f * gap else 68f + 3f * gap
         val viz = if (visualizer) 56f + gap else 0f

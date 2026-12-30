@@ -15,7 +15,7 @@ import kotlin.math.pow
 
 /*
  * Songs picked for you: what goes with the songs you're into now, minus what you know, ranked by how well it
- * fits you. The same method as Kairos for Windows (native/src/picks.rs); all the ranking happens on this phone.
+ * fits you. Began as the method of Kairos for Windows (native/src/picks.rs), and learns from skips and finished songs too; all the ranking happens on this phone.
  */
 
 private const val MOST = 24
@@ -56,24 +56,24 @@ fun songKey(s: SongEntity): String = SongMatch.titleKey(s.title) + "\n" + artist
 
 /**
  * The songs to start from, one per artist: the three you're most into now (a listen halves in weight every two
- * days, likes fill in), two more that take turns, and what you usually play at this hour. [plays]: song id and time.
+ * days, by how much of the song you heard; a skip takes away, likes fill in), two more that take turns, and what you usually play at this hour.
  */
 fun pickSeeds(
-    plays: List<Pair<Long, Long>>, byId: Map<Long, SongEntity>, liked: Collection<Long>, now: Long, turn: Int,
+    plays: List<Listen>, byId: Map<Long, SongEntity>, liked: Collection<Long>, now: Long, turn: Int,
     zone: ZoneId = ZoneId.systemDefault(),
 ): List<SongEntity> {
     fun List<Map.Entry<Long, Double>>.songs() = sortedByDescending { it.value }.mapNotNull { byId[it.key] }.filter { !it.isStream }
     val weight = HashMap<Long, Double>()
-    for ((id, at) in plays) weight.merge(id, 0.5.pow((now - at) / (2.0 * DAY_MS)), Double::plus)
+    for ((id, at, much) in plays) weight.merge(id, much * 0.5.pow((now - at) / (2.0 * DAY_MS)), Double::plus)
     liked.take(30).forEachIndexed { i, id -> weight.merge(id, 0.3 / (i + 1), Double::plus) }
-    val into = weight.entries.toList().songs().distinctBy(::artistKey)
+    val into = weight.entries.filter { it.value > 0 }.songs().distinctBy(::artistKey)
     val others = into.drop(3).take(18)
     val seeds = into.take(3) + List(minOf(2, others.size)) { others[(turn * 2 + it) % others.size] }
 
     fun hour(t: Long) = Instant.ofEpochMilli(t).atZone(zone).hour
     val hourNow = hour(now)
     val byHour = HashMap<Long, Double>()
-    for ((id, at) in plays) if (abs(hour(at) - hourNow).let { minOf(it, 24 - it) } <= 1) byHour.merge(id, 1.0, Double::plus)
+    for ((id, at, much) in plays) if (much > 0 && abs(hour(at) - hourNow).let { minOf(it, 24 - it) } <= 1) byHour.merge(id, 1.0, Double::plus)
     val there = seeds.mapTo(HashSet(), ::artistKey)
     return seeds + listOfNotNull(byHour.entries.toList().songs().firstOrNull { artistKey(it) !in there })
 }
@@ -82,9 +82,9 @@ private class Candidate(val song: SongEntity, var score: Double, var seed: Int, 
 
 /**
  * [found]: for each seed, the most loved first, the songs that go with it. High in many of those lists counts most.
- * [known]: the [songKey]s to leave out. [heard]: how often each artist ([normalize]d) was played.
+ * [known]: the [songKey]s to leave out.
  */
-fun choosePicks(found: List<Pair<SongEntity, List<SongEntity>>>, known: Set<String>, heard: Map<String, Int>, old: Picks): List<Pick> {
+fun choosePicks(found: List<Pair<SongEntity, List<SongEntity>>>, known: Set<String>, taste: Taste, old: Picks): List<Pick> {
     val all = LinkedHashMap<String, Candidate>()
     found.forEachIndexed { seed, (_, list) ->
         list.forEachIndexed { rank, s ->
@@ -96,23 +96,14 @@ fun choosePicks(found: List<Pair<SongEntity, List<SongEntity>>>, known: Set<Stri
     }
     val no = old.no.mapTo(HashSet()) { it.first }
     val before = old.songs.mapTo(HashSet()) { it.song.id }
-    val most = maxOf(1, heard.values.maxOrNull() ?: 1)
     // Not what you know or turned down, and no jingles or hour-long mixes. No length (0) is fine.
-    val left = all.filter { (k, c) -> k !in known && c.song.id !in no && !c.song.isStream && (c.song.durationMs <= 0 || c.song.durationMs in 45_000..900_000) }
-        .values.toMutableList()
+    val left = all.filter { (k, c) -> k !in known && c.song.id !in no && taste.fit(c.song) >= MIN_FIT && !c.song.isStream && (c.song.durationMs <= 0 || c.song.durationMs in 45_000..900_000) }
+        .values.toList()
     for (c in left) {
         val artist = artistKey(c.song)
-        c.score *= (1 + 0.4 * (heard[artist] ?: 0) / most) * 0.5.pow(old.no.count { it.second == artist }) * (if (c.song.id in before) 0.25 else 1.0)
+        c.score *= taste.fit(c.song) * 0.5.pow(old.no.count { it.second == artist }) * (if (c.song.id in before) 0.25 else 1.0)
     }
-    // One by one, so an artist who is already there has to be better each time.
-    val there = HashMap<String, Int>()
-    val out = ArrayList<Candidate>()
-    while (out.size < MOST) {
-        val c = left.maxByOrNull { it.score * 0.5.pow(there[artistKey(it.song)] ?: 0) } ?: break
-        left.remove(c)
-        there.merge(artistKey(c.song), 1, Int::plus)
-        out += c
-    }
+    val out = varied(left, MOST, { artistKey(it.song) }, { taste.isNew(it.song) }) { it.score }
     // Together with the others that go with the same song; the best stay first within it.
     return out.sortedBy { it.seed }.map { c -> found[c.seed].first.let { Pick(c.song, it.title, firstArtist(it)) } }
 }

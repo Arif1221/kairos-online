@@ -76,6 +76,8 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
         val importedFrom: Map<Long, String> = emptyMap(),
         /** See [ownFiles]. */
         val files: List<File> = emptyList(),
+        /** "Not for me": song id and artist (see Picks.no). */
+        val notForMe: List<Pair<Long, String>> = emptyList(),
     )
 
     /**
@@ -183,7 +185,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
             .put("contentCountry", ContentCountries.normalise(s.contentCountry))
             .put("hiddenLibraryCards", org.json.JSONArray(LibraryCards.sanitize(s.hiddenLibraryCards).toList()))
             .put("seekStyle", s.seekStyle.name).put("seekMotion", s.seekMotion.name)
-            .put("look", s.look.toJson())
+            .put("look", s.look.toJson()).put("defaultsRound", DEFAULTS_ROUND)
             .put("collectionSource", s.collectionSource)
             .put("excludedFolders", JSONArray(s.excludedFolders.toList()))
             .put("sleepMinutes", s.sleepMinutes).put("sleepSongs", s.sleepSongs).put("sleepFade", s.sleepFade)
@@ -196,6 +198,8 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
             .put("hidden", refs(s.hiddenSongs)).put("snoozed", snoozed).put("tasteExcluded", refs(s.tasteExcluded)).put("settings", prefs)
             .put("likedOnline", likes) // left out when null
             .put("downloads", downloads).put("podcasts", extras.podcasts)
+            // An online id is the same on every phone; a local one means another song there, so only its artist goes along.
+            .put("notForMe", JSONArray().apply { extras.notForMe.forEach { (id, by) -> put(JSONArray().put(if (id < 0) id else 0).put(by)) } })
             .put("files", JSONObject().apply { extras.files.forEach { put(it.name, Base64.encodeToString(it.readBytes(), Base64.NO_WRAP)) } })
             .toString()
     }
@@ -215,6 +219,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
         setImportedFrom: (Long, String) -> Unit = { _, _ -> },
         /** One of [OWN_FILES] and what is in it; they come back with the settings. */
         saveFile: (String, ByteArray) -> Unit = { _, _ -> },
+        mergeNotForMe: suspend (List<Pair<Long, String>>) -> Unit = {},
     ): Result {
         val root = JSONObject(json)
         require(root.optString("app") == "Kairos") { "Not a Kairos backup" }
@@ -361,6 +366,9 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
         if (parts.library) root.optJSONObject("likedOnline")?.let(mergeLikes)
         importedFrom.forEach { (id, link) -> setImportedFrom(id, link) }
         if (parts.history) root.optJSONObject("podcasts")?.let(mergePodcasts)
+        if (parts.history) root.optJSONArray("notForMe")?.let { a ->
+            mergeNotForMe((0 until a.length()).mapNotNull { a.optJSONArray(it) }.map { it.optLong(0) to it.optString(1) })
+        }
         val downloads = ArrayList<SongEntity>()
         val withVideo = HashSet<Long>()
         if (parts.library) root.optJSONArray("downloads")?.let { d ->
@@ -481,7 +489,11 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
                     seekStyle = SeekStyle.fromName(p.optString("seekStyle")) ?: n.seekStyle,
                     seekMotion = enum("seekMotion", SeekMotion.entries.toTypedArray(), n.seekMotion),
                     // A backup from before the Look existed has no "look": keep what is set now.
-                    look = p.optString("look").takeIf { it.isNotBlank() }?.let { Look.fromJson(it) } ?: n.look,
+                    look = p.optString("look").takeIf { it.isNotBlank() }?.let { Look.fromJson(it) }?.let { l ->
+                        // What was news then is not news now, and a seek bar height nobody chose follows the new default.
+                        val old = p.optInt("defaultsRound") < DEFAULTS_ROUND && l.seekHeightDp in listOf(64, 54, 28)
+                        l.copy(news = maxOf(l.news, n.look.news), seekHeightDp = if (old) Look.DEFAULT_SEEK_HEIGHT else l.seekHeightDp)
+                    } ?: n.look,
                     collectionSource = p.optInt("collectionSource", n.collectionSource),
                     excludedFolders = p.optJSONArray("excludedFolders")
                         ?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }.toSet() } ?: n.excludedFolders,

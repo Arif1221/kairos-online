@@ -34,6 +34,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.tappableElement
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -729,7 +732,8 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
             val showPlayer = playerShown
             val density = LocalDensity.current
             val navBar = WindowInsets.navigationBars.getBottom(density).toFloat()
-            val targetBottom = navBar + with(density) { (if (route in TABS) 12.dp + 56.dp + 8.dp else 12.dp).toPx() }
+            val dockGap = dockGap()
+            val targetBottom = with(density) { if (route in TABS) (dockGap + DOCK_HEIGHT + 8.dp).toPx() else navBar + 12.dp.toPx() }
             val miniBottom = animateFloatAsState(targetBottom, Motion.spatial(), label = "miniBottom")
 
             // A soft fade from just above the mini player down to the bottom edge, so content
@@ -788,13 +792,13 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                                 size = Size(size.width * 3, size.height + 40.dp.toPx()),
                             )
                         }
-                        .navigationBarsPadding()
-                        .padding(bottom = 12.dp),
+                        .windowInsetsPadding(WindowInsets.navigationBars.only(androidx.compose.foundation.layout.WindowInsetsSides.Horizontal))
+                        .padding(bottom = dockGap),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     if (hasSong) Spacer(Modifier.height(62.dp)) // room for the mini player
                     Dock(route = route, tabs = settings.look.dockTabs, onTab = { if (it == route) vm.reselectTab(it) else nav.tab(it) }, onNow = dockPlay, frostOn = { player.progress.value < 0.01f },
-                        orb = if (settings.look.template == com.skarif.kairos.data.AppTemplate.MIDNIGHT && hasSong) ({ SongArt(vm, song, 46.dp, corner = 23.dp) }) else null)
+                        orb = if (settings.look.template == com.skarif.kairos.data.AppTemplate.MIDNIGHT && hasSong) ({ SongArt(vm, song, 52.dp, corner = 26.dp) }) else null)
                 }
             }
 
@@ -976,6 +980,18 @@ private fun NavHostController.tab(route: String) = navigate(route) {
     restoreState = true
 }
 
+/** Every template's dock is this tall, so the mini player above it always sits in the same place. */
+private val DOCK_ITEM = 54.dp
+private val DOCK_PAD = 5.dp
+private val DOCK_HEIGHT = DOCK_ITEM + DOCK_PAD * 2
+
+/** Under the dock: clear of the buttons on a phone that has them, else just above the gesture line instead of above its whole strip. */
+@Composable
+private fun dockGap(): androidx.compose.ui.unit.Dp {
+    val density = LocalDensity.current
+    return with(density) { maxOf(WindowInsets.tappableElement.getBottom(density).toDp() + 8.dp, WindowInsets.navigationBars.getBottom(density).toDp() - 6.dp) }
+}
+
 /**
  * Stage's dock: a wide charcoal bar, each tab an icon over its name in condensed capitals (white when
  * on, grey when not), and the white play button in the middle.
@@ -988,7 +1004,7 @@ private fun StageDock(route: String?, tabs: List<AppTab>, onTab: (String) -> Uni
         // Frosted, like every other template's dock: the page blurs under it.
         modifier.fillMaxWidth().padding(horizontal = 12.dp)
             .frosted(shape, if (c.dark) Color(0xFF1C1C1E) else Color(0xFFF7F6F3), blur = 22.dp, lift = -0.10f, active = frostOn)
-            .padding(horizontal = 6.dp, vertical = 4.dp),
+            .padding(horizontal = 6.dp, vertical = DOCK_PAD),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         @Composable
@@ -998,19 +1014,19 @@ private fun StageDock(route: String?, tabs: List<AppTab>, onTab: (String) -> Uni
             val tint by androidx.compose.animation.animateColorAsState(if (on) c.text else c.text.copy(alpha = 0.62f), label = "stageTab")
             val pill by androidx.compose.animation.animateColorAsState(if (on) c.text.copy(alpha = 0.09f) else Color.Transparent, label = "stageTabBg")
             Column(
-                Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)) // 48: the same height as the round dock, so the mini player sits where it always does
+                Modifier.weight(1f).heightIn(min = DOCK_ITEM).clip(RoundedCornerShape(16.dp))
                     .background(pill)
                     .selectable(selected = on, role = androidx.compose.ui.semantics.Role.Tab) { onTab(r) },
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
             ) {
-                Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+                Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
                 Text(label.uppercase(), style = T.kicker.copy(fontSize = 12.sp, lineHeight = 13.sp), color = tint, maxLines = 1)
             }
         }
         tab("home", Ic.Home, "Home")
         if (AppTab.LIBRARY in tabs) tab("library", Ic.Library, "Library")
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            CircleButton(Ic.Play, "Now playing", onNow, size = 48.dp, container = c.ink, content = c.inkFg, iconSize = 20.dp)
+            CircleButton(Ic.Play, "Now playing", onNow, size = DOCK_ITEM, container = c.ink, content = c.inkFg, iconSize = 20.dp)
         }
         if (AppTab.STATS in tabs) tab("stats", Ic.Stats, "Stats")
         if (AppTab.SEARCH in tabs) tab("search", Ic.Search, "Search")
@@ -1027,17 +1043,17 @@ private fun LimeDock(route: String?, tabs: List<AppTab>, onTab: (String) -> Unit
     Row(
         modifier.fillMaxWidth().padding(horizontal = 16.dp)
             .frosted(shape, Color(0xFF3B3944), blur = 22.dp, lift = 0.04f, active = frostOn)
-            .padding(4.dp), // 48 + 2 * 4: the same height as the other docks, so the mini player sits where it always does
+            .padding(DOCK_PAD),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         @Composable
         fun tab(r: String, icon: ImageVector, label: String) {
             val on = route == r
-            CircleButton(icon, label, { onTab(r) }, Modifier.semantics { selected = on }, size = 48.dp, container = if (on) c.accent else Color.Transparent, content = if (on) c.onAccent else c.text, iconSize = 22.dp)
+            CircleButton(icon, label, { onTab(r) }, Modifier.semantics { selected = on }, size = DOCK_ITEM, container = if (on) c.accent else Color.Transparent, content = if (on) c.onAccent else c.text, iconSize = 24.dp)
         }
         tab("home", Ic.Home, "Home")
         if (AppTab.LIBRARY in tabs) tab("library", Ic.Library, "Library")
-        CircleButton(Ic.Play, "Now playing", onNow, size = 48.dp, container = Color.Transparent, content = c.text, iconSize = 22.dp)
+        CircleButton(Ic.Play, "Now playing", onNow, size = DOCK_ITEM, container = Color.Transparent, content = c.text, iconSize = 22.dp)
         if (AppTab.STATS in tabs) tab("stats", Ic.Stats, "Statistics")
         if (AppTab.SEARCH in tabs) tab("search", Ic.Search, "Search")
     }
@@ -1072,7 +1088,7 @@ private fun Dock(
             // Mono: a flat paper pill on a very soft shadow, no glass.
             .then(if (mono) Modifier.shadow(8.dp, dockShape, ambientColor = Color.Black.copy(alpha = 0.10f), spotColor = Color.Black.copy(alpha = 0.12f)).clip(dockShape).background(dockBase) else Modifier
             .frosted(dockShape, dockBase, blur = 22.dp, lift = -0.10f, active = frostOn))
-            .padding(4.dp),
+            .padding(DOCK_PAD),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         @Composable
@@ -1089,11 +1105,11 @@ private fun Dock(
             CircleButton(
                 icon, label, { onTab(r) },
                 Modifier.semantics { selected = on }.drawBehind {
-                    drawCircle(disc, 20.dp.toPx())
+                    drawCircle(disc, 23.dp.toPx())
                     // Midnight: a point of the album colour under the open page's icon.
                     if (on && template == com.skarif.kairos.data.AppTemplate.MIDNIGHT) drawCircle(c.fixed.accent, 2.5.dp.toPx(), androidx.compose.ui.geometry.Offset(size.width / 2f, size.height - 5.dp.toPx()))
                 },
-                size = 48.dp, container = Color.Transparent,
+                size = DOCK_ITEM, container = Color.Transparent, iconSize = 22.dp,
                 content = when (template) {
                     com.skarif.kairos.data.AppTemplate.MIDNIGHT -> if (on) Color.White else Color.White.copy(alpha = 0.55f)
                     com.skarif.kairos.data.AppTemplate.MONO -> if (on) c.text else c.muted
@@ -1105,7 +1121,7 @@ private fun Dock(
         tab("home", Ic.Home, "Home")
         if (AppTab.LIBRARY in tabs) tab("library", Ic.Library, "Library")
         if (orb != null) Box(
-            Modifier.padding(horizontal = 1.dp).size(46.dp).semantics { contentDescription = "Now playing" }.drawBehind {
+            Modifier.padding(horizontal = 1.dp).size(52.dp).semantics { contentDescription = "Now playing" }.drawBehind {
                 // A glow that fades out, not a flat disc behind the cover.
                 val r = size.minDimension * 0.78f
                 drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(0.55f to c.fixed.accent.copy(alpha = 0.55f), 1f to Color.Transparent, center = center, radius = r), r)
@@ -1114,11 +1130,11 @@ private fun Dock(
                 .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Now playing", onClick = onNow),
         ) { orb() }
         else CircleButton(
-            Ic.Play, "Now playing", onNow, size = 48.dp,
+            Ic.Play, "Now playing", onNow, size = DOCK_ITEM,
             // Stage: a white button; Kairos and Midnight: the album colour.
             container = when (template) { com.skarif.kairos.data.AppTemplate.STAGE -> Color.White; else -> c.accent },
             content = when (template) { com.skarif.kairos.data.AppTemplate.STAGE -> Color(0xFF111111); else -> c.onAccent },
-            iconSize = 20.dp,
+            iconSize = 22.dp,
         )
         if (AppTab.STATS in tabs) tab("stats", Ic.Stats, "Statistics")
         if (AppTab.SEARCH in tabs) tab("search", Ic.Search, "Search")

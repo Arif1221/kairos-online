@@ -173,9 +173,6 @@ fun PlayerMenu(
         info -> SongInfoDialog(vm, song) { info = false; onDismiss() }
         else -> SongActionsDialog(
             vm, song, onOpenAlbum, onOpenArtist = onOpenArtist,
-            extra = listOf(
-                SheetAction("Start song radio", Ic.Radio) { vm.startRadio(song) },
-            ),
             more = listOf(
                 // Speed and info swap this menu for their own dialog, so the sheet must not close itself.
                 SheetAction("Sound", Ic.Sliders, submenu = listOf(

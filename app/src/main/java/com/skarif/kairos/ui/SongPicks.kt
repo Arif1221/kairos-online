@@ -1,11 +1,11 @@
 package com.skarif.kairos.ui
 
 import android.util.AtomicFile
+import com.skarif.kairos.data.Listen
 import com.skarif.kairos.data.Picks
 import com.skarif.kairos.data.Taste
 import com.skarif.kairos.data.choosePicks
 import com.skarif.kairos.data.firstArtist
-import com.skarif.kairos.data.normalize
 import com.skarif.kairos.data.pickSeeds
 import com.skarif.kairos.data.similarSongs
 import com.skarif.kairos.data.songKey
@@ -22,13 +22,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.random.Random
 
 /** What the picks are made from. [mine]: songs in your playlists and likes. */
 class PickInput(
-    val plays: List<Pair<Long, Long>>, val byId: Map<Long, SongEntity>, val library: List<SongEntity>,
+    val plays: List<Listen>, val byId: Map<Long, SongEntity>, val library: List<SongEntity>,
     val liked: Set<Long>, val mine: Set<Long>, val taste: Taste, val blocked: Set<Long>,
 )
 
@@ -48,6 +51,7 @@ class SongPicks(
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
     private var job: Job? = null
     private var loaded = false
+    private val loading = Mutex()
     /** The songs shown are the phone's own (Offline mode or no connection): never saved, and made again once online. */
     private var own = false
 
@@ -57,16 +61,27 @@ class SongPicks(
         job = scope.launch {
             _busy.value = true
             try {
-                if (!loaded) {
-                    runCatching { withContext(Dispatchers.IO) { Picks.of(file.readFully().decodeToString()) } }.onSuccess { p -> seen(p.songs.map { it.song }); _picks.value = p }
-                    loaded = true
-                }
+                load()
                 val old = _picks.value
                 val fresh = old.songs.isNotEmpty() && own != online && System.currentTimeMillis() - old.at in 0..KEEP_MS
                 if (!force && fresh) return@launch
                 make(old, online)
             } finally { _busy.value = false }
         }
+    }
+
+    private suspend fun load() = loading.withLock {
+        if (loaded) return@withLock
+        runCatching { withContext(Dispatchers.IO) { Picks.of(file.readFully().decodeToString()) } }.onSuccess { p -> seen(p.songs.map { it.song }); _picks.value = p }
+        loaded = true
+    }
+
+    /** What you turned down, for a backup, and back out of one. */
+    suspend fun turnedDown(): List<Pair<Long, String>> { load(); return _picks.value.no }
+    suspend fun mergeTurnedDown(more: List<Pair<Long, String>>) {
+        load()
+        _picks.update { p -> val no = (more.filter { (id, by) -> id != 0L || p.no.none { it.second == by } } + p.no).distinct().takeLast(400); p.copy(songs = p.songs.filter { x -> no.none { it.first == x.song.id } }, no = no) }
+        save()
     }
 
     private suspend fun make(old: Picks, online: Boolean) {
@@ -76,19 +91,17 @@ class SongPicks(
             val i = input()
             val seeds = pickSeeds(i.plays, i.byId, i.liked, now, turn)
                 .ifEmpty { i.library.shuffled(Random(turn)).distinctBy { firstArtist(it) }.take(4) }
-            val heard = HashMap<String, Int>()
-            for ((id, _) in i.plays) i.byId[id]?.let { heard.merge(normalize(firstArtist(it)), 1, Int::plus) }
             if (online) {
                 val found = coroutineScope { seeds.map { s -> async { s to radio(s) } }.awaitAll() }.filter { it.second.isNotEmpty() }
                 val known = i.byId.values.filter { !it.isOnline || it.id in i.mine || i.taste.plays.containsKey(it.id) }.mapTo(HashSet(), ::songKey)
-                val list = choosePicks(found, known, heard, old).filter { it.song.id !in i.blocked }
+                val list = choosePicks(found, known, i.taste, old).filter { it.song.id !in i.blocked }
                 if (list.isNotEmpty()) return@withContext true to list
                 // No connection: what is on screen stays.
                 if (old.songs.isNotEmpty()) return@withContext null
             }
             val library = i.library.filter { it.id !in i.blocked }
             val found = seeds.map { s -> s to similarSongs(listOf(s), library, i.taste, 24, Random(turn), seeds.mapTo(HashSet()) { it.id }) }
-            false to choosePicks(found, seeds.mapTo(HashSet(), ::songKey), heard, old)
+            false to choosePicks(found, seeds.mapTo(HashSet(), ::songKey), i.taste, old)
         } ?: return
         own = !made.first
         // "Not for me" may have been tapped meanwhile: keep its latest list.

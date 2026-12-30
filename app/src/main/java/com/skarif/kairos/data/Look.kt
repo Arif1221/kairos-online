@@ -105,7 +105,7 @@ enum class KineticStyle(val label: String, val description: String) {
 }
 
 /** Goes up by one with a release that has something to show: "What's new" then opens once (see WhatsNew.kt). */
-const val NEWS = 7
+const val NEWS = 8
 
 /** How a scene is made, and where it belongs: [APP] lies behind the app, the others are places to look at, under the lyrics and in Zen. */
 enum class SceneKind(val label: String) {
@@ -314,7 +314,7 @@ data class Look(
         /** A clear, premium Blur: a 94 px soft cover (see Backdrop's blurSide). */
         const val DEFAULT_BG_BLUR = 0.5f
         const val DEFAULT_SCENE_BLUR = 0.15f
-        const val DEFAULT_SEEK_HEIGHT = 28
+        const val DEFAULT_SEEK_HEIGHT = 34
         const val DEFAULT_EDGE_DP = 1.5f
         const val MIN_SEEK_HEIGHT = 20
         const val MAX_SEEK_HEIGHT = 110

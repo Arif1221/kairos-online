@@ -65,7 +65,7 @@ internal fun novelties(today: LocalDate) = if (today < LocalDate.of(2027, 2, 1))
 private val NOVELTIES = listOf(
     Novelty(
         SceneId.EMBER, "Picked for you",
-        "Home opens with a row of records you don't have yet, and each says which song of yours it goes with. Flick through them and tap the one in front to play it. Not your thing? Hold it, pick Not for me, and you get less of that artist.",
+        "Home opens with a row of records you don't have yet, and each says which song of yours it goes with. Kairos learns as you listen, here and in what plays next: finish a song and more like it comes, skip one and it steps back, and there's always someone new. All of it stays on your phone.",
         over = { Sleeves() },
     ),
     Novelty(SceneId.GROVE, "Meet Zen", "The music rests and the world gets quiet: 22 places to look at, with real rain, birds, waves or a soft piano, and a ring of light to breathe with. It's the lotus on Home, and a widget for your home screen."),
@@ -77,7 +77,7 @@ private val NOVELTIES = listOf(
     Novelty(SceneId.SILK, "Clear glass, moving colours", "The light theme is new: clear glass that the picture shines through. And 17 backgrounds move behind it, silk, smoke, northern lights, in each cover's colours. Or bring your own GIF. It's Background in the menu."),
     Novelty(SceneId.DEEP, "Video and lyrics, all of the screen", "Turn the phone and the video fills it: double-tap to skip, hold for double speed, swipe for brightness and volume. Lyrics have a bigger line, and a button that clears everything else away."),
     Novelty(SceneId.ROOM, "A mood beside the music", "Real rain, birds or a crackling fire under any song, which then sounds as if it played there: underwater, or on an old radio. Tap Moods on the player, or mix your own: tap a sound to add it, slide across it for its volume."),
-    Novelty(SceneId.LIGHTS, "It just plays", "Online songs no longer stutter or get skipped, the equalizer no longer distorts loud ones, and the phone stays cooler. The pages and the player are calmer too: plain words instead of rows of buttons."),
+    Novelty(SceneId.LIGHTS, "Calmer all over", "Plain words instead of rows of buttons, a smaller dock, and volume, speed, equalizer and sleep timer together under Sound on the player. Online songs no longer stutter or get skipped, loud ones no longer distort, and the phone stays cooler."),
 )
 
 /** Records out of a shelf, as at the top of Home. */
