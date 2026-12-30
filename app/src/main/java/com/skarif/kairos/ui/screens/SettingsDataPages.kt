@@ -366,7 +366,7 @@ fun AboutPage(vm: MainViewModel, tab: Int, onReplayOnboarding: () -> Unit, servi
             Hints.resetAll(ctx)
             vm.notify("Tips will show on each screen again")
         }
-        HubRow(Ic.Refresh, "Replay the welcome", "Theme, player look, font and music access") {
+        HubRow(Ic.Refresh, "Replay the welcome", "The tour, the look and the songs on this phone") {
             vm.updateSettings { it.copy(onboarded = false) }
             onReplayOnboarding()
         }

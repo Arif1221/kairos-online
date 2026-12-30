@@ -1,6 +1,7 @@
 package com.skarif.kairos.ui.screens
 
 import com.skarif.kairos.ui.theme.OnTop
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -18,6 +20,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,6 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -58,19 +63,42 @@ internal fun novelties(today: LocalDate) = if (today < LocalDate.of(2027, 2, 1))
 
 /** For [com.skarif.kairos.data.NEWS]: change both together. */
 private val NOVELTIES = listOf(
+    Novelty(
+        SceneId.EMBER, "Picked for you",
+        "Home opens with a row of records you don't have yet, and each says which song of yours it goes with. Flick through them and tap the one in front to play it. Not your thing? ✕, and you get less of that artist.",
+        over = { Sleeves() },
+    ),
     Novelty(SceneId.GROVE, "Meet Zen", "The music rests and the world gets quiet: 22 places to look at, with real rain, birds, waves or a soft piano, and a ring of light to breathe with. It's the lotus on Home, and a widget for your home screen."),
     Novelty(
         SceneId.LIQUID, "Your PC and your phone, one Kairos",
         "Scan a code in Kairos on your Windows PC and this phone is its remote. Tap either one and the music goes there, at the same second. It's My devices in the menu. And a Listen together invite is a link now: your friend taps it and Kairos opens.",
         over = { Pair() },
     ),
-    Novelty(SceneId.DEEP, "Lyrics, all of the screen", "A bigger line, softer motion, and one button that clears everything else away."),
-    Novelty(SceneId.EMBER, "Backgrounds that move", "Silk, velvet, smoke, northern lights, flowing paint: 17 of them behind the app and the player, in the colours of each cover or in their own. The light theme has them too, under frosted white cards. All in the menu, under Background."),
-    Novelty(SceneId.CAFE, "Bring your own GIF", "Behind the app, under the lyrics or in Zen. Look for Your GIF beside the scenes."),
+    Novelty(SceneId.SILK, "Clear glass, moving colours", "The light theme is new: clear glass that the picture shines through. And 17 backgrounds move behind it, silk, smoke, northern lights, in each cover's colours. Or bring your own GIF. It's Background in the menu."),
+    Novelty(SceneId.DEEP, "Video and lyrics, all of the screen", "Turn the phone and the video fills it: double-tap to skip, hold for double speed, swipe for brightness and volume. Lyrics have a bigger line, and a button that clears everything else away."),
     Novelty(SceneId.ROOM, "A mood beside the music", "Real rain, birds or a crackling fire under any song, which then sounds as if it played there: underwater, or on an old radio. Tap Moods on the player, or mix your own: tap a sound to add it, slide across it for its volume."),
-    Novelty(SceneId.SILK, "A calmer player", "Lyrics, Queue, Moods, Timer and EQ wait at the bottom, Download sits under the cover, and the ••• menu is half as long."),
-    Novelty(SceneId.LIGHTS, "Cleaner sound", "The equalizer and effects no longer distort loud songs, and Auto quality stops taking fast Wi-Fi for slow. Artist pages now show far more than 20 songs."),
+    Novelty(SceneId.LIGHTS, "It just plays", "Online songs no longer stutter or get skipped, the equalizer no longer distorts loud ones, and the phone stays cooler. The player is calmer too: Lyrics, Queue, Moods, Timer and EQ wait at the bottom."),
 )
+
+/** Records out of a shelf, as at the top of Home. */
+@Composable
+private fun Sleeves() = Box(Modifier.size(234.dp, 132.dp)) {
+    listOf(SceneId.OCEAN to 118.dp, SceneId.MEADOW to 84.dp).forEach { (scene, x) ->
+        Box(Modifier.offset(x, 10.dp).graphicsLayer { rotationY = -38f; cameraDistance = 9f }.size(112.dp).clip(RoundedCornerShape(3.dp))) {
+            ScenePicture(scene, day = false, own = true, Modifier.fillMaxSize())
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.2f)))
+        }
+    }
+    Canvas(Modifier.offset(54.dp, 5.dp).size(122.dp)) {
+        drawCircle(Color(0xFF0E0E11))
+        for (k in 5..9) drawCircle(Color.White.copy(alpha = 0.08f), size.minDimension / 2 * k / 10f, style = Stroke(1f))
+        drawCircle(Color(0xFFE2714B), size.minDimension * 0.18f)
+        drawCircle(Color(0xFF0E0E11), size.minDimension * 0.02f)
+    }
+    Box(Modifier.graphicsLayer { rotationY = 8f; rotationZ = -2f }.size(132.dp).clip(RoundedCornerShape(3.dp))) {
+        ScenePicture(SceneId.GRAMOPHONE, day = false, own = true, Modifier.fillMaxSize())
+    }
+}
 
 /** A PC and a phone with the same picture on. */
 @Composable

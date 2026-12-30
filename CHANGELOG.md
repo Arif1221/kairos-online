@@ -37,7 +37,7 @@
 - Smoother: the player opens and closes more smoothly, the small title bar no longer makes a page stutter as it appears and is the same glass as the dock, Home builds its next shelves ahead of time, backgrounds hold still while you scroll, changing songs fades instead of jumping, and the background keeps moving evenly when the lyrics go on to the next line
 - Home, Search, Library, Statistics, artist, album and playlist pages, the menu, sheets, messages and Settings are tidier and easier to read
 - Backup also holds your background picture, font and GIFs
-- Setup is three short steps, and after an update with something to show, Kairos introduces it once
+- Setup is three short steps, with light or dark to choose beside the look, and after an update with something to show, Kairos introduces it once
 
 ## 0.9.4.30 — 2026-12-24
 

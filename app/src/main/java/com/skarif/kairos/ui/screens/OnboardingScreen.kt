@@ -61,6 +61,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -138,7 +139,7 @@ private const val STEPS = 3
 
 /**
  * First run, in as few words as it takes. Everything finer is left to Settings.
- * 1. Four claims, each over a scene of the app's own, turning by themselves; the way in is always there.
+ * 1. A few claims, each over a scene of the app's own, turning by themselves; the way in is always there.
  * 2. Pick a look: applied live, so the rest is already in it.
  * 3. The songs on this phone: the permission, or just stream.
  * Then the scan, counting up, and into the library.
@@ -150,10 +151,13 @@ fun OnboardingScreen(vm: MainViewModel, onDone: () -> Unit) {
     val scan by vm.scan.collectAsStateWithLifecycle()
     var denied by rememberSaveable { mutableStateOf(false) }
     var step by rememberSaveable { mutableIntStateOf(0) }
+    // Only a scan asked for here: the app also scans by itself when it opens, and that one skipped the look and the songs.
+    var asked by rememberSaveable { mutableStateOf(false) }
     // Audio access is asked on its own (notifications are not asked here at all).
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted || hasAudioPermission(context)) {
             denied = false
+            asked = true
             vm.scanNow()
         } else {
             denied = true
@@ -165,6 +169,7 @@ fun OnboardingScreen(vm: MainViewModel, onDone: () -> Unit) {
         val observer = LifecycleEventObserver { _, e ->
             if (e == Lifecycle.Event.ON_RESUME && step == STEPS - 1 && denied && hasAudioPermission(context)) {
                 denied = false
+                asked = true
                 vm.scanNow()
             }
         }
@@ -184,7 +189,7 @@ fun OnboardingScreen(vm: MainViewModel, onDone: () -> Unit) {
     // After two refusals Android stops showing the system dialog, so "Try again" would do nothing.
     val activity = context as? Activity
     val dialogExhausted = denied && activity?.shouldShowRequestPermissionRationale(audioPermission) == false
-    val scanning = scan != ScanState.Idle
+    val scanning = asked && scan != ScanState.Idle
     // Leaving without asking: the system prompt is not fired, so the one ask is not spent.
     val finish = { vm.updateSettings { it.copy(onboarded = true, look = it.look.copy(news = com.skarif.kairos.data.NEWS)) }; onDone() }
     BackHandler(enabled = step > 0 && !scanning) { step-- }
@@ -322,11 +327,12 @@ private fun StepProgress(shown: Int, modifier: Modifier) {
 
 private class Claim(val scene: SceneId, val plain: String, val strong: String, val text: String)
 
-private fun claims(online: String?) = listOf(
+private fun claims(online: String?) = listOfNotNull(
     Claim(SceneId.AURORA, "Every song.\n", "Zero ads.", (if (online != null) "All of $online, and the songs on your phone." else "Every song on your phone.") + " No account. No tracking. No catch."),
+    if (online != null) Claim(SceneId.GRAMOPHONE, "Your next favourite\n", "finds you.", "A row of records picked from what you play. Each says which song of yours it goes with.") else null,
     Claim(SceneId.LANTERNS, "Lyrics that\n", "sing along.", "Word by word, across the whole screen, over pictures that move with the music."),
-    Claim(SceneId.SILK, "Every cover\n", "repaints it all.", "The whole app dresses in each album's colours. Live."),
-    Claim(SceneId.GROVE, "Even silence\n", "sounds better.", "Zen mode: rain, birds, a fire, a soft piano, and somewhere to look while you do nothing."),
+    Claim(SceneId.SILK, "Every cover\n", "repaints it all.", "The whole app dresses in each album's colours, on moving silk, smoke or northern lights."),
+    Claim(SceneId.GROVE, "Even silence\n", "sounds better.", "Zen: 22 places to rest in, with real rain, birds, waves or a soft piano."),
 )
 
 /** What Kairos is proud of, one claim at a time, told like a story: it turns by itself, and at a tap or a swipe. */
@@ -429,6 +435,10 @@ private fun StyleStep(vm: MainViewModel) {
                 Modifier.rise(enter, 3).selectableGroup(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp),
             ) { all.forEach { t -> Pill(t.label, { pick(t) }, selected = t == sel) } }
+            // Midnight and Lime are always dark. The room stays, or the page jumps from look to look.
+            Box(Modifier.rise(enter, 4).widthIn(max = 320.dp).heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+                if (sel.dark == null) Segmented(listOf("Light", "Dark", "Auto"), s.themeMode.ordinal, { i -> vm.updateSettings { it.copy(themeMode = ThemeMode.entries[i]) } })
+            }
         }
     }
 }

@@ -105,7 +105,7 @@ enum class KineticStyle(val label: String, val description: String) {
 }
 
 /** Goes up by one with a release that has something to show: "What's new" then opens once (see WhatsNew.kt). */
-const val NEWS = 5
+const val NEWS = 7
 
 /** How a scene is made, and where it belongs: [APP] lies behind the app, the others are places to look at, under the lyrics and in Zen. */
 enum class SceneKind(val label: String) {
