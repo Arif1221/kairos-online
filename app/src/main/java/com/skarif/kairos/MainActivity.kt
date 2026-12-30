@@ -594,7 +594,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                     if (available.y > 0f) slimDock.value = false // at the top
                     if (consumed.y != 0f) {
                         run = if (run * consumed.y < 0f) consumed.y else run + consumed.y
-                        if (run < -turn) slimDock.value = true else if (run > turn) slimDock.value = false
+                        if (run < -turn) slimDock.value = songNow.value != null else if (run > turn) slimDock.value = false
                     }
                     return Offset.Zero
                 }
