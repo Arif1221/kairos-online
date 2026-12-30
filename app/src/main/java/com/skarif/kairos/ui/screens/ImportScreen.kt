@@ -1,6 +1,6 @@
 package com.skarif.kairos.ui.screens
 
-import com.skarif.kairos.ui.components.topGlow
+import com.skarif.kairos.ui.components.pane
 import com.skarif.kairos.ui.theme.OnTop
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -176,7 +176,7 @@ fun PlaylistImportScreen(vm: MainViewModel, onBack: () -> Unit, onOpenPlaylist: 
                     OnTop { Row(
                         Modifier.animateItem().fillMaxWidth().padding(horizontal = 18.dp)
                             .cardClick("Find ${t.title}", shape = Shapes.art) { fixing = t }
-                            .background(com.skarif.kairos.ui.components.frostedWhite(c.card)).topGlow().padding(12.dp),
+                            .pane(com.skarif.kairos.ui.components.frostedWhite(c.card)).padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {

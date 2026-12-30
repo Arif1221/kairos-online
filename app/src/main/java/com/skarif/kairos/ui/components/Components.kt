@@ -1334,8 +1334,7 @@ fun Modifier.stretchPanel(
     val p = pull().coerceAtLeast(0f)
     val outline = shape.createOutline(Size(size.width, size.height + p), layoutDirection, this)
     translate(top = -p) {
-        drawOutline(outline, color)
-        if (light != null) drawOutline(outline, frostGrain)
+        if (light != null) drawOutline(outline, grainBrush(color)) else drawOutline(outline, color)
     }
 }
 

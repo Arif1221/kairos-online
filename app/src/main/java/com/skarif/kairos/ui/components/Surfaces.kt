@@ -58,6 +58,12 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import android.graphics.ComposeShader
+import android.graphics.PorterDuff
+import androidx.compose.ui.graphics.LinearGradientShader
+import androidx.compose.ui.graphics.Shader
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.SolidColor
 import com.skarif.kairos.ui.MainViewModel
 import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.Radius
@@ -101,23 +107,36 @@ internal fun frostedWhite(solid: Color): Color = if (!P.colors.dark && P.nightPa
 @Composable
 internal fun topWhite(share: Float = TOP_HUE, alpha: Float = TOP_WHITE): Color = androidx.compose.ui.graphics.lerp(Color.White, P.colors.accent, share).copy(alpha = alpha)
 
-/** The light and the grain on frosted white, over its [TOP_WHITE]. Nothing elsewhere. */
+/** Fills a pane with [top] (running to [bottom]); in the light theme the light and the grain of frosted white lie on it. */
 @Composable
-internal fun Modifier.topGlow(): Modifier = if (P.colors.dark || com.skarif.kairos.ui.theme.LocalTopLayer.current == null) this else drawWithCache {
-    val sheen = paneSheen(size)
-    onDrawBehind { drawRect(sheen); drawRect(frostGrain) }
+internal fun Modifier.pane(top: Color, bottom: Color = top): Modifier =
+    if (P.colors.dark || com.skarif.kairos.ui.theme.LocalTopLayer.current == null) background(if (top == bottom) SolidColor(top) else Brush.verticalGradient(listOf(top, bottom)))
+    else drawWithCache {
+        val brush = paneBrush(size, top, bottom)
+        onDrawBehind { drawRect(brush) }
+    }
+
+/**
+ * The colour, the light falling across it from its top corner, and the grain, painted in one go. As three layers each pane
+ * was three draws and three blends for the graphics chip, and a page has dozens (measured: 5 to 20% more of its time).
+ */
+private fun paneBrush(size: Size, top: Color, bottom: Color = top): ShaderBrush {
+    val light = LinearGradientShader(
+        Offset.Zero, Offset(size.width, size.height),
+        listOf(Color.White.copy(alpha = 0.24f), Color.Transparent, Color.White.copy(alpha = 0.08f)), listOf(0f, 0.5f, 1f),
+    )
+    return grained(ComposeShader(LinearGradientShader(Offset.Zero, Offset(0f, size.height), listOf(top, bottom)), light, PorterDuff.Mode.SRC_OVER))
 }
 
-/** Light falling across a pane from its top corner. */
-private fun paneSheen(size: Size) =
-    Brush.linearGradient(0f to Color.White.copy(alpha = 0.24f), 0.5f to Color.Transparent, 1f to Color.White.copy(alpha = 0.08f), end = Offset(size.width, size.height))
+private fun grained(fill: Shader) = ShaderBrush(ComposeShader(fill, frostGrain, PorterDuff.Mode.SRC_OVER))
+
+/** A plain [fill] with the grain on it, in one go too. */
+internal fun grainBrush(fill: Color): ShaderBrush = grained(LinearGradientShader(Offset.Zero, Offset(0f, 1f), listOf(fill, fill)))
 
 /** A bar's frosted white over the page's own blur ([shared], see [LocalSharedBlur]), which lies [at] this far from the bar. */
 internal fun DrawScope.frostBar(shared: GraphicsLayer, hue: Color, at: Offset = Offset.Zero) {
     translate(-at.x, -at.y) { drawLayer(shared) }
-    drawRect(androidx.compose.ui.graphics.lerp(Color.White, hue, TOP_HUE), alpha = TOP_WHITE)
-    drawRect(paneSheen(size))
-    drawRect(frostGrain)
+    drawRect(paneBrush(size, androidx.compose.ui.graphics.lerp(Color.White, hue, TOP_HUE).copy(alpha = TOP_WHITE)))
 }
 
 /** What a control is let into on a frosted card or sheet (the track of a switcher, a plain pill): a shade of the glass itself. [solid] anywhere else. */
@@ -134,7 +153,8 @@ internal fun Modifier.listPanel(first: Boolean = true, last: Boolean = true, ins
     val grain = !P.colors.dark && com.skarif.kairos.ui.theme.LocalTopLayer.current != null
     return padding(horizontal = inset).drawWithCache {
         val panel = RoundedCornerShape(top, top, end, end).createOutline(Size(size.width, size.height + if (last) 0f else gap.toPx()), layoutDirection, this)
-        onDrawBehind { drawOutline(panel, fill); if (grain) drawOutline(panel, frostGrain) }
+        val brush = if (grain) grainBrush(fill) else SolidColor(fill)
+        onDrawBehind { drawOutline(panel, brush) }
     }
 }
 
@@ -160,7 +180,7 @@ fun Modifier.cardSurface(radius: Dp = Radius.card, color: Color = P.colors.cardS
     val sheen = Color.White.copy(alpha = if (dark) 0.035f else 0.10f)
     val rim = Color.White.copy(alpha = if (dark) 0.11f else 0.7f)
     // Fill and sheen in one go: each see-through layer over a whole card costs the graphics chip as much as the card itself.
-    return lifted.clip(shape).background(Brush.verticalGradient(listOf(sheen.compositeOver(color), color))).then(if (frost != null) Modifier.topGlow() else Modifier)
+    return lifted.clip(shape).then(sheen.compositeOver(color).let { if (frost != null) Modifier.pane(it, color) else Modifier.background(Brush.verticalGradient(listOf(it, color))) })
         .border(P.colors.hairlineWidth, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(rim, edge)), shape)
 }
 

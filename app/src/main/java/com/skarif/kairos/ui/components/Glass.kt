@@ -229,7 +229,7 @@ fun Modifier.glassBar(shape: Shape): Modifier {
     // One thin, even wash, so the page's own colour comes through. A strong white one looked milky.
     val fill = frostFill() ?: Color.White.copy(alpha = if (dark) 0.12f else 0.36f)
     val edge = Color.White.copy(alpha = if (dark) 0.16f else 0.45f)
-    return this.depth(shape).clip(shape).background(fill).topGlow().border(0.5.dp, edge, shape)
+    return this.depth(shape).clip(shape).pane(fill).border(0.5.dp, edge, shape)
 }
 
 /** Corner radius of [shape] at this size, in px (0 for shapes that aren't a rounded rectangle). */

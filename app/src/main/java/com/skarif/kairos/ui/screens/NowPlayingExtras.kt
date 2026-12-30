@@ -1,6 +1,6 @@
 package com.skarif.kairos.ui.screens
 
-import com.skarif.kairos.ui.components.topGlow
+import com.skarif.kairos.ui.components.pane
 import com.skarif.kairos.ui.theme.OnTop
 import com.skarif.kairos.ui.theme.onNightPage
 import com.skarif.kairos.data.db.isOnline
@@ -300,7 +300,7 @@ private fun InfoCard(
             .then(
                 when (template) {
                     com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Modifier.clip(shape).drawBehind { drawLine(c.fixed.line, androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Offset(size.width, 0f), 0.5.dp.toPx()) }
-                    com.skarif.kairos.data.AppTemplate.KAIROS -> Modifier.depth(shape).clip(shape).background(if (filled) c.accent else com.skarif.kairos.ui.components.frostedWhite(c.card)).then(if (filled) Modifier else Modifier.topGlow()).border(c.hairlineWidth, c.hairlineSoft, shape)
+                    com.skarif.kairos.data.AppTemplate.KAIROS -> Modifier.depth(shape).clip(shape).then(if (filled) Modifier.background(c.accent) else Modifier.pane(com.skarif.kairos.ui.components.frostedWhite(c.card))).border(c.hairlineWidth, c.hairlineSoft, shape)
                     else -> Modifier.cardSurface(Radius.card, c.card)
                 },
             )

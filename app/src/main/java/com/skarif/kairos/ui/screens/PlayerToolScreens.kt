@@ -1,6 +1,6 @@
 package com.skarif.kairos.ui.screens
 
-import com.skarif.kairos.ui.components.topGlow
+import com.skarif.kairos.ui.components.pane
 import com.skarif.kairos.ui.theme.OnTop
 import com.skarif.kairos.data.REVERBS
 import com.skarif.kairos.online.isStream
@@ -433,11 +433,10 @@ fun QueuePane(vm: MainViewModel, onBack: () -> Unit, onSaveAsPlaylist: () -> Uni
                                             .clip(Shapes.item)
                                             // Lifted: solid underneath, so the rows it passes over don't show through its text.
                                             .then(if (drag.key == rowKey) Modifier.background(c.sheet.copy(alpha = 1f)) else Modifier)
-                                            .background(
-                                                if (playing) if (!c.dark && P.nightPage) androidx.compose.ui.graphics.lerp(Color.White, c.accent, 0.2f) else com.skarif.kairos.ui.components.wellFill(c.tint)
-                                                else (com.skarif.kairos.ui.components.frostFill() ?: c.card.copy(alpha = 0.8f)).let { if (played && (c.dark || !P.nightPage)) it.copy(alpha = it.alpha / 2) else it },
+                                            .then(
+                                                if (playing) Modifier.background(if (!c.dark && P.nightPage) androidx.compose.ui.graphics.lerp(Color.White, c.accent, 0.2f) else com.skarif.kairos.ui.components.wellFill(c.tint))
+                                                else Modifier.pane((com.skarif.kairos.ui.components.frostFill() ?: c.card.copy(alpha = 0.8f)).let { if (played && (c.dark || !P.nightPage)) it.copy(alpha = it.alpha / 2) else it }),
                                             )
-                                            .then(if (playing) Modifier else Modifier.topGlow())
                                             .combinedClickable(
                                                 interactionSource = press, indication = ripple(),
                                                 role = Role.Button, onClickLabel = "Play", onLongClickLabel = "More options",

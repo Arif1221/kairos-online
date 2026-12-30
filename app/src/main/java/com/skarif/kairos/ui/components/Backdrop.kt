@@ -950,7 +950,7 @@ private fun grainTile(dark: Boolean): ImageBitmap = if (dark) grainOnDark else g
 private val grainOnDark by lazy { bakeGrain(true) }
 private val grainOnLight by lazy { bakeGrain(false) }
 /** The same grain, for the light theme's frosted white. */
-internal val frostGrain by lazy { ShaderBrush(ImageShader(grainOnLight, TileMode.Repeated, TileMode.Repeated)) }
+internal val frostGrain by lazy { ImageShader(grainOnLight, TileMode.Repeated, TileMode.Repeated) }
 
 private fun bakeGrain(dark: Boolean): ImageBitmap {
     val side = 96

@@ -1,6 +1,6 @@
 package com.skarif.kairos.ui.screens
 
-import com.skarif.kairos.ui.components.topGlow
+import com.skarif.kairos.ui.components.pane
 import com.skarif.kairos.ui.theme.onNightPage
 import com.skarif.kairos.ui.theme.OnTop
 import android.os.Environment
@@ -347,7 +347,7 @@ private fun QueueStrip(o: OnlineFeatures, count: Int, hold: DownloadHold, onOpen
     val c = P.colors
     val busy by o.downloading.collectAsStateWithLifecycle()
     Column(
-        Modifier.fillMaxWidth().cardClick("Open the queue", shape = Shapes.item) { onOpen() }.background(com.skarif.kairos.ui.components.frostedWhite(c.card)).topGlow().padding(14.dp),
+        Modifier.fillMaxWidth().cardClick("Open the queue", shape = Shapes.item) { onOpen() }.pane(com.skarif.kairos.ui.components.frostedWhite(c.card)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

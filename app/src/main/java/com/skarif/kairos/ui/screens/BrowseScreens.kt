@@ -1,6 +1,6 @@
 package com.skarif.kairos.ui.screens
 
-import com.skarif.kairos.ui.components.topGlow
+import com.skarif.kairos.ui.components.pane
 import com.skarif.kairos.ui.theme.OnTop
 import com.skarif.kairos.ui.theme.onNightPage
 import com.skarif.kairos.ui.theme.onTop
@@ -184,7 +184,7 @@ fun SearchField(
     val shape = if (square) RoundedCornerShape(8.dp) else RoundedCornerShape(height / 2)
     val midnight = P.style.template == com.skarif.kairos.data.AppTemplate.MIDNIGHT
     Row(
-        modifier.fillMaxWidth().height(height).depth(shape, 8.dp).clip(shape).background(if (container == c.card || container == c.chip) com.skarif.kairos.ui.components.frostedWhite(container) else container).then(if (container == c.card) Modifier.topGlow() else Modifier)
+        modifier.fillMaxWidth().height(height).depth(shape, 8.dp).clip(shape).then(if (container == c.card) Modifier.pane(com.skarif.kairos.ui.components.frostedWhite(container)) else Modifier.background(if (container == c.chip) com.skarif.kairos.ui.components.frostedWhite(container) else container))
             .border(c.hairlineWidth, c.hairlineSoft, shape)
             // Tapping anywhere on the pill (not just the text) starts typing.
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { focus.requestFocus() }
@@ -908,7 +908,7 @@ private fun PickRow(vm: MainViewModel, s: SongEntity, on: Boolean, onToggle: () 
 internal fun SearchFieldPlain(value: String, onChange: (String) -> Unit, placeholder: String) {
     if (onNightPage()) { OnTop { SearchFieldPlain(value, onChange, placeholder) }; return }
     val c = P.colors
-    Box(Modifier.fillMaxWidth().height(52.dp).clip(Shapes.item).background(com.skarif.kairos.ui.components.frostedWhite(c.card)).topGlow().padding(horizontal = 18.dp), contentAlignment = Alignment.CenterStart) {
+    Box(Modifier.fillMaxWidth().height(52.dp).clip(Shapes.item).pane(com.skarif.kairos.ui.components.frostedWhite(c.card)).padding(horizontal = 18.dp), contentAlignment = Alignment.CenterStart) {
         if (value.isEmpty()) Text(placeholder, style = T.bodyLarge, color = c.muted)
         BasicTextField(value, onChange, Modifier.fillMaxWidth().semantics { contentDescription = "Playlist name" }, singleLine = true,
             keyboardOptions = KeyboardOptions(
