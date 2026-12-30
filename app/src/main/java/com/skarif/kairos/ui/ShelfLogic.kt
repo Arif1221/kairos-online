@@ -9,6 +9,9 @@ fun shelfTabs(picked: Boolean, finding: Boolean, last: Boolean, explore: Boolean
 
 fun shownTab(want: ShelfTab, tabs: List<ShelfTab>): ShelfTab = want.takeIf { it in tabs } ?: tabs.firstOrNull { it != ShelfTab.LAST } ?: tabs.first()
 
+/** Where the button beside the heading leads: to Explore, and from there back to the picks. Null when that list isn't there. */
+fun besideTab(on: ShelfTab, tabs: List<ShelfTab>): ShelfTab? = (if (on == ShelfTab.EXPLORE) ShelfTab.PICKED else ShelfTab.EXPLORE).takeIf { it in tabs }
+
 /**
  * Which record each list was left at, so going from one to another and back returns to it. A list made anew starts
  * at its first record. [kept]: when it was made and the place, for each [ShelfTab] (saved with the page as it is).

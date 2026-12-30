@@ -82,6 +82,7 @@ import com.skarif.kairos.ui.components.PillGroup
 import com.skarif.kairos.ui.components.detectSidewaysFirst
 import com.skarif.kairos.ui.components.rememberHot
 import com.skarif.kairos.ui.components.rememberSceneClock
+import com.skarif.kairos.ui.besideTab
 import com.skarif.kairos.ui.countLabel
 import com.skarif.kairos.ui.player.LocalPlayer
 import com.skarif.kairos.ui.shelfTabs
@@ -130,13 +131,16 @@ private fun dayLabel(at: Long): String {
 }
 
 /**
- * The top of Home: songs picked for you as a row of records to sweep through, with the reason for each. [explore]:
- * songs from the page's other shelves (title and songs), shown under that name, and first while there are no picks.
+ * The top of Home: songs picked for you as a row of records to sweep through, with the reason for each. Explore has
+ * artists you have never played; [explore], songs from the page's other shelves (title and songs), fills it until some
+ * are found (someone new, or no online source), and leads while there are no picks.
  */
 @Composable
 internal fun RecordShelf(vm: MainViewModel, explore: List<Pair<String, List<SongEntity>>>, modifier: Modifier = Modifier, onSong: (song: SongEntity, picked: Boolean) -> Unit) {
     val picks by vm.songPicks.picks.collectAsStateWithLifecycle()
     val busy by vm.songPicks.busy.collectAsStateWithLifecycle()
+    val found by vm.newArtists.picks.collectAsStateWithLifecycle()
+    val finding by vm.newArtists.busy.collectAsStateWithLifecycle()
     val played by vm.lastPlayed.collectAsStateWithLifecycle()
     val blocked by vm.blocked.collectAsStateWithLifecycle()
     val online by vm.onlineUi.networkUp.collectAsStateWithLifecycle()
@@ -152,30 +156,36 @@ internal fun RecordShelf(vm: MainViewModel, explore: List<Pair<String, List<Song
         explore.flatMap { (title, songs) -> songs.filter { it.id !in blocked }.take(12).map { ShelfRecord(it, title, "") } }.distinctBy { it.song.id }
     }
     val mine = remember(picks, blocked) { picks.songs.filter { it.song.id !in blocked }.map { ShelfRecord(it.song, it.by, "Goes with ${it.why}") } }
+    val new = remember(found, blocked) { found.songs.filter { it.song.id !in blocked }.map { ShelfRecord(it.song, it.by, "New artist, goes with ${it.why}") } }
     val last = remember(played) { played.map { p -> ShelfRecord(p.song, dayLabel(p.at), countLabel(p.plays, "play")) } }
-    val tabs = shelfTabs(picked = mine.isNotEmpty(), finding = busy, last = last.isNotEmpty(), explore = feed.isNotEmpty())
+    val canFind = vm.onlineName != null
+    val tabs = shelfTabs(picked = mine.isNotEmpty(), finding = busy, last = last.isNotEmpty(), explore = feed.isNotEmpty() || canFind && mine.isNotEmpty())
     val on = shownTab(want, tabs)
-    val list = when (on) { ShelfTab.PICKED -> mine; ShelfTab.LAST -> last; ShelfTab.EXPLORE -> feed }
-    val madeAt = if (on == ShelfTab.PICKED) picks.at else 0L
+    // Found when Explore is opened, not before: most visits to Home don't need the lookups.
+    LaunchedEffect(on, online) { if (on == ShelfTab.EXPLORE) vm.refreshNewArtists() }
+    val exploring = canFind && (new.isNotEmpty() || finding && mine.isNotEmpty())
+    val list = when (on) { ShelfTab.PICKED -> mine; ShelfTab.LAST -> last; ShelfTab.EXPLORE -> if (exploring) new else feed }
+    val madeAt = when { on == ShelfTab.PICKED -> picks.at; on == ShelfTab.EXPLORE && exploring -> found.at; else -> 0L }
+    val waiting = if (on == ShelfTab.EXPLORE) finding else busy
 
     Column(modifier.padding(horizontal = 18.dp)) {
-        PickHeading(tabs.map { it.title }, tabs.indexOf(on), { want = tabs[it] })
+        PickHeading(tabs.map { it.title }, tabs.indexOf(on), { want = tabs[it] }, beside = tabs.indexOf(besideTab(on, tabs)))
         OnTop {
             val ink = P.colors
             Column(Modifier.fillMaxWidth().clearGlass(28.dp).padding(top = 12.dp)) {
                 if (list.isEmpty()) {
                     Column(Modifier.fillMaxWidth().height(300.dp), Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
-                        Text(if (busy) "Finding songs for you" else "No songs yet", style = T.title, color = ink.text)
-                        if (!busy) {
+                        Text(if (!waiting) "No songs yet" else if (on == ShelfTab.EXPLORE) "Finding artists new to you" else "Finding songs for you", style = T.title, color = ink.text)
+                        if (!waiting) {
                             Text("Play a few songs and what goes with them stands here.", Modifier.padding(horizontal = 40.dp), style = T.small, color = ink.muted, textAlign = TextAlign.Center)
-                            Pill("Try again", { vm.refreshPicks(force = true) })
+                            Pill("Try again", { if (on == ShelfTab.EXPLORE) vm.refreshNewArtists(force = true) else vm.refreshPicks(force = true) })
                         }
                     }
                 } else androidx.compose.runtime.key(on, madeAt) {
                     Records(
                         vm, list, if (on == ShelfTab.LAST) "Recently played" else on.title,
                         place = places.of(on, madeAt), onPlace = { places.keep(on, madeAt, it) },
-                    ) { onSong(it, on == ShelfTab.PICKED) }
+                    ) { onSong(it, on == ShelfTab.PICKED || on == ShelfTab.EXPLORE && exploring) }
                 }
             }
         }

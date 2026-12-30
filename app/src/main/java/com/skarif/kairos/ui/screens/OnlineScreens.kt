@@ -540,7 +540,7 @@ fun ExploreScreen(
     fun refresh() {
         if (!up) { vm.notify("New songs need a connection"); return }
         pulled = true
-        if (moodIndex >= 0) o.retryMood() else { o.loadExplore(force = true); vm.refreshPicks(force = true) }
+        if (moodIndex >= 0) o.retryMood() else { o.loadExplore(force = true); vm.refreshPicks(force = true); if (vm.newArtists.picks.value.songs.isNotEmpty()) vm.refreshNewArtists(force = true) }
     }
     ScreenBackground {
         PullToRefresh(pulled, ::refresh) { LazyColumn(

@@ -81,6 +81,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -898,9 +899,16 @@ fun TabTop(
     } else PageTop(title, onMenu, onZen, line, actions = actions, content = content)
 }
 
-/** A section's heading that is also its switch: tap it and pick what the section shows. */
+/** A section's heading that is also its switch: tap it and pick what the section shows. [beside]: the option that also has a button of its own at the far end, one tap away; -1 for none. */
 @Composable
-fun PickHeading(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+fun PickHeading(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, beside: Int = -1) {
+    if (beside in options.indices) {
+        Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PickHeading(options, selected, onSelect, Modifier.weight(1f))
+            Pill(options[beside], { onSelect(beside) }, Modifier.minimumInteractiveComponentSize(), small = true)
+        }
+        return
+    }
     val c = P.colors
     val view = LocalView.current
     var open by remember { mutableStateOf(false) }
@@ -912,7 +920,7 @@ fun PickHeading(options: List<String>, selected: Int, onSelect: (Int) -> Unit, m
                 .heightIn(min = 48.dp).padding(end = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(options[selected], Modifier.semantics { heading() }, style = T.h2, color = c.text, maxLines = 1)
+            Text(options[selected], Modifier.weight(1f, fill = false).semantics { heading() }, style = T.h2, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (options.size > 1) Icon(Ic.Chevron, null, tint = c.muted, modifier = Modifier.size(16.dp).graphicsLayer { rotationZ = turn })
         }
         OnTop {

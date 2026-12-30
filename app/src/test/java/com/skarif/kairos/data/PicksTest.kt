@@ -91,6 +91,13 @@ class PicksTest {
         assertEquals("explicit where the video isn't", null, songOf(v, proper("p", "Anna", "Tide (Explicit)", 250_000)))
     }
 
+    @Test fun `new artists leaves out everyone you know, but keeps videos to look up`() {
+        val taste = Taste(emptyMap(), emptySet(), mapOf("ben" to 1L, "label" to 1L))
+        val mix = listOf(s("1", "Ben"), s("2", "Cleo"), s("3", "Dora, Ben"), video("4", "Label"), s("5", "Eli"), s("6", "Fay"), s("7", "Unknown artist"))
+        val out = newArtistPool(listOf(a to mix), setOf(songKey(s("6", "Fay"))), taste, Picks(), heard = setOf("eli"))
+        assertEquals(setOf("2", "4"), out.map { it.song.fileName }.toSet())
+    }
+
     @Test fun `records that go with the same song stand together, the most loved first`() {
         val picks = listOf(Pick(s("z", "Zoe"), "b", "Ben"), Pick(s("x", "Xavi"), "a", "Anna"), Pick(s("y", "Yara"), "b", "Ben"))
         assertEquals(listOf("x", "z", "y"), picks.together(found).map { it.song.fileName })

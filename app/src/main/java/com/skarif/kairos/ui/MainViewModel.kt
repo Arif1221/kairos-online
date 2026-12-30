@@ -1298,8 +1298,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Home's record shelf: songs picked for you. */
-    val songPicks = SongPicks(
-        viewModelScope, File(app.filesDir, "picks.json"),
+    val songPicks: SongPicks = shelfPicks("picks.json", newArtists = false)
+
+    /** Its Explore: only artists you have never played. Made when it is opened, not before. */
+    val newArtists: SongPicks = shelfPicks("new_artists.json", newArtists = true)
+
+    private fun shelfPicks(file: String, newArtists: Boolean): SongPicks = SongPicks(
+        viewModelScope, File(app.filesDir, file),
         input = {
             // Straight from the database: at a cold start the flows above are still empty when Home asks.
             val byId = ct.db.songs().observeAll().first().associateBy { it.id }
@@ -1312,12 +1317,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         },
         radio = { onlineUi.radio(it) }, seen = { l -> l.forEach { seenOnline[it.id] = it } },
         song = { onlineUi.songFor(it) },
+        newArtists = newArtists, beside = { songPicks.picks.value },
     )
 
     fun refreshPicks(force: Boolean = false) = songPicks.refresh(online = onlineName != null, force = force)
+    fun refreshNewArtists(force: Boolean = false) = newArtists.refresh(online = onlineName != null, force = force)
 
     fun notForMe(song: SongEntity) {
-        val undo = songPicks.notForMe(song)
+        // Picked for you remembers it for both lists; Explore's own record goes too.
+        val back = songPicks.notForMe(song)
+        val backNew = if (newArtists.picks.value.songs.any { it.song.id == song.id }) newArtists.notForMe(song) else null
+        val undo = { back(); backNew?.invoke(); Unit }
         notify("Less like ${song.title}", undo = undo)
     }
 

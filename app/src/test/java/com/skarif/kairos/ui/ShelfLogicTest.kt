@@ -18,6 +18,15 @@ class ShelfLogicTest {
         assertEquals(EXPLORE, shownTab(PICKED, shelfTabs(picked = false, finding = false, last = true, explore = true)))
     }
 
+    @Test fun `the button beside the heading leads to Explore and back`() {
+        val all = listOf(PICKED, LAST, EXPLORE)
+        assertEquals(EXPLORE, besideTab(PICKED, all))
+        assertEquals(EXPLORE, besideTab(LAST, all))
+        assertEquals(PICKED, besideTab(EXPLORE, all))
+        assertEquals(null, besideTab(PICKED, listOf(PICKED, LAST)))
+        assertEquals(null, besideTab(EXPLORE, listOf(EXPLORE)))
+    }
+
     @Test fun `each list keeps its place until it is made anew`() {
         val places = ShelfPlaces(LongArray(6))
         places.keep(PICKED, madeAt = 7, at = 5)

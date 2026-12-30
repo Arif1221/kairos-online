@@ -121,6 +121,17 @@ fun rankPicks(found: List<Pair<SongEntity, List<SongEntity>>>, known: Set<String
         .map { c -> found[c.seed].first.let { Pick(c.song, it.title, firstArtist(it)) } }
 }
 
+/** By nobody you have listened to, nor in [heard]: artists you have songs of ([normalize]d). */
+fun byNewArtist(s: SongEntity, taste: Taste, heard: Set<String>): Boolean =
+    taste.isNew(s) && splitArtists(s.artist).map(::normalize).none { it in heard || it == UNKNOWN_ARTIST_KEY }
+
+/**
+ * For Explore: [rankPicks] with new artists only, best first. A video stays in whatever its artist says: that is often
+ * a label's channel, and who sings shows only once the song itself is found. More than are shown, since some drop out then.
+ */
+fun newArtistPool(found: List<Pair<SongEntity, List<SongEntity>>>, known: Set<String>, taste: Taste, old: Picks, heard: Set<String>): List<Pick> =
+    rankPicks(found.map { (s, mix) -> s to mix.filter { it.isVideoUpload || byNewArtist(it, taste, heard) } }, known, taste, old, MOST * 2)
+
 /** The picks that go with the same song side by side, the most loved song first; the best stay first within it. */
 fun List<Pick>.together(found: List<Pair<SongEntity, List<SongEntity>>>): List<Pick> {
     val order = found.map { (s, _) -> s.title to firstArtist(s) }
