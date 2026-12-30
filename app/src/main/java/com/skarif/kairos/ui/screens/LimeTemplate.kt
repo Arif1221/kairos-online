@@ -134,7 +134,7 @@ private val CardInk = Color(0xFF17121F)
 /** The top of Home: the round cover (opens the menu), search and favourites, a greeting, chips, cards, playlists. */
 @Composable
 internal fun LimeHomeTop(
-    vm: MainViewModel, part: String, cards: List<Collection>, top: Shelf?,
+    vm: MainViewModel, hello: String, cards: List<Collection>, top: Shelf?,
     onMenu: () -> Unit, onOpenCollection: (String) -> Unit,
     onPlayMix: (Collection) -> Unit, onItem: (OnlineItem) -> Unit, onSeeAll: () -> Unit,
     chips: @Composable () -> Unit,
@@ -155,7 +155,7 @@ internal fun LimeHomeTop(
             }
         }
         Text(
-            "Good $part", Modifier.padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 6.dp).semantics { heading() },
+            hello, Modifier.padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 6.dp).semantics { heading() },
             style = T.h1.copy(fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Medium), color = c.text,
         )
         chips()

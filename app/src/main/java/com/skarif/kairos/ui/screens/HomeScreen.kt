@@ -75,7 +75,8 @@ import com.skarif.kairos.ui.components.OnTabReselected
 import com.skarif.kairos.ui.components.SectionTitle
 import com.skarif.kairos.ui.motion.Motion
 import com.skarif.kairos.ui.theme.Radius
-import java.time.LocalTime
+import com.skarif.kairos.data.greeting as greetingOf
+import java.time.LocalDateTime
 
 /** "1 song", "2 songs": counts read right at one, and thousands get separators. */
 
@@ -110,9 +111,9 @@ fun HomeScreen(
 
     val byKey = remember(mixes) { mixes.associateBy { it.key } }
     // Re-read when the app comes back, so the greeting can't go stale overnight.
-    var hour by remember { mutableIntStateOf(LocalTime.now().hour) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { hour = LocalTime.now().hour }
-    val part = when (hour) { in 5..11 -> "morning"; in 12..16 -> "afternoon"; in 17..21 -> "evening"; else -> "night" }
+    var greeting by remember { mutableStateOf(greetingOf(LocalDateTime.now())) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { greeting = greetingOf(LocalDateTime.now()) }
+    val hello = greeting.first + greeting.second
     // Same chip colour as the Library header.
     val card = c.cardSoft
 
@@ -137,7 +138,7 @@ fun HomeScreen(
             val template = P.style.template
             if (template != com.skarif.kairos.data.AppTemplate.KAIROS) {
                 TemplateHomeTop(
-                    template, vm, part, mixes.filter { it.key !in SHELVED_ELSEWHERE || it.key == "favourites" },
+                    template, vm, hello, mixes.filter { it.key !in SHELVED_ELSEWHERE || it.key == "favourites" },
                     byKey["lastplayed"]?.songs.orEmpty().take(15),
                     onMenu, onOpenCollection, onOpenNowPlaying, onSongMenu = { songMenu = it },
                 )
@@ -148,7 +149,7 @@ fun HomeScreen(
                     )
                 }
             } else {
-            PageTop(mixedHeadline("Good " to false, part to true), actions = {
+            PageTop(mixedHeadline(greeting.first to false, greeting.second to true), actions = {
                 PlainIcon(Ic.Zen, "Zen", { vm.zen.open() })
                 PlainIcon(Ic.Menu, "Menu", onMenu)
             }, Modifier.tuck(4.dp)) {
@@ -318,7 +319,7 @@ fun HomeScreen(
             }
         }
         CompactTitleBar(
-            "Good $part", { pastTitle },
+            hello, { pastTitle },
             left = { BarButton(Ic.Menu, "Menu", onMenu) },
         ) { scope.launch { scroll.animateScrollTo(0, Motion.sheet()) } }
     }

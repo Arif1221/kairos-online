@@ -358,16 +358,19 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
         ) {
             item(span = { GridItemSpan(2) }) {
                 TabTop("Search", mixedHeadline("Find " to false, "music" to true), onMenu) {
+                    // The kinds of result, for the side that is showing.
+                    if (view.online) WordTabs(OnlineKind.entries, onlineKind, { it.label }, { vm.onlineUi.setKind(it) })
+                    else WordTabs(LocalType.entries, localType, { it.label }, { localType = it })
+                }
+            }
+            // Under the header, which is the same on every page.
+            item(span = { GridItemSpan(2) }, key = "field") {
+                com.skarif.kairos.ui.theme.OnTop {
                     SearchField(
                         q, vm::setQuery,
                         if (onlineName != null) "Songs, artists, albums, playlists" else "Songs, artists, albums, genres",
-                        Modifier.padding(top = 4.dp, bottom = 6.dp), container = c.chip, height = 52.dp, focusRequester = fieldFocus,
+                        Modifier.padding(horizontal = 18.dp, vertical = 4.dp), container = P.colors.chip, height = 52.dp, focusRequester = fieldFocus,
                     )
-                    // The kinds of result, for the side that is showing.
-                    AnimatedVisibility(visible = q.isNotEmpty()) {
-                        if (showOnline) WordTabs(OnlineKind.entries, onlineKind, { it.label }, { vm.onlineUi.setKind(it) })
-                        else WordTabs(LocalType.entries, localType, { it.label }, { localType = it })
-                    }
                 }
             }
             if (q.isNotEmpty() && view.available) item(span = { GridItemSpan(2) }, key = "side") {

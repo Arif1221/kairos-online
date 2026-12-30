@@ -55,7 +55,7 @@ import com.skarif.kairos.ui.theme.T
 internal fun TemplateHomeTop(
     template: AppTemplate,
     vm: MainViewModel,
-    part: String,
+    hello: String,
     mixes: List<Collection>,
     recent: List<SongEntity>,
     onMenu: () -> Unit,
@@ -64,10 +64,10 @@ internal fun TemplateHomeTop(
     onSongMenu: (SongEntity) -> Unit,
 ) {
     when (template) {
-        AppTemplate.MIDNIGHT -> MidnightTop(vm, part, recent, onMenu, onOpenNowPlaying, onSongMenu)
-        AppTemplate.MONO -> MonoTop(vm, part, recent, onMenu, onOpenNowPlaying, onSongMenu)
+        AppTemplate.MIDNIGHT -> MidnightTop(vm, hello, recent, onMenu, onOpenNowPlaying, onSongMenu)
+        AppTemplate.MONO -> MonoTop(vm, hello, recent, onMenu, onOpenNowPlaying, onSongMenu)
         AppTemplate.LIME -> LimeHomeTop(
-            vm, part, mixes, null, onMenu, onOpenCollection,
+            vm, hello, mixes, null, onMenu, onOpenCollection,
             onPlayMix = { m -> vm.play(m.songs, 0, m.title); onOpenNowPlaying() }, onItem = {}, onSeeAll = {}, chips = {},
         )
         AppTemplate.KAIROS, AppTemplate.STAGE -> Unit // Stage's top is the shared one, set in its type
@@ -76,7 +76,7 @@ internal fun TemplateHomeTop(
 
 @Composable
 private fun MidnightTop(
-    vm: MainViewModel, part: String, recent: List<SongEntity>,
+    vm: MainViewModel, hello: String, recent: List<SongEntity>,
     onMenu: () -> Unit, onOpenNowPlaying: () -> Unit, onSongMenu: (SongEntity) -> Unit,
 ) {
     val c = P.colors
@@ -90,7 +90,7 @@ private fun MidnightTop(
             PlainButton(Ic.Menu, "Menu", onMenu)
         }
         Text(
-            "Good $part", Modifier.padding(start = 22.dp, top = 10.dp, bottom = 16.dp),
+            hello, Modifier.padding(start = 22.dp, top = 10.dp, bottom = 16.dp),
             style = T.h1.copy(fontSize = 34.sp, lineHeight = 38.sp, fontWeight = FontWeight.Light), color = c.text,
         )
         // Recent songs as the reference's rows: rounded cover, title and artist, the length on the right.
@@ -119,7 +119,7 @@ private fun MidnightTop(
  */
 @Composable
 private fun MonoTop(
-    vm: MainViewModel, part: String, recent: List<SongEntity>,
+    vm: MainViewModel, hello: String, recent: List<SongEntity>,
     onMenu: () -> Unit, onOpenNowPlaying: () -> Unit, onSongMenu: (SongEntity) -> Unit,
 ) {
     val c = P.colors
@@ -134,7 +134,7 @@ private fun MonoTop(
                 PlainButton(Ic.Zen, "Zen", { vm.zen.open() })
                 PlainButton(Ic.Menu, "Menu", onMenu)
             }
-            Text("Good $part", Modifier.padding(horizontal = 20.dp, vertical = 12.dp), style = T.h2.copy(fontSize = 28.sp, fontWeight = FontWeight.Bold), color = c.text)
+            Text(hello, Modifier.padding(horizontal = 20.dp, vertical = 12.dp), style = T.h2.copy(fontSize = 28.sp, fontWeight = FontWeight.Bold), color = c.text)
             return
         }
         Box(Modifier.fillMaxWidth()) {

@@ -820,7 +820,7 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
 
 /**
  * A page's tabs: plain words with a dot under the open one, which slides along. At most one such row on a page;
- * a second choice is a [PickHeading]. Scrolls sideways where the words don't fit.
+ * a second choice is a [PickHeading]. Evenly spread from edge to edge; scrolls sideways where the words don't fit.
  */
 @Composable
 fun <T> WordTabs(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
@@ -836,25 +836,27 @@ fun <T> WordTabs(options: List<T>, selected: T, label: (T) -> String, onSelect: 
     }
     val stage = P.style.template == com.skarif.kairos.data.AppTemplate.STAGE
     Row(
-        modifier.horizontalScroll(rememberScrollState()).selectableGroup().drawBehind {
-            if (target != null && !dotX.value.isNaN()) drawCircle(c.fixed.text, 2.5.dp.toPx(), Offset(dotX.value, target.bottom - 8.dp.toPx())) // not the accent: it is the wallpaper's own colour
+        // The full width stays its least width inside the scroll, so short rows spread out.
+        modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup().drawBehind {
+            if (target != null && !dotX.value.isNaN()) drawCircle(c.fixed.text, 2.5.dp.toPx(), Offset(dotX.value, target.bottom - 4.dp.toPx())) // not the accent: it is the wallpaper's own colour
         },
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         options.forEachIndexed { i, o ->
             val on = i == index
             val fg by animateColorAsState(if (on) c.text else c.muted, tween(220), label = "tabFg")
             Box(
                 Modifier
-                    .onPlaced { boxes[i] = androidx.compose.ui.geometry.Rect(it.positionInParent(), it.size.toSize()) }
                     .clip(RoundedCornerShape(12.dp))
                     .selectable(selected = on, role = Role.Tab) { view.tick(); onSelect(o) }
-                    .heightIn(min = 48.dp).padding(start = if (i == 0) 0.dp else 8.dp, end = 8.dp, bottom = 4.dp),
+                    .heightIn(min = 48.dp).padding(start = if (i == 0) 0.dp else 12.dp, end = if (i == options.lastIndex) 0.dp else 12.dp, bottom = 4.dp)
+                    // The word itself, so the dot is under its middle.
+                    .onPlaced { boxes[i] = androidx.compose.ui.geometry.Rect(it.positionInParent(), it.size.toSize()) },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     label(o), color = fg, maxLines = 1,
-                    style = if (stage) T.kicker.copy(fontSize = 19.sp, lineHeight = 21.sp) else T.bodyLarge.copy(fontWeight = if (on) FontWeight.Bold else FontWeight.Medium),
+                    style = if (stage) T.kicker.copy(fontSize = 19.sp, lineHeight = 21.sp) else T.bodyLarge.copy(fontSize = 17.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium),
                 )
             }
         }
@@ -914,7 +916,7 @@ fun PickHeading(options: List<String>, selected: Int, onSelect: (Int) -> Unit, m
 
 /**
  * The top of every main page: its title and at most two bare icons on one line (the menu last), then the page's tabs
- * or search field. Kairos sets it on a light glass panel, apart from the page; the templates run to the top edge.
+ * (Search has its field under it, so it is as tall as the others). Kairos sets it on a light glass panel, apart from the page; the templates run to the top edge.
  */
 @Composable
 fun PageTop(title: androidx.compose.ui.text.AnnotatedString, actions: @Composable RowScope.() -> Unit, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit = {}) {
@@ -927,11 +929,11 @@ fun PageTop(title: androidx.compose.ui.text.AnnotatedString, actions: @Composabl
         return
     }
     Column(
-        if (P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS) modifier.headerPanel(bottom = 10.dp)
+        if (P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS) modifier.headerPanel(bottom = 12.dp)
         else modifier.fillMaxWidth().statusBarsPadding().padding(start = 18.dp, end = 18.dp, top = 10.dp),
     ) {
         // 13 dp out: the icon, not its touch area, ends at the page's margin.
-        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
             DoodleTitle(title, Modifier.weight(1f).padding(bottom = 6.dp), oneLine = true)
             Row(Modifier.offset(x = 13.dp)) { actions() }
         }
@@ -1399,7 +1401,7 @@ fun Modifier.headerPanel(pull: () -> Float = { 0f }, bottom: Dp = 18.dp): Modifi
     .clip(HeaderShape)
     .border(P.colors.hairlineWidth, Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color.White.copy(alpha = if (P.colors.dark) 0.18f else 0.7f)), HeaderShape)
     .statusBarsPadding()
-    .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = bottom)
+    .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = bottom)
 
 /** Frosted white; in the dark theme a frosted mid-grey, which lifts a dark page and calms a bright cover, so white words read on both. */
 @Composable

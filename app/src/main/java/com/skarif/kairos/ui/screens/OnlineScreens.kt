@@ -141,7 +141,11 @@ import com.skarif.kairos.ui.components.TipPopup
 import com.skarif.kairos.ui.components.Hints
 import com.skarif.kairos.ui.components.SmoothProgressBar
 import com.skarif.kairos.ui.theme.Radius
-import java.time.LocalTime
+import com.skarif.kairos.data.greeting as greetingOf
+import com.skarif.kairos.data.SceneId
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Brush
+import java.time.LocalDateTime
 
 // ---- Building blocks ------------------------------------------------------------------------
 
@@ -461,8 +465,9 @@ fun ExploreScreen(
     val nowSongId by vm.nowSongId.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     // Re-read when the app comes back, so the greeting can't go stale overnight (same as offline Home).
-    var hour by remember { mutableIntStateOf(LocalTime.now().hour) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { hour = LocalTime.now().hour }
+    var greeting by remember { mutableStateOf(greetingOf(LocalDateTime.now())) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { greeting = greetingOf(LocalDateTime.now()) }
+    val hello = greeting.first + greeting.second
     var actionsFor by remember { mutableStateOf<SongEntity?>(null) }
     // The menu was opened on a picked record: it can say "Not for me" there.
     var picked by remember { mutableStateOf(false) }
@@ -522,7 +527,6 @@ fun ExploreScreen(
     val homeTab = if (moodIndex >= 0) MOODS else homePart.takeIf { it in parts } ?: FOR_YOU
     fun closeMood() { if (moodIndex >= 0) o.selectMood(moodIndex) }
     androidx.activity.compose.BackHandler(moodIndex >= 0) { closeMood() }
-    val part = when (hour) { in 5..11 -> "morning"; in 12..16 -> "afternoon"; in 17..21 -> "evening"; else -> "night" }
     val tabs: @Composable (Modifier) -> Unit = { m ->
         WordTabs(parts, homeTab, { when (it) { FOR_YOU -> "For you"; YOURS -> "Your music"; NEW -> "New"; else -> "Moods" } }, { closeMood(); homePart = it }, m)
     }
@@ -547,7 +551,7 @@ fun ExploreScreen(
             if (stage) item(key = "header") {
                 val mainPage = homeTab == FOR_YOU
                 StageHomeTop(
-                    vm, part, trendShelf.takeIf { mainPage }, artistShelf.takeIf { mainPage }, heroMix.takeIf { mainPage }, onMenu, onOpenNowPlaying,
+                    vm, hello, trendShelf.takeIf { mainPage }, artistShelf.takeIf { mainPage }, heroMix.takeIf { mainPage }, onMenu, onOpenNowPlaying,
                     onItem = { shelf, item ->
                         if (item is OnlineItem.Track) {
                             val tracks = shelf.items.filterIsInstance<OnlineItem.Track>().map { it.song }
@@ -562,7 +566,7 @@ fun ExploreScreen(
                 val mainPage = homeTab == FOR_YOU
                 val cards = remember(mixes, heroMix) { (listOfNotNull(heroMix) + mixes).distinctBy { it.key }.filter { it.songs.isNotEmpty() }.take(8) }
                 LimeHomeTop(
-                    vm, part, if (mainPage) cards else emptyList(), trendShelf.takeIf { mainPage }, onMenu,
+                    vm, hello, if (mainPage) cards else emptyList(), trendShelf.takeIf { mainPage }, onMenu,
                     onOpenCollection = { k -> if (k == "picks") onShelf("picks") else onOpenCollection(k) },
                     onPlayMix = { m -> play(m.songs, 0, m.title) },
                     onItem = { item ->
@@ -574,7 +578,7 @@ fun ExploreScreen(
                     onSeeAll = { trendShelf?.let { onShelf(it.key) } },
                 ) { tabs(Modifier.padding(horizontal = 18.dp)) }
             } else item(key = "header") {
-                PageTop(mixedHeadline("Good " to false, part to true), actions = {
+                PageTop(mixedHeadline(greeting.first to false, greeting.second to true), actions = {
                     PlainIcon(Ic.Zen, "Zen", { vm.zen.open() })
                     PlainIcon(Ic.Menu, "Menu", onMenu)
                 }, Modifier.tuck(12.dp)) { tabs(Modifier) }
@@ -738,18 +742,33 @@ private fun MoodTiles(onMood: (Int) -> Unit) {
         EXPLORE_MOODS.indices.chunked(2).forEach { two ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 two.forEach { i ->
-                    // Mono: the same tiles in greys.
+                    // Mono: the same pictures and tiles in greys.
                     val fill = MOOD_COLOURS[i % MOOD_COLOURS.size].let { if (mono) ((it.red + it.green + it.blue) / 3f).let { g -> Color(g, g, g) } else it }
                     Box(
-                        Modifier.weight(1f).height(84.dp).cardClick("Open ${EXPLORE_MOODS[i].first}", shape = RoundedCornerShape(20.dp * com.skarif.kairos.ui.theme.Radius.scale)) { onMood(i) }
-                            .background(fill).padding(14.dp),
-                    ) { Text(EXPLORE_MOODS[i].first, style = T.cardTitle, color = Color.White, maxLines = 1) }
+                        Modifier.weight(1f).height(112.dp).cardClick("Open ${EXPLORE_MOODS[i].first}", shape = RoundedCornerShape(20.dp * com.skarif.kairos.ui.theme.Radius.scale)) { onMood(i) }
+                            .background(fill),
+                    ) {
+                        com.skarif.kairos.ui.scenes.ScenePicture(MOOD_SCENES[i % MOOD_SCENES.size], day = false, own = true, Modifier.fillMaxSize().drawWithContent {
+                            drawContent()
+                            if (mono) drawRect(Color.Gray, blendMode = androidx.compose.ui.graphics.BlendMode.Saturation)
+                            drawRect(Brush.verticalGradient(0.35f to fill.copy(alpha = 0f), 1f to fill.copy(alpha = 0.92f)))
+                        })
+                        Text(EXPLORE_MOODS[i].first, Modifier.align(Alignment.BottomStart).padding(14.dp), style = T.cardTitle, color = Color.White, maxLines = 1)
+                    }
                 }
                 if (two.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }
 }
+
+/** A picture for each of [EXPLORE_MOODS], in their order. */
+private val MOOD_SCENES = listOf(
+    SceneId.OCEAN, SceneId.LANTERNS, SceneId.HOLO, SceneId.EMBER,
+    SceneId.STUDY, SceneId.GLASS, SceneId.SASH, SceneId.HILLS,
+    SceneId.ROOM, SceneId.TOWN, SceneId.FARM, SceneId.GRAMOPHONE,
+    SceneId.DANDELION,
+)
 
 /** In the order of [EXPLORE_MOODS]; all dark enough for white words. */
 private val MOOD_COLOURS = listOf(
@@ -1262,7 +1281,7 @@ fun ShelfScreen(vm: MainViewModel, key: String, onBack: () -> Unit, onOpenNowPla
  */
 @Composable
 private fun StageHomeTop(
-    vm: MainViewModel, part: String, trend: Shelf?, artists: Shelf?, mix: Collection?,
+    vm: MainViewModel, hello: String, trend: Shelf?, artists: Shelf?, mix: Collection?,
     onMenu: () -> Unit, onOpenNowPlaying: () -> Unit,
     onItem: (Shelf, OnlineItem) -> Unit, onSeeAll: (String) -> Unit, onMix: (Collection) -> Unit, onPlayMix: (Collection) -> Unit,
     chips: @Composable () -> Unit,
@@ -1279,7 +1298,7 @@ private fun StageHomeTop(
                     .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Now playing", onClick = onOpenNowPlaying),
             ) { cur?.let { SongArt(vm, it, 44.dp, corner = 22.dp) } }
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Text("GOOD ${part.uppercase()}!", style = T.kicker.copy(fontSize = 19.sp, lineHeight = 20.sp), color = c.text)
+                Text(hello.uppercase(), style = T.kicker.copy(fontSize = 19.sp, lineHeight = 20.sp), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(if (songs.isNotEmpty()) "Your music, ${countLabel(songs.size, "song")}" else "Your music", style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Row(Modifier.offset(x = 13.dp)) {
