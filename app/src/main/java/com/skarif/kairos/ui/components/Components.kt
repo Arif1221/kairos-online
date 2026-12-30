@@ -820,7 +820,7 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
 }
 
 /**
- * A page's tabs: plain words, the open one in a filled pill in Kairos and with a dot under it in the templates;
+ * A page's tabs: plain words, the open one on a pill of clear glass in Kairos and with a dot under it in the templates;
  * either mark slides along. At most one such row on a page; a second choice is a [PickHeading]. Evenly spread
  * from edge to edge; scrolls sideways where the words don't fit.
  */
@@ -841,7 +841,8 @@ fun <T> WordTabs(options: List<T>, selected: T, label: (T) -> String, onSelect: 
     }
     val stage = P.style.template == com.skarif.kairos.data.AppTemplate.STAGE
     val pill = P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS
-    val side = if (pill) 13.dp else 12.dp
+    val side = if (pill) 14.dp else 12.dp
+    val glass = Color.White.copy(alpha = if (c.dark) 0.16f else 0.42f)
     Row(
         // The full width stays its least width inside the scroll, so short rows spread out.
         modifier.fillMaxWidth()
@@ -851,17 +852,17 @@ fun <T> WordTabs(options: List<T>, selected: T, label: (T) -> String, onSelect: 
                     val inset = 4.dp.toPx()
                     val left = from.value - side.toPx()
                     val h = size.height - inset * 2
-                    drawRoundRect(c.fixed.accent, Offset(left, inset), Size(to.value + side.toPx() - left, h), CornerRadius(Radius.art.toPx().coerceAtMost(h / 2f)))
+                    drawRoundRect(glass, Offset(left, inset), Size(to.value + side.toPx() - left, h), CornerRadius(h / 2f))
                 } else drawCircle(c.fixed.text, 2.5.dp.toPx(), Offset((from.value + to.value) / 2f, target.bottom - 4.dp.toPx())) // not the accent: it is the wallpaper's own colour
             },
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         options.forEachIndexed { i, o ->
             val on = i == index
-            val fg by animateColorAsState(if (on && pill) c.onAccent else if (on || pill) c.text else c.muted, tween(220), label = "tabFg")
+            val fg by animateColorAsState(if (on) c.text else if (pill) c.text.copy(alpha = 0.74f) else c.muted, tween(220), label = "tabFg")
             Box(
                 Modifier
-                    .clip(if (pill) Shapes.art else RoundedCornerShape(12.dp))
+                    .clip(if (pill) CircleShape else RoundedCornerShape(12.dp))
                     .selectable(selected = on, role = Role.Tab) { view.tick(); onSelect(o) }
                     .heightIn(min = 48.dp)
                     .padding(start = if (i == 0 && !pill) 0.dp else side, end = if (i == options.lastIndex && !pill) 0.dp else side, bottom = if (pill) 0.dp else 4.dp)

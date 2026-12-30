@@ -583,7 +583,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
         // nestedScroll(scrollWatch): the living background pauses while any list scrolls.
         // Only painted while the app has sunk back (it shows round its corners); otherwise every page covers it,
         // and a full-screen fill nobody sees still cost the GPU a pass on every frame.
-        // Kairos: the mini player and the page buttons share one panel, which is one row while you scroll down.
+        // Kairos: the mini player and the page buttons share one panel; while you scroll down only the song stays.
         val panel = settings.look.template == com.skarif.kairos.data.AppTemplate.KAIROS
         val slimDock = remember { mutableStateOf(false) }
         val turn = with(LocalDensity.current) { 24.dp.toPx() }
@@ -760,7 +760,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
             val miniRest = animateFloatAsState(targetBottom, Motion.spatial(), label = "miniBottom")
             val inPanel = animateFloatAsState(if (panel && route in TABS) 1f else 0f, Motion.spatial(), label = "inPanel")
             val songIn = animateFloatAsState(if (hasSong) 1f else 0f, Motion.spatial(), label = "songIn")
-            // One row: the mini player comes down onto the page buttons' row.
+            // Scrolling: the page buttons sink away and the mini player comes down to where they were.
             val rowStep = with(density) { (DOCK_HEIGHT + PANEL_GAP).toPx() }
             val miniBottom = remember(rowStep) { derivedStateOf { miniRest.value - rowStep * slim.value * inPanel.value } }
 
@@ -824,7 +824,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                         .padding(bottom = dockGap)),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    // Kairos: only the glass here. Its buttons lie above the mini player, which shares the row with them while you scroll.
+                    // Kairos: only the glass here. Its buttons are above the player's layer, or its rising sheet would cover them at once.
                     if (panel) {
                         com.skarif.kairos.ui.components.BottomPanel(
                             { (dockGap + DOCK_HEIGHT + PANEL_TOP).toPx() + rowStep * songIn.value * (1f - slim.value) },
@@ -841,7 +841,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
             // The player: mini player above the dock, the whole screen when open.
             if (showPlayer) {
                 PlayerSheet(
-                    vm, player, { miniBottom.value }, { inPanel.value.coerceIn(0f, 1f) }, { slim.value * inPanel.value },
+                    vm, player, { miniBottom.value }, { inPanel.value.coerceIn(0f, 1f) },
                     onAlbum = { id -> if (song?.volume != ONLINE_VOLUME) openAlbum(id) },
                     onOpenCollection = { key ->
                         // An online song's artist isn't in the library: look them up online instead.
@@ -864,15 +864,18 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                 enter = slideInVertically(Motion.spatial()) { it } + fadeIn(Motion.fadeIn()),
                 exit = slideOutVertically(Motion.spatial()) { it } + fadeOut(Motion.fadeOut()),
             ) {
-                Dock(
+                PanelTabs(
                     route = route, tabs = settings.look.dockTabs, onTab = { if (it == route) { slimDock.value = false; vm.reselectTab(it) } else nav.tab(it) }, onNow = dockPlay,
                     modifier = Modifier
-                        // Gone early in the opening: not there to tap or to read out under the open player.
-                        .layout { m, limits -> m.measure(limits).let { layout(it.width, it.height) { if (player.progress.value < 0.25f) it.place(0, 0) } } }
-                        .graphicsLayer { alpha = (1f - player.progress.value * 4f).coerceIn(0f, 1f) }
+                        // Gone early in the opening and while scrolling: not there to tap or to read out.
+                        .layout { m, limits -> m.measure(limits).let { layout(it.width, it.height) { if (player.progress.value < 0.25f && slim.value < 0.5f) it.place(0, 0) } } }
+                        .graphicsLayer {
+                            alpha = ((1f - player.progress.value * 4f) * (1f - 2f * slim.value)).coerceIn(0f, 1f)
+                            translationY = size.height * 0.5f * slim.value
+                        }
                         .windowInsetsPadding(WindowInsets.navigationBars.only(androidx.compose.foundation.layout.WindowInsetsSides.Horizontal))
                         .padding(bottom = dockGap),
-                    slim = { slim.value }, play = !hasSong,
+                    play = !hasSong,
                 )
             }
 
@@ -1117,6 +1120,41 @@ private fun LimeDock(route: String?, tabs: List<AppTab>, onTab: (String) -> Unit
     }
 }
 
+/**
+ * The page buttons on Kairos' bottom panel (see BottomPanel): a soft icon over its name, the open page's filled.
+ * No shape behind them. [play]: a play button in the middle, while there is no mini player to show one.
+ */
+@Composable
+private fun PanelTabs(route: String?, tabs: List<AppTab>, onTab: (String) -> Unit, onNow: () -> Unit, modifier: Modifier, play: Boolean) {
+    if (onNightPage()) { OnTop { PanelTabs(route, tabs, onTab, onNow, modifier, play) }; return }
+    val c = P.colors
+    Row(modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = DOCK_PAD), verticalAlignment = Alignment.CenterVertically) {
+        @Composable
+        fun tab(r: String, icon: ImageVector, open: ImageVector, label: String) {
+            val on = route == r
+            val tint by androidx.compose.animation.animateColorAsState(if (on) c.text else c.text.copy(alpha = 0.66f), label = "panelTab")
+            Column(
+                Modifier.weight(1f).heightIn(min = DOCK_ITEM).clip(com.skarif.kairos.ui.theme.Shapes.item)
+                    .selectable(selected = on, role = androidx.compose.ui.semantics.Role.Tab) { onTab(r) },
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+            ) {
+                Icon(if (on) open else icon, null, tint = tint, modifier = Modifier.size(24.dp))
+                Text(
+                    label, color = tint, maxLines = 1,
+                    style = T.small.copy(fontSize = 11.sp, lineHeight = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight(if (on) 700 else 500)),
+                )
+            }
+        }
+        tab("home", Ic.HomeSoft, Ic.HomeSoftOn, "Home")
+        if (AppTab.LIBRARY in tabs) tab("library", Ic.LibrarySoft, Ic.LibrarySoftOn, "Library")
+        if (play) Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            CircleButton(Ic.Play, "Now playing", onNow, size = DOCK_ITEM, container = c.accent, content = c.onAccent, iconSize = 22.dp)
+        }
+        if (AppTab.STATS in tabs) tab("stats", Ic.StatsSoft, Ic.StatsSoftOn, "Stats")
+        if (AppTab.SEARCH in tabs) tab("search", Ic.SearchSoft, Ic.SearchSoftOn, "Search")
+    }
+}
+
 /** Design reference: the frosted circle dock with the coloured centre button. */
 @Composable
 private fun Dock(
@@ -1124,12 +1162,8 @@ private fun Dock(
     frostOn: () -> Boolean = { true },
     /** Midnight: the playing song's cover as a glowing orb in the middle, instead of the play button. */
     orb: (@Composable () -> Unit)? = null,
-    /** Kairos: 1 = the row is shared with the mini player's cover and play button. */
-    slim: () -> Float = { 0f },
-    /** The play button in the middle; Kairos leaves it out while the mini player shows one. */
-    play: Boolean = true,
 ) {
-    if (onNightPage()) { OnTop { Dock(route, tabs, onTab, onNow, modifier, frostOn, orb, slim, play) }; return }
+    if (onNightPage()) { OnTop { Dock(route, tabs, onTab, onNow, modifier, frostOn, orb) }; return }
     val c = P.colors
     val template = P.style.template
     if (template == com.skarif.kairos.data.AppTemplate.STAGE) { StageDock(route, tabs, onTab, onNow, modifier, frostOn); return }
@@ -1144,24 +1178,14 @@ private fun Dock(
         com.skarif.kairos.data.AppTemplate.KAIROS -> if (c.dark) Color(0xFF3C3C3A) else if (P.nightPage) Color.White else Color(0xFFC4C7BE)
     }
     val mono = template == com.skarif.kairos.data.AppTemplate.MONO
-    // Kairos: just the buttons, on the bottom panel (see BottomPanel).
-    val bare = template == com.skarif.kairos.data.AppTemplate.KAIROS
     val dockShape = RoundedCornerShape(40.dp)
     Row(
         modifier
             // Mono: a flat paper pill on a very soft shadow, no glass.
-            .then(if (bare) Modifier.fillMaxWidth().layout { m, limits ->
-                // Closes in between the cover and the play button.
-                val s = slim().coerceIn(0f, 1f)
-                val left = (14f + 56f * s).dp.roundToPx()
-                val right = (14f + 54f * s).dp.roundToPx()
-                val row = (limits.maxWidth - left - right).coerceAtLeast(0)
-                val pl = m.measure(limits.copy(minWidth = row, maxWidth = row))
-                layout(limits.maxWidth, pl.height) { pl.place(left, 0) }
-            } else if (mono) Modifier.shadow(8.dp, dockShape, ambientColor = Color.Black.copy(alpha = 0.10f), spotColor = Color.Black.copy(alpha = 0.12f)).clip(dockShape).background(dockBase) else Modifier
+            .then(if (mono) Modifier.shadow(8.dp, dockShape, ambientColor = Color.Black.copy(alpha = 0.10f), spotColor = Color.Black.copy(alpha = 0.12f)).clip(dockShape).background(dockBase) else Modifier
             .frosted(dockShape, dockBase, blur = 22.dp, lift = -0.10f, active = frostOn))
-            .padding(horizontal = if (bare) 0.dp else DOCK_PAD, vertical = DOCK_PAD),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = if (bare) Arrangement.SpaceBetween else Arrangement.Start,
+            .padding(DOCK_PAD),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         @Composable
         fun tab(r: String, icon: ImageVector, label: String) {
@@ -1170,19 +1194,14 @@ private fun Dock(
             val disc by androidx.compose.animation.animateColorAsState(
                 when {
                     !on || template == com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.Transparent
-                    bare -> c.accent
                     mono -> c.ink.copy(alpha = 0.12f) // a grey disc, not a second black one beside the play button
                     else -> c.ink
                 }, label = "dockDisc",
             )
             CircleButton(
                 icon, label, { onTab(r) },
-                Modifier.then(if (bare) Modifier.weight(1f, fill = false) else Modifier).semantics { selected = on }.drawBehind {
-                    // Kairos marks it with the soft square its tabs have.
-                    if (bare) {
-                        val side = 46.dp.toPx()
-                        drawRoundRect(disc, Offset((size.width - side) / 2f, (size.height - side) / 2f), Size(side, side), androidx.compose.ui.geometry.CornerRadius(com.skarif.kairos.ui.theme.Radius.art.toPx()))
-                    } else drawCircle(disc, 23.dp.toPx())
+                Modifier.semantics { selected = on }.drawBehind {
+                    drawCircle(disc, 23.dp.toPx())
                     // Midnight: a point of the album colour under the open page's icon.
                     if (on && template == com.skarif.kairos.data.AppTemplate.MIDNIGHT) drawCircle(c.fixed.accent, 2.5.dp.toPx(), androidx.compose.ui.geometry.Offset(size.width / 2f, size.height - 5.dp.toPx()))
                 },
@@ -1190,7 +1209,7 @@ private fun Dock(
                 content = when (template) {
                     com.skarif.kairos.data.AppTemplate.MIDNIGHT -> if (on) Color.White else Color.White.copy(alpha = 0.55f)
                     com.skarif.kairos.data.AppTemplate.MONO -> if (on) c.text else c.muted
-                    else -> if (on) (if (bare) c.onAccent else c.inkFg) else if (!c.dark) Color(0xFF151515) else c.text
+                    else -> if (on) c.inkFg else if (!c.dark) Color(0xFF151515) else c.text
                 },
             )
         }
@@ -1206,7 +1225,7 @@ private fun Dock(
                 .clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
                 .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Now playing", onClick = onNow),
         ) { orb() }
-        else if (play) CircleButton(
+        else CircleButton(
             Ic.Play, "Now playing", onNow, size = DOCK_ITEM,
             // Stage: a white button; Kairos and Midnight: the album colour.
             container = when (template) { com.skarif.kairos.data.AppTemplate.STAGE -> Color.White; else -> c.accent },

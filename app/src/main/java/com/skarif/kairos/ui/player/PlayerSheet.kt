@@ -353,8 +353,6 @@ fun PlayerSheet(
     miniBottomPx: () -> Float,
     /** Kairos: 1 = the mini player rests on the bottom panel and has no glass of its own, 0 = it floats as a card. */
     inPanel: () -> Float,
-    /** 1 = the panel is one row: only the cover and the play button are left of the mini player. */
-    slim: () -> Float,
     onAlbum: (Long) -> Unit,
     onOpenCollection: (String) -> Unit,
     onSleep: () -> Unit,
@@ -753,7 +751,7 @@ fun PlayerSheet(
                     layout(c.maxWidth, c.maxHeight) { pl.place(0, 0) }
                 },
             ) {
-                MiniContent(vm, ctrl, s.id, s.title, (if (s.isRadio) now.streamTitle else null) ?: s.artist, now.isPlaying, now.durationMs.takeIf { it > 0 } ?: s.durationMs, slim)
+                MiniContent(vm, ctrl, s.id, s.title, (if (s.isRadio) now.streamTitle else null) ?: s.artist, now.isPlaying, now.durationMs.takeIf { it > 0 } ?: s.durationMs)
             }
         }
 
@@ -997,18 +995,11 @@ private fun SpotGlow(art: android.graphics.Bitmap?, modifier: Modifier) {
     }
 }
 
-/** Closes up to nothing as [slim] goes to 1; halfway it is gone, also for a finger. */
-private fun Modifier.foldAway(slim: () -> Float) = layout { m, limits ->
-    val pl = m.measure(limits)
-    val s = slim().coerceIn(0f, 1f)
-    layout((pl.width * (1f - s)).roundToInt(), pl.height) { if (s < 0.5f) pl.placeWithLayer(0, 0) { alpha = 1f - 2f * s } }
-}
-
 /** Collapsed row: title, artist, play/pause, next, and a thin progress line. Fades out as it opens. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MiniContent(vm: MainViewModel, ctrl: PlayerController, songId: Long, title: String, artist: String, playing: Boolean, durationMs: Long, slim: () -> Float) {
-    if (onNightPage()) { OnTop { MiniContent(vm, ctrl, songId, title, artist, playing, durationMs, slim) }; return }
+private fun MiniContent(vm: MainViewModel, ctrl: PlayerController, songId: Long, title: String, artist: String, playing: Boolean, durationMs: Long) {
+    if (onNightPage()) { OnTop { MiniContent(vm, ctrl, songId, title, artist, playing, durationMs) }; return }
     val c = P.colors
     // Kairos: progress is a ring round the play button, not a line that looks like a seek bar.
     val ink = c.ink
@@ -1083,7 +1074,7 @@ private fun MiniContent(vm: MainViewModel, ctrl: PlayerController, songId: Long,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Spacer(Modifier.width(48.dp)) // the cover is drawn here by the cover layer
-            Column(Modifier.weight(1f).graphicsLayer { alpha = (1f - 2.5f * slim()).coerceIn(0f, 1f) }) {
+            Column(Modifier.weight(1f)) {
                 androidx.compose.animation.Crossfade(title, animationSpec = tween(300), label = "miniTitle") {
                     Text(it, style = if (stage) T.kicker.copy(fontSize = 20.sp, lineHeight = 21.sp) else T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -1102,13 +1093,11 @@ private fun MiniContent(vm: MainViewModel, ctrl: PlayerController, songId: Long,
             if (miniSettings.look.miniLike && !stage) CircleButton(
                 if (liked) Ic.HeartFilled else Ic.Heart,
                 if (liked) "Remove from favourites" else "Add to favourites",
-                { vm.toggleFavorite(songId) }, Modifier.foldAway(slim),
+                { vm.toggleFavorite(songId) },
                 size = 48.dp, container = Color.Transparent, content = if (liked) c.accent else c.text,
             )
             CircleButton(if (playing) Ic.Pause else Ic.Play, if (playing) "Pause" else "Play", vm::toggle,
                 if (!ring) Modifier else Modifier
-                    // The next button's gap stays when it folds away: move over it, in line with the cards' edge.
-                    .graphicsLayer { translationX = if (miniSettings.look.miniNext) 6.dp.toPx() * slim() else 0f }
                     .drawBehind {
                         val shows = miniSettings.look.miniProgress && durationMs > 0
                         drawCircle(ink, (if (shows) 19.5.dp else 23.dp).toPx())
@@ -1119,7 +1108,7 @@ private fun MiniContent(vm: MainViewModel, ctrl: PlayerController, songId: Long,
                         drawArc(c.fixed.accent, -90f, 360f * (pos.value.toFloat() / durationMs).coerceIn(0f, 1f), false, Offset(center.x - r, center.y - r), Size(2 * r, 2 * r), style = line)
                     },
                 size = 48.dp, container = if (stage || ring) Color.Transparent else c.ink, content = if (stage) c.text else c.inkFg, iconSize = if (stage) 24.dp else 20.dp)
-            if (miniSettings.look.miniNext) CircleButton(Ic.Next, "Next song", vm::next, Modifier.foldAway(slim), size = 48.dp, container = Color.Transparent)
+            if (miniSettings.look.miniNext) CircleButton(Ic.Next, "Next song", vm::next, size = 48.dp, container = Color.Transparent)
         }
     }
 }

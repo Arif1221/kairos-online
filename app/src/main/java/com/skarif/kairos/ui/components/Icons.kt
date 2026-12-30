@@ -26,6 +26,26 @@ object Ic {
     private fun solid(name: String, d: String) =
         ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).addPath(pathData = addPathNodes(d), fill = SolidColor(Color.Black)).build()
 
+    /** An outline icon's filled twin: [fill] solid (even-odd, so a mark can be cut out of it) with the outline [lines] over it. */
+    private fun filled(name: String, lines: String, fill: String, alpha: Float = 1f) =
+        ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
+            .addPath(pathData = addPathNodes(fill), pathFillType = androidx.compose.ui.graphics.PathFillType.EvenOdd, fill = SolidColor(Color.Black), fillAlpha = alpha)
+            .addPath(pathData = addPathNodes(lines), fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
+            .build()
+
+    // Kairos' bottom panel: softer, rounder page icons; the open page's is filled.
+    private const val HOUSE = "M4 10.8c0-.8.4-1.5 1-2l5.4-4.3a2.6 2.6 0 0 1 3.2 0L19 8.8c.6.5 1 1.2 1 2V17a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3z"
+    private const val BOX = "M7 9h10a3 3 0 0 1 3 3v5.500a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V12a3 3 0 0 1 3-3z"
+    val HomeSoft by lazy { stroke("homeSoft", "$HOUSE M9.5 16h5") }
+    val HomeSoftOn by lazy { filled("homeSoftOn", HOUSE, "$HOUSE M9.5 15h5a1 1 0 0 1 0 2h-5a1 1 0 0 1 0-2z") }
+    val LibrarySoft by lazy { stroke("librarySoft", "$BOX M6.5 5.8h11M9 2.800h6") }
+    val LibrarySoftOn by lazy { filled("librarySoftOn", "$BOX M6.5 5.8h11M9 2.800h6", BOX) }
+    val StatsSoft by lazy { stroke("statsSoft", "M5.500 14v4M12 6v12M18.500 10.500V18", 3f) }
+    val StatsSoftOn by lazy { stroke("statsSoftOn", "M5.500 14v4M12 6v12M18.500 10.500V18", 4.200f) }
+    private const val LENS = "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z"
+    val SearchSoft by lazy { stroke("searchSoft", "$LENS M16.300 16.300 20.500 20.500") }
+    val SearchSoftOn by lazy { filled("searchSoftOn", "$LENS M16.300 16.300 20.500 20.500", LENS, 0.35f) }
+
     val Back by lazy { stroke("back", "M15 18l-6-6 6-6") }
     val Down by lazy { stroke("down", "M6 9l6 6 6-6") }
     val Chevron by lazy { stroke("chev", "M9 18l6-6-6-6") }
