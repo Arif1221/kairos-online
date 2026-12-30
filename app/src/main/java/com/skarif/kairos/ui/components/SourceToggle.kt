@@ -54,7 +54,7 @@ fun SourceToggle(online: Boolean, onSelect: (Boolean) -> Unit, modifier: Modifie
     val pill = if (onArt) Color.White else if (quiet) c.ink else c.accent
     val onPill = if (onArt) Color.Black else if (quiet) c.inkFg else c.onAccent
     val rest = if (onArt) Color.White else c.text
-    val track = if (onArt) Color.Black.copy(alpha = 0.30f) else if (c.dark) Color.White.copy(alpha = 0.10f) else if (P.nightPage) topWhite(alpha = 0.90f) else Color.White.copy(alpha = 0.55f)
+    val track = if (onArt) Color.Black.copy(alpha = 0.30f) else if (c.dark) Color.White.copy(alpha = 0.10f) else if (P.nightPage) onPageFill() else Color.White.copy(alpha = 0.55f)
     val edge = if (onArt || c.dark) Color.White.copy(alpha = 0.16f) else c.line
     val at = remember { Animatable(if (online) 1f else 0f) }
     LaunchedEffect(online) { at.animateTo(if (online) 1f else 0f, spring(dampingRatio = 0.8f, stiffness = 420f)) }

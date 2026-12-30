@@ -82,10 +82,16 @@ internal fun frostFill(): Color? {
 }
 
 /**
- * Frosted white: the blurred page, white with a breath of the song's colour, light falling across it and a fine grain. (A real luminosity blend
+ * Frosted white: the blurred page, white tinted with the song's colour, light falling across it and a fine grain. (A real luminosity blend
  * looks the same this light, but made the chip read the screen back for every card: scrolling was twice as slow as in the dark theme.)
  */
-internal const val TOP_WHITE = 0.86f
+internal const val TOP_WHITE = 0.56f
+
+/**
+ * How much of the song's colour is in that white: without it so thin a white goes grey ("muddy"). More white than this
+ * and the panels are blank paper patches on the page; it is about as clear as the dark theme's glass.
+ */
+internal const val TOP_HUE = 0.10f
 
 /** [solid], or frosted white where that is a white card of the light theme. */
 @Composable
@@ -93,7 +99,7 @@ internal fun frostedWhite(solid: Color): Color = if (!P.colors.dark && P.nightPa
 
 /** That white with a [share] of the song's colour in it, for what is filled with one colour. */
 @Composable
-internal fun topWhite(share: Float = 0.04f, alpha: Float = TOP_WHITE): Color = androidx.compose.ui.graphics.lerp(Color.White, P.colors.accent, share).copy(alpha = alpha)
+internal fun topWhite(share: Float = TOP_HUE, alpha: Float = TOP_WHITE): Color = androidx.compose.ui.graphics.lerp(Color.White, P.colors.accent, share).copy(alpha = alpha)
 
 /** The light and the grain on frosted white, over its [TOP_WHITE]. Nothing elsewhere. */
 @Composable
@@ -104,12 +110,12 @@ internal fun Modifier.topGlow(): Modifier = if (P.colors.dark || com.skarif.kair
 
 /** Light falling across a pane from its top corner. */
 private fun paneSheen(size: Size) =
-    Brush.linearGradient(0f to Color.White.copy(alpha = 0.30f), 0.5f to Color.White.copy(alpha = 0.04f), 1f to Color.White.copy(alpha = 0.14f), end = Offset(size.width, size.height))
+    Brush.linearGradient(0f to Color.White.copy(alpha = 0.24f), 0.5f to Color.Transparent, 1f to Color.White.copy(alpha = 0.08f), end = Offset(size.width, size.height))
 
 /** A bar's frosted white over the page's own blur ([shared], see [LocalSharedBlur]), which lies [at] this far from the bar. */
 internal fun DrawScope.frostBar(shared: GraphicsLayer, hue: Color, at: Offset = Offset.Zero) {
     translate(-at.x, -at.y) { drawLayer(shared) }
-    drawRect(androidx.compose.ui.graphics.lerp(Color.White, hue, 0.04f), alpha = TOP_WHITE)
+    drawRect(androidx.compose.ui.graphics.lerp(Color.White, hue, TOP_HUE), alpha = TOP_WHITE)
     drawRect(paneSheen(size))
     drawRect(frostGrain)
 }
@@ -151,7 +157,7 @@ fun Modifier.cardSurface(radius: Dp = Radius.card, color: Color = P.colors.cardS
     if (st.glass) return lifted.clip(shape).background(color).border(P.colors.hairlineWidth, edge, shape)
     // Kairos: lit from above, a faint sheen in the fill and a brighter top edge fading into the hairline.
     val dark = P.colors.dark
-    val sheen = Color.White.copy(alpha = if (dark) 0.035f else 0.25f)
+    val sheen = Color.White.copy(alpha = if (dark) 0.035f else 0.10f)
     val rim = Color.White.copy(alpha = if (dark) 0.11f else 0.7f)
     // Fill and sheen in one go: each see-through layer over a whole card costs the graphics chip as much as the card itself.
     return lifted.clip(shape).background(Brush.verticalGradient(listOf(sheen.compositeOver(color), color))).then(if (frost != null) Modifier.topGlow() else Modifier)

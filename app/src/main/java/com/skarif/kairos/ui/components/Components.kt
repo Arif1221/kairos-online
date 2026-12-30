@@ -1609,7 +1609,7 @@ fun Modifier.bleed(inset: Dp): Modifier = layout { measurable, constraints ->
 /** Unselected pills inside a header panel use the panel's chip colour, so they don't vanish into it. */
 /** What a control lies on straight on the night page of the light theme (on a white card it is let into the card, see [wellFill]). */
 @Composable
-internal fun onPageFill() = topWhite(alpha = 0.90f)
+internal fun onPageFill() = topWhite(alpha = 0.60f)
 
 /** [OnTop] for a control that lies on the page itself: white, not a shade of the card it isn't on. */
 @Composable

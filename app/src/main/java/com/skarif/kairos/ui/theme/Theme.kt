@@ -230,6 +230,9 @@ value class Colours(val fixed: PlayerColors) {
     val hairlineWidth: Dp @Composable @ReadOnlyComposable get() = LocalPlayerColors.current.hairlineWidth
 }
 
+/** The second ink on the light theme's see-through white: a little stronger than on paper. */
+internal const val TOP_MUTED = 0xE4151515
+
 /** The light theme: the page is as at night, and cards, bars and sheets on it are white. This is their palette; null when everything has the same one. */
 internal class TopLayer(
     val colors: PlayerColors, val scheme: androidx.compose.material3.ColorScheme,
@@ -623,7 +626,7 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
     // No accent in it: Material hands the scheme down in a way that redraws everything when it changes.
     val scheme = remember(c) { schemeOf(c) }
     val glow = animateColorAsState(Color(nightTuned), tween(700), label = "glow")
-    val top = remember(layered, settings.pureBlack) { if (layered) kairos(false, paint).let { TopLayer(it, schemeOf(it), glow) } else null }
+    val top = remember(layered, settings.pureBlack) { if (layered) kairos(false, paint).copy(muted = Color(TOP_MUTED)).let { TopLayer(it, schemeOf(it), glow) } else null }
     val selection = TextSelectionColors(handleColor = accent, backgroundColor = accent.copy(alpha = 0.35f))
     // Interface size: the whole UI (spacing and text together) scales, like Android's Display size.
     val base = LocalDensity.current

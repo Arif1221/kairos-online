@@ -128,7 +128,7 @@ interface SongDao {
 
 @Dao
 interface FavoriteDao {
-    @Query("SELECT songId FROM favorites")
+    @Query("SELECT songId FROM favorites ORDER BY addedAt DESC")
     fun observeIds(): Flow<List<Long>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

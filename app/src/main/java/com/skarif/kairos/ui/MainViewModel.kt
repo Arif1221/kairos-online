@@ -1286,6 +1286,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (rows.isNotEmpty()) ct.db.songs().upsertAll(rows)
     }
 
+    /** Home's record shelf: songs picked for you. */
+    val songPicks = SongPicks(
+        viewModelScope, File(app.filesDir, "picks.json"),
+        input = {
+            // Straight from the database: at a cold start the flows above are still empty when Home asks.
+            val byId = ct.db.songs().observeAll().first().associateBy { it.id }
+            val liked = ct.db.favorites().observeIds().first().toSet()
+            val h = history(ct.db.playEvents().observeAll().first(), byId, liked, tasteExcluded.value)
+            PickInput(
+                h.plays.map { it.songId to it.startedAt }, byId, songs.value.ifEmpty { byId.values.filter { !it.isOnline } }, liked,
+                liked + ct.db.playlists().allItems().map { it.songId }, h.taste, blocked.value,
+            )
+        },
+        radio = { onlineUi.radio(it) }, seen = { l -> l.forEach { seenOnline[it.id] = it } },
+    )
+
+    fun refreshPicks(force: Boolean = false) = songPicks.refresh(online = onlineName != null, force = force)
+
+    fun notForMe(song: SongEntity) {
+        val undo = songPicks.notForMe(song)
+        notify("Less like ${song.title}", undo = undo)
+    }
+
+    /** A song played lately: when, and how often in all. */
+    class Played(val song: SongEntity, val at: Long, val plays: Int)
+    val lastPlayed: StateFlow<List<Played>> = combine(historyFlow, songById, blocked) { h, byId, no ->
+        h.taste.lastPlayedAt.entries.sortedByDescending { it.value }.asSequence().filter { it.key !in no }
+            .mapNotNull { e -> byId[e.key]?.takeIf { !it.isStream }?.let { Played(it, e.value, h.taste.plays[e.key] ?: 0) } }.take(40).toList()
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     /** Online songs aren't in [songById] until kept; this finds them either way. */
     fun anySong(id: Long): SongEntity? = songById.value[id] ?: seenOnline[id]
 

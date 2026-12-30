@@ -57,7 +57,7 @@ import com.skarif.kairos.ui.theme.T
 
 /** Clear glass: a light fill, no edge line (a line round every panel made Home busy). */
 @Composable
-private fun Modifier.clearGlass(radius: Dp) = clip(RoundedCornerShape(radius))
+internal fun Modifier.clearGlass(radius: Dp) = clip(RoundedCornerShape(radius))
     .background(com.skarif.kairos.ui.components.frostFill() ?: Color.White.copy(alpha = if (P.colors.dark) 0.09f else 0.45f)).topGlow()
 
 /** A heading with a small line icon before it and "See all" spelled out. */

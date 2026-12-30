@@ -60,7 +60,6 @@ object SettingsIndex {
         e("Reactive glow", BACKGROUNDS, "bass pulse beat"),
         e("Haptics", GENERAL, "vibration vibrate feedback buzz touch"),
         e("Mini player buttons", PLAYER, "heart favourite like next skip progress line", row = "Mini player"),
-        e("Home card", APPEARANCE, "time of day seekbar"),
         e("Lyrics size", LYRICS, "text font bigger smaller scale", row = "Text size"),
         e("Lyrics line spacing", LYRICS, "gap lines space height", row = "Line spacing"),
         e("Lyrics alignment", LYRICS, "left right centre center position", row = "Alignment"),

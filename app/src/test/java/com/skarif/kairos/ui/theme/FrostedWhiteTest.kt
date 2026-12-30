@@ -2,7 +2,9 @@ package com.skarif.kairos.ui.theme
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import com.skarif.kairos.ui.components.TOP_HUE
 import com.skarif.kairos.ui.components.TOP_WHITE
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -10,8 +12,9 @@ import org.junit.Test
 /** The light theme's cards are see-through white on a dark page: their words must read on the darkest one too. */
 class FrostedWhiteTest {
     @Test fun wordsReadOnTheDarkestPage() {
-        val card = Color(TOP_WHITE, TOP_WHITE, TOP_WHITE) // over pure black
-        for (ink in listOf(Color(0xFF151515), Color(0xD1151515).compositeOver(card))) {
+        // The darkest accent there is, over the darkest part of a page seen on a phone (a deep red cover), and darker.
+        val card = lerp(Color.White, Color(0xFF111111), TOP_HUE).copy(alpha = TOP_WHITE).compositeOver(Color(0xFF601008))
+        for (ink in listOf(Color(0xFF151515), Color(TOP_MUTED).compositeOver(card))) {
             val contrast = (card.luminance() + 0.05f) / (ink.luminance() + 0.05f)
             assertTrue("$contrast", contrast >= 4.5f)
         }

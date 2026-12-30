@@ -3,13 +3,14 @@
 ## 0.9.4.31 — 2027-01-01
 
 - Happy New Year! Thank you for listening with Kairos, and sorry for so many updates in such a short time
+- Picked for you, at the top of Home: songs you don't have yet, as a row of records to flick through; tap the one in front to play it. Each one says which song of yours it goes with. The record slides out of its sleeve and turns while it plays, a ruler shows whose songs led there, and "Not for me" (✕) means less of that artist. Switch to what you played last or to new songs. It takes the place of the Home card and its setting; all the choosing happens on your phone
 - Zen: the music rests and the app gives way to one of 22 places, a clock and its sounds, like rain, birds, waves or a soft piano. You enter through a lotus of light that opens onto the place. A ring of light to breathe with, a timer that fades sound and picture out, and a widget. It's the lotus on Home
 - Moods: real recordings of rain, wind, birds, a crackling fire and more under any song, as one-tap moods or your own mix. A mood also makes the song sound as if it played there, like underwater or on an old radio, or only adds its sounds if you prefer. Blend sets how loud the sounds are, and there are five tones and two new reverbs, Forest and Valley, to use by themselves. They come with the app, nothing to download. Who recorded them is in Settings > Credits
 - Backgrounds that move, behind the app and the player: nine silks (silk, satin, velvet, drape, swirl, smoke, flow, northern lights, liquid) and eight live ones (hologram, light sweep, butterfly, ember, blue pour, tunnel, pink silk, coils), in the colours of each cover or in their own
 - Scenes under the lyrics: a gramophone that plays petals, whales over the clouds, a lantern stag, a windy meadow, a moonlit sea and more. Most are places in Zen too
 - My devices, in the menu: scan a code in Kairos on your Windows PC once, and this phone is its remote (queue, volume, any song you pick) and the music moves between the two at the same second. Over your own Wi-Fi, encrypted, no account. It needs a version of Kairos for Windows that has My devices
 - Listen together has a page of its own, with a code a friend beside you can scan. An invite is a link: tap it and Kairos opens
-- A new light theme: the page is the same picture as in the dark theme, only brighter, and everything on it (cards, headers, dock, mini player, menus and sheets) is frosted white that the colours shine through
+- A new light theme: the page is the same picture as in the dark theme, only brighter, and everything on it (cards, headers, dock, mini player, menus and sheets) is clear frosted glass that the picture and its colours shine through
 - A shorter menu: only what the bar at the bottom and the player don't have already
 - Your own GIF behind the app, under the lyrics or in Zen
 - The lyrics can have a background of their own. The picture button there changes only that, and the blurred album is what both start with. You choose how soft each one is

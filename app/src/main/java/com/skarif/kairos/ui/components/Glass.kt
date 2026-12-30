@@ -113,7 +113,7 @@ private const val FROST_SCALE = 4f
 @Composable
 fun frostTint(base: Color, real: Boolean, lift: Float = 0f): Color {
     val c = P.colors
-    if (!c.dark && P.nightPage) return topWhite(alpha = 0.94f)
+    if (!c.dark && P.nightPage) return topWhite(alpha = if (real) 0.62f else 0.84f)
     if (!real) return base.copy(alpha = maxOf(base.alpha, 0.94f))
     val b = LocalBackdrop.current
     // How bright the page really looks behind the bar: the light theme lays a pale veil over the cover.
@@ -200,7 +200,7 @@ internal fun glassWindow(): Boolean {
 /** The colour of that glass: enough of a tint to read on, thin enough to see the page's colours through. */
 @Composable
 internal fun glassSheet(solid: Color): Color =
-    if (!glassWindow()) solid else if (P.colors.dark) Color(0xFF1B1B21).copy(alpha = 0.66f) else if (P.nightPage) topWhite(alpha = 0.88f) else Color.White.copy(alpha = 0.6f)
+    if (!glassWindow()) solid else if (P.colors.dark) Color(0xFF1B1B21).copy(alpha = 0.66f) else if (P.nightPage) topWhite(alpha = 0.60f) else Color.White.copy(alpha = 0.6f)
 
 /** Blurs the app behind this window, [amount] 0..1, in a few steps: each is a call to the system, so not one a frame. */
 @Composable

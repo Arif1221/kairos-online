@@ -482,8 +482,7 @@ fun ExploreScreen(
     val openItem: (OnlineItem) -> Unit = { open(vm, it, onOpenNowPlaying, nav) }
     val kairos = P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS
 
-    // The big card at the top of Home: a mix for this time of day, else what you played, else the Quick picks.
-    val heroPart = remember(hour) { dayPart(hour) }
+    // Stage and Lime, big card at the top: a mix for this time of day, else what you played, else the Quick picks.
     val heroMix = remember(mixes, state) {
         listOf("daylist", "forgotten", "never", "onrepeat", "most", "favourites", "lastplayed", "recent", "quick")
             .firstNotNullOfOrNull { k -> mixes.firstOrNull { it.key == k }?.takeIf { it.songs.isNotEmpty() } }
@@ -597,12 +596,12 @@ fun ExploreScreen(
                     }
                 }
             }
-            if (!stage && !lime && moodIndex < 0 && homeTab == FOR_YOU && heroMix != null) item(key = "hero") {
-                RightNowCard(
-                    vm, heroMix, heroPart, Modifier.staggerIn(0, offsetY = 20.dp, startScale = 0.96f, motion = settings.seekMotion).padding(horizontal = 18.dp),
-                    onOpen = { if (heroMix.key == "picks") onShelf("picks") else onOpenCollection(heroMix.key) },
-                    onPlay = { play(heroMix.songs, 0, heroMix.title) },
-                )
+            if (!stage && !lime && moodIndex < 0 && homeTab == FOR_YOU) item(key = "hero") {
+                val explore = remember(ready?.shelves) {
+                    ready?.shelves.orEmpty().sortedByDescending { it.key in NEW_SHELVES }
+                        .map { sh -> sh.title to sh.items.filterIsInstance<OnlineItem.Track>().map { it.song } }.filter { it.second.isNotEmpty() }
+                }
+                RecordShelf(vm, explore, Modifier.staggerIn(0, offsetY = 20.dp, startScale = 0.96f, motion = settings.seekMotion)) { actionsFor = it }
             }
                 // The tip sits after the first shelves, so a new user sees music before anything else. Once it has
                 // been closed it is not in the list at all (it used to leave an empty gap).
@@ -664,8 +663,8 @@ fun ExploreScreen(
                         }
                     }
                 }
-                // Not the ones already on Home: Jump back in, and the big card at the top.
-                val own = mixes.filter { it.songs.isNotEmpty() && it.key != "lastplayed" && it.key != heroMix?.key }.take(10)
+                // Not the ones already on Home: Jump back in, and Stage's and Lime's big card.
+                val own = mixes.filter { it.songs.isNotEmpty() && it.key != "lastplayed" && (!(stage || lime) || it.key != heroMix?.key) }.take(10)
                 if (own.isNotEmpty()) item(key = "mixes") {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         ShelfHeader("Made for you")

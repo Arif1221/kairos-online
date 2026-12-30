@@ -184,7 +184,7 @@ fun SearchField(
     val shape = if (square) RoundedCornerShape(8.dp) else RoundedCornerShape(height / 2)
     val midnight = P.style.template == com.skarif.kairos.data.AppTemplate.MIDNIGHT
     Row(
-        modifier.fillMaxWidth().height(height).depth(shape, 8.dp).clip(shape).background(if (container == c.card) com.skarif.kairos.ui.components.frostedWhite(container) else container).then(if (container == c.card) Modifier.topGlow() else Modifier)
+        modifier.fillMaxWidth().height(height).depth(shape, 8.dp).clip(shape).background(if (container == c.card || container == c.chip) com.skarif.kairos.ui.components.frostedWhite(container) else container).then(if (container == c.card) Modifier.topGlow() else Modifier)
             .border(c.hairlineWidth, c.hairlineSoft, shape)
             // Tapping anywhere on the pill (not just the text) starts typing.
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { focus.requestFocus() }

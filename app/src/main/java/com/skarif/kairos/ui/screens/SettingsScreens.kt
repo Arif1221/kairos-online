@@ -82,7 +82,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skarif.kairos.data.LyricsPreference
 import com.skarif.kairos.data.LyricsProviderId
 import com.skarif.kairos.data.DownloadMode
-import com.skarif.kairos.data.HomeCardStyle
 import com.skarif.kairos.data.OutputMode
 import com.skarif.kairos.data.AppFont
 import com.skarif.kairos.ui.theme.toShape
@@ -569,16 +568,6 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 Text("Scales text and spacing together, like Android's Display size. Compact fits more on screen but makes buttons a little smaller.", style = T.small, color = c.muted)
             }
 
-            if (tab == 1) FoldCard("Home card", s.homeCardStyle.label) {
-                Segmented(HomeCardStyle.entries.map { it.label }, s.homeCardStyle.ordinal, { i ->
-                    vm.updateSettings { it.copy(homeCardStyle = HomeCardStyle.entries[i]) }
-                })
-                Text(
-                    if (s.homeCardStyle == HomeCardStyle.TIME_OF_DAY) "Petals at sunrise, waves in the afternoon, a ringed planet at dusk, stars at night."
-                    else "The big card on Home uses the seekbar's style.",
-                    style = T.small, color = c.muted,
-                )
-            }
 
 
             }

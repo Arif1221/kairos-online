@@ -129,7 +129,7 @@ fun ActionSheet(
     // Rows sit one step above the sheet: in dark themes the card colour equals the sheet's.
     val look = P.style.surfaces
     val glass = look == null && glassWindow()
-    val rowBg = look?.group ?: if (glass) Color.White.copy(alpha = if (c.dark) 0.07f else 0.55f) else if (c.dark) c.chip else c.card
+    val rowBg = look?.group ?: if (glass) Color.White.copy(alpha = if (c.dark) 0.07f else 0.34f) else if (c.dark) c.chip else c.card
 
     fun close() {
         if (closing) return
