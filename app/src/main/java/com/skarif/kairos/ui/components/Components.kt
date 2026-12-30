@@ -1363,7 +1363,7 @@ internal fun BoxScope.GlassTitleBar(glass: GlassState) {
             .layout { m, limits -> m.measure(limits).let { layout(it.width, it.height) { if (!gone) it.place(0, 0) } } }
             .graphicsLayer { alpha = shown.value }
             .fillMaxWidth()
-            .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
+            .clip(HeaderShape)
             .drawBehind {
                 if (shared != null) { frostBar(shared, light?.value ?: Color.White); return@drawBehind }
                 if (blur) drawFrost(glass.source, glass.frost, 0f, 0f, 0f, 0f, size.width, size.height, 22.dp.toPx())
@@ -1384,7 +1384,7 @@ internal fun BoxScope.GlassTitleBar(glass: GlassState) {
  * One shape drawn per frame, read in the draw phase only (no recomposition). Put it before any clip.
  */
 /** The tab header panel's shape: square top under the status bar, round bottom. */
-val HeaderShape = RoundedCornerShape(bottomStart = 40.dp, bottomEnd = 40.dp)
+val HeaderShape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp)
 
 /**
  * Everything a tab header panel needs, in one place: full width, the stretching background,
@@ -1395,22 +1395,35 @@ fun Modifier.headerPanel(pull: () -> Float = { 0f }, bottom: Dp = 18.dp): Modifi
     .fillMaxWidth()
     // The cards' own clear glass, with a thin lit edge at its foot, so the header reads as a piece of its own.
     // (Nothing scrolls under this panel, only the soft backdrop, so no blur is needed, just a lower alpha.)
-    .stretchPanel(if (!P.nightPage && frostFill() != null) Color.White.copy(alpha = 0.14f) else if (!P.colors.dark) topWhite() else frostFill() ?: P.colors.cardSoft, pull = pull, light = com.skarif.kairos.ui.theme.LocalTopLayer.current?.glow.takeIf { !P.colors.dark })
+    .stretchPanel(headerFill(), pull = pull, grain = P.nightPage)
     .clip(HeaderShape)
     .border(P.colors.hairlineWidth, Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color.White.copy(alpha = if (P.colors.dark) 0.18f else 0.7f)), HeaderShape)
     .statusBarsPadding()
     .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = bottom)
 
+/** Frosted white; in the dark theme a frosted mid-grey, which lifts a dark page and calms a bright cover, so white words read on both. */
+@Composable
+private fun headerFill(): Color {
+    val back = LocalBackdrop.current
+    val clear = back.enabled && back.mode != com.skarif.kairos.data.BackgroundMode.SOLID
+    return when {
+        !P.nightPage && frostFill() != null -> Color.White.copy(alpha = 0.14f)
+        !P.colors.dark -> topWhite()
+        clear -> androidx.compose.ui.graphics.lerp(Color(0xFF4A4A4E), P.colors.accent, 0.12f).copy(alpha = 0.6f)
+        else -> P.colors.cardSoft
+    }
+}
+
 fun Modifier.stretchPanel(
     color: Color,
     shape: Shape = HeaderShape,
     pull: () -> Float,
-    light: androidx.compose.runtime.State<Color>? = null,
+    grain: Boolean = false,
 ): Modifier = drawBehind {
     val p = pull().coerceAtLeast(0f)
     val outline = shape.createOutline(Size(size.width, size.height + p), layoutDirection, this)
     translate(top = -p) {
-        if (light != null) drawOutline(outline, grainBrush(color)) else drawOutline(outline, color)
+        if (grain) drawOutline(outline, grainBrush(color)) else drawOutline(outline, color)
     }
 }
 

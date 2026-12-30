@@ -142,7 +142,7 @@ class BackupFlowTest {
 
     @Test fun whatYouTurnedDownComesAlongAndAnOldLookGetsTheNewDefaults() = runTest {
         val settings = SettingsStore(ctx, scope)
-        settings.update { it.copy(look = it.look.copy(seekHeightDp = 28, news = 1)) }
+        settings.update { it.copy(lyricsProviders = listOf(LyricsProviderId.KUGOU, LyricsProviderId.LRCLIB), look = it.look.copy(seekHeightDp = 28, news = 1)) }
         val json = Backup(oldPhone, settings).export(emptyList(), extras = Backup.Extras(notForMe = listOf(-5L to "anna", 7L to "ben")))
         settings.update { it.copy(look = it.look.copy(seekHeightDp = 70, news = NEWS)) }
         var no = emptyList<Pair<Long, String>>()
@@ -150,11 +150,13 @@ class BackupFlowTest {
         // A song of the old phone's own has another number here: only its artist counts.
         assertEquals(listOf(-5L to "anna", 0L to "ben"), no)
         assertEquals(28, settings.load().look.seekHeightDp) // chosen, not an old default
+        assertEquals(listOf(LyricsProviderId.KUGOU, LyricsProviderId.LRCLIB), settings.load().lyricsProviders)
         assertEquals(NEWS, settings.load().look.news)
 
         val older = JSONObject(json).apply { getJSONObject("settings").remove("defaultsRound"); remove("notForMe") }.toString()
         Backup(newPhone, settings).restore(older, emptyList())
         assertEquals(Look.DEFAULT_SEEK_HEIGHT, settings.load().look.seekHeightDp)
+        assertEquals(listOf(LyricsProviderId.LRCLIB, LyricsProviderId.KUGOU), settings.load().lyricsProviders)
     }
 
     @Test fun downloadsPodcastsAndImportLinksComeAlong() = runTest {

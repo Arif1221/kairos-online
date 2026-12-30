@@ -11,10 +11,13 @@ enum class LyricsProviderId(val label: String, val host: String, val note: Strin
 
     companion object {
         /**
-         * Word-by-word sources first (they're the best there is), then line-timed ones, plain text
-         * last. All are on; each is asked only until one has word timing (see OnlineLyrics.ask).
+         * LRCLIB first, then the word-by-word sources, plain text last. All are on; each is asked
+         * only until one has word timing, if that is wanted (see OnlineLyrics.ask).
          */
-        val DEFAULT = listOf(NETEASE, KUGOU, LRCLIB, LRCRED, LYRICS_OVH, YOUTUBE_MUSIC)
+        val DEFAULT = listOf(LRCLIB, NETEASE, KUGOU, LRCRED, LYRICS_OVH, YOUTUBE_MUSIC)
+
+        /** LRCLIB at the top, the others in the order they had. Where it is switched off it stays off. */
+        fun lrclibFirst(list: List<LyricsProviderId>): List<LyricsProviderId> = list.sortedBy { it != LRCLIB }
 
         /** "NETEASE,LRCLIB" back to a list; unknown names are dropped, repeats are kept once, nothing stored is the default. */
         fun decode(stored: String?): List<LyricsProviderId> {

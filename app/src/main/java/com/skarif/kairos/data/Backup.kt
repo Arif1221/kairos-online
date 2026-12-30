@@ -450,7 +450,8 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
                     fetchLyricsOnline = p.optBoolean("fetchLyricsOnline", n.fetchLyricsOnline),
                     onlineLyricsType = enum("onlineLyricsType", OnlineLyricsType.entries.toTypedArray(), n.onlineLyricsType),
                     // An older backup has no list: the services stay as they are now.
-                    lyricsProviders = if (p.has("lyricsProviders")) LyricsProviderId.decode(p.optString("lyricsProviders")) else n.lyricsProviders,
+                    lyricsProviders = if (p.has("lyricsProviders")) LyricsProviderId.decode(p.optString("lyricsProviders"))
+                        .let { if (p.optInt("defaultsRound") < 11) LyricsProviderId.lrclibFirst(it) else it } else n.lyricsProviders,
                     wordLyrics = p.optBoolean("wordLyrics", n.wordLyrics),
                     upgradeToWordLyrics = p.optBoolean("upgradeToWordLyrics", n.upgradeToWordLyrics),
                     fetchLyricsWifiOnly = p.optBoolean("fetchLyricsWifiOnly", n.fetchLyricsWifiOnly),
@@ -491,7 +492,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
                     // A backup from before the Look existed has no "look": keep what is set now.
                     look = p.optString("look").takeIf { it.isNotBlank() }?.let { Look.fromJson(it) }?.let { l ->
                         // What was news then is not news now, and a seek bar height nobody chose follows the new default.
-                        val old = p.optInt("defaultsRound") < DEFAULTS_ROUND && l.seekHeightDp in listOf(64, 54, 28)
+                        val old = p.optInt("defaultsRound") < 10 && l.seekHeightDp in listOf(64, 54, 28)
                         l.copy(news = maxOf(l.news, n.look.news), seekHeightDp = if (old) Look.DEFAULT_SEEK_HEIGHT else l.seekHeightDp)
                     } ?: n.look,
                     collectionSource = p.optInt("collectionSource", n.collectionSource),

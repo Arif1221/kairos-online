@@ -26,6 +26,7 @@
 - Reset all settings, at the end of Settings, with Undo. Your music, playlists and downloads stay
 - Settings are shorter: backgrounds have a page of their own, pictures and moods are rows to swipe, and long pages show their sections closed
 - A calmer player: Lyrics, Queue, Moods and Sound in the bar at the bottom, with volume, speed, equalizer and sleep timer together under Sound, Listen together always at the top, a slim seek bar with its times underneath, Download as a small icon beside the title, and a ••• menu half as long, with the sound, video and recommendation choices one tap further in. Song radio is in that menu, and in the one you get by holding any song
+- Lyrics are looked up at LRCLIB first. The order is yours to change in Settings > Lyrics
 - Lyrics: a bigger line, softer motion, centred to begin with, and a full-screen button that clears everything else away
 - Lyrics stand clear of the picture behind them: it goes a little softer and deeper in the song's own colour, and the lines to come are easier to read
 - Lyrics no longer slide over the lines already sung, and the tops of Hindi and other tall letters are no longer cut off
