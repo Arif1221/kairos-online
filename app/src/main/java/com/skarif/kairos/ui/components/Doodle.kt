@@ -57,10 +57,10 @@ private fun DrawScope.drawNote(at: Offset, s: Float, color: Color, alpha: Float)
  * settles into a soft wave. Tap the title to pluck it again. The templates keep their own plain titles.
  */
 @Composable
-fun DoodleTitle(text: AnnotatedString, modifier: Modifier = Modifier, oneLine: Boolean = false) {
+fun DoodleTitle(text: AnnotatedString, modifier: Modifier = Modifier, oneLine: Boolean = false, grow: Float = 1f) {
     val c = P.colors
     // On one line with the page's icons: as big as fits, so a long greeting or large text never wraps under them.
-    val style = if (oneLine) T.h1.copy(fontSize = T.h1.fontSize * 0.92f) else T.h1
+    val style = if (oneLine) T.h1.copy(fontSize = T.h1.fontSize * 0.92f * grow, lineHeight = T.h1.lineHeight * grow) else T.h1
     val fit = if (oneLine) TextAutoSize.StepBased(minFontSize = 18.sp, maxFontSize = style.fontSize) else null
     val lines = if (oneLine) 1 else Int.MAX_VALUE
     val bold = text.spanStyles.lastOrNull()

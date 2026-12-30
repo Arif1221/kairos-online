@@ -115,6 +115,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import com.skarif.kairos.ui.motion.Motion
 import com.skarif.kairos.ui.player.LocalPlayer
+import com.skarif.kairos.ui.player.PANEL_ROW
 import com.skarif.kairos.ui.player.PlayerSheet
 import com.skarif.kairos.ui.player.PlayerPage
 import com.skarif.kairos.ui.player.PlayerController
@@ -540,6 +541,8 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                     artist = { id, name -> player.collapse(); nav.push("online/artist/${Uri.encode(id)}?name=${Uri.encode(name)}") },
                 )
             }
+        // How much taller Kairos' mini player and page buttons each are than the other templates'.
+        val taller = if (settings.look.template == com.skarif.kairos.data.AppTemplate.KAIROS) PANEL_ROW - 64.dp else 0.dp
         CompositionLocalProvider(
             LocalPlayer provides player, LocalBackdrop provides backdrop,
             // Settings > Player > Haptics: off silences every Compose haptic call in the app at once.
@@ -549,7 +552,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
             LocalAppLayer provides (if (appBlur) appLayer else null),
             com.skarif.kairos.ui.components.LocalSharedBlur provides sharedBlur,
             // Mini player: 12 dp above the nav bar, 76 dp tall, plus a little air above it.
-            LocalBottomClearance provides ((if (hasSong) 96.dp else 0.dp) + if (onPcBar) 60.dp else 0.dp),
+            LocalBottomClearance provides ((if (hasSong) 96.dp + taller else 0.dp) + if (onPcBar) 60.dp else 0.dp),
             // One long-press menu for every album, artist, genre, playlist and mix tile.
             LocalCollectionMenu provides { k -> collectionMenu = k },
             LocalOnlineNav provides onlineNav,
@@ -756,12 +759,12 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
             val density = LocalDensity.current
             val navBar = WindowInsets.navigationBars.getBottom(density).toFloat()
             val dockGap = dockGap()
-            val targetBottom = with(density) { if (route in TABS) (dockGap + DOCK_HEIGHT + if (panel) PANEL_GAP else 8.dp).toPx() else navBar + 12.dp.toPx() }
+            val targetBottom = with(density) { if (route in TABS) (dockGap + if (panel) PANEL_ROW + PANEL_GAP else DOCK_HEIGHT + 8.dp).toPx() else navBar + 12.dp.toPx() }
             val miniRest = animateFloatAsState(targetBottom, Motion.spatial(), label = "miniBottom")
             val inPanel = animateFloatAsState(if (panel && route in TABS) 1f else 0f, Motion.spatial(), label = "inPanel")
             val songIn = animateFloatAsState(if (hasSong) 1f else 0f, Motion.spatial(), label = "songIn")
             // Scrolling: the page buttons sink away and the mini player comes down to where they were.
-            val rowStep = with(density) { (DOCK_HEIGHT + PANEL_GAP).toPx() }
+            val rowStep = with(density) { (PANEL_ROW + PANEL_GAP).toPx() }
             val miniBottom = remember(rowStep) { derivedStateOf { miniRest.value - rowStep * slim.value * inPanel.value } }
 
             // A soft fade from just above the mini player down to the bottom edge, so content
@@ -779,7 +782,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                         val overCover = !fadeColors.fixed.dark && backdrop.current != null && backdrop.mode != com.skarif.kairos.data.BackgroundMode.SOLID
                         val fadeTo = if (overCover) androidx.compose.ui.graphics.lerp(fadeColors.fixed.bg, backdrop.tintNow ?: fadeColors.fixed.bg, 0.35f) else fadeColors.fixed.bg
                         val fadeK = if (!overCover) 1f else if (backdrop.mode == com.skarif.kairos.data.BackgroundMode.SCENE) 0.2f else 0.7f
-                        val top = size.height - miniBottom.value - 64.dp.toPx() - 48.dp.toPx()
+                        val top = size.height - miniBottom.value - (if (panel) PANEL_ROW else 64.dp).toPx() - 48.dp.toPx()
                         drawRect(
                             Brush.verticalGradient(
                                 0f to fadeTo.copy(alpha = 0f), 0.35f to fadeTo.copy(alpha = 0.8f * fadeK), 1f to fadeTo.copy(alpha = 0.95f * fadeK),
@@ -827,7 +830,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                     // Kairos: only the glass here. Its buttons are above the player's layer, or its rising sheet would cover them at once.
                     if (panel) {
                         com.skarif.kairos.ui.components.BottomPanel(
-                            { (dockGap + DOCK_HEIGHT + PANEL_TOP).toPx() + rowStep * songIn.value * (1f - slim.value) },
+                            { (dockGap + PANEL_ROW + PANEL_TOP).toPx() + rowStep * songIn.value * (1f - slim.value) },
                             active = { player.progress.value < 0.01f },
                         )
                         return@Column
@@ -884,7 +887,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
             if (!playerUp && route != "devices") com.skarif.kairos.ui.screens.OnPcBar(
                 vm,
                 Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 24.dp)
-                    .padding(bottom = when { hasSong && route in TABS -> 150.dp; hasSong -> 96.dp; route in TABS -> 76.dp; else -> 24.dp }),
+                    .padding(bottom = when { hasSong && route in TABS -> 150.dp + taller * 2; hasSong -> 96.dp + taller; route in TABS -> 76.dp + taller; else -> 24.dp }),
             ) { nav.push("devices") }
 
             com.skarif.kairos.ui.player.VideoFullHost(vm, player)
@@ -893,7 +896,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
             NoticeBar(
                 vm,
                 Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
-                    .padding(bottom = when { playerUp -> 74.dp; hasSong && route in TABS -> 150.dp; hasSong -> 96.dp; route in TABS -> 76.dp; else -> 24.dp }),
+                    .padding(bottom = when { playerUp -> 74.dp; hasSong && route in TABS -> 150.dp + taller * 2; hasSong -> 96.dp + taller; route in TABS -> 76.dp + taller; else -> 24.dp }),
             )
 
             // The drawer animates itself in and out (and handles Back), so it is simply there or not.
@@ -1134,14 +1137,14 @@ private fun PanelTabs(route: String?, tabs: List<AppTab>, onTab: (String) -> Uni
             val on = route == r
             val tint by androidx.compose.animation.animateColorAsState(if (on) c.text else c.text.copy(alpha = 0.66f), label = "panelTab")
             Column(
-                Modifier.weight(1f).heightIn(min = DOCK_ITEM).clip(com.skarif.kairos.ui.theme.Shapes.item)
+                Modifier.weight(1f).heightIn(min = PANEL_ROW - DOCK_PAD * 2).clip(com.skarif.kairos.ui.theme.Shapes.item)
                     .selectable(selected = on, role = androidx.compose.ui.semantics.Role.Tab) { onTab(r) },
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
             ) {
-                Icon(if (on) open else icon, null, tint = tint, modifier = Modifier.size(24.dp))
+                Icon(if (on) open else icon, null, tint = tint, modifier = Modifier.size(26.dp))
                 Text(
                     label, color = tint, maxLines = 1,
-                    style = T.small.copy(fontSize = 11.sp, lineHeight = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight(if (on) 700 else 500)),
+                    style = T.small.copy(fontSize = 12.sp, lineHeight = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight(if (on) 700 else 500)),
                 )
             }
         }

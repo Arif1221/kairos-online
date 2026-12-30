@@ -865,7 +865,7 @@ fun <T> WordTabs(options: List<T>, selected: T, label: (T) -> String, onSelect: 
                 Modifier
                     .clip(if (pill) CircleShape else RoundedCornerShape(12.dp))
                     .selectable(selected = on, role = Role.Tab) { view.tick(); onSelect(o) }
-                    .heightIn(min = 48.dp)
+                    .heightIn(min = if (pill) 52.dp else 48.dp)
                     .padding(start = if (i == 0 && !pill) 0.dp else side, end = if (i == options.lastIndex && !pill) 0.dp else side, bottom = if (pill) 0.dp else 4.dp)
                     // The word itself, so the mark is centred on it.
                     .onPlaced { boxes[i] = androidx.compose.ui.geometry.Rect(it.positionInParent(), it.size.toSize()) },
@@ -874,7 +874,7 @@ fun <T> WordTabs(options: List<T>, selected: T, label: (T) -> String, onSelect: 
                 Text(
                     label(o), color = fg, maxLines = 1,
                     style = if (stage) T.kicker.copy(fontSize = 19.sp, lineHeight = 21.sp)
-                    else T.bodyLarge.copy(fontSize = if (pill) 15.sp else 17.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium),
+                    else T.bodyLarge.copy(fontSize = if (pill) 16.5.sp else 17.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium),
                 )
             }
         }
@@ -972,26 +972,29 @@ fun PageTop(
         }
         return
     }
-    Column(modifier.headerPanel(top = 4.dp, bottom = 12.dp, skyline = true)) {
+    Column(modifier.headerPanel(top = 6.dp, bottom = 14.dp, skyline = true)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            PlainIcon(Ic.Menu, "Menu", onMenu, Modifier.offset(x = (-13).dp))
-            Text("Kairos", Modifier.offset(x = (-7).dp), style = T.title.copy(fontSize = 19.sp, lineHeight = 23.sp, fontWeight = FontWeight.Medium), color = c.text, maxLines = 1)
+            PlainIcon(Ic.Menu, "Menu", onMenu, Modifier.offset(x = (-13).dp), iconSize = 24.dp)
+            Text("Kairos", Modifier.offset(x = (-7).dp), style = T.title.copy(fontSize = 21.sp, lineHeight = 25.sp, fontWeight = FontWeight.Medium), color = c.text, maxLines = 1)
             Spacer(Modifier.weight(1f))
-            Row(Modifier.offset(x = 13.dp)) { actions(); PlainIcon(Ic.Zen, "Zen", onZen, iconSize = 24.dp) }
+            Row(Modifier.offset(x = 13.dp)) { actions(); PlainIcon(Ic.Zen, "Zen", onZen, iconSize = 26.dp) }
         }
         val end = title.spanStyles.lastOrNull()?.item ?: androidx.compose.ui.text.SpanStyle()
         val stopped = remember(title) { title + androidx.compose.ui.text.AnnotatedString(".", end) }
-        DoodleTitle(stopped, Modifier.padding(top = 2.dp).semantics { heading() }, oneLine = true)
-        Row(Modifier.padding(top = 5.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            Box(Modifier.size(width = 36.dp, height = 4.dp).clip(CircleShape).background(c.fixed.accent))
-            Text(line, style = T.label.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        DoodleTitle(stopped, Modifier.padding(top = 4.dp).semantics { heading() }, oneLine = true, grow = 1.1f)
+        Row(Modifier.padding(top = 6.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            Box(Modifier.size(width = 40.dp, height = 4.dp).clip(CircleShape).background(c.fixed.accent))
+            Text(line, style = T.label.copy(fontSize = 15.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         content()
     }
 }
 
+/** Room at the end of a tab's page for the bars over it: the mini player and the page buttons. */
+val pageFoot: Dp @Composable get() = if (P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS) 208.dp else 196.dp
+
 /** Scrolled this far, Kairos' [PageTop] has only its tabs left: [MiniTop] takes over with them in the same place. */
-val MINI_AT = 82.dp
+val MINI_AT = 93.dp
 
 /** [PageTop] once the page has scrolled, in Kairos: its first line with the page's [title] beside the name, and the tabs. */
 @Composable
@@ -1000,15 +1003,15 @@ fun BoxScope.MiniTop(
     actions: @Composable RowScope.() -> Unit = {}, tabs: (@Composable () -> Unit)?,
 ) = CompactTitleBar(title, visible, onTop = onTop, content = {
     val c = P.colors
-    Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 10.dp)) {
+    Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            PlainIcon(Ic.Menu, "Menu", onMenu, Modifier.offset(x = (-13).dp))
+            PlainIcon(Ic.Menu, "Menu", onMenu, Modifier.offset(x = (-13).dp), iconSize = 24.dp)
             Row(Modifier.weight(1f).offset(x = (-7).dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Kairos", style = T.title.copy(fontSize = 19.sp, lineHeight = 23.sp, fontWeight = FontWeight.Medium), color = c.text, maxLines = 1)
-                Box(Modifier.size(width = 1.dp, height = 20.dp).background(c.text.copy(alpha = 0.35f)))
-                Text(title, style = T.title.copy(fontSize = 19.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Kairos", style = T.title.copy(fontSize = 21.sp, lineHeight = 25.sp, fontWeight = FontWeight.Medium), color = c.text, maxLines = 1)
+                Box(Modifier.size(width = 1.dp, height = 22.dp).background(c.text.copy(alpha = 0.35f)))
+                Text(title, style = T.title.copy(fontSize = 21.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Row(Modifier.offset(x = 13.dp)) { actions(); PlainIcon(Ic.Zen, "Zen", onZen, iconSize = 24.dp) }
+            Row(Modifier.offset(x = 13.dp)) { actions(); PlainIcon(Ic.Zen, "Zen", onZen, iconSize = 26.dp) }
         }
         tabs?.invoke()
     }

@@ -359,7 +359,7 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
             GridCells.Fixed(2),
             Modifier.fillMaxSize(),
             state = searchGrid,
-            contentPadding = PaddingValues(bottom = 196.dp),
+            contentPadding = PaddingValues(bottom = com.skarif.kairos.ui.components.pageFoot),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {

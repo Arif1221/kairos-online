@@ -546,7 +546,7 @@ fun ExploreScreen(
         PullToRefresh(pulled, ::refresh) { LazyColumn(
             Modifier.fillMaxSize(),
             state = list,
-            contentPadding = PaddingValues(bottom = 196.dp),
+            contentPadding = PaddingValues(bottom = com.skarif.kairos.ui.components.pageFoot),
             // Kairos gives each section more air, so the shaped sections don't crowd each other.
             verticalArrangement = Arrangement.spacedBy(if (kairos) 34.dp else 24.dp),
         ) {

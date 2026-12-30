@@ -320,7 +320,7 @@ fun LibraryScreen(
             GridCells.Fixed(cols),
             Modifier.fillMaxSize(),
             state = grid,
-            contentPadding = PaddingValues(bottom = 196.dp),
+            contentPadding = PaddingValues(bottom = com.skarif.kairos.ui.components.pageFoot),
             // Build rows a screen ahead while idle (pausable composition spreads it over frames).
             cacheWindow = LazyLayoutCacheWindow(ahead = 480.dp, behind = 160.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -545,7 +545,7 @@ fun LibraryScreen(
                 FastScroller(
                     letters = letters.map { it.first },
                     onPick = { idx -> scope.launch { grid.scrollToItem(letters[idx].second, if (kairos) -miniAt else 0) } },
-                    modifier = Modifier.padding(end = 2.dp, top = 120.dp, bottom = 170.dp),
+                    modifier = Modifier.padding(end = 2.dp, top = 120.dp, bottom = if (kairos) 182.dp else 170.dp),
                 )
             }
         }
@@ -568,7 +568,7 @@ fun LibraryScreen(
                 onSelectAll = { picked.clear(); picked.addAll(shownSongs.map { it.id }) },
                 onClear = { picked.clear(); selecting = false }, onRemove = null,
                 // A tab page: clear of the dock and the mini player.
-                modifier = Modifier.padding(bottom = 146.dp + navBarBottom()),
+                modifier = Modifier.padding(bottom = (if (kairos) 158.dp else 146.dp) + navBarBottom()),
             )
         }
     }

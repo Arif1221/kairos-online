@@ -126,7 +126,7 @@ fun StatsScreen(
         Column(
             Modifier.fillMaxSize()
                 .verticalScroll(scroll)
-                .padding(bottom = 196.dp),
+                .padding(bottom = com.skarif.kairos.ui.components.pageFoot),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             TabTop("Statistics", mixedHeadline(hoursText(st.totalMs) to false, " listened" to true), onMenu, { vm.zen.open() }, "Your listening, in numbers.", headline = true) { ranges() }

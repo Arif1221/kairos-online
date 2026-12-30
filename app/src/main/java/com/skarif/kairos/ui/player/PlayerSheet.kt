@@ -536,9 +536,10 @@ fun PlayerSheet(
         val spotCentrePx = px(CoverLayout.spotCentreDp(statusTop / density.density, wDp, hDp))
         val slotPx = if (orbit) px(CoverLayout.orbitSlotDp(wDp)) else if (card) cardSidePx + px(CoverLayout.CARD_GAP_DP) else w
         ctrl.coverWidth = slotPx
-        val miniH = px(64f)
         // Kairos: floating, the mini player is as wide and as round as the cards.
         val asCard = P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS
+        val miniH = if (asCard) px(PANEL_ROW.value) else px(64f)
+        val miniArt = miniH - px(16f) // 8 dp clear all round
         val miniRound = if (asCard) com.skarif.kairos.ui.theme.Radius.item.value else 30f
         fun inset() = if (asCard) mix(px(18f), px(10f), inPanel()) else px(14f)
         fun miniTop() = h - miniBottomPx() - miniH
@@ -600,7 +601,7 @@ fun PlayerSheet(
         fun artRect(): Rect {
             val p = ctrl.progress.value
             val sr = sheetRect(p)
-            val mini = Rect(sr.left + px(8f), sr.top + px(8f), sr.left + px(56f), sr.top + px(56f))
+            val mini = Rect(sr.left + px(8f), sr.top + px(8f), sr.left + px(8f) + miniArt, sr.top + px(8f) + miniArt)
             val onPage = pageRect.value.let { r ->
                 if (ctrl.page == PlayerPage.MAIN) r.translate(0f, -ctrl.mainScroll.value.toFloat()) else r
             }
@@ -995,6 +996,12 @@ private fun SpotGlow(art: android.graphics.Bitmap?, modifier: Modifier) {
     }
 }
 
+/**
+ * Kairos: how tall a row of the bottom panel is, the mini player's and the page buttons' alike. While you scroll the
+ * one takes the other's place, so they have to be the same.
+ */
+internal val PANEL_ROW = 70.dp
+
 /** Collapsed row: title, artist, play/pause, next, and a thin progress line. Fades out as it opens. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -1028,7 +1035,7 @@ private fun MiniContent(vm: MainViewModel, ctrl: PlayerController, songId: Long,
     Box(
         Modifier
             .fillMaxWidth()
-            .height(64.dp)
+            .height(if (ring) PANEL_ROW else 64.dp)
             .graphicsLayer {
                 alpha = (1f - ctrl.progress.value * 4f).coerceIn(0f, 1f) * (1f - ctrl.clearPull / (clearPx * 1.6f)).coerceIn(0.2f, 1f)
                 translationX = nudgeAnim.value
@@ -1073,10 +1080,10 @@ private fun MiniContent(vm: MainViewModel, ctrl: PlayerController, songId: Long,
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Spacer(Modifier.width(48.dp)) // the cover is drawn here by the cover layer
+            Spacer(Modifier.width(if (ring) PANEL_ROW - 16.dp else 48.dp)) // the cover is drawn here by the cover layer
             Column(Modifier.weight(1f)) {
                 androidx.compose.animation.Crossfade(title, animationSpec = tween(300), label = "miniTitle") {
-                    Text(it, style = if (stage) T.kicker.copy(fontSize = 20.sp, lineHeight = 21.sp) else T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(it, style = if (stage) T.kicker.copy(fontSize = 20.sp, lineHeight = 21.sp) else if (ring) T.title.copy(fontSize = 17.5.sp, lineHeight = 22.sp) else T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 // A new lyric line rolls up into place instead of swapping in hard.
                 AnimatedContent(
@@ -1087,28 +1094,28 @@ private fun MiniContent(vm: MainViewModel, ctrl: PlayerController, songId: Long,
                     },
                     label = "miniLyric",
                 ) { line ->
-                    Text(line, style = T.small.copy(fontSize = 13.sp), color = if (line == artist) c.muted else lerp(c.accent, c.text, 0.45f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(line, style = if (ring) T.small.copy(fontSize = 14.sp, lineHeight = 18.sp) else T.small.copy(fontSize = 13.sp), color = if (line == artist) c.muted else lerp(c.accent, c.text, 0.45f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             if (miniSettings.look.miniLike && !stage) CircleButton(
                 if (liked) Ic.HeartFilled else Ic.Heart,
                 if (liked) "Remove from favourites" else "Add to favourites",
                 { vm.toggleFavorite(songId) },
-                size = 48.dp, container = Color.Transparent, content = if (liked) c.accent else c.text,
+                size = 48.dp, container = Color.Transparent, content = if (liked) c.accent else c.text, iconSize = if (ring) 22.dp else 20.dp,
             )
             CircleButton(if (playing) Ic.Pause else Ic.Play, if (playing) "Pause" else "Play", vm::toggle,
                 if (!ring) Modifier else Modifier
                     .drawBehind {
                         val shows = miniSettings.look.miniProgress && durationMs > 0
-                        drawCircle(ink, (if (shows) 19.5.dp else 23.dp).toPx())
+                        drawCircle(ink, (if (shows) 21.5.dp else 25.5.dp).toPx())
                         if (!shows || ctrl.progress.value >= 0.25f) return@drawBehind
                         val line = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round)
-                        val r = 22.5.dp.toPx()
+                        val r = 24.75.dp.toPx()
                         drawCircle(c.fixed.line, r, style = line)
                         drawArc(c.fixed.accent, -90f, 360f * (pos.value.toFloat() / durationMs).coerceIn(0f, 1f), false, Offset(center.x - r, center.y - r), Size(2 * r, 2 * r), style = line)
                     },
-                size = 48.dp, container = if (stage || ring) Color.Transparent else c.ink, content = if (stage) c.text else c.inkFg, iconSize = if (stage) 24.dp else 20.dp)
-            if (miniSettings.look.miniNext) CircleButton(Ic.Next, "Next song", vm::next, size = 48.dp, container = Color.Transparent)
+                size = if (ring) 52.dp else 48.dp, container = if (stage || ring) Color.Transparent else c.ink, content = if (stage) c.text else c.inkFg, iconSize = if (stage) 24.dp else if (ring) 22.dp else 20.dp)
+            if (miniSettings.look.miniNext) CircleButton(Ic.Next, "Next song", vm::next, size = 48.dp, container = Color.Transparent, iconSize = if (ring) 22.dp else 20.dp)
         }
     }
 }
