@@ -1,5 +1,11 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.components.Tip
+import com.skarif.kairos.ui.components.TipPopup
+import androidx.compose.ui.focus.FocusRequester
+import com.skarif.kairos.ui.components.PlainIcon
+import com.skarif.kairos.ui.components.WordTabs
+import com.skarif.kairos.ui.components.TabTop
 import com.skarif.kairos.ui.theme.onNightPage
 import com.skarif.kairos.ui.theme.OnTop
 import com.skarif.kairos.ui.components.DoodleTitle
@@ -179,10 +185,11 @@ fun LibraryScreen(
     // Collected once here, not once per row.
     val favs by vm.favorites.collectAsStateWithLifecycle()
     val sortKeys by vm.sortKeys.collectAsStateWithLifecycle()
-    // No tab row any more: the Library lists songs; albums and artists have their own pages.
-    val tab = LibTab.SONGS
     val stage = P.style.template == com.skarif.kairos.data.AppTemplate.STAGE
     val lime = P.style.template == com.skarif.kairos.data.AppTemplate.LIME
+    var picking by rememberSaveable { mutableStateOf(LibTab.SONGS) }
+    // Lime's chips open the albums' and artists' own pages.
+    val tab = if (lime) LibTab.SONGS else picking
     var limeMenu by remember { mutableStateOf(false) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var actionsFor by remember { mutableStateOf<SongEntity?>(null) }
@@ -200,10 +207,11 @@ fun LibraryScreen(
     // Matching runs in the ViewModel off the main thread, on a pre-built index, after a short pause.
     val hits by vm.libraryHits.collectAsStateWithLifecycle()
     LaunchedEffect(filter) { vm.setLibraryFilter(filter) }
+    val searching = searchOpen || filter.isNotBlank()
     val h = hits?.takeIf { filter.isNotBlank() }
     LaunchedEffect(h) { if (h != null && grid.firstVisibleItemIndex > 1) grid.scrollToItem(1) }
-    // A colour dot keeps only songs with that cover colour, on top of the search and the sort order.
-    var colour by rememberSaveable { mutableStateOf<CoverColour?>(null) }
+    // A colour picked in Sort keeps only songs with that cover colour, on top of the search and the sort order.
+    val colour by vm.libraryColour.collectAsStateWithLifecycle()
     val colourHits by produceState<Set<Long>?>(null, colour, allSongs) { value = colour?.let { vm.songsWithCover(it, allSongs) } }
     val inColour = colourHits.takeIf { colour != null }
     val shownSongs = remember(allSongs, h, inColour) {
@@ -293,6 +301,14 @@ fun LibraryScreen(
         )
     }
 
+    if (hasLocal && !lime) TipPopup(
+        vm, "library2", "Your library",
+        listOf(
+            Tip(Ic.Disc, "Words at the top", "Songs, albums, artists and genres"),
+            Tip(Ic.Sort, "Sort", "Change the order, or show only covers of one colour"),
+            Tip(Ic.Check, "Hold a song", "Queue it, or pick several at once"),
+        ),
+    )
     OnTabReselected(vm, "library") { grid.animateScrollToItem(0) }
 
     ScreenBackground {
@@ -300,24 +316,13 @@ fun LibraryScreen(
             GridCells.Fixed(cols),
             Modifier.fillMaxSize(),
             state = grid,
-            contentPadding = PaddingValues(bottom = 230.dp),
+            contentPadding = PaddingValues(bottom = 196.dp),
             // Build rows a screen ahead while idle (pausable composition spreads it over frames).
             cacheWindow = LazyLayoutCacheWindow(ahead = 480.dp, behind = 160.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(if (tab == LibTab.ALBUMS || tab == LibTab.GENRES) 10.dp else 0.dp),
         ) {
-            if (stage) item(span = { GridItemSpan(maxLineSpan) }, key = "header") {
-                // Stage: LIBRARY in huge condensed capitals with glass Search and Sort beside it, like its reference.
-                Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 18.dp, end = 18.dp, top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    // Buttons at the top of the row, so they sit where every other Stage page has them.
-                    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("LIBRARY", Modifier.weight(1f).semantics { heading() }, style = T.big.copy(fontSize = 92.sp, lineHeight = 84.sp), color = c.text, maxLines = 1)
-                        CircleButton(Ic.Search, if (searchOpen) "Close search" else "Search your library", { searchOpen = !searchOpen; if (!searchOpen) filter = "" })
-                        CircleButton(Ic.Sort, "Sort", onSort)
-                    }
-                    if (searchOpen || filter.isNotBlank()) SearchField(filter, { filter = it }, "Search your library", Modifier.fillMaxWidth(), height = 48.dp)
-                }
-            } else if (lime) item(span = { GridItemSpan(maxLineSpan) }, key = "header") {
+            if (lime) item(span = { GridItemSpan(maxLineSpan) }, key = "header") {
                 Column {
                     TabHeader(
                         "My Music",
@@ -333,29 +338,8 @@ fun LibraryScreen(
                     LimeLibraryChips(vm, onOpenCollection, onPlaylists, onDownloads, onOpenAlbums, onOpenArtists, onRadio, onPodcasts)
                 }
             } else item(span = { GridItemSpan(maxLineSpan) }, key = "header") {
-                TabHeader(
-                    "Your library",
-                    // Menu on the left, like every other tab (Settings is in the menu).
-                    left = { chipCol -> CircleButton(Ic.Menu, "Menu", onMenu, container = chipCol, content = c.text) },
-                    right = { chipCol ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            CircleButton(Ic.Folder, "Music folders", onFolders, container = chipCol, content = c.text)
-                            CircleButton(Ic.Plus, "New playlist", { creating = true }, container = chipCol, content = c.text)
-                        }
-                    },
-                    pull = { 0f },
-                    center = {},
-                ) { chipCol ->
-                    val playlistCount = vm.playlists.collectAsStateWithLifecycle().value.size
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        DoodleTitle(mixedHeadline("Your " to false, "library" to true), Modifier.semantics { heading() })
-                        Text(countLabel(allSongs.size, "song") + if (playlistCount > 0) " · ${countLabel(playlistCount, "playlist")}" else "", style = T.body, color = c.muted)
-                    }
-                    // The search bar stays visible now, with the sort control beside it.
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SearchField(filter, { filter = it }, "Search your library", Modifier.weight(1f), container = chipCol, height = 48.dp)
-                        CircleButton(Ic.Sort, "Sort", onSort, container = chipCol, content = c.text)
-                    }
+                TabTop("Library", mixedHeadline("Your " to false, "library" to true), onMenu, actions = { PlainIcon(Ic.Plus, "New playlist", { creating = true }) }) {
+                    if (hasLocal) WordTabs(LibTab.entries, tab, { it.label }, { picking = it })
                 }
             }
             item(span = { GridItemSpan(maxLineSpan) }, key = "actions") {
@@ -364,44 +348,36 @@ fun LibraryScreen(
                 Column {
                 // The reference layout: grouped tile sections, then Recently played. Inside this
                 // item so the A-Z scroller's item count (HEADER_ITEMS) stays the same.
-                if (!lime) LibrarySections(vm, onOpenCollection, onPlaylists, onDownloads, onRadio, onPodcasts, motion)
+                if (!lime && tab == LibTab.SONGS && !searching) LibrarySections(vm, onOpenCollection, onPlaylists, onDownloads, onRadio, onPodcasts, motion)
                 if (lime) {
                     if (filter.isBlank()) LimeLibraryLists(vm, onOpenCollection, onDownloads, onOpenNowPlaying)
                     if (hasLocal) Text("Songs", Modifier.padding(start = 18.dp, top = 22.dp, bottom = 6.dp).semantics { heading() }, style = T.h2, color = c.text)
-                } else if (stage) {
-                    // Stage: the kinds as chips (Songs is this page), then the count and a white Shuffle pill.
-                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 18.dp, end = 18.dp, top = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Pill("Songs", {}, selected = true, small = true)
-                        Pill("Albums", onOpenAlbums, small = true)
-                        Pill("Artists", onOpenArtists, small = true)
-                        Pill("Playlists", onPlaylists, small = true)
-                    }
-                    if (hasLocal) Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("${fmt.format(count)} ${noun.uppercase()}", Modifier.weight(1f), style = T.h2.copy(fontSize = 34.sp, lineHeight = 34.sp), color = c.text)
-                        Pill("Shuffle", { vm.shuffleAll(shownSongs); onOpenNowPlaying() }, accent = true, small = true, icon = Ic.Shuffle)
-                    }
-                } else if (hasLocal) ActionRow(Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 8.dp)) {
-                    Pill("Shuffle", { vm.shuffleAll(shownSongs); onOpenNowPlaying() }, accent = true, icon = Ic.Shuffle)
-                    // Each dot shows only the songs whose cover is mostly that colour; tapping it again shows all.
-                    CoverColour.entries.forEach { col ->
-                        val on = col == colour
-                        Box(
-                            Modifier.size(36.dp).clip(CircleShape)
-                                .then(if (on) Modifier.border(2.dp, c.text, CircleShape) else Modifier)
-                                .semantics { contentDescription = "${col.label} covers"; selected = on }
-                                .cardClick(if (on) "Show all songs" else "Show only ${col.label.lowercase()} covers") { colour = if (on) null else col },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(Modifier.size(if (on) 26.dp else 28.dp).clip(CircleShape).background(Color(col.swatch)).border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape))
+                } else if (hasLocal) {
+                    Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 5.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("All ${tab.label.lowercase()}", Modifier.alignByBaseline().semantics { heading() }, style = T.h2, color = c.text, maxLines = 1)
+                            Text(fmt.format(count), Modifier.alignByBaseline(), style = T.num, color = c.muted, maxLines = 1)
+                        }
+                        PlainIcon(if (searching) Ic.Close else Ic.Search, if (searching) "Close search" else "Search your library", { searchOpen = !searching; filter = "" })
+                        if (tab == LibTab.SONGS) {
+                            PlainIcon(Ic.Sort, "Sort and filter", onSort)
+                            PlainIcon(Ic.Shuffle, "Shuffle", { vm.shuffleAll(shownSongs); onOpenNowPlaying() })
                         }
                     }
+                    if (searching) {
+                        val focus = remember { FocusRequester() }
+                        LaunchedEffect(Unit) { if (filter.isEmpty()) runCatching { focus.requestFocus() } }
+                        SearchField(filter, { filter = it }, "Search your library", Modifier.padding(horizontal = 18.dp, vertical = 6.dp), height = 48.dp, focusRequester = focus)
+                    }
                 }
-                colour?.let { col ->
-                    if (hasLocal) Text(
-                        if (inColour == null) "Looking for ${col.label.lowercase()} covers…"
-                        else "${col.label} covers: ${countLabel(shownSongs.size, "song")}. Tap the colour again to show all.",
-                        Modifier.padding(horizontal = 18.dp, vertical = 4.dp), style = T.small, color = c.muted,
-                    )
+                if (tab == LibTab.SONGS) colour?.let { col ->
+                    if (hasLocal) Row(Modifier.padding(start = 18.dp, end = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (inColour == null) "Looking for ${col.label.lowercase()} covers…" else "Only ${col.label.lowercase()} covers: ${countLabel(shownSongs.size, "song")}",
+                            Modifier.weight(1f), style = T.small, color = c.muted,
+                        )
+                        PlainIcon(Ic.Close, "Show all songs", { vm.libraryColour.value = null }, iconSize = 18.dp)
+                    }
                 }
                 }
             }
@@ -413,7 +389,7 @@ fun LibraryScreen(
                         }
                     } else if (shownSongs.isEmpty() && hasLocal) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
-                            EmptyState(Ic.Disc, "No ${colour?.label.orEmpty().lowercase()} covers", "Try another colour, or tap it again to show all songs.")
+                            EmptyState(Ic.Disc, "No ${colour?.label.orEmpty().lowercase()} covers", "Pick another colour in Sort, or show all songs.")
                         }
                     } else if (shownSongs.isEmpty() && settled) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
@@ -538,11 +514,12 @@ fun LibraryScreen(
                     Text("Library", style = T.title, color = c.text)
                     Text("${fmt.format(count)} $noun", style = T.small.copy(fontFeatureSettings = "tnum"), color = c.muted)
                 }
-                // What you reach for while scrolling a long list, without going back to the top first.
-                CircleButton(Ic.Search, "Search ${tab.label.lowercase()}", { scope.launch { grid.animateScrollToItem(0) } }, size = 40.dp, container = c.chip, content = c.text)
-                if (hasLocal) CircleButton(Ic.Shuffle, "Shuffle ${tab.label.lowercase()}", { vm.shuffleAll(shownSongs); onOpenNowPlaying() }, size = 40.dp, container = c.chip, content = c.text)
-                if (tab == LibTab.SONGS) CircleButton(Ic.Sort, "Sort songs", onSort, size = 40.dp, container = c.chip, content = c.text)
-                CircleButton(Ic.Up, "Back to top", { scope.launch { grid.animateScrollToItem(0) } }, size = 40.dp, container = c.ink, content = c.inkFg)
+                // What you reach for while scrolling a long list; tapping the bar goes back to the top.
+                PlainIcon(Ic.Search, "Search ${tab.label.lowercase()}", { searchOpen = true; scope.launch { grid.animateScrollToItem(0) } })
+                if (tab == LibTab.SONGS && hasLocal) {
+                    PlainIcon(Ic.Shuffle, "Shuffle songs", { vm.shuffleAll(shownSongs); onOpenNowPlaying() })
+                    PlainIcon(Ic.Sort, "Sort songs", onSort)
+                }
             }
         })
 
@@ -558,7 +535,7 @@ fun LibraryScreen(
                 FastScroller(
                     letters = letters.map { it.first },
                     onPick = { idx -> scope.launch { grid.scrollToItem(letters[idx].second) } },
-                    modifier = Modifier.padding(end = 2.dp, top = 120.dp, bottom = 200.dp),
+                    modifier = Modifier.padding(end = 2.dp, top = 120.dp, bottom = 170.dp),
                 )
             }
         }
@@ -569,7 +546,7 @@ fun LibraryScreen(
         if (lime && !selecting && pool.isNotEmpty()) LimeQuickPill(
             onNext = if (nowSongId != null) vm::next else null,
             onShuffle = { vm.shuffleAll(pool); onOpenNowPlaying() },
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = (if (nowSongId != null) 180.dp else 98.dp) + navBarBottom()),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = (if (nowSongId != null) 148.dp else 76.dp) + navBarBottom()),
         )
         AnimatedVisibility(
             selecting, Modifier.align(Alignment.BottomCenter),
@@ -581,7 +558,7 @@ fun LibraryScreen(
                 onSelectAll = { picked.clear(); picked.addAll(shownSongs.map { it.id }) },
                 onClear = { picked.clear(); selecting = false }, onRemove = null,
                 // A tab page: clear of the dock and the mini player.
-                modifier = Modifier.padding(bottom = 168.dp + navBarBottom()),
+                modifier = Modifier.padding(bottom = 146.dp + navBarBottom()),
             )
         }
     }
@@ -649,8 +626,8 @@ private data class LibraryTileData(val icon: ImageVector, val label: String, val
 
 /**
  * The shortcuts at the top of Library: two across, wide enough that names never cut off. Only what
- * the tabs below don't already cover: the online side (Downloads, liked albums and artists) as
- * tiles. Music folders is the folder button in the header. Empty online tiles are left out.
+ * the tabs above don't already cover: the online side (Downloads, liked albums and artists) as
+ * tiles. Empty online tiles are left out.
  */
 @Composable
 private fun LibrarySections(
@@ -712,7 +689,6 @@ private fun LibrarySections(
         }
         return
     }
-    val templated = P.style.template != com.skarif.kairos.data.AppTemplate.KAIROS
     @Composable
     fun Tile(i: Int, t: LibraryTileData, modifier: Modifier) {
         // Stage: a plain dark tile with a thin edge, the icon on top, the name in condensed capitals and the count.
@@ -734,7 +710,7 @@ private fun LibrarySections(
         OnTop { Box(
             modifier.staggerIn(i, offsetY = 14.dp, startScale = 0.94f, motion = motion)
                 .cardClick("Open ${t.label}", onClick = t.go)
-                .cardSurface(Radius.medium).height(88.dp),
+                .cardSurface(Radius.medium).height(80.dp),
         ) {
             // The list's cover on the right, fading into the card under the words.
             if (t.art != null) {
@@ -751,8 +727,6 @@ private fun LibrarySections(
                 )
             }
             Column(Modifier.align(Alignment.CenterStart).padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                if (templated) IconBadge(t.icon) else Icon(t.icon, null, tint = c.accent, modifier = Modifier.size(24.dp))
-                Spacer(Modifier.height(4.dp))
                 Text(t.label, style = T.rowTitle, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(t.count, style = T.small.copy(fontFeatureSettings = "tnum"), color = c.muted, maxLines = 1)
             }

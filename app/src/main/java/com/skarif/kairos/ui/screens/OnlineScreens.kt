@@ -1,5 +1,10 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.components.PANEL_ROOM
+import com.skarif.kairos.ui.components.tuck
+import com.skarif.kairos.ui.components.PageTop
+import com.skarif.kairos.ui.components.PlainIcon
+import com.skarif.kairos.ui.components.WordTabs
 import com.skarif.kairos.ui.theme.OnTop
 import com.skarif.kairos.ui.components.Tip
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -132,7 +137,7 @@ import com.skarif.kairos.online.SelfUpdate
 import com.skarif.kairos.ui.Collection
 import com.skarif.kairos.ui.OnlineResults
 import com.skarif.kairos.ui.UpdateState
-import com.skarif.kairos.ui.components.HintCard
+import com.skarif.kairos.ui.components.TipPopup
 import com.skarif.kairos.ui.components.Hints
 import com.skarif.kairos.ui.components.SmoothProgressBar
 import com.skarif.kairos.ui.theme.Radius
@@ -346,16 +351,17 @@ private fun PicksShelf(vm: MainViewModel, shelf: Shelf, nowId: Long?, onSong: (S
         // peeking in, so it reads as "more this way" instead of a row cut in half.
         val colW = (LocalConfiguration.current.screenWidthDp - 64).coerceIn(260, 420).dp
         val state = rememberLazyListState()
+        val framed = com.skarif.kairos.ui.theme.onNightPage() || com.skarif.kairos.ui.components.frostFill() != null
         ShelfRow(
             state = state,
-            // The rows have 6 dp of their own, so the covers line up with the title.
-            contentPadding = PaddingValues(horizontal = 12.dp),
+            // On glass the panel lines up with the cards (its own 4 dp and these make 18); without it the covers do, by the rows' 6 dp.
+            contentPadding = PaddingValues(horizontal = if (framed) 14.dp else 12.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             flingBehavior = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(state),
         ) {
             itemsIndexed(columns, key = { i, _ -> "pc$i" }) { col, group ->
                 OnTop { Column(
-                    Modifier.staggerIn(col, offsetY = 0.dp, offsetX = 28.dp).width(colW).listPanel(inset = 4.dp).padding(vertical = 4.dp),
+                    Modifier.staggerIn(col, offsetY = 0.dp, offsetX = 28.dp).width(colW).listPanel(inset = 4.dp).padding(horizontal = if (framed) PANEL_ROOM else 0.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     group.forEachIndexed { row, s ->
@@ -367,7 +373,7 @@ private fun PicksShelf(vm: MainViewModel, shelf: Shelf, nowId: Long?, onSong: (S
                         val hereFg = when (tpl) { com.skarif.kairos.data.AppTemplate.KAIROS -> c.onAccent; com.skarif.kairos.data.AppTemplate.MONO, com.skarif.kairos.data.AppTemplate.STAGE -> c.text; else -> c.accent }
                         Row(
                             Modifier.fillMaxWidth().pressScale(interaction, 0.97f)
-                                .clip(RoundedCornerShape(14.dp * com.skarif.kairos.ui.theme.Radius.scale))
+                                .clip(RoundedCornerShape(if (framed) com.skarif.kairos.ui.theme.Radius.card - PANEL_ROOM else 14.dp * com.skarif.kairos.ui.theme.Radius.scale)) // round with the panel's corner
                                 .background(animateColorAsState(if (here) hereBg else hereBg.copy(alpha = 0f), animTween(260), label = "pickBg").value)
                                 .combinedClickableCompat(interaction, "Play ${s.title}", { onSong(s) }) { onPlay(songs, col * 4 + row) }
                                 .padding(horizontal = 6.dp, vertical = 6.dp),
@@ -425,10 +431,11 @@ internal fun CardShelf(
 
 // ---- Explore --------------------------------------------------------------------------------
 
-/** The parts of Home, as chips before the moods (which count from 0). */
+/** The parts of Home, its tabs. */
 private const val FOR_YOU = -1
 private const val YOURS = -2
 private const val NEW = -3
+private const val MOODS = -4
 private val NEW_SHELVES = setOf("new", "charts", "lists")
 
 @Composable
@@ -438,15 +445,11 @@ fun ExploreScreen(
     onOpenNowPlaying: () -> Unit,
     onDownloads: () -> Unit,
     onOpenCollection: (String) -> Unit,
-    onSearch: () -> Unit,
     onShelf: (String) -> Unit = {},
 ) {
     val o = vm.onlineUi
     val c = P.colors
     val nav = LocalOnlineNav.current
-    val ctx = LocalContext.current
-    // Read once per visit to this page: the list below is not composable, so it cannot remember this itself.
-    val hintClosed = remember { Hints.seen(ctx, "home") }
     val state by o.explore.collectAsStateWithLifecycle()
     val up by o.networkUp.collectAsStateWithLifecycle()
     val mixes by vm.mixes.collectAsStateWithLifecycle()
@@ -461,12 +464,23 @@ fun ExploreScreen(
     var hour by remember { mutableIntStateOf(LocalTime.now().hour) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { hour = LocalTime.now().hour }
     var actionsFor by remember { mutableStateOf<SongEntity?>(null) }
+    // The menu was opened on a picked record: it can say "Not for me" there.
+    var picked by remember { mutableStateOf(false) }
     // The next shelves are built in idle moments, not in the middle of a scroll, where one cost a few frames.
     @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
     val list = rememberLazyListState(cacheWindow = androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow(ahead = 700.dp, behind = 300.dp))
     val scope = rememberCoroutineScope()
     val pastTitle by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
 
+    TipPopup(
+        vm, "home2", "Getting around",
+        listOf(
+            Tip(Ic.Music, "Words at the top", "For you, your music, what's new, and moods"),
+            Tip(Ic.Chevron, "Picked for you", "Tap this heading to see something else in its place"),
+            Tip(Ic.More, "Hold any song", "Queue it, save it or add it to a playlist"),
+            Tip(Ic.Zen, "Zen", "The flower at the top: calm sounds and scenes"),
+        ),
+    )
     LaunchedEffect(Unit) { o.loadExplore() }
     // Auto refresh (see refreshExploreIfStale): on coming back to the app, and every 5 minutes while Home is open.
     LifecycleEventEffect(Lifecycle.Event.ON_START) { o.refreshExploreIfStale() }
@@ -499,25 +513,41 @@ fun ExploreScreen(
         sh.firstOrNull { it.key == "charts" && it.items.isNotEmpty() } ?: sh.firstOrNull { it.style == ShelfStyle.CARDS && it.items.isNotEmpty() }
     } else null
     val artistShelf = if (stage) ready?.shelves?.firstOrNull { it.style == ShelfStyle.ARTISTS && it.items.isNotEmpty() } else null
-    // Home in three parts behind the chips, instead of every shelf in one long page. Negative numbers: the moods are 0 and up.
+    // Home in parts behind its tabs, instead of every shelf in one long page.
     var homePart by rememberSaveable { mutableIntStateOf(FOR_YOU) }
     val hasYours = downloads.isNotEmpty() || mixes.any { it.songs.isNotEmpty() }
-    val hasNew = ready?.shelves.orEmpty().any { it.key in NEW_SHELVES && it !== trendShelf }
-    val parts = remember(hasYours, hasNew) { listOfNotNull(FOR_YOU, YOURS.takeIf { hasYours }, NEW.takeIf { hasNew }) }
-    val homeTab = homePart.takeIf { it in parts } ?: FOR_YOU
-    val chipName: (Int) -> String = { when (it) { FOR_YOU -> "For you"; YOURS -> "Your music"; NEW -> "New"; else -> EXPLORE_MOODS[it].first } }
+    val hasNew = ready?.shelves.orEmpty().any { it.key in NEW_SHELVES }
+    val parts = remember(hasYours, hasNew) { listOfNotNull(FOR_YOU, YOURS.takeIf { hasYours }, NEW.takeIf { hasNew }, MOODS) }
+    // An open mood is a page under Moods, whatever was open before it.
+    val homeTab = if (moodIndex >= 0) MOODS else homePart.takeIf { it in parts } ?: FOR_YOU
+    fun closeMood() { if (moodIndex >= 0) o.selectMood(moodIndex) }
+    androidx.activity.compose.BackHandler(moodIndex >= 0) { closeMood() }
+    val part = when (hour) { in 5..11 -> "morning"; in 12..16 -> "afternoon"; in 17..21 -> "evening"; else -> "night" }
+    val tabs: @Composable (Modifier) -> Unit = { m ->
+        WordTabs(parts, homeTab, { when (it) { FOR_YOU -> "For you"; YOURS -> "Your music"; NEW -> "New"; else -> "Moods" } }, { closeMood(); homePart = it }, m)
+    }
+    // Pulled down by hand; the refreshes Home makes on its own stay silent.
+    var pulled by remember { mutableStateOf(false) }
+    val picksBusy by vm.songPicks.busy.collectAsStateWithLifecycle()
+    val busy = ready?.refreshing == true || state is ExploreState.Loading || picksBusy
+    LaunchedEffect(pulled, busy) { if (pulled && !busy) { kotlinx.coroutines.delay(400); pulled = false } }
+    fun refresh() {
+        if (!up) { vm.notify("New songs need a connection"); return }
+        pulled = true
+        if (moodIndex >= 0) o.retryMood() else { o.loadExplore(force = true); vm.refreshPicks(force = true) }
+    }
     ScreenBackground {
-        LazyColumn(
+        PullToRefresh(pulled, ::refresh) { LazyColumn(
             Modifier.fillMaxSize(),
             state = list,
-            contentPadding = PaddingValues(bottom = 230.dp),
+            contentPadding = PaddingValues(bottom = 196.dp),
             // Kairos gives each section more air, so the shaped sections don't crowd each other.
             verticalArrangement = Arrangement.spacedBy(if (kairos) 34.dp else 24.dp),
         ) {
             if (stage) item(key = "header") {
-                val part = remember(hour) { when (hour) { in 5..11 -> "morning"; in 12..16 -> "afternoon"; in 17..21 -> "evening"; else -> "night" } }
+                val mainPage = homeTab == FOR_YOU
                 StageHomeTop(
-                    vm, part, trendShelf, artistShelf, if (moodIndex < 0 && homeTab == FOR_YOU) heroMix else null, onMenu, onSearch, onOpenNowPlaying,
+                    vm, part, trendShelf.takeIf { mainPage }, artistShelf.takeIf { mainPage }, heroMix.takeIf { mainPage }, onMenu, onOpenNowPlaying,
                     onItem = { shelf, item ->
                         if (item is OnlineItem.Track) {
                             val tracks = shelf.items.filterIsInstance<OnlineItem.Track>().map { it.song }
@@ -527,20 +557,12 @@ fun ExploreScreen(
                     onSeeAll = { onShelf(it) },
                     onMix = { m -> if (m.key == "picks") onShelf("picks") else onOpenCollection(m.key) },
                     onPlayMix = { m -> play(m.songs, 0, m.title) },
-                ) {
-                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PillGroup(
-                            parts + EXPLORE_MOODS.indices, if (moodIndex >= 0) moodIndex else homeTab, chipName,
-                            { i -> if (i < 0) { homePart = i; if (moodIndex >= 0) o.selectMood(moodIndex) } else o.selectMood(i) },
-                        )
-                    }
-                }
+                ) { tabs(Modifier.padding(horizontal = 18.dp)) }
             } else if (lime) item(key = "header") {
-                val part = remember(hour) { when (hour) { in 5..11 -> "morning"; in 12..16 -> "afternoon"; in 17..21 -> "evening"; else -> "night" } }
-                val mainPage = moodIndex < 0 && homeTab == FOR_YOU
+                val mainPage = homeTab == FOR_YOU
                 val cards = remember(mixes, heroMix) { (listOfNotNull(heroMix) + mixes).distinctBy { it.key }.filter { it.songs.isNotEmpty() }.take(8) }
                 LimeHomeTop(
-                    vm, part, if (mainPage) cards else emptyList(), trendShelf.takeIf { mainPage }, onMenu, onSearch,
+                    vm, part, if (mainPage) cards else emptyList(), trendShelf.takeIf { mainPage }, onMenu,
                     onOpenCollection = { k -> if (k == "picks") onShelf("picks") else onOpenCollection(k) },
                     onPlayMix = { m -> play(m.songs, 0, m.title) },
                     onItem = { item ->
@@ -550,74 +572,20 @@ fun ExploreScreen(
                         } else openItem(item)
                     },
                     onSeeAll = { trendShelf?.let { onShelf(it.key) } },
-                ) {
-                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PillGroup(
-                            parts + EXPLORE_MOODS.indices, if (moodIndex >= 0) moodIndex else homeTab, chipName,
-                            { i -> if (i < 0) { homePart = i; if (moodIndex >= 0) o.selectMood(moodIndex) } else o.selectMood(i) },
-                        )
-                    }
-                }
+                ) { tabs(Modifier.padding(horizontal = 18.dp)) }
             } else item(key = "header") {
-                TabHeader(
-                    "Home",
-                    left = { chip ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            CircleButton(Ic.Menu, "Menu", onMenu, container = chip, content = c.text)
-                            CircleButton(Ic.Zen, "Zen", { vm.zen.open() }, container = chip, content = c.text)
-                        }
-                    },
-                    right = { chip ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            // While Home updates (by hand or on its own) the refresh button turns, instead of
-                            // a "Updating..." line that pushed the whole page down and back.
-                            val busy = (state as? ExploreState.Ready)?.refreshing == true || state is ExploreState.Loading
-                            val spin = remember { Animatable(0f) }
-                            LaunchedEffect(busy) {
-                                if (busy) while (true) { spin.animateTo(spin.value + 360f, tween(900, easing = LinearEasing)) }
-                                else spin.animateTo(kotlin.math.ceil(spin.value / 360f) * 360f, tween(300))
-                            }
-                            Box(Modifier.graphicsLayer { rotationZ = spin.value }) {
-                                CircleButton(Ic.Refresh, if (busy) "Updating Home" else "Refresh Home", { if (!busy) o.loadExplore(force = true) }, container = chip, content = c.text)
-                            }
-                            CircleButton(Ic.Search, "Search", onSearch, container = chip, content = c.text)
-                        }
-                    },
-                    pull = { 0f },
-                ) {
-                        val part = remember(hour) { when (hour) { in 5..11 -> "morning"; in 12..16 -> "afternoon"; in 17..21 -> "evening"; else -> "night" } }
-                    DoodleTitle(mixedHeadline("Good " to false, part to true))
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PillGroup(
-                            parts + EXPLORE_MOODS.indices, if (moodIndex >= 0) moodIndex else homeTab, chipName,
-                            { i -> if (i < 0) { homePart = i; if (moodIndex >= 0) o.selectMood(moodIndex) } else o.selectMood(i) },
-                            icon = { when (it) { FOR_YOU -> Ic.Discover; YOURS -> Ic.Music; NEW -> Ic.Stats; else -> null } },
-                        )
-                    }
-                }
+                PageTop(mixedHeadline("Good " to false, part to true), actions = {
+                    PlainIcon(Ic.Zen, "Zen", { vm.zen.open() })
+                    PlainIcon(Ic.Menu, "Menu", onMenu)
+                }, Modifier.tuck(12.dp)) { tabs(Modifier) }
             }
-            if (!stage && !lime && moodIndex < 0 && homeTab == FOR_YOU) item(key = "hero") {
+            if (!stage && !lime && homeTab == FOR_YOU) item(key = "hero") {
                 val explore = remember(ready?.shelves) {
                     ready?.shelves.orEmpty().sortedByDescending { it.key in NEW_SHELVES }
                         .map { sh -> sh.title to sh.items.filterIsInstance<OnlineItem.Track>().map { it.song } }.filter { it.second.isNotEmpty() }
                 }
-                RecordShelf(vm, explore, Modifier.staggerIn(0, offsetY = 20.dp, startScale = 0.96f, motion = settings.seekMotion)) { actionsFor = it }
+                RecordShelf(vm, explore, Modifier.staggerIn(0, offsetY = 20.dp, startScale = 0.96f, motion = settings.seekMotion)) { s, pick -> picked = pick; actionsFor = s }
             }
-                // The tip sits after the first shelves, so a new user sees music before anything else. Once it has
-                // been closed it is not in the list at all (it used to leave an empty gap).
-                fun hint() {
-                    if (hintClosed) return
-                    item(key = "hint") {
-                        HintCard(
-                            "home", "Getting around Home",
-                            listOf(
-                                Tip(Ic.Music, "It learns from you", "These shelves follow what you play"),
-                                Tip(Ic.Sliders, "Chips at the top", "Your music, new releases or a mood"),
-                                Tip(Ic.More, "Hold any song", "Queue it, save it or add it to a playlist"),
-                            ),
-                        )
-                    }
-                }
             (update as? UpdateState.Available)?.let { u ->
                 item(key = "update") {
                     Banner("Kairos Music ${u.version} is out", "Fixes and new features. Installs over this version.") {
@@ -672,7 +640,14 @@ fun ExploreScreen(
                     }
                 }
             }
-            if (moodIndex >= 0) {
+            if (homeTab == MOODS && moodIndex < 0) item(key = "moods") { MoodTiles { o.selectMood(it) } }
+            else if (moodIndex >= 0) {
+                item(key = "mood-top") {
+                    Row(Modifier.tuck(if (kairos) 24.dp else 14.dp).padding(horizontal = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        PlainIcon(Ic.Back, "All moods", { closeMood() })
+                        Text(EXPLORE_MOODS[moodIndex].first, Modifier.semantics { heading() }, style = T.h2, color = c.text)
+                    }
+                }
                 when (val m = mood) {
                     is Loadable.Ready -> {
                         if (m.value.playlists.isNotEmpty()) item(key = "mood-lists") {
@@ -685,7 +660,7 @@ fun ExploreScreen(
                                 }
                             }
                             itemsIndexed(m.value.songs, key = { _, s -> "ms${s.id}" }) { i, s ->
-                                Box(Modifier.animateItem().staggerIn(i, offsetY = 10.dp, motion = settings.seekMotion)) {
+                                Box(Modifier.tuck(if (kairos) 30.dp else 20.dp).animateItem().staggerIn(i, offsetY = 10.dp, motion = settings.seekMotion)) {
                                 SongRow(s, s.id == nowSongId, vm, onLongClick = { actionsFor = s }) { play(m.value.songs, i, m.value.label) }
                                 }
                             }
@@ -699,21 +674,20 @@ fun ExploreScreen(
                 yours()
             } else {
                 when (val st = state) {
-                    ExploreState.Loading -> { recent(); if (!lime) yours(); hint(); items(3, key = { "sk$it" }) { SkeletonShelf() } }
+                    ExploreState.Loading -> { recent(); if (!lime) yours(); items(3, key = { "sk$it" }) { SkeletonShelf() } }
                     is ExploreState.Failed -> {
                         // Nothing from the network to show: your own music fills the page.
                         recent()
                         yours()
-                        hint()
                         if (up || offline.isEmpty()) item(key = "fail") { Status(st.message, "Try again" to { o.loadExplore(force = true) }) }
                     }
                     is ExploreState.Ready -> {
                         // For you: Quick picks, what you played last, your artists. New and charts: the rest.
                         val here = st.shelves.filter { (it.key in NEW_SHELVES) == (homeTab == NEW) }
-                        if (homeTab == FOR_YOU && here.isEmpty()) { recent(); yours(); hint() }
+                        if (homeTab == FOR_YOU && here.isEmpty()) { recent(); yours() }
                         here.forEachIndexed { i, shelf ->
                             // Stage shows these two in its top already.
-                            if (shelf === trendShelf || shelf === artistShelf) { if (i == 0 && homeTab == FOR_YOU) { recent(); hint() }; return@forEachIndexed }
+                            if (homeTab == FOR_YOU && (shelf === trendShelf || shelf === artistShelf)) { if (i == 0) recent(); return@forEachIndexed }
                             item(key = "shelf:${shelf.key}") {
                                 Box(Modifier.staggerIn(i + 1, offsetY = 22.dp, motion = settings.seekMotion)) {
                                 val tracks = shelf.items.filterIsInstance<OnlineItem.Track>().map { it.song }
@@ -740,19 +714,64 @@ fun ExploreScreen(
                                 }
                             }
                             // What you played last sits right after Quick picks.
-                            if (i == 0 && homeTab == FOR_YOU) { recent(); hint() }
+                            if (i == 0 && homeTab == FOR_YOU) recent()
                         }
                     }
                 }
             }
-        }
+        } }
         CompactTitleBar(
             "Home", { pastTitle },
             left = { BarButton(Ic.Menu, "Menu", onMenu) },
-            right = { BarButton(Ic.Search, "Search", onSearch) },
         ) { scope.launch { list.animateScrollToItem(0) } }
     }
-    actionsFor?.let { s -> SongActionsDialog(vm, s, onOpenAlbum = {}) { actionsFor = null } }
+    actionsFor?.let { s ->
+        SongActionsDialog(vm, s, onOpenAlbum = {}, extra = if (picked) listOf(SheetAction("Not for me", Ic.Close) { vm.notForMe(s) }) else emptyList()) { actionsFor = null; picked = false }
+    }
+}
+
+/** The moods, two to a row, each in its own colour. */
+@Composable
+private fun MoodTiles(onMood: (Int) -> Unit) {
+    val mono = P.style.template == com.skarif.kairos.data.AppTemplate.MONO
+    Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        EXPLORE_MOODS.indices.chunked(2).forEach { two ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                two.forEach { i ->
+                    // Mono: the same tiles in greys.
+                    val fill = MOOD_COLOURS[i % MOOD_COLOURS.size].let { if (mono) ((it.red + it.green + it.blue) / 3f).let { g -> Color(g, g, g) } else it }
+                    Box(
+                        Modifier.weight(1f).height(84.dp).cardClick("Open ${EXPLORE_MOODS[i].first}", shape = RoundedCornerShape(20.dp * com.skarif.kairos.ui.theme.Radius.scale)) { onMood(i) }
+                            .background(fill).padding(14.dp),
+                    ) { Text(EXPLORE_MOODS[i].first, style = T.cardTitle, color = Color.White, maxLines = 1) }
+                }
+                if (two.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+/** In the order of [EXPLORE_MOODS]; all dark enough for white words. */
+private val MOOD_COLOURS = listOf(
+    Color(0xFF2E6E78), Color(0xFFA8405A), Color(0xFFB85426), Color(0xFF87302A), Color(0xFF3C4E80), Color(0xFF4C4A66), Color(0xFF9A641A),
+    Color(0xFF7A5C1E), Color(0xFF5F4A7D), Color(0xFF3A3A3A), Color(0xFF3F6B4A), Color(0xFF8A4A5E), Color(0xFF1F2E55),
+)
+
+/** Pull a page down past its top to refresh it. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun PullToRefresh(busy: Boolean, onRefresh: () -> Unit, content: @Composable () -> Unit) {
+    val pull = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
+    androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+        busy, onRefresh, Modifier.fillMaxSize(), pull,
+        indicator = {
+            OnTop {
+                androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.Indicator(
+                    pull, busy, Modifier.align(Alignment.TopCenter).statusBarsPadding(), containerColor = P.colors.sheet.copy(alpha = 1f), color = P.colors.accent,
+                )
+            }
+        },
+    ) { content() }
 }
 
 @Composable
@@ -1214,7 +1233,7 @@ fun ShelfScreen(vm: MainViewModel, key: String, onBack: () -> Unit, onOpenNowPla
                         { vm.shuffle(songs, from = shelf?.title); onOpenNowPlaying() },
                     ) {
                         var sheet by remember { mutableStateOf(false) }
-                        CircleButton(Ic.DownArrow, "Download all", { sheet = true }, container = if (c.dark) c.chip else c.card, content = c.text)
+                        PlainIcon(Ic.DownArrow, "Download all", { sheet = true })
                         if (sheet) DownloadSheet(vm, songs) { sheet = false }
                     }
                     if (shelf == null) Text("Go back to Home and let it load first.", style = T.body, color = c.muted)
@@ -1244,7 +1263,7 @@ fun ShelfScreen(vm: MainViewModel, key: String, onBack: () -> Unit, onOpenNowPla
 @Composable
 private fun StageHomeTop(
     vm: MainViewModel, part: String, trend: Shelf?, artists: Shelf?, mix: Collection?,
-    onMenu: () -> Unit, onSearch: () -> Unit, onOpenNowPlaying: () -> Unit,
+    onMenu: () -> Unit, onOpenNowPlaying: () -> Unit,
     onItem: (Shelf, OnlineItem) -> Unit, onSeeAll: (String) -> Unit, onMix: (Collection) -> Unit, onPlayMix: (Collection) -> Unit,
     chips: @Composable () -> Unit,
 ) {
@@ -1263,12 +1282,13 @@ private fun StageHomeTop(
                 Text("GOOD ${part.uppercase()}!", style = T.kicker.copy(fontSize = 19.sp, lineHeight = 20.sp), color = c.text)
                 Text(if (songs.isNotEmpty()) "Your music, ${countLabel(songs.size, "song")}" else "Your music", style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            CircleButton(Ic.Zen, "Zen", { vm.zen.open() })
-            Spacer(Modifier.width(8.dp))
-            CircleButton(Ic.Search, "Search", onSearch)
-            Spacer(Modifier.width(8.dp))
-            CircleButton(Ic.Menu, "Menu", onMenu)
+            Row(Modifier.offset(x = 13.dp)) {
+                PlainIcon(Ic.Zen, "Zen", { vm.zen.open() })
+                PlainIcon(Ic.Menu, "Menu", onMenu)
+            }
         }
+        Spacer(Modifier.height(8.dp))
+        chips()
         if (trend != null) {
             Text("TRENDING", Modifier.padding(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 12.dp).semantics { heading() }, style = T.big.copy(fontSize = 92.sp, lineHeight = 80.sp), color = c.text)
             LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1315,7 +1335,5 @@ private fun StageHomeTop(
                 CircleButton(Ic.Play, "Play ${mix.title}", { onPlayMix(mix) }, Modifier.align(Alignment.TopEnd).padding(top = 64.dp, end = 12.dp), size = 48.dp, container = c.ink, content = c.inkFg)
             }
         }
-        Spacer(Modifier.height(16.dp))
-        chips()
     }
 }

@@ -1,5 +1,10 @@
 package com.skarif.kairos.ui.screens
 
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onLongClick
+import com.skarif.kairos.ui.components.PlainIcon
+import com.skarif.kairos.ui.components.PickHeading
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.LinearGradient
@@ -126,8 +131,7 @@ private fun dayLabel(at: Long): String {
  * songs from the page's other shelves (title and songs), which also stand in for the picks while there are none.
  */
 @Composable
-internal fun RecordShelf(vm: MainViewModel, explore: List<Pair<String, List<SongEntity>>>, modifier: Modifier = Modifier, onSong: (SongEntity) -> Unit) {
-    val c = P.colors
+internal fun RecordShelf(vm: MainViewModel, explore: List<Pair<String, List<SongEntity>>>, modifier: Modifier = Modifier, onSong: (song: SongEntity, picked: Boolean) -> Unit) {
     val picks by vm.songPicks.picks.collectAsStateWithLifecycle()
     val busy by vm.songPicks.busy.collectAsStateWithLifecycle()
     val played by vm.lastPlayed.collectAsStateWithLifecycle()
@@ -148,26 +152,10 @@ internal fun RecordShelf(vm: MainViewModel, explore: List<Pair<String, List<Song
     val list = when (on) { 1 -> last; 2 -> feed; else -> mine.ifEmpty { if (busy) emptyList() else feed } }
 
     Column(modifier.padding(horizontal = 18.dp)) {
-        Text(listOf("Picked for you", "Played last", "Explore")[on], Modifier.padding(bottom = 8.dp).semantics { heading() }, style = T.h2, color = c.text)
+        PickHeading(tabs.map { listOf("Picked for you", "Played last", "Explore")[it] }, tabs.indexOf(on), { tab = tabs[it] })
         OnTop {
             val ink = P.colors
             Column(Modifier.fillMaxWidth().clearGlass(28.dp).padding(top = 12.dp)) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
-                    PillGroup(tabs, on, { listOf("For you", "Played last", "Explore")[it] }, { tab = it }, small = true, gap = 4.dp)
-                    Spacer(Modifier.weight(1f))
-                    if (on == 0) {
-                        val spin = remember { Animatable(0f) }
-                        LaunchedEffect(busy) {
-                            if (busy) while (true) spin.animateTo(spin.value + 360f, tween(900, easing = LinearEasing))
-                            else spin.animateTo(kotlin.math.ceil(spin.value / 360f) * 360f, tween(300))
-                        }
-                        Box(Modifier.graphicsLayer { rotationZ = spin.value }) {
-                            CircleButton(Ic.Refresh, if (busy) "Finding songs" else "Other songs", {
-                                if (!online && vm.onlineName != null) vm.notify("New songs need a connection") else if (!busy) vm.refreshPicks(force = true)
-                            }, size = 40.dp, iconSize = 18.dp)
-                        }
-                    }
-                }
                 if (list.isEmpty()) {
                     Column(Modifier.fillMaxWidth().height(300.dp), Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
                         Text(if (busy) "Finding songs for you" else "No songs yet", style = T.title, color = ink.text)
@@ -177,7 +165,7 @@ internal fun RecordShelf(vm: MainViewModel, explore: List<Pair<String, List<Song
                         }
                     }
                 } else androidx.compose.runtime.key(on, if (on == 0) picks.at else 0L) {
-                    Records(vm, list, if (on == 0) "Picked for you" else if (on == 1) "Recently played" else "Explore", canRefuse = on == 0 && mine.isNotEmpty(), onSong)
+                    Records(vm, list, if (on == 0) "Picked for you" else if (on == 1) "Recently played" else "Explore") { onSong(it, on == 0 && mine.isNotEmpty()) }
                 }
             }
         }
@@ -185,7 +173,7 @@ internal fun RecordShelf(vm: MainViewModel, explore: List<Pair<String, List<Song
 }
 
 @Composable
-private fun Records(vm: MainViewModel, list: List<ShelfRecord>, from: String, canRefuse: Boolean, onSong: (SongEntity) -> Unit) {
+private fun Records(vm: MainViewModel, list: List<ShelfRecord>, from: String, onSong: (SongEntity) -> Unit) {
     val c = P.colors
     val scope = rememberCoroutineScope()
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -274,6 +262,11 @@ private fun Records(vm: MainViewModel, list: List<ShelfRecord>, from: String, ca
                     .semantics {
                         contentDescription = "Records. ${song.title} by ${song.artist} in front"
                         onClick(if (spins) "Pause" else "Play") { play(index); true }
+                        onLongClick("More options") { onSong(song); true }
+                        customActions = listOf(
+                            CustomAccessibilityAction("Next record") { go(pos.targetValue.roundToInt() + 1); true },
+                            CustomAccessibilityAction("Previous record") { go(pos.targetValue.roundToInt() - 1); true },
+                        )
                     }
                     .pointerInput(Unit) {
                         detectTapGestures(
@@ -285,7 +278,8 @@ private fun Records(vm: MainViewModel, list: List<ShelfRecord>, from: String, ca
                 stage.size(size.width, size.height, cover)
                 with(stage) { draw(items, pos.value, out.value, clock.value * 330f) { art[it] } }
             }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 val time = song.durationMs.takeIf { it > 0 }?.let { "%d:%02d".format(it / 60_000, it / 1000 % 60) }
                 Text(
                     listOfNotNull("%02d / %02d".format(index + 1, list.size), time, item.fact).joinToString("  "),
@@ -294,13 +288,8 @@ private fun Records(vm: MainViewModel, list: List<ShelfRecord>, from: String, ca
                 Text(song.title, style = T.h1.copy(fontSize = 26.sp, lineHeight = 32.sp), color = textInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(song.artist, style = T.body, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp).heightIn(min = 48.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                CircleButton(Ic.Back, "Previous record", { go(pos.targetValue.roundToInt() - 1) }, size = 44.dp, iconSize = 18.dp)
-                CircleButton(Ic.Chevron, "Next record", { go(pos.targetValue.roundToInt() + 1) }, size = 44.dp, iconSize = 18.dp)
-                Spacer(Modifier.weight(1f))
-                val liked = song.id in favorites
-                CircleButton(if (liked) Ic.HeartFilled else Ic.Heart, if (liked) "Unlike" else "Like", { vm.toggleFavorite(song.id) }, size = 44.dp, iconSize = 18.dp, content = if (liked) accent else textInk)
-                if (canRefuse) CircleButton(Ic.Close, "Not for me", { vm.notForMe(song) }, size = 44.dp, iconSize = 18.dp)
+            val liked = song.id in favorites
+            PlainIcon(if (liked) Ic.HeartFilled else Ic.Heart, if (liked) "Unlike" else "Like", { vm.toggleFavorite(song.id) }, tint = if (liked) accent else textInk)
             }
             // The ruler: a slice of a huge circle that turns under the dot, a mark for each song of yours (or each day).
             Canvas(Modifier.fillMaxWidth().height(54.dp).graphicsLayer { clip = true }) {

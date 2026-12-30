@@ -1,5 +1,9 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.components.tuck
+import com.skarif.kairos.ui.components.PageTop
+import com.skarif.kairos.ui.components.PlainIcon
+import com.skarif.kairos.ui.components.WordTabs
 import com.skarif.kairos.ui.theme.OnTop
 import com.skarif.kairos.ui.components.PillGroup
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -87,7 +91,6 @@ private val SHELVED_ELSEWHERE = setOf("favourites", "lastplayed", "recent", "mos
 fun HomeScreen(
     vm: MainViewModel,
     onMenu: () -> Unit,
-    onSearch: () -> Unit,
     onOpenCollection: (String) -> Unit,
     onOpenNowPlaying: () -> Unit,
     onPlaylists: () -> Unit,
@@ -136,7 +139,7 @@ fun HomeScreen(
                 TemplateHomeTop(
                     template, vm, part, mixes.filter { it.key !in SHELVED_ELSEWHERE || it.key == "favourites" },
                     byKey["lastplayed"]?.songs.orEmpty().take(15),
-                    onMenu, onSearch, onOpenCollection, onOpenNowPlaying, onSongMenu = { songMenu = it },
+                    onMenu, onOpenCollection, onOpenNowPlaying, onSongMenu = { songMenu = it },
                 )
                 if (songs.isEmpty() && mixesReady) {
                     EmptyState(
@@ -145,30 +148,11 @@ fun HomeScreen(
                     )
                 }
             } else {
-            // The same header as Library, Search and Statistics.
-            TabHeader(
-                "Home",
-                left = { chip ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CircleButton(Ic.Menu, "Menu", onMenu, container = c.chip, content = c.text)
-                        CircleButton(Ic.Zen, "Zen", { vm.zen.open() }, container = c.chip, content = c.text)
-                    }
-                },
-                right = { chip -> CircleButton(Ic.Search, "Search", onSearch, container = c.chip, content = c.text) },
-                pull = { 0f },
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    DoodleTitle(mixedHeadline("Good " to false, part to true))
-                    Text(
-                        "${countLabel(songs.size, "song")}, ${countLabel(playlists.size, "playlist")}",
-                        style = T.small.copy(fontFeatureSettings = "tnum"), color = c.muted,
-                    )
-                }
-                ActionRow {
-                    // No songs, no shuffle: opening the player with nothing playing is a dead end.
-                    if (songs.isNotEmpty()) Pill("Shuffle all", { vm.shuffleAll(songs); onOpenNowPlaying() }, accent = true, icon = Ic.Shuffle, modifier = Modifier.padding(vertical = 2.dp))
-                    Pill("Playlists", onPlaylists, icon = Ic.Queue, modifier = Modifier.padding(vertical = 2.dp))
-                }
+            PageTop(mixedHeadline("Good " to false, part to true), actions = {
+                PlainIcon(Ic.Zen, "Zen", { vm.zen.open() })
+                PlainIcon(Ic.Menu, "Menu", onMenu)
+            }, Modifier.tuck(4.dp)) {
+                if (songs.isNotEmpty()) WordTabs(listOf(0, 1, 2), tab, { listOf("For you", "Recent", "Mixes")[it] }, { tab = it })
             }
 
             // Brand-new install or no music found yet: say what to do instead of showing an empty page.
@@ -179,14 +163,10 @@ fun HomeScreen(
                 )
             }
 
-            if (songs.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
-                PillGroup(listOf(0, 1, 2), tab, { listOf("For you", "Recent", "Mixes")[it] }, { tab = it }, icon = { listOf(Ic.Discover, Ic.Music, Ic.Queue)[it] })
-            }
-
             // Songs picked for you, as a row of records.
             if (tab == 0 && songs.isNotEmpty()) {
                 val explore = remember(byKey) { listOf("never", "forgotten", "quick").mapNotNull { k -> byKey[k]?.let { it.title to it.songs } } }
-                RecordShelf(vm, explore, Modifier.staggerIn(0, offsetY = 20.dp, startScale = 0.96f, motion = settings.seekMotion)) { songMenu = it }
+                RecordShelf(vm, explore, Modifier.staggerIn(0, offsetY = 20.dp, startScale = 0.96f, motion = settings.seekMotion)) { s, _ -> songMenu = s }
             }
             // Rediscover: one song you loved and drifted away from, one tap to hear it again.
             val gem = byKey["forgotten"]?.songs?.firstOrNull()
@@ -340,7 +320,6 @@ fun HomeScreen(
         CompactTitleBar(
             "Good $part", { pastTitle },
             left = { BarButton(Ic.Menu, "Menu", onMenu) },
-            right = { BarButton(Ic.Search, "Search", onSearch) },
         ) { scope.launch { scroll.animateScrollTo(0, Motion.sheet()) } }
     }
 }

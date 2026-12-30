@@ -92,27 +92,25 @@ object CoverLayout {
         // at scale 1. The chips row (track details) comes after the tools and may sit below the fold.
         val gap = 14f
         val info = if (card) 92f else 64f
-        val seekBlock = if (stage) 68f + 36f else if (barsStyle) 54f + 56f else seekSettingDp + 26f
-        // Stage: three bare icons and nothing else under the buttons (no volume, no details line).
-        val dock = if (stage) 48f + 3f * gap else 68f + 4f + 48f + 4f * gap // the tools bar, the volume slider (48 dp touch height) with its 4 dp spacer, and the four column gaps around them
-        // Above the dock, always there so the dock never moves: the links line (Find video, Smart shuffle, speed)
-        // and, except in Stage, the track-details line. Both are part of the first page.
-        val chips = 18f + gap + if (stage) 0f else 18f
+        val seekBlock = if (stage) 68f + 36f else if (barsStyle) 34f + 34f else maxOf(seekSettingDp, 48f) + 24f
+        // The tools row (Stage: bare icons) and the column gaps around it.
+        val dock = if (stage) 48f + 3f * gap else 68f + 3f * gap
         val viz = if (visualizer) 56f + gap else 0f
-        val scalable = info + gap + viz + seekBlock + gap + controlsDp + gap + dock + gap + chips
+        val scalable = info + gap + viz + seekBlock + gap + controlsDp + gap + dock
         // Fixed: the 16 dp under the cover, the nav bar, and the extra a big font adds to text rows.
         // The page now runs to the very bottom of the screen (the Lyrics card starts at the screen edge, not
         // above the gesture area). The details line keeps 10 dp plus the nav inset (at least 16 dp) clear.
         val fixed = 16f + 4f + 10f + maxOf(navDp, 16f) + (30f + 22f) * text
         val avail = windowDp - fixed             // the cover plus the scalable part
-        // The cover aims for a bit under half the screen; the page scales so that it fits.
+        // The cover aims for a bit half the screen; the page scales so that it fits.
         // Stage: the picture takes half the screen, as in its mockup.
-        val coverAim = (windowDp * if (stage) 0.51f else 0.46f).coerceIn(HERO_MIN_DP, 460f)
+        val coverAim = (windowDp * if (stage) 0.51f else 0.50f).coerceIn(HERO_MIN_DP, 460f)
         val byHeight = (avail - coverAim) / scalable
         val byWidth = widthDp / 392f
         val scale = minOf(byHeight, byWidth.coerceIn(0.78f, SCALE_MAX)).coerceIn(SCALE_MIN, SCALE_MAX)
         val region = avail - scalable * scale    // what the cover (and, in Card, its button bar) gets
-        val hero = region.coerceIn(HERO_MIN_DP, maxOf(HERO_MIN_DP, minOf(520f, windowDp * 0.55f)))
+        // Never taller than the screen is wide: a taller one cut the sides off a square cover.
+        val hero = region.coerceIn(HERO_MIN_DP, maxOf(HERO_MIN_DP, minOf(520f, windowDp * 0.55f, widthDp)))
         val side = (region - statusDp - CARD_BAR_DP)
             .coerceIn(150f, maxOf(150f, minOf(widthDp - 2f * CARD_MARGIN_DP, windowDp * 0.5f)))
         return Fit(hero, side, scale, windowDp)

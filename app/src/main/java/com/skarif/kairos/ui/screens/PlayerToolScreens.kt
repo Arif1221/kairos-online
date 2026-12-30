@@ -1,5 +1,9 @@
 package com.skarif.kairos.ui.screens
 
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.heading
+import com.skarif.kairos.ui.components.PlainIcon
 import com.skarif.kairos.ui.components.pane
 import com.skarif.kairos.ui.theme.OnTop
 import com.skarif.kairos.data.REVERBS
@@ -951,6 +955,38 @@ private fun MiniEqCurve(gains: List<Float>, color: Color, guide: Color, modifier
     }
 }
 
+/** Everything about how it sounds, one tap from the player: volume, speed, and the ways into the equalizer and the sleep timer. */
+@Composable
+fun SoundSheet(vm: MainViewModel, onEqualizer: () -> Unit, onSleep: () -> Unit, onBack: () -> Unit) {
+    val c = P.colors
+    val s by vm.settings.collectAsStateWithLifecycle()
+    val sleep by vm.sleep.collectAsStateWithLifecycle()
+    KairosSheet(onBack) { close ->
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Sound", Modifier.weight(1f).semantics { heading() }, style = T.h1.copy(fontSize = 32.sp), color = c.text)
+                PlainIcon(Ic.Close, "Close", close)
+            }
+            com.skarif.kairos.ui.components.VolumeSlider()
+            HubRow(Ic.Sliders, "Equalizer", if (s.eqEnabled) "On" else "Off", onEqualizer)
+            HubRow(
+                Ic.Clock, "Sleep timer",
+                when {
+                    !sleep.active -> "Off"
+                    sleep.endOfSong -> "At the end of this song"
+                    sleep.bySongs -> "After ${sleep.songsLeft} songs"
+                    else -> "At ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(sleep.endsAt))}"
+                }, onSleep,
+            )
+            Text("Speed", Modifier.padding(top = 4.dp), style = T.title, color = c.text)
+            SpeedChoice(vm)
+        }
+    }
+}
+
 @Composable
 fun SleepTimerSheet(vm: MainViewModel, onBack: () -> Unit) {
     KairosSheet(onBack) { close ->
@@ -1061,7 +1097,6 @@ private fun SleepTimerBody(vm: MainViewModel, close: () -> Unit) {
 fun SortSheet(vm: MainViewModel, onBack: () -> Unit) {
     val c = P.colors
     val s by vm.settings.collectAsStateWithLifecycle()
-    val songs by vm.songs.collectAsStateWithLifecycle()
     val labels = when (s.songSort) {
         SongSort.DATE_ADDED -> listOf("Newest first", "Oldest first")
         SongSort.LENGTH -> listOf("Shortest first", "Longest first")
@@ -1087,7 +1122,25 @@ fun SortSheet(vm: MainViewModel, onBack: () -> Unit) {
                 })
             }
             Segmented(labels, selectedIndex, { i -> vm.updateSettings { it.copy(sortDescending = if (i == 0) naturalDesc else !naturalDesc) } })
-            Pill("Show ${songs.size} songs", close, accent = true, big = true, modifier = Modifier.fillMaxWidth())
+            // Only the songs whose cover is mostly this colour; the chosen dot again shows all.
+            val colour by vm.libraryColour.collectAsStateWithLifecycle()
+            Text("Cover colour", Modifier.padding(top = 4.dp), style = T.title, color = c.text)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                com.skarif.kairos.data.CoverColour.entries.forEach { col ->
+                    val on = col == colour
+                    Box(
+                        Modifier.size(48.dp).clip(CircleShape)
+                            .selectable(on, role = Role.RadioButton) { vm.libraryColour.value = if (on) null else col }
+                            .semantics { contentDescription = "${col.label} covers" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(Modifier.size(36.dp).then(if (on) Modifier.border(2.dp, c.text, CircleShape) else Modifier), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(if (on) 26.dp else 28.dp).clip(CircleShape).background(Color(col.swatch)))
+                        }
+                    }
+                }
+            }
+            Pill("Done", close, accent = true, big = true, modifier = Modifier.fillMaxWidth())
         }
     }
 }

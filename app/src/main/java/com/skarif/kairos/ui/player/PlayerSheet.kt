@@ -355,6 +355,7 @@ fun PlayerSheet(
     onOpenCollection: (String) -> Unit,
     onSleep: () -> Unit,
     onEqualizer: () -> Unit,
+    onSound: () -> Unit,
     onMoods: () -> Unit,
     onSaveQueue: () -> Unit,
 ) {
@@ -533,7 +534,7 @@ fun PlayerSheet(
         val spotCentrePx = px(CoverLayout.spotCentreDp(statusTop / density.density, wDp, hDp))
         val slotPx = if (orbit) px(CoverLayout.orbitSlotDp(wDp)) else if (card) cardSidePx + px(CoverLayout.CARD_GAP_DP) else w
         ctrl.coverWidth = slotPx
-        val miniH = px(76f)
+        val miniH = px(64f)
         val inset = px(14f)
         fun miniTop() = h - miniBottomPx() - miniH
         LaunchedEffect(h, miniH) { snapshotFlow { miniTop() }.collect { ctrl.rangePx = it.coerceAtLeast(1f) } }
@@ -587,7 +588,7 @@ fun PlayerSheet(
         fun artRect(): Rect {
             val p = ctrl.progress.value
             val sr = sheetRect(p)
-            val mini = Rect(sr.left + px(8f), sr.top + px(8f), sr.left + px(68f), sr.top + px(68f))
+            val mini = Rect(sr.left + px(8f), sr.top + px(8f), sr.left + px(56f), sr.top + px(56f))
             val onPage = pageRect.value.let { r ->
                 if (ctrl.page == PlayerPage.MAIN) r.translate(0f, -ctrl.mainScroll.value.toFloat()) else r
             }
@@ -779,7 +780,7 @@ fun PlayerSheet(
                     .graphicsLayer {
                         val p = ctrl.progress.value
                         val corners = pageRadius.value
-                        val miniR = (if (roundThumb) 30.dp else if (squareHero) 8.dp else 16.dp).toPx()
+                        val miniR = (if (roundThumb) 24.dp else if (squareHero) 8.dp else 14.dp).toPx()
                         // Springs can overshoot a little; a corner radius must never go below zero.
                         val e = coverAttach(p)
                         val top = mix(miniR, corners.x, e).coerceAtLeast(0f)
@@ -909,7 +910,7 @@ fun PlayerSheet(
                             vm, ctrl, fit,
                             onLyrics = { ctrl.page = PlayerPage.LYRICS },
                             onQueue = { ctrl.page = PlayerPage.QUEUE },
-                            onEqualizer = onEqualizer, onSleep = onSleep, onMoods = onMoods,
+                            onEqualizer = onEqualizer, onSleep = onSleep, onSound = onSound, onMoods = onMoods,
                             onAlbum = { id -> ctrl.collapse(); onAlbum(id) },
                             onOpenCollection = { k -> ctrl.collapse(); onOpenCollection(k) },
                             onSkip = { dir, vx ->
@@ -1007,7 +1008,7 @@ private fun MiniContent(vm: MainViewModel, ctrl: PlayerController, songId: Long,
     Box(
         Modifier
             .fillMaxWidth()
-            .height(76.dp)
+            .height(64.dp)
             .graphicsLayer {
                 alpha = (1f - ctrl.progress.value * 4f).coerceIn(0f, 1f) * (1f - ctrl.clearPull / (clearPx * 1.6f)).coerceIn(0.2f, 1f)
                 translationX = nudgeAnim.value
@@ -1052,7 +1053,7 @@ private fun MiniContent(vm: MainViewModel, ctrl: PlayerController, songId: Long,
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Spacer(Modifier.width(60.dp)) // the cover is drawn here by the cover layer
+            Spacer(Modifier.width(48.dp)) // the cover is drawn here by the cover layer
             Column(Modifier.weight(1f)) {
                 androidx.compose.animation.Crossfade(title, animationSpec = tween(300), label = "miniTitle") {
                     Text(it, style = if (stage) T.kicker.copy(fontSize = 20.sp, lineHeight = 21.sp) else T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)

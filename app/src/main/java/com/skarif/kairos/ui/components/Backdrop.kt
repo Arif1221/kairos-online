@@ -196,6 +196,9 @@ class BackdropState {
     }
 }
 
+/** How much of the page's colour the light theme takes out. Higher = greyer. */
+private const val DAY_CALM = 0.35f
+
 // How much of the theme's veil is drawn over the living cover (was 0.58 / 0.20 / 0.30 / 0.28 before the Dec 2026 trim).
 // Lower = more cover colour shows through; raise VEIL_MID if text over a very bright cover gets hard to read.
 private const val VEIL_EDGE = 0.46f
@@ -775,16 +778,14 @@ fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
                     // The words on the page are white. So a dark cover is made brighter, a pale one deeper in the song's own colour
                     // (multiplied: a plain shade would only make it beige), and a clear wash of that colour lights up the blacks.
                     val pale = ((state.luma - 0.25f) / 0.25f).coerceIn(0f, 1f)
-                    val lift = 0.22f * (1f - pale)
+                    val lift = 0.15f * (1f - pale)
                     if (lift > 0f) drawRect(Color(lift, lift, lift), alpha = a, blendMode = BlendMode.ColorDodge)
-                    val rich = richTint(state.tintNow ?: c.fixed.accent, 0.72f - 0.04f * pale)
+                    val rich = richTint(state.tintNow ?: c.fixed.accent, 0.66f - 0.04f * pale)
                     if (pale > 0f) drawRect(androidx.compose.ui.graphics.lerp(Color.White, rich, 0.8f * pale), alpha = a, blendMode = BlendMode.Multiply)
                     drawRect(rich, alpha = a * 0.36f)
-                    // Whiter, as light and not as a layer of white: that lifted the darks most, and the cover under it lost its shapes.
-                    if (BlendMode.Softlight.isSupported()) {
-                        drawRect(Color.White, alpha = a * 0.5f, blendMode = BlendMode.Softlight)
-                        drawRect(Color.White, alpha = a * 0.05f)
-                    } else drawRect(Color.White, alpha = a * 0.16f)
+                    // Calmer: some of the colour taken out, its light left alone. More light here instead made a red cover glare.
+                    if (BlendMode.Saturation.isSupported()) drawRect(Color.Gray, alpha = a * DAY_CALM, blendMode = BlendMode.Saturation)
+                    drawRect(Color.White, alpha = a * 0.05f)
                 }
                 // Blur in the dark theme: clear at the top, deeper toward the bottom, and a soft vignette
                 // that pulls the eye to the middle, like a lens. Then a whisper of film grain, which also

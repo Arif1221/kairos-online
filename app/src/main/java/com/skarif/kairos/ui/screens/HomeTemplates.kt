@@ -59,16 +59,15 @@ internal fun TemplateHomeTop(
     mixes: List<Collection>,
     recent: List<SongEntity>,
     onMenu: () -> Unit,
-    onSearch: () -> Unit,
     onOpenCollection: (String) -> Unit,
     onOpenNowPlaying: () -> Unit,
     onSongMenu: (SongEntity) -> Unit,
 ) {
     when (template) {
-        AppTemplate.MIDNIGHT -> MidnightTop(vm, part, recent, onMenu, onSearch, onOpenNowPlaying, onSongMenu)
-        AppTemplate.MONO -> MonoTop(vm, part, recent, onMenu, onSearch, onOpenNowPlaying, onSongMenu)
+        AppTemplate.MIDNIGHT -> MidnightTop(vm, part, recent, onMenu, onOpenNowPlaying, onSongMenu)
+        AppTemplate.MONO -> MonoTop(vm, part, recent, onMenu, onOpenNowPlaying, onSongMenu)
         AppTemplate.LIME -> LimeHomeTop(
-            vm, part, mixes, null, onMenu, onSearch, onOpenCollection,
+            vm, part, mixes, null, onMenu, onOpenCollection,
             onPlayMix = { m -> vm.play(m.songs, 0, m.title); onOpenNowPlaying() }, onItem = {}, onSeeAll = {}, chips = {},
         )
         AppTemplate.KAIROS, AppTemplate.STAGE -> Unit // Stage's top is the shared one, set in its type
@@ -78,18 +77,17 @@ internal fun TemplateHomeTop(
 @Composable
 private fun MidnightTop(
     vm: MainViewModel, part: String, recent: List<SongEntity>,
-    onMenu: () -> Unit, onSearch: () -> Unit, onOpenNowPlaying: () -> Unit, onSongMenu: (SongEntity) -> Unit,
+    onMenu: () -> Unit, onOpenNowPlaying: () -> Unit, onSongMenu: (SongEntity) -> Unit,
 ) {
     val c = P.colors
     Column(Modifier.fillMaxWidth().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            PlainButton(Ic.Menu, "Menu", onMenu)
-            PlainButton(Ic.Zen, "Zen", { vm.zen.open() })
+            Spacer(Modifier.width(96.dp)) // the handle stays in the middle
             Spacer(Modifier.weight(1f))
             Box(Modifier.size(36.dp, 4.dp).clip(CircleShape).background(c.text.copy(alpha = 0.3f)))
             Spacer(Modifier.weight(1f))
-            Spacer(Modifier.width(48.dp)) // the handle stays in the middle
-            PlainButton(Ic.Search, "Search", onSearch)
+            PlainButton(Ic.Zen, "Zen", { vm.zen.open() })
+            PlainButton(Ic.Menu, "Menu", onMenu)
         }
         Text(
             "Good $part", Modifier.padding(start = 22.dp, top = 10.dp, bottom = 16.dp),
@@ -122,7 +120,7 @@ private fun MidnightTop(
 @Composable
 private fun MonoTop(
     vm: MainViewModel, part: String, recent: List<SongEntity>,
-    onMenu: () -> Unit, onSearch: () -> Unit, onOpenNowPlaying: () -> Unit, onSongMenu: (SongEntity) -> Unit,
+    onMenu: () -> Unit, onOpenNowPlaying: () -> Unit, onSongMenu: (SongEntity) -> Unit,
 ) {
     val c = P.colors
     val cur by vm.currentSong.collectAsStateWithLifecycle()
@@ -132,10 +130,9 @@ private fun MonoTop(
     Column(Modifier.fillMaxWidth()) {
         if (song == null) {
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                PlainButton(Ic.Menu, "Menu", onMenu)
-                PlainButton(Ic.Zen, "Zen", { vm.zen.open() })
                 Spacer(Modifier.weight(1f))
-                PlainButton(Ic.Search, "Search", onSearch)
+                PlainButton(Ic.Zen, "Zen", { vm.zen.open() })
+                PlainButton(Ic.Menu, "Menu", onMenu)
             }
             Text("Good $part", Modifier.padding(horizontal = 20.dp, vertical = 12.dp), style = T.h2.copy(fontSize = 28.sp, fontWeight = FontWeight.Bold), color = c.text)
             return
@@ -147,11 +144,10 @@ private fun MonoTop(
                     .clickable(role = Role.Button, onClickLabel = "Open player", onClick = onOpenNowPlaying),
             ) { img?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } }
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                PlainButton(Ic.Menu, "Menu", onMenu, disc = true)
-                Spacer(Modifier.width(8.dp))
-                PlainButton(Ic.Zen, "Zen", { vm.zen.open() }, disc = true)
                 Spacer(Modifier.weight(1f))
-                PlainButton(Ic.Search, "Search", onSearch, disc = true)
+                PlainButton(Ic.Zen, "Zen", { vm.zen.open() }, disc = true)
+                Spacer(Modifier.width(8.dp))
+                PlainButton(Ic.Menu, "Menu", onMenu, disc = true)
             }
             if (cur != null) MonoSeek(vm, now.durationMs.takeIf { it > 0 } ?: song.durationMs, Modifier.align(Alignment.BottomCenter).offset(y = 12.dp))
         }

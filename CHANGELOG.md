@@ -3,7 +3,7 @@
 ## 0.9.4.31 — 2027-01-01
 
 - Happy New Year! Thank you for listening with Kairos, and sorry for so many updates in such a short time
-- Picked for you, at the top of Home: songs you don't have yet, as a row of records to flick through; tap the one in front to play it. Each one says which song of yours it goes with. The record slides out of its sleeve and turns while it plays, a ruler shows whose songs led there, and "Not for me" (✕) means less of that artist. Switch to what you played last or to new songs. It takes the place of the Home card and its setting; all the choosing happens on your phone
+- Picked for you, at the top of Home: songs you don't have yet, as a row of records to flick through; tap the one in front to play it. Each one says which song of yours it goes with. The record slides out of its sleeve and turns while it plays, a ruler shows whose songs led there, and "Not for me", when you hold it, means less of that artist. Tap the heading to switch to what you played last or to new songs. It takes the place of the Home card and its setting; all the choosing happens on your phone
 - Zen: the music rests and the app gives way to one of 22 places, a clock and its sounds, like rain, birds, waves or a soft piano. You enter through a lotus of light that opens onto the place. A ring of light to breathe with, a timer that fades sound and picture out, and a widget. It's the lotus on Home
 - Moods: real recordings of rain, wind, birds, a crackling fire and more under any song, as one-tap moods or your own mix. A mood also makes the song sound as if it played there, like underwater or on an old radio, or only adds its sounds if you prefer. Blend sets how loud the sounds are, and there are five tones and two new reverbs, Forest and Valley, to use by themselves. They come with the app, nothing to download. Who recorded them is in Settings > Credits
 - Backgrounds that move, behind the app and the player: nine silks (silk, satin, velvet, drape, swirl, smoke, flow, northern lights, liquid) and eight live ones (hologram, light sweep, butterfly, ember, blue pour, tunnel, pink silk, coils), in the colours of each cover or in their own
@@ -24,7 +24,7 @@
 - Clearing what is playing works at once: the player slides away, songs no longer come back, also not the next time you open Kairos, and Undo brings everything back
 - Reset all settings, at the end of Settings, with Undo. Your music, playlists and downloads stay
 - Settings are shorter: backgrounds have a page of their own, pictures and moods are rows to swipe, and long pages show their sections closed
-- A calmer player: Lyrics, Queue, Moods, Timer and EQ in the bar at the bottom, Download as a small icon under the cover, a shorter volume bar that no longer looks like the seek bar, and a ••• menu half as long, with the sound, video and recommendation choices one tap further in. Song radio is in that menu
+- A calmer player: Lyrics, Queue, Moods and Sound in the bar at the bottom, with volume, speed, equalizer and sleep timer together under Sound, Listen together always at the top, a slim seek bar with its times underneath, Download as a small icon beside the title, and a ••• menu half as long, with the sound, video and recommendation choices one tap further in. Song radio is in that menu
 - Lyrics: a bigger line, softer motion, centred to begin with, and a full-screen button that clears everything else away
 - Lyrics stand clear of the picture behind them: it goes a little softer and deeper in the song's own colour, and the lines to come are easier to read
 - Lyrics no longer slide over the lines already sung, and the tops of Hindi and other tall letters are no longer cut off
@@ -35,7 +35,9 @@
 - A control panel over the player: equalizer, effects, background, lyrics and sleep timer in one place. Moods have a panel of their own, and in Mix your own every sound is a tile with its picture: tap it to add the sound, slide across it to set how loud
 - Battery saver: when the phone turns it on, Kairos says so and rests its moving pictures, blurred glass and fast refresh. With music playing the app then needs about a quarter of the processor it does otherwise
 - Smoother: the player opens and closes more smoothly, the small title bar no longer makes a page stutter as it appears and is the same glass as the dock, Home builds its next shelves ahead of time, backgrounds hold still while you scroll, changing songs fades instead of jumping, and the background keeps moving evenly when the lyrics go on to the next line
-- Home, Search, Library, Statistics, artist, album and playlist pages, the menu, sheets, messages and Settings are tidier and easier to read
+- Calmer pages: Home, Library, Search and Statistics have plain words at the top instead of rows of buttons, on a light panel of their own, and a smaller bar at the bottom. Library sorts, searches and picks songs by the colour of their cover from one row
+- Tips show once as a small pop-up instead of a card on every page
+- Artist, album and playlist pages, the menu, sheets, messages and Settings are tidier and easier to read
 - Backup also holds your background picture, font and GIFs
 - Setup is three short steps, with light or dark to choose beside the look, and after an update with something to show, Kairos introduces it once
 

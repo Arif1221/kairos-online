@@ -110,6 +110,7 @@ val EXPLORE_MOODS = listOf(
     "Chill" to "chill", "Romance" to "romantic", "Party" to "party", "Workout" to "workout",
     "Focus" to "focus", "Sad" to "sad", "Bollywood" to "bollywood", "Punjabi" to "punjabi",
     "Lo-fi" to "lofi", "Hip hop" to "hip hop", "Indie" to "indie", "Retro" to "90s",
+    "Sleep" to "sleep",
 )
 
 /** A mood page: playlists and songs. */

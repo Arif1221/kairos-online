@@ -314,9 +314,9 @@ data class Look(
         /** A clear, premium Blur: a 94 px soft cover (see Backdrop's blurSide). */
         const val DEFAULT_BG_BLUR = 0.5f
         const val DEFAULT_SCENE_BLUR = 0.15f
-        const val DEFAULT_SEEK_HEIGHT = 54
+        const val DEFAULT_SEEK_HEIGHT = 28
         const val DEFAULT_EDGE_DP = 1.5f
-        const val MIN_SEEK_HEIGHT = 40
+        const val MIN_SEEK_HEIGHT = 20
         const val MAX_SEEK_HEIGHT = 110
         const val MIN_KNOB_SCALE = 0.7f
         const val MAX_KNOB_SCALE = 1.6f

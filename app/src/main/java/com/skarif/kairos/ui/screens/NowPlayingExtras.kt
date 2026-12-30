@@ -248,6 +248,7 @@ private fun SongInfoRows(vm: MainViewModel, song: SongEntity) {
         song.year.takeIf { it > 0 }?.let { "Year" to "$it" },
         song.genre.takeIf { it.isNotBlank() }?.let { "Genre" to it },
         "Length" to formatTime(song.durationMs),
+        "Source" to if (song.isOnline) "Online" else "On this phone",
         "Format" to song.formatLabel() + if (song.bitrate > 0) ", ${song.bitrate / 1000} kbps" else "",
         now.output?.takeIf { now.songId == song.id }?.let { "Output now" to it },
         song.sizeBytes.takeIf { it > 0 }?.let { "Size" to String.format("%.1f MB", it / 1_000_000.0) },

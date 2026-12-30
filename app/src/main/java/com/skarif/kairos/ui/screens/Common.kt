@@ -546,7 +546,7 @@ fun LiveWaveformSeek(vm: MainViewModel, durationMs: Long, seed: Long, modifier: 
         // The lyrics page asks for a thin bar (28 dp of bars); the scene bar goes compact there.
         SceneSeek(
             pos, durationMs, seed, vm::seekTo, settings.seekStyle, settings.seekMotion, modifier,
-            playing = now.isPlaying && visible, compact = barsHeight < 40.dp,
+            playing = now.isPlaying && visible, compact = barsHeight < 40.dp && seekCap == Dp.Unspecified, // the player's own bar is slim but keeps its times under it
             halfRate = now.videoActive,
             // A short screen may ask for a slimmer bar than Settings > Seekbar so the page still fits.
             height = settings.look.seekHeightDp.dp.let { if (seekCap == Dp.Unspecified) it else minOf(it, seekCap) },

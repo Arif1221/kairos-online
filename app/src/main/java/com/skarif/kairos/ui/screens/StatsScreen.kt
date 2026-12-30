@@ -1,5 +1,10 @@
 package com.skarif.kairos.ui.screens
 
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.Icon
+import com.skarif.kairos.ui.components.PickHeading
+import com.skarif.kairos.ui.components.WordTabs
+import com.skarif.kairos.ui.components.TabTop
 import com.skarif.kairos.ui.theme.onNightPage
 import com.skarif.kairos.ui.theme.OnTop
 import com.skarif.kairos.ui.components.Segmented
@@ -89,7 +94,7 @@ private fun num(n: Int): String = NumberFormat.getIntegerInstance().format(n)
 /** Listening statistics. Follows the theme; the chart card carries the accent. */
 @Composable
 fun StatsScreen(
-    vm: MainViewModel, onMenu: () -> Unit, onSettings: () -> Unit,
+    vm: MainViewModel, onMenu: () -> Unit,
     onOpenCollection: (String) -> Unit = {}, onOpenNowPlaying: () -> Unit = {},
 ) {
     val c = P.colors
@@ -114,22 +119,11 @@ fun StatsScreen(
         Column(
             Modifier.fillMaxSize()
                 .verticalScroll(scroll)
-                .padding(bottom = 230.dp),
+                .padding(bottom = 196.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            TabHeader(
-                "Statistics",
-                left = { chip -> CircleButton(Ic.Menu, "Menu", onMenu, container = chip, content = c.text) },
-                right = { chip -> CircleButton(Ic.Settings, "Settings", onSettings, container = chip, content = c.text) },
-                pull = { 0f },
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    DoodleTitle(mixedHeadline(hoursText(st.totalMs) to false, " listened" to true))
-                    Text(st.change, style = T.small.copy(fontFeatureSettings = "tnum"), color = c.muted)
-                }
-                if (st.plays > 0) ActionRow {
-                    Pill("Play $rangeName story", { story = true }, icon = Ic.Play, accent = true)
-                }
+            TabTop("Statistics", mixedHeadline(hoursText(st.totalMs) to false, " listened" to true), onMenu, headline = true) {
+                WordTabs(StatsRange.entries, range, { listOf("Week", "Month", "Year", "All time")[it.ordinal] }, vm::setStatsRange)
             }
             val cardBg = c.cardSoft
             // Midnight: the chart is an outlined pane on black with only a breath of the album colour. Dark Mono and Stage: a
@@ -148,28 +142,7 @@ fun StatsScreen(
                     .then(if (calm) Modifier else if (quiet) Modifier.background(c.card).background(c.accent.copy(alpha = if (tpl == com.skarif.kairos.data.AppTemplate.MIDNIGHT) 0.10f else 0f)).border(1.dp, c.line, Shapes.card) else Modifier.background(c.accent)).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("ACTIVITY", Modifier.weight(1f), style = T.kicker, color = chart.onAccent.copy(alpha = 0.8f))
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        StatsRange.entries.forEach { r ->
-                            val on = r == range
-                            val pillBg by animateColorAsState((if (calm) c.accent else Color.White).let { if (on) it else it.copy(alpha = 0f) }, tween(200), label = "rangeBg")
-                            val pillFg by animateColorAsState(if (!on) chart.onAccent else if (calm) c.onAccent else Color(0xFF151515), tween(200), label = "rangeFg")
-                            // 48 dp to tap, drawn as the 34 dp pill.
-                            Box(
-                                Modifier.height(48.dp).selectable(on, role = Role.Tab) { vm.setStatsRange(r) },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Box(
-                                    Modifier.height(34.dp).clip(Shapes.pill).background(pillBg).padding(horizontal = 12.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(r.label, style = T.label.copy(fontSize = 13.sp), color = pillFg)
-                                }
-                            }
-                        }
-                    }
-                }
+                if (st.change.isNotBlank()) Text(st.change, style = T.small.copy(fontFeatureSettings = "tnum"), color = chart.onAccent.copy(alpha = 0.8f))
                 CompositionLocalProvider(LocalPlayerColors provides chart) { HatchedBars(
                     values = st.bars.map { it.listenedMs.toFloat() / max },
                     labels = st.bars.map { it.label },
@@ -188,13 +161,12 @@ fun StatsScreen(
                 )
             }
             // One part at a time under the chart, not one long page.
-            if (st.plays > 0) Segmented(listOf("Overview", "Songs", "Artists"), tab, { tab = it }, Modifier.fillMaxWidth(), track = com.skarif.kairos.ui.components.frostFill()?.let { if (!P.colors.dark && P.nightPage) com.skarif.kairos.ui.components.onPageFill() else it })
+            if (st.plays > 0) PickHeading(listOf("Overview", "Top songs", "Top artists"), tab, { tab = it })
             if (tab == 1 && st.top.isNotEmpty()) OnTop { Column(
                 Modifier.staggerIn(1, offsetY = 18.dp).fillMaxWidth().cardSurface(Radius.card)
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Text("TOP SONGS", style = T.kicker, color = c.muted)
                 val mostListened = st.top.maxOf { it.listenedMs }.coerceAtLeast(1L)
                 st.top.forEachIndexed { i, t ->
                     // Tap a top song to play the list from there.
@@ -225,19 +197,26 @@ fun StatsScreen(
                 }
             } }
 
-            // One grid: the same gap between rows as between columns.
-            if (tab == 0 && st.plays > 0) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(Modifier.staggerIn(2, offsetY = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatTile("PLAYS", num(st.plays), Modifier.weight(1f))
-                    StatTile("SONGS", num(st.uniqueSongs), Modifier.weight(1f))
-                }
-                Row(Modifier.staggerIn(3, offsetY = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatTile("DAILY AVG", hoursText(st.avgPerDayMs), Modifier.weight(1f))
-                    StatTile("STREAK", countLabel(st.streakDays, "day"), Modifier.weight(1f))
-                }
-                Row(Modifier.staggerIn(4, offsetY = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatTile("COMPLETED", "${st.completedPct}%", Modifier.weight(1f))
-                    StatTile("PEAK HOUR", st.peakHour.ifEmpty { "–" }, Modifier.weight(1f))
+            if (tab == 0 && st.plays > 0) {
+                val numbers = listOf(
+                    "Plays" to num(st.plays), "Songs" to num(st.uniqueSongs),
+                    "Daily average" to hoursText(st.avgPerDayMs), "Streak" to countLabel(st.streakDays, "day"),
+                    "Completed" to "${st.completedPct}%", "Peak hour" to st.peakHour.ifEmpty { "–" },
+                )
+                // One panel; Midnight's rings stand on the black page.
+                val rings = tpl == com.skarif.kairos.data.AppTemplate.MIDNIGHT
+                OnTop { Column(
+                    Modifier.staggerIn(2, offsetY = 14.dp).fillMaxWidth().then(if (rings) Modifier else Modifier.cardSurface(Radius.card).padding(20.dp)),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                ) {
+                    numbers.chunked(2).forEach { row -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { row.forEach { (label, value) -> StatNumber(label, value, rings, Modifier.weight(1f)) } } }
+                } }
+                Row(
+                    Modifier.clip(Shapes.pill).clickable(role = Role.Button) { story = true }.padding(end = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Box(Modifier.size(48.dp).clip(CircleShape).background(c.ink), contentAlignment = Alignment.Center) { Icon(Ic.Play, null, tint = c.inkFg, modifier = Modifier.size(18.dp)) }
+                    Text("Your $rangeName as a story", style = T.rowTitle, color = c.text)
                 }
             }
 
@@ -247,7 +226,6 @@ fun StatsScreen(
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Text("TOP ARTISTS", style = T.kicker, color = c.muted)
                     val most = st.topArtists.first().second.coerceAtLeast(1L)
                     st.topArtists.forEachIndexed { i, (name, ms) ->
                         // Tap an artist to open their page.
@@ -266,7 +244,6 @@ fun StatsScreen(
                 } }
             }
             if (tab == 0 || st.plays == 0) recap?.let { Box(Modifier.staggerIn(5, offsetY = 18.dp)) { RecapCard(vm, it) } }
-            Text("Stats update while you listen.", style = T.small, color = c.muted)
             }
         }
         CompactTitleBar("Statistics", scroll)
@@ -317,37 +294,18 @@ private fun RecapLine(label: String, value: String, ink: Color) {
     }
 }
 
+/** One number of the overview with its name under it; Midnight ([ring]) sets the number thin in a glass ring. */
 @Composable
-private fun StatTile(label: String, value: String, modifier: Modifier) {
+private fun StatNumber(label: String, value: String, ring: Boolean, modifier: Modifier) {
     val c = P.colors
-    when (P.style.template) {
-        // Midnight: a big thin number in a glass ring, the label under it.
-        com.skarif.kairos.data.AppTemplate.MIDNIGHT -> {
-            Column(modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(
-                    Modifier.size(104.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.05f)).border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) { Text(value, style = T.big.copy(fontSize = 24.sp, lineHeight = 26.sp, fontFeatureSettings = "tnum"), color = c.text, maxLines = 1) }
-                Text(label, style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            return
-        }
-        // Mono: a flat white tile, the number big and bold, the label in grey under it.
-        com.skarif.kairos.data.AppTemplate.MONO -> {
-            Column(modifier.clip(Shapes.small).background(c.card).padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(value, style = T.big.copy(fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"), color = c.text, maxLines = 1)
-                Text(label, style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            return
-        }
-        else -> Unit
+    if (ring) Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(
+            Modifier.size(104.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.05f)).border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { Text(value, style = T.big.copy(fontSize = 24.sp, lineHeight = 26.sp, fontFeatureSettings = "tnum"), color = c.text, maxLines = 1) }
+        Text(label, style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    } else Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(value, style = T.big.copy(fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"), color = c.text, maxLines = 1)
+        Text(label, style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
-    OnTop { Column(
-        modifier.cardSurface(Radius.item)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(label, style = T.kicker, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(value, style = T.big.copy(fontSize = 25.sp, lineHeight = 28.sp, fontFeatureSettings = "tnum"), color = c.text, maxLines = 1)
-    } }
 }

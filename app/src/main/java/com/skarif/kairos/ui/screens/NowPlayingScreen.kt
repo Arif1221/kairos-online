@@ -1,5 +1,11 @@
 package com.skarif.kairos.ui.screens
 
+import com.skarif.kairos.ui.theme.Radius
+import com.skarif.kairos.ui.components.cardSurface
+import com.skarif.kairos.ui.components.Tip
+import com.skarif.kairos.ui.components.TipPopup
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.semantics.stateDescription
 import com.skarif.kairos.ui.theme.onNightPage
 import com.skarif.kairos.ui.theme.OnTop
 import androidx.compose.animation.core.LinearEasing
@@ -189,6 +195,7 @@ fun NowPlayingPane(
     onQueue: () -> Unit,
     onEqualizer: () -> Unit,
     onSleep: () -> Unit,
+    onSound: () -> Unit,
     onMoods: () -> Unit,
     onAlbum: (Long) -> Unit,
     onOpenCollection: (String) -> Unit,
@@ -247,21 +254,29 @@ fun NowPlayingPane(
     val mono = P.style.template == com.skarif.kairos.data.AppTemplate.MONO
     // Stage: the cover edge to edge with square corners, no caption on it; it meets the page along its foot.
     val stage = P.style.template == com.skarif.kairos.data.AppTemplate.STAGE
-    // Mono: bare ink icons, on a faint paper disc so they still read on a dark cover.
-    val barContainer = if (mono) c.bg.copy(alpha = 0.55f) else if (stage) Color(0x33000000) else if (card || onNightPage()) c.card else Color(0x59000000)
-    val barRim = if (stage) Modifier.border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape) else Modifier
+    // Bare icons on the cover's own shade. Mono: on a faint paper disc, it has no shade on its cover.
+    val barContainer = if (mono) c.bg.copy(alpha = 0.55f) else Color.Transparent
     val barContent = if (card || mono) c.text else Color.White
-    val barIcon = if (onNightPage()) c.text else barContent
     val ctx = LocalContext.current
     var menu by remember { mutableStateOf(false) }
-    var speedDialog by remember { mutableStateOf(false) }
     var videoHelp by remember { mutableStateOf<VideoState?>(null) }
     var videoPicker by remember { mutableStateOf(false) }
     if (videoPicker) VideoPickerDialog(vm, s) { videoPicker = false }
     val onlineNav = LocalOnlineNav.current
     val openTogether = LocalOpenTogether.current
+    val open by remember(ctrl) { derivedStateOf { ctrl.progress.value > 0.99f } }
+    // These two layouts have no Sound button and no words on the cover.
+    val ownPage = settings.look.layout == PlayerLayout.SPOTLIGHT || settings.look.layout == PlayerLayout.ORBIT
+    TipPopup(
+        vm, "player2", "The player",
+        listOfNotNull(
+            Tip(Ic.Sliders, "Sound", if (ownPage) "Speed, equalizer and sleep timer, under the three dots" else "Volume, speed, equalizer and sleep timer in one place"),
+            if (vm.onlineName != null) Tip(Ic.Together, "Listen together", "The two people at the top: play in step with a friend") else null,
+            if (ownPage) null else Tip(Ic.Lyrics, "Words on the cover", "Tap the line being sung to open the lyrics"),
+        ),
+        ready = open && !s.isStream,
+    )
     if (menu) PlayerMenu(vm, s, onAlbum, { a -> onOpenCollection("artist:$a") }, onEqualizer) { menu = false }
-    if (speedDialog) SpeedDialog(vm) { speedDialog = false }
     videoHelp?.let { st ->
         val err = st as? VideoState.Error
         // What to do about a song with no video, as the app's usual sheet (it was a plain dialog).
@@ -371,6 +386,9 @@ fun NowPlayingPane(
             OrbitFirstPage(
                 vm, ctrl, s, fit.pageDp, liked, onSkip, hasPrev, hasNext, onLyrics, onQueue, onEqualizer, onSleep, onMoods, mood,
                 onMenu = { menu = true },
+                together = if (vm.onlineName == null) null else { back ->
+                    TogetherButton(vm, openTogether, Modifier, size = 48.dp, iconSize = 22.dp, container = back, content = Color.White)
+                },
                 toggle = {
                     if (showToggle) ModeToggle(
                         videoState, wantsVideo,
@@ -387,6 +405,9 @@ fun NowPlayingPane(
                 onArtist = {
                     val all = splitArtists(s.artist)
                     if (all.size == 1) onOpenCollection("artist:${all.first()}") else menu = true
+                },
+                together = if (vm.onlineName == null) null else { back ->
+                    TogetherButton(vm, openTogether, Modifier, size = 48.dp, iconSize = 22.dp, container = back, content = Color.White)
                 },
                 toggle = {
                     if (showToggle) ModeToggle(
@@ -476,7 +497,7 @@ fun NowPlayingPane(
                 val chromeIn = fadeIn(tween(250))
                 val chromeOut = fadeOut(tween(1_200))
                 if (!card && !mono) androidx.compose.animation.AnimatedVisibility(chrome, Modifier.align(Alignment.TopCenter), chromeIn, chromeOut) {
-                    Box(Modifier.fillMaxWidth().height(150.dp).background(Brush.verticalGradient(listOf(Color(0x99000000), Color.Transparent))))
+                    Box(Modifier.fillMaxWidth().height(130.dp).background(Brush.verticalGradient(0f to Color(0x6B000000), 0.5f to Color(0x42000000), 1f to Color.Transparent)))
                 }
                 if (stage && !wantsVideo) Box(
                     Modifier.fillMaxWidth().height(130.dp).align(Alignment.BottomCenter)
@@ -486,15 +507,16 @@ fun NowPlayingPane(
                 if (stage) StageStats(vm, s, Modifier.align(Alignment.BottomCenter))
                 if (!wantsVideo && !card && !mono && !stage) Box(
                     Modifier.fillMaxWidth().height(200.dp).align(Alignment.BottomCenter)
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x66000000), Color(0xB3000000)))),
+                        .background(Brush.verticalGradient(0f to Color.Transparent, 0.5f to Color(0x59000000), 1f to Color(0x99000000))),
                 )
                 androidx.compose.animation.AnimatedVisibility(chrome, Modifier.align(Alignment.TopCenter), chromeIn, chromeOut) {
                 Row(
-                    Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 18.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 6.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CircleButton(Ic.Down, "Close player", { ctrl.collapse() }, barRim, size = if (stage) 42.dp else 52.dp, container = barContainer, content = barIcon, iconSize = if (stage) 18.dp else 20.dp)
+                    CircleButton(Ic.Down, "Close player", { ctrl.collapse() }, size = 48.dp, container = barContainer, content = barContent, iconSize = 22.dp)
+                    // As wide as the second button on the right, so the middle stays in the middle.
+                    if (vm.onlineName != null) Spacer(Modifier.size(48.dp))
                     if (showToggle) {
                         // Online songs: Song | Video, like YouTube Music. ("Playing from" moves to the cover's caption.)
                         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -506,6 +528,7 @@ fun NowPlayingPane(
                                     vm.setVideo(video)
                                 },
                                 onUnavailable = { st -> videoHelp = st },
+                                words = barContent, paper = if (mono) c.bg.copy(alpha = 0.55f) else Color.Transparent,
                             )
                         }
                     } else {
@@ -519,12 +542,10 @@ fun NowPlayingPane(
                         }
                     }
                     // Listen together, in plain sight: lit while a session is on.
-                    if (vm.onlineName != null) TogetherButton(
-                        vm, openTogether, barRim, size = if (stage) 42.dp else 52.dp, iconSize = if (stage) 18.dp else 20.dp,
-                        container = barContainer, content = barIcon,
-                    )
-                    if (stage) CircleButton(Ic.Share, "Share", { shareSong(ctx, s) }, barRim, size = 42.dp, container = barContainer, content = barIcon, iconSize = 18.dp)
-                    else CircleButton(Ic.More, "More options", { menu = true }, barRim, container = barContainer, content = barIcon)
+                    if (vm.onlineName != null) TogetherButton(vm, openTogether, Modifier, size = 48.dp, iconSize = 22.dp, container = barContainer, content = barContent)
+                    if (mono) Spacer(Modifier.width(6.dp)) // its buttons have discs
+                    if (stage) CircleButton(Ic.Share, "Share", { shareSong(ctx, s) }, size = 48.dp, container = barContainer, content = barContent, iconSize = 22.dp)
+                    else CircleButton(Ic.More, "More options", { menu = true }, size = 48.dp, container = barContainer, content = barContent, iconSize = 22.dp)
                 }
                 }
                 // Video is on but this song has none (or the lookup failed): the cover keeps the artwork,
@@ -593,36 +614,10 @@ fun NowPlayingPane(
                     // (Fill or fit is a double tap on the picture.)
                     VideoButton(Ic.FillFrame, "Full screen video", false) { ctrl.videoFull = true }
                 } }
-                if (!wantsVideo && !card && !mono && !stage) Column(
-                    Modifier.align(Alignment.BottomStart).padding(start = 18.dp, bottom = 34.dp, end = 110.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    // Online songs have no real album ("YouTube" is just the source): show only where it is playing
-                    // from, and skip the album label, big title and "Open album".
-                    val realAlbum = s.album.isNotBlank() && s.album != "YouTube" && s.album != "YouTube Music"
-                    val shownFrom = from ?: s.album.takeIf { realAlbum }
-                    if (showToggle && shownFrom != null) Text(
-                        "Playing from $shownFrom", style = T.small, color = Color.White.copy(alpha = 0.8f),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                    if (realAlbum) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Ic.Music, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                        Text(if (s.year > 0) "${s.year}" else "Album", color = Color.White, style = T.smallStrong)
-                    }
-                    if (realAlbum) Text(
-                        s.album, color = Color.White, style = T.big.copy(fontSize = 26.sp, lineHeight = 30.sp), maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.clickable(role = Role.Button, onClickLabel = "Open album") { onAlbum(s.albumId) },
-                    )
-                    // A small frosted pill on the cover, not an underlined web link.
-                    if (realAlbum) Text(
-                        "Open album", color = Color.White, style = T.smallStrong,
-                        modifier = Modifier.padding(top = 4.dp).clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.16f))
-                            .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
-                            .clickable(role = Role.Button) { onAlbum(s.albumId) }
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
-                    )
-                }
+                if (!wantsVideo && !card && !mono && !stage) CoverWords(
+                    vm, s, if (showToggle) from else null, onLyrics, { onAlbum(s.albumId) },
+                    Modifier.align(Alignment.BottomStart).padding(start = 20.dp, end = 28.dp, bottom = 26.dp),
+                )
             }
             // Mono: the seek line sits right on the cover's bottom edge.
             if (mono && !s.isRadio) MonoSeek(
@@ -637,13 +632,9 @@ fun NowPlayingPane(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp * k),
             ) {
-                // Kairos: the heart is as tall as the title and artist lines together, measured from them.
-                val kairosInfo = P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS
-                val density = LocalDensity.current
-                var infoH by remember { mutableStateOf(0.dp) }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(
-                    Modifier.weight(1f).then(if (kairosInfo) Modifier.onSizeChanged { infoH = with(density) { it.height.toDp() } } else Modifier),
+                    Modifier.weight(1f).padding(end = 8.dp),
                     horizontalAlignment = Alignment.Start, verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     // Title first, then the artist under it (Spotify, Apple Music): the song is what you look for.
@@ -681,17 +672,12 @@ fun NowPlayingPane(
                     )
                 }
                 // Beside the title, right under the cover, is what is about this song: a small Download, and the heart.
-                if (!stage && s.volume == ONLINE_VOLUME && vm.onlineName != null && !s.isStream) DownloadButton(vm, s, 44.dp * k, content = c.muted, iconSize = 22.dp * k)
+                if (!stage && s.volume == ONLINE_VOLUME && vm.onlineName != null && !s.isStream) DownloadButton(vm, s, 48.dp, content = c.text, iconSize = 22.dp)
                 CircleButton(
                     if (liked) Ic.HeartFilled else Ic.Heart,
                     if (liked) "Remove from favourites" else "Add to favourites",
                     { vm.toggleFavorite(s.id) },
-                    // A step smaller than the transport buttons: secondary actions, not the main ones.
-                    size = if (kairosInfo && infoH > 0.dp) infoH else 46.dp * k,
-                    container = if (mono || stage) Color.Transparent else if (liked) c.accent
-                        else if (P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS && !onNightPage()) c.text.copy(alpha = 0.07f) else c.card,
-                    content = if (mono) (if (liked) c.text else c.muted) else if (stage) c.text else if (liked) c.onAccent else c.text,
-                    iconSize = (if (mono) 20.dp else if (stage) 26.dp else if (kairosInfo && infoH > 0.dp) infoH * 0.42f / k else 22.dp) * k,
+                    size = 48.dp, container = Color.Transparent, content = if (liked && !mono && !stage) c.accent else if (mono && !liked) c.muted else c.text, iconSize = 24.dp,
                 )
                 if (stage) CircleButton(Ic.More, "More options", { menu = true }, size = 40.dp * k, container = Color.Transparent, content = c.muted, iconSize = 22.dp * k)
                 }
@@ -709,69 +695,33 @@ fun NowPlayingPane(
                 if (s.isRadio) LiveBadge()
                 else if (!mono) LiveWaveformSeek(
                     vm, now.durationMs.takeIf { it > 0 } ?: s.durationMs, s.id,
-                    if (stage) Modifier.bleed(18.dp) else Modifier, barsHeight = (if (stage) 68 else 54).dp * k, seekCap = (settings.look.seekHeightDp * k).dp,
+                    if (stage) Modifier.bleed(18.dp) else Modifier, barsHeight = (if (stage) 68 else 34).dp * k, seekCap = (settings.look.seekHeightDp * k).dp,
                 )
                 // Spare room is shared evenly: above the controls, and between the volume and the tools bar.
                 // The controls and the volume stay together as one block.
                 // Kairos: the same visible gap as between the controls and the volume bar (its 48 dp touch row centres a thin bar).
-                if (kairosSeek) Spacer(Modifier.height(8.dp * k)) else Spacer(Modifier.weight(0.5f))
-                val repeatMode = now.repeatMode
+                if (!kairosSeek) Spacer(Modifier.weight(0.5f))
                 transport(settings.look.controls)
-                // The phone's volume, right under the controls it belongs with.
-                // Clearly shorter than the seek bar: as wide as it, the two were taken for each other.
-                if (!stage) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { VolumeSlider(Modifier.fillMaxWidth(0.6f), scale = k) }
                 // The rest of the spare room, so the details lines and the tools bar under them always sit at the
                 // bottom of the screen, whatever its height.
                 Spacer(Modifier.weight(0.5f))
                 val navPad = maxOf(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), 16.dp)
-                // Track details: plain centred text, no chips. Above it, Find video, Smart shuffle and the speed
-                // show when they apply, and can be tapped. Both sit above the tools bar, which stays at the very bottom.
-                run {
-                    // Audio / Video is the switch on the cover and the length is under the seek bar, so
-                    // neither is repeated here. The bit depth and rate are what the phone outputs, and say so.
-                    val sourceKind = if (s.volume == ONLINE_VOLUME) "Online" else "On this phone"
-                    val noVideo = showToggle && (videoState is VideoState.Unavailable || videoState is VideoState.Error)
-                    // While following a session the speed moves a little to stay in step: not the listener's speed.
-                    val following = vm.together.collectAsStateWithLifecycle().value is ListenTogether.Mode.Following
-                    val sped = abs(now.speed - 1f) > 0.01f && !following
-                    // Always there, empty when nothing applies: a line that came and went made the player jump.
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally)) {
-                        val link = T.smallStrong
-                        if (!noVideo && !settings.smartShuffle && !sped) Text(" ", style = link)
-                        if (noVideo) Text("Find video", style = link, color = c.accent, modifier = Modifier.clickable(role = Role.Button) { videoHelp = videoState })
-                        if (settings.smartShuffle) Text("Smart shuffle on", style = link, color = c.accent, modifier = Modifier.clickable(role = Role.Button) { vm.updateSettings { it.copy(smartShuffle = !it.smartShuffle) } })
-                        if (sped) Text(speedLabel(now.speed), style = link, color = c.accent, modifier = Modifier.clickable(role = Role.Button) { speedDialog = true })
-                    }
-                    if (!stage) Text(
-                        listOfNotNull(
-                            sourceKind,
-                            s.formatLabel().ifBlank { null },
-                            now.output?.let { "Output $it" },
-                        ).joinToString("  ·  "),
-                        modifier = Modifier.fillMaxWidth(),
-                        textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = T.small.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"), color = c.muted,
-                    )
-                }
                 // Stage: four bare icons, like its reference. Radio, Timer and Share are in the ••• menu and the top bar.
                 // The tools are the last thing on the page, kept clear of the gesture bar.
                 if (stage) Row(Modifier.padding(bottom = navPad + 10.dp).fillMaxWidth().padding(horizontal = 30.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     CircleButton(Ic.Mic, "Lyrics", onLyrics, size = 48.dp, container = Color.Transparent, content = c.muted, iconSize = 22.dp)
-                    CircleButton(Ic.Sliders, "Equalizer", onEqualizer, size = 48.dp, container = Color.Transparent, content = c.muted, iconSize = 22.dp)
+                    CircleButton(Ic.Sliders, "Sound", onSound, size = 48.dp, container = Color.Transparent, content = c.muted, iconSize = 22.dp)
                     CircleButton(Ic.Moon, "Moods", onMoods, size = 48.dp, container = Color.Transparent, content = if (mood) c.text else c.muted, iconSize = 22.dp)
                     CircleButton(Ic.Queue, "Queue", onQueue, size = 48.dp, container = Color.Transparent, content = c.muted, iconSize = 22.dp)
                 } else
-                // The tools, together in one bar where the thumb rests: the five used most. Radio and Share are in the ••• menu.
-                OnTop { Row(
-                    Modifier.padding(bottom = navPad + 10.dp).fillMaxWidth()
-                        .then(if (mono) Modifier.clip(Shapes.item).background(c.card) else Modifier.glassBar(Shapes.item))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                ) {
+                // The tools: four named icons on a light glass panel. Radio and Share are in the ••• menu; volume, speed, timer and equalizer in Sound.
+                OnTop { Row(Modifier.padding(bottom = navPad + 6.dp).fillMaxWidth().cardSurface(Radius.card).padding(4.dp)) {
                     DockItem(Ic.Lyrics, "Lyrics", false, k, onLyrics)
                     DockItem(Ic.Queue, "Queue", false, k, onQueue)
                     DockItem(Ic.Moon, "Moods", mood, k, onMoods)
-                    DockItem(Ic.Clock, "Timer", sleep.active, k, onSleep)
-                    DockItem(Ic.Sliders, "EQ", false, k, onEqualizer)
+                    // While following a session the speed moves a little to stay in step: not the listener's speed.
+                    val following = vm.together.collectAsStateWithLifecycle().value is ListenTogether.Mode.Following
+                    DockItem(Ic.Sliders, "Sound", sleep.active || abs(now.speed - 1f) > 0.01f && !following, k, onSound)
                 } }
             }
         }
@@ -813,7 +763,7 @@ private fun ModeButton(
     val mono = P.style.template == com.skarif.kairos.data.AppTemplate.MONO
     val haptic = LocalHapticFeedback.current
     Box(
-        Modifier.size(48.dp * scale)
+        Modifier.size(48.dp)
             .clip(CircleShape)
             .background(if (active && !mono) c.ink else Color.Transparent)
             .combinedClickable(
@@ -839,7 +789,7 @@ private fun ModeButton(
     }
 }
 
-/** One tool in the bar under the transport buttons; a longer label gets more of the width, so that they all fit on a narrow phone. */
+/** One tool at the foot of the player: its icon over its name. */
 @Composable
 private fun RowScope.DockItem(
     icon: ImageVector,
@@ -851,92 +801,66 @@ private fun RowScope.DockItem(
     val c = P.colors
     val press = remember { MutableInteractionSource() }
     Column(
-        Modifier.weight(label.length + 4f)
+        Modifier.weight(1f).heightIn(min = 48.dp)
             .then(PressScaleHolder.modifier(press, 0.94f))
             .clip(Shapes.art)
-            // A chip, not the accent colour: that is a dim grey with a grey cover, and "on" looked switched off.
-            .background(if (active) c.text.copy(alpha = 0.16f) else Color.Transparent)
             .clickable(interactionSource = press, indication = ripple(), role = Role.Button, onClick = onClick)
-            .padding(vertical = 9.dp * scale),
+            .semantics { if (active) stateDescription = "On" }
+            .padding(vertical = 6.dp * scale),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp * scale),
     ) {
-        Icon(icon, null, tint = c.text, modifier = Modifier.size(25.dp * scale))
-        Text(label, style = T.small, color = if (active) c.text else c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // On: a dot by the icon and a bold name.
+        Icon(icon, null, tint = c.text, modifier = Modifier.size(24.dp * scale).drawBehind { if (active) drawCircle(c.fixed.accent, 3.dp.toPx(), Offset(size.width + 3.dp.toPx(), 0f)) })
+        Text(label, style = if (active) T.smallBold else T.smallStrong, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 /**
- * Audio | Video, at the top of the cover. A white pill slides (on a spring) to the chosen half.
- * Video is only choosable once a video was found: while it's being looked for its label shimmers;
- * with no video it stays dimmed, the pill can't go there, and a tap gives a little shake and opens
- * the options to find one. A found video that isn't showing gets a dot that pulses a few times.
+ * Audio and Video at the top of the player, as plain words with a dot under the chosen one, like a page's tabs.
+ * Video can only be chosen once one was found: its word breathes while it is looked for, and with none it is
+ * dimmed, and a tap gives a little shake and opens the ways to find one.
  */
 @Composable
-private fun ModeToggle(state: VideoState, video: Boolean, onSelect: (Boolean) -> Unit, onUnavailable: (VideoState) -> Unit) {
-    val videoReady = state is VideoState.Available
-    val checking = state is VideoState.Checking
-    val canExplain = state is VideoState.Unavailable || state is VideoState.Error
+private fun ModeToggle(
+    state: VideoState, video: Boolean, onSelect: (Boolean) -> Unit, onUnavailable: (VideoState) -> Unit,
+    words: Color = P.colors.text, paper: Color = Color.Transparent,
+) {
+    val ready = state is VideoState.Available
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    var audioBox by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
-    var videoBox by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
-    val target = if (video) videoBox else audioBox
-    val pillSpring = spring<Float>(dampingRatio = 0.72f, stiffness = 480f)
-    val left = remember { Animatable(0f) }
-    val wide = remember { Animatable(0f) }
-    LaunchedEffect(target) {
-        if (target.width <= 0f) return@LaunchedEffect
-        // The first placement lands at once; after that the pill slides.
-        if (wide.value <= 0f) { left.snapTo(target.left); wide.snapTo(target.width); return@LaunchedEffect }
-        launch { wide.animateTo(target.width, pillSpring) }
-        left.animateTo(target.left, pillSpring)
-    }
-    val pillLeft by left.asState()
-    val pillWidth by wide.asState()
-    // The pill stretches a little toward where it's going while it travels, like a drop of liquid.
-    val travel = abs(pillLeft - target.left)
     val shake = remember { Animatable(0f) }
-    // White in the light theme, like the round buttons beside it.
-    val white = onNightPage()
+    val at by animateFloatAsState(if (video) 1f else 0f, spring(dampingRatio = 0.72f, stiffness = 480f), label = "modeDot")
+    val centres = remember { mutableStateListOf(0f, 0f) }
+    val dim = if (state is VideoState.Checking) {
+        rememberInfiniteTransition(label = "videoCheck")
+            .animateFloat(0.35f, 0.8f, infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "videoCheckAlpha").value
+    } else if (ready) 0.8f else 0.5f
+    @Composable fun word(i: Int, label: String, on: Boolean, alpha: Float, onClick: () -> Unit) = Box(
+        Modifier.onPlaced { centres[i] = it.positionInParent().x + it.size.width / 2f }
+            .clip(RoundedCornerShape(12.dp))
+            .selectable(selected = on, role = Role.Tab, onClick = onClick)
+            .height(48.dp).padding(horizontal = 12.dp)
+            .graphicsLayer { translationX = if (i == 1) shake.value else 0f },
+        contentAlignment = Alignment.Center,
+    ) { Text(label, style = T.bodyLarge.copy(fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold), color = words.copy(alpha = alpha), maxLines = 1, softWrap = false) }
     Row(
-        Modifier.clip(CircleShape)
-            .background(if (white) com.skarif.kairos.ui.components.onPageFill() else Color(0x59000000))
-            .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
-            .padding(3.dp)
-            .drawBehind {
-                if (pillWidth <= 0f) return@drawBehind
-                val stretch = (travel * 0.35f).coerceAtMost(size.height * 0.6f)
-                val l = if (target.left > pillLeft) pillLeft else pillLeft - stretch
-                drawRoundRect(
-                    if (white) Color(0xFF151515) else Color.White, topLeft = Offset(l, 0f), size = Size(pillWidth + stretch, size.height),
-                    cornerRadius = CornerRadius(size.height / 2f),
-                )
-            },
-        verticalAlignment = Alignment.CenterVertically,
+        Modifier.background(paper, CircleShape).drawBehind {
+            if (centres[1] > 0f) drawCircle(words, 2.5.dp.toPx(), Offset(centres[0] + (centres[1] - centres[0]) * at, size.height - 7.dp.toPx()))
+        },
     ) {
-        ModeSegment(
-            "Audio", Ic.Music, selected = !video, available = true, checking = false, hint = false,
-            modifier = Modifier.onPlaced { audioBox = androidx.compose.ui.geometry.Rect(it.positionInParent(), it.size.toSize()) },
-        ) {
-            // Also when Audio already shows: Video may still be chosen with this song having none, and this is
-            // how you say "audio is fine", which closes the "No video for this song" card.
+        // Also when Audio already shows: Video may still be chosen with this song having none, and this is
+        // how you say "audio is fine", which closes the "No video for this song" card.
+        word(0, "Audio", !video, if (video) 0.8f else 1f) {
             if (video) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onSelect(false)
         }
-        ModeSegment(
-            "Video", Ic.Video, selected = video, available = videoReady, checking = checking, hint = videoReady && !video,
-            modifier = Modifier
-                .onPlaced { videoBox = androidx.compose.ui.geometry.Rect(it.positionInParent(), it.size.toSize()) }
-                .graphicsLayer { translationX = shake.value },
-        ) {
+        word(1, "Video", video, if (video) 1f else dim) {
             when {
-                videoReady -> if (!video) { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onSelect(true) }
-                canExplain -> {
+                ready -> if (!video) { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onSelect(true) }
+                state is VideoState.Unavailable || state is VideoState.Error -> {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    scope.launch {
-                        for (x in listOf(7f, -6f, 4f, -2f, 0f)) shake.animateTo(x, tween(45))
-                    }
+                    scope.launch { for (x in listOf(7f, -6f, 4f, -2f, 0f)) shake.animateTo(x, tween(45)) }
                     onUnavailable(state)
                 }
                 else -> {} // still looking
@@ -945,53 +869,36 @@ private fun ModeToggle(state: VideoState, video: Boolean, onSelect: (Boolean) ->
     }
 }
 
+/**
+ * The words at the foot of the cover: the line being sung and the one after it (tap for the lyrics page), or,
+ * with no timed lyrics or before the first line, where the song is playing [from].
+ */
 @Composable
-private fun ModeSegment(
-    label: String, icon: ImageVector, selected: Boolean, available: Boolean, checking: Boolean, hint: Boolean,
-    modifier: Modifier = Modifier, onClick: () -> Unit,
-) {
-    val words = if (onNightPage()) Color(0xFF151515) else Color.White
-    val fg by animateColorAsState(
-        when { selected -> if (words == Color.White) Color.Black else Color.White; available -> words; else -> words.copy(alpha = 0.42f) },
-        tween(220), label = "segmentColor",
-    )
-    // Looking for the video: the label breathes instead of a spinner squeezed next to it.
-    val shimmer = if (checking) {
-        val t = rememberInfiniteTransition(label = "videoCheck")
-        t.animateFloat(0.35f, 0.95f, infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "videoCheckAlpha").value
-    } else 1f
-    // On a narrow phone both words don't fit beside the round buttons: the one not chosen is just its picture.
-    val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 392
-    val named = selected || !narrow
-    val press = remember { MutableInteractionSource() }
-    Row(
-        modifier
-            .then(PressScaleHolder.modifier(press, 0.92f))
-            .clip(CircleShape)
-            .selectable(selected = selected, interactionSource = press, indication = null, role = Role.Tab, onClick = onClick)
-            .padding(horizontal = if (narrow) 11.dp else 14.dp, vertical = 7.dp)
-            .graphicsLayer { alpha = shimmer },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Icon(icon, if (named) null else label, tint = fg, modifier = Modifier.size(15.dp))
-        if (named) Text(label, style = T.smallStrong, color = fg, maxLines = 1, softWrap = false)
-        // A video was found and isn't showing: an accent dot that sends out a few rings, then rests.
-        val dot by animateFloatAsState(if (hint) 1f else 0f, spring(dampingRatio = 0.5f, stiffness = 600f), label = "videoDot")
-        val ring = remember { Animatable(0f) }
-        LaunchedEffect(hint) {
-            ring.snapTo(0f)
-            if (hint) repeat(3) { ring.snapTo(0f); ring.animateTo(1f, tween(1000, easing = LinearOutSlowInEasing)) }
-            ring.snapTo(0f)
-        }
-        if (dot > 0.01f) {
-            val accent = P.colors.accent
-            Box(
-                Modifier.size(6.dp).graphicsLayer { scaleX = dot; scaleY = dot }.drawBehind {
-                    val p = ring.value
-                    if (p > 0f) drawCircle(accent.copy(alpha = 0.6f * (1f - p)), radius = size.minDimension / 2f * (1f + 2.2f * p))
-                    drawCircle(accent)
-                },
+private fun CoverWords(vm: MainViewModel, s: SongEntity, from: String?, onLyrics: () -> Unit, onAlbum: () -> Unit, modifier: Modifier) {
+    val state by vm.lyrics.collectAsStateWithLifecycle()
+    val offset by vm.lyricsOffset.collectAsStateWithLifecycle()
+    val pos = vm.position.collectAsStateWithLifecycle()
+    val lyrics = (state as? LyricsState.Ready)?.lyrics?.takeIf { it.synced && !it.isEmpty() }
+    val at by remember(lyrics, offset) { derivedStateOf { lyrics?.indexAt(pos.value - offset) ?: -1 } }
+    Crossfade(at, modifier, tween(260), label = "coverLyric") { i ->
+        val line = lyrics?.lines?.getOrNull(i)?.text?.trim()
+        if (line != null) {
+            val next = lyrics.lines.drop(i + 1).firstOrNull { it.text.isNotBlank() }?.text?.trim()
+            Column(
+                Modifier.clip(Shapes.small).clickable(role = Role.Button, onClickLabel = "Open lyrics", onClick = onLyrics),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                val big = T.h2.copy(fontSize = 23.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
+                Text(line.ifEmpty { "♪" }, style = big, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (next != null) Text(next, style = big, color = Color.White.copy(alpha = 0.62f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        } else {
+            // Online songs have no real album ("YouTube" is just the source).
+            val album = s.album.takeIf { it.isNotBlank() && it != "YouTube" && it != "YouTube Music" }
+            val words = (from ?: album) ?: return@Crossfade
+            Text(
+                "Playing from $words", style = T.smallStrong, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = if (album != null && s.volume != ONLINE_VOLUME) Modifier.clip(Shapes.small).clickable(role = Role.Button, onClickLabel = "Open album", onClick = onAlbum).padding(vertical = 8.dp) else Modifier.padding(vertical = 8.dp),
             )
         }
     }
@@ -1114,7 +1021,7 @@ private fun OrbitFirstPage(
     vm: MainViewModel, ctrl: PlayerController, s: SongEntity, pageDp: Float, liked: Boolean,
     onSkip: (dir: Int, velocityX: Float) -> Unit, hasPrev: Boolean, hasNext: Boolean,
     onLyrics: () -> Unit, onQueue: () -> Unit, onEqualizer: () -> Unit, onSleep: () -> Unit, onMoods: () -> Unit, mood: Boolean,
-    onMenu: () -> Unit, toggle: @Composable () -> Unit, controls: @Composable () -> Unit,
+    onMenu: () -> Unit, together: (@Composable (container: Color) -> Unit)?, toggle: @Composable () -> Unit, controls: @Composable () -> Unit,
 ) {
     val c = P.colors
     val density = LocalDensity.current
@@ -1133,7 +1040,10 @@ private fun OrbitFirstPage(
                 Box(Modifier.align(Alignment.TopCenter).offset(y = (-6).dp).size(36.dp, 4.dp).clip(CircleShape).background(c.text.copy(alpha = 0.3f)))
                 toggle()
             }
-            OrbitIcon(Ic.More, "More options", Modifier.align(Alignment.CenterEnd), onClick = onMenu)
+            Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
+                together?.invoke(Color.Transparent)
+                OrbitIcon(Ic.More, "More options", onClick = onMenu)
+            }
         }
         Row(
             Modifier.fillMaxWidth().height(CoverLayout.ORBIT_TITLE_DP.dp).padding(start = 24.dp, end = 14.dp),

@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>A calmer Home</title>
+<style>
+@font-face{font-family:Urb;src:url(../../app/src/main/res/font/urbanist.ttf);font-weight:100 900}
+*{box-sizing:border-box;margin:0}
+body{background:#e9e9e6;font-family:Urb,sans-serif;color:#151515;padding:40px;width:1706px}
+h1{font-size:34px;font-weight:800;letter-spacing:-.6px}
+.row{display:flex;gap:44px;margin-top:26px}.col{width:372px}
+.lab{font-size:20px;font-weight:800}.note{font-size:15px;line-height:1.4;color:#55544f;height:66px;margin:4px 0 12px}
+.ph{width:372px;height:806px;border-radius:38px;overflow:hidden;position:relative;--t:#151515;--m:rgba(21,21,21,.72);--g:rgba(255,255,255,.26);--w:rgba(255,255,255,.82);--ink:#151515;--if:#fff;--a:#c2452d;color:var(--t);
+ background:radial-gradient(90% 45% at 85% 12%,#ffd9a0,transparent 70%),radial-gradient(100% 50% at 0 45%,#f0a58c,transparent 70%),radial-gradient(90% 50% at 100% 80%,#8fc4cf,transparent 70%),#e8c3a8}
+.ph.dark{--t:#f4f4f0;--m:rgba(244,244,240,.76);--g:rgba(255,255,255,.09);--w:rgba(255,255,255,.12);--ink:#deded8;--if:#151515;--a:#ff8b6b;
+ background:radial-gradient(90% 45% at 85% 12%,#7a3f2a,transparent 70%),radial-gradient(100% 50% at 0 45%,#5a2438,transparent 70%),radial-gradient(90% 50% at 100% 80%,#1f4a58,transparent 70%),#231a22}
+svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.st{height:34px;padding:12px 24px 0;font-size:13px;font-weight:600}
+.bar{display:flex;align-items:center;padding:0 16px;height:52px;gap:8px}.sp{flex:1}
+.d{width:46px;height:46px;border-radius:50%;background:var(--w);display:grid;place-items:center;flex:none}
+.p{width:48px;height:48px;display:grid;place-items:center;flex:none}
+.hi{font-size:35px;font-weight:300;letter-spacing:-.6px;padding:2px 20px 0}.hi b{font-weight:800;position:relative;display:inline-block}
+.hi svg{position:absolute;left:0;bottom:-6px;width:100%;height:8px;stroke:var(--a);fill:none;stroke-width:2.4}
+.pills{display:flex;gap:8px;padding:14px 18px;overflow:hidden}
+.pill{height:44px;border-radius:22px;background:var(--w);padding:0 17px;display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px;white-space:nowrap}
+.pill.on{background:var(--ink);color:var(--if)}.pill svg.i{width:18px;height:18px}
+.pill.s{height:34px;padding:0 13px;font-size:14px}
+.tabs{display:flex;gap:24px;padding:16px 20px 8px;font-size:17px;font-weight:600;color:var(--m)}
+.tabs .on{color:var(--t);font-weight:800;position:relative}.tabs .on::after{content:"";position:absolute;left:50%;bottom:-9px;width:5px;height:5px;margin-left:-2px;border-radius:50%;background:var(--a)}
+.h{display:flex;align-items:center;gap:6px;font-size:22px;font-weight:800;letter-spacing:-.3px;padding:14px 20px 8px}.h svg.i{width:18px;height:18px;opacity:.7}
+.card{margin:0 18px;border-radius:28px;background:var(--g);padding-top:12px;overflow:hidden}
+.stage{position:relative;height:228px;perspective:900px;overflow:hidden}
+.c{background-size:cover;position:absolute;border-radius:3px}
+.vin{position:absolute;width:166px;height:166px;border-radius:50%;background:radial-gradient(circle,#e8b04a 0 17%,#111 18% 20%,#1d1d1d 21% 34%,#111 35% 49%,#1b1b1b 50%)}
+.meta{padding:4px 20px 0;display:flex;align-items:center}.meta .x{flex:1;min-width:0}
+.k{font-size:12.5px;font-weight:600;color:var(--m)}.ti{font-size:25px;font-weight:800;letter-spacing:-.4px}.ar{font-size:15px;font-weight:500;color:var(--m)}
+.ctl{display:flex;gap:8px;padding:8px 16px 0}
+.rul{height:46px;position:relative;margin-top:8px;font-size:12px;font-weight:600;color:var(--m)}
+.rul i{position:absolute;width:1px;background:currentColor;opacity:.6;top:8px}.rul span{position:absolute;top:23px;transform:translateX(-50%)}
+.rul::before{content:"";position:absolute;left:50%;top:0;margin-left:-2px;width:5px;height:5px;border-radius:50%;background:var(--a)}
+.mini{position:absolute;left:14px;right:14px;bottom:96px;height:66px;border-radius:24px;background:color-mix(in srgb,var(--if) 55%,transparent);backdrop-filter:blur(18px);display:flex;align-items:center;gap:12px;padding:0 14px 0 8px}
+.mini .c,.li .c{position:static;width:50px;height:50px;border-radius:15px;flex:none}.mini b{font-size:15.5px}.mini div>span{display:block;font-size:13px;color:var(--m)}
+.pl{border-radius:50%;background:var(--ink);color:var(--if);display:grid;place-items:center;width:44px;height:44px;flex:none}.pl svg{fill:currentColor;stroke:none;width:18px}
+.dock{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);display:flex;gap:8px;align-items:center;padding:7px;border-radius:40px;background:color-mix(in srgb,var(--if) 38%,transparent);backdrop-filter:blur(18px)}
+.dock .on{background:var(--ink);color:var(--if)}.dock .pl{width:56px;height:56px;background:var(--a);color:#fff}.dark .dock .pl{color:#241008}
+.sh{display:flex;gap:12px;padding:0 18px;overflow:hidden}.sq{flex:0 0 132px;font-size:14.5px;font-weight:700;line-height:1.25}.sq .c{position:static;height:132px;border-radius:20px;margin-bottom:7px}.sq span{display:block;font-weight:500;font-size:13px;color:var(--m)}
+.mo{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:8px 18px}.mo div{height:82px;border-radius:20px;padding:13px 15px;font-size:18px;font-weight:800;color:#fff}
+.pop{position:absolute;left:18px;top:246px;width:204px;border-radius:22px;background:color-mix(in srgb,var(--if) 70%,transparent);backdrop-filter:blur(20px);padding:6px;font-size:16px;font-weight:600;z-index:3}.pop div{height:46px;display:flex;align-items:center;justify-content:space-between;padding:0 14px}
+.sm .dock{gap:0;padding:4px;bottom:14px}.sm .dock .d,.sm .dock .p{width:48px;height:48px}.sm .dock .d{background:none;position:relative;z-index:0}.sm .dock .d.on::before{content:"";position:absolute;inset:4px;border-radius:50%;background:var(--ink);z-index:-1}.sm .dock .pl{width:46px;height:46px;margin:0 5px}.sm .mini{bottom:78px;height:60px}.sm .mini .c{width:46px;height:46px}
+</style></head><body><h1>Home with a compact dock</h1><div class="row" id="r"></div>
+<script>
+const I={menu:'<path d="M5 9h14M5 15h14"/>',search:'<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>',ref:'<path d="M19 12a7 7 0 1 1-2-5l2 2M19 4v5h-5"/>',zen:'<path d="M12 5c3 3 3 8 0 12-3-4-3-9 0-12zM4 11c4 0 7 2 8 6-5 1-8-2-8-6zM20 11c-4 0-7 2-8 6 5 1 8-2 8-6z"/>',home:'<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>',lib:'<path d="M6 5v14M11 5v14M15 5l4 14"/>',stat:'<path d="M6 14v5M12 5v14M18 10v9"/>',heart:'<path d="M12 20C5 15 3 12 3 8.500A4.500 4.500 0 0 1 12 7a4.500 4.500 0 0 1 9 1.500C21 12 19 15 12 20z"/>',x:'<path d="M6 6l12 12M18 6L6 18"/>',l:'<path d="M14 6l-6 6 6 6"/>',r:'<path d="M10 6l6 6-6 6"/>',dn:'<path d="M6 9l6 6 6-6"/>',more:'<path d="M12 5v.01M12 12v.01M12 19v.01"/>',note:'<path d="M9 18V6l10-2v12"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="16.500" cy="16" r="2.500"/>',comp:'<circle cx="12" cy="12" r="8"/><path d="M15 9l-2 4-4 2 2-4z"/>',ok:'<path d="M5 12l5 5 9-10"/>',play:'<path d="M7 4l13 8-13 8z"/>'};
+const i=n=>`<svg class="i" viewBox="0 0 24 24">${I[n]}</svg>`;
+const A=[['#e2553a','<circle cx="60" cy="42" r="26" fill="#ffd27a"/><path d="M0 70Q25 52 50 70T100 70V100H0z" fill="#5a1f33"/>'],['#1f4a5c','<path d="M0 100L50 15 100 100z" fill="#e9b85c"/><path d="M28 100L62 45 96 100z" fill="#c9573f"/>'],['#efe3cc','<circle cx="36" cy="50" r="30" fill="#c2452d"/><circle cx="66" cy="50" r="30" fill="#22333f" opacity=".85"/>'],['#40284f','<path d="M0 30h100M0 45h100M0 60h100M0 75h100" stroke="#f1a28c" stroke-width="6"/><circle cx="70" cy="34" r="16" fill="#ffe2a8"/>'],['#7fb3a4','<rect x="18" y="18" width="30" height="64" fill="#f6efe0"/><rect x="52" y="38" width="30" height="44" fill="#26463f"/>']];
+const bg=n=>`background-image:url('data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="${A[n%5][0]}"/>${A[n%5][1]}</svg>`)}')`;
+const cv=n=>`<div class="c" style="${bg(n)}"></div>`;
+const stage=()=>`<div class="stage">${[4,3,2,1].map(k=>`<div class="c" style="${bg(k)};width:166px;height:166px;left:${100+k*44}px;top:${30+k*3}px;transform:translateZ(${-60*k}px) rotateY(-52deg);filter:brightness(${1-k*.07})"></div>`).join('')}<div class="vin" style="left:106px;top:28px"></div><div class="c" style="${bg(0)};width:174px;height:174px;left:28px;top:24px;transform:rotateY(-10deg) rotate(-2deg)"></div></div>`;
+const ruler=()=>`<div class="rul">${Array.from({length:25},(_,k)=>`<i style="left:${k*4.166}%;height:${k%6==0?11:6}px"></i>`).join('')}<span style="left:25%">Low Tide</span><span style="left:50%;color:var(--t)">Paper Sun</span><span style="left:75%">Night Bus</span></div>`;
+const mini=()=>`<div class="mini">${cv(1)}<div style="flex:1"><b>Slow Harbour</b><span>Mira Lane</span></div>${i('heart')}<div class="pl">${i('play')}</div></div>`;
+const dock=q=>`<div class="dock"><div class="d on">${i('home')}</div><div class="${q?'p':'d'}">${i('lib')}</div><div class="pl">${i('play')}</div><div class="${q?'p':'d'}">${i('stat')}</div><div class="${q?'p':'d'}">${i('search')}</div></div>`;
+const hi='<div class="hi">Good <b>evening<svg viewBox="0 0 120 8" preserveAspectRatio="none"><path d="M1 4Q15 0 30 4T60 4T90 4T119 4"/></svg></b></div>';
+const info='<div class="x"><div class="k">01 / 12 &nbsp; 3:42 &nbsp; Goes with Paper Sun</div><div class="ti">Copper Sky</div><div class="ar">The Lanterns</div></div>';
+const st='<div class="st">9:41</div>';
+const tabs=n=>`<div class="tabs">${['For you','Your music','New','Moods'].map((t,k)=>`<span class="${k==n?'on':''}">${t}</span>`).join('')}</div>`;
+const barA=`<div class="bar" style="padding:0 8px"><div class="p">${i('menu')}</div><div class="sp"></div><div class="p">${i('search')}</div></div>`;
+const rec=(extra='')=>`<div class="h">Picked for you ${i('dn')}</div>${extra}<div class="card">${stage()}<div class="meta" style="padding-right:8px">${info}<div class="p">${i('heart')}</div></div>${ruler()}</div>`;
+const P={
+now:st+`<div class="bar"><div class="d">${i('menu')}</div><div class="d">${i('zen')}</div><b class="sp" style="text-align:center">Home</b><div class="d">${i('ref')}</div><div class="d">${i('search')}</div></div>${hi}<div class="pills"><div class="pill on">${i('comp')}For you</div><div class="pill">${i('note')}Your music</div><div class="pill">${i('stat')}New</div><div class="pill">Chill</div></div><div class="h">Picked for you</div><div class="card"><div style="display:flex;gap:4px;padding:0 14px;align-items:center"><div class="pill s on">For you</div><div class="pill s">Played last</div><div class="pill s">Explore</div><div class="sp"></div><div class="d" style="width:38px;height:38px">${i('ref')}</div></div>${stage()}<div class="meta">${info}</div><div class="ctl"><div class="d">${i('l')}</div><div class="d">${i('r')}</div><div class="sp"></div><div class="d">${i('heart')}</div><div class="d">${i('x')}</div></div>${ruler()}</div>`+mini()+dock(0),
+a:st+barA+hi+tabs(0)+rec()+`<div class="h">Jump back in ${i('r')}</div><div class="sh">${[1,2,3].map(n=>`<div class="sq">${cv(n)}Slow</div>`).join('')}</div>`+mini()+dock(1),
+moods:st+barA+hi+tabs(3)+`<div class="mo">${[['Chill','#2f6f7a'],['Romance','#a8405a'],['Party','#c2562b'],['Workout','#8a3328'],['Focus','#3c4d7d'],['Sad','#4a4a66'],['Bollywood','#a3641c'],['Punjabi','#7a5a1e'],['Lo-fi','#5d4a7a'],['Hip hop','#3a3a3a']].map(m=>`<div style="background:${m[1]}">${m[0]}</div>`).join('')}</div>`+mini()+dock(1),
+b:st+`<div class="bar" style="padding:0 8px 0 20px"><span style="font-size:24px;font-weight:300">Good <b style="font-weight:800">evening</b></span><div class="sp"></div><div class="p">${i('search')}</div><div class="p">${i('menu')}</div></div>`+rec()+`<div class="h">Jump back in ${i('r')}</div><div class="sh">${[['Slow Harbour',1],['Two Moons',2],['Night Bus',3]].map(n=>`<div class="sq">${cv(n[1])}${n[0]}<span>Mira Lane</span></div>`).join('')}</div><div class="h">New releases ${i('r')}</div><div class="sh">${[4,0,2].map(n=>`<div class="sq">${cv(n)}</div>`).join('')}</div>`+mini()+dock(1)};
+const top1=st+`<div class="bar" style="padding:0 8px 0 20px;height:60px"><span class="hi" style="font-size:28px;padding:0">Good <b>evening<svg viewBox="0 0 120 8" preserveAspectRatio="none"><path d="M1 4Q15 0 30 4T60 4T90 4T119 4"/></svg></b></span><div class="sp"></div><div class="p">${i('zen')}</div><div class="p">${i('menu')}</div></div>`;
+const shelf=(t,l)=>`<div class="h">${t} ${i('r')}</div><div class="sh">${l.map(n=>`<div class="sq">${cv(n[1])}${n[0]}<span>Mira Lane</span></div>`).join('')}</div>`;
+const pop=`<div class="pop" style="top:192px"><div style="font-weight:800">Picked for you ${i('ok')}</div><div>Played last</div><div>Explore</div></div>`;
+const rest=shelf('Jump back in',[['Slow Harbour',1],['Two Moons',2],['Night Bus',3]])+mini()+dock(1);
+P.c=top1+tabs(0)+rec()+rest;
+P.cd=top1+tabs(0)+rec(pop)+rest;
+P.cm=top1+tabs(3)+P.moods.slice(P.moods.indexOf('<div class="mo">'));
+document.getElementById('r').innerHTML=[['Dock before','Large play disc, wide gaps, 76 high.','c','',''],['Compact dock','Even icons, no gaps, 56 high. The mini player sits lower, so more of the page shows.','c',''],['Dark, list open','Tap "Picked for you" to switch the records.','cd','dark'],['Moods tab','All 12 moods as tiles, on the same top.','cm','']].map(x=>`<div class="col"><div class="lab">${x[0]}</div><div class="note">${x[1]}</div><div class="ph ${x[3]} ${x[4]??"sm"}">${P[x[2]]}</div></div>`).join('');
+</script></body></html>

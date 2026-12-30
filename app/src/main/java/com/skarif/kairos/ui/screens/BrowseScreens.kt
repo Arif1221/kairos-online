@@ -1,5 +1,10 @@
 package com.skarif.kairos.ui.screens
 
+import androidx.compose.foundation.layout.heightIn
+import com.skarif.kairos.ui.components.PlainIcon
+import com.skarif.kairos.ui.components.PickHeading
+import com.skarif.kairos.ui.components.WordTabs
+import com.skarif.kairos.ui.components.TabTop
 import com.skarif.kairos.ui.components.pane
 import com.skarif.kairos.ui.theme.OnTop
 import com.skarif.kairos.ui.theme.onNightPage
@@ -156,7 +161,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.Dp
 import com.skarif.kairos.online.OnlineKind
-import com.skarif.kairos.ui.components.HintCard
+import com.skarif.kairos.ui.components.TipPopup
 import com.skarif.kairos.ui.components.OnTabReselected
 import com.skarif.kairos.ui.components.SectionTitle
 import com.skarif.kairos.ui.components.TabHeader
@@ -211,7 +216,7 @@ fun SearchField(
 private fun Modifier.withFocusRequester(r: FocusRequester): Modifier =
     this.then(Modifier.focusRequester(r))
 
-/** Search's first pill, before Albums (0) and the rest: recent searches and moods. */
+/** Search with nothing typed: recent searches and the ways into your music; Albums (0) and the rest open from there. */
 private const val BROWSE = -1
 
 /**
@@ -237,8 +242,8 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
     val recentSearched by vm.onlineUi.recentSearched.collectAsStateWithLifecycle()
     // Online flavor: search YouTube Music or your library.
     val onlineName = vm.onlineName
-    // Offline mode has no Browse pill.
-    var tab by rememberSaveable(onlineName != null) { mutableStateOf(if (onlineName != null) BROWSE else 0) }
+    var tab by rememberSaveable { mutableStateOf(BROWSE) }
+    BackHandler(tab != BROWSE && q.isEmpty()) { tab = BROWSE }
     val searchOnline by vm.onlineUi.searchOnline.collectAsStateWithLifecycle()
     val onlineResults by vm.onlineUi.results.collectAsStateWithLifecycle()
     val suggestions by vm.onlineUi.suggestions.collectAsStateWithLifecycle()
@@ -253,6 +258,15 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
     var localType by rememberSaveable { mutableStateOf(LocalType.ALL) }
 
     actionsFor?.let { s -> SongActionsDialog(vm, s, { onOpenCollection("album:$it") }) { actionsFor = null } }
+
+    if (onlineName != null) TipPopup(
+        vm, "search2", "Finding music",
+        listOf(
+            Tip(Ic.Search, "Online or on this phone", "While you type, tap the word Online over the results to switch"),
+            Tip(Ic.Radio, "Tap a song", "It plays, with similar songs after it"),
+            Tip(Ic.Music, "Your music", "Albums, artists, genres and playlists are in the list below"),
+        ),
+    )
 
     val searchGrid = rememberLazyGridState()
     val fieldFocus = remember { FocusRequester() }
@@ -338,64 +352,26 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
             GridCells.Fixed(2),
             Modifier.fillMaxSize(),
             state = searchGrid,
-            contentPadding = PaddingValues(bottom = 230.dp),
+            contentPadding = PaddingValues(bottom = 196.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item(span = { GridItemSpan(2) }) {
-                // Same header as Home, Library and Statistics.
-                TabHeader(
-                    "Search",
-                    left = { chip -> CircleButton(Ic.Menu, "Menu", onMenu, container = chip, content = c.text) },
-                    right = { chip ->
-                        // Stage lines its buttons up on the right, so a blank keeper there read as a gap: Shuffle all fills it.
-                        if (P.style.template == com.skarif.kairos.data.AppTemplate.STAGE) {
-                            val all by vm.sortedSongs.collectAsStateWithLifecycle()
-                            if (all.isNotEmpty()) CircleButton(Ic.Shuffle, "Shuffle all songs", { vm.shuffleAll(all); onOpenNowPlaying() }, container = chip, content = c.text)
-                        } else Box(Modifier.size(52.dp))
-                    },
-                    pull = { 0f },
-                    // Once you type, the Offline / Online switch takes the title's place (like the artist pages).
-                    center = if (view.available && q.isNotEmpty()) ({ SourceToggle(view.online, view.set) }) else null,
-                ) { chip ->
-                    // The big headline gives way to the results as soon as you type.
-                    AnimatedVisibility(visible = q.isEmpty()) {
-                        DoodleTitle(mixedHeadline("Explore " to false, "your music" to true), Modifier)
-                    }
+                TabTop("Search", mixedHeadline("Find " to false, "music" to true), onMenu) {
                     SearchField(
                         q, vm::setQuery,
                         if (onlineName != null) "Songs, artists, albums, playlists" else "Songs, artists, albums, genres",
-                        container = chip, height = 52.dp, focusRequester = fieldFocus,
+                        Modifier.padding(top = 4.dp, bottom = 6.dp), container = c.chip, height = 52.dp, focusRequester = fieldFocus,
                     )
-                    // One row of type pills for the side that is showing; it scrolls sideways, out to the screen edge.
-                    AnimatedVisibility(visible = q.isNotEmpty(), modifier = Modifier.bleed(18.dp)) {
-                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (showOnline) PillGroup(OnlineKind.entries, onlineKind, { it.label }, { vm.onlineUi.setKind(it) })
-                            else PillGroup(LocalType.entries, localType, { it.label }, { localType = it })
-                        }
-                    }
-                    if (q.isEmpty() && onlineName != null) {
-                        HintCard(
-                            "search", "One search for everything",
-                            listOf(
-                                Tip(Ic.Search, "Online or on this phone", "Pick with the switch at the top"),
-                                Tip(Ic.Radio, "Tap a song", "It plays, with similar songs after it"),
-                                Tip(Ic.More, "Hold a song", "Queue it, save it or add it to a playlist"),
-                            ),
-                            inset = 0.dp,
-                        )
-                    }
-                    if (q.isEmpty()) {
-                        Row(Modifier.bleed(18.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            PillGroup(
-                                // Moods and recent searches have a pill of their own, so your albums aren't at the bottom of them.
-                                (if (onlineName != null) listOf(BROWSE) else emptyList()) + listOf(0, 1, 2, 3), tab,
-                                { if (it == BROWSE) "Browse" else listOf("Albums", "Artists", "Genres", "Playlists")[it] }, { tab = it },
-                                icon = { if (it == BROWSE) Ic.Discover else listOf(Ic.Disc, Ic.Person, Ic.Wave, Ic.Queue)[it] },
-                            )
-                        }
+                    // The kinds of result, for the side that is showing.
+                    AnimatedVisibility(visible = q.isNotEmpty()) {
+                        if (showOnline) WordTabs(OnlineKind.entries, onlineKind, { it.label }, { vm.onlineUi.setKind(it) })
+                        else WordTabs(LocalType.entries, localType, { it.label }, { localType = it })
                     }
                 }
+            }
+            if (q.isNotEmpty() && view.available) item(span = { GridItemSpan(2) }, key = "side") {
+                PickHeading(listOf("Online", "On this phone"), if (view.online) 0 else 1, { view.set(it == 0) }, Modifier.padding(horizontal = 18.dp))
             }
             if (showOnline) {
                 // Online: the streaming service only (the switch says which side this is, so no group label).
@@ -445,17 +421,15 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
                         }
                     }
                 }
-                if (tab == BROWSE) {
-                    item(span = { GridItemSpan(2) }, key = "mood-h") { SectionTitle("Browse by mood", Modifier.padding(top = 6.dp)) }
-                    gridItemsIndexed(SEARCH_MOODS, key = { _, m -> "mood" + m.label }, contentType = { _, _ -> "mood" }) { mi, m ->
-                        Box(Modifier.staggerIn(mi / 2, offsetY = 16.dp, startScale = 0.94f).gridGutter(mi)) {
-                            MoodCard(m) {
-                                scope.launch {
-                                    val list = runCatching { vm.onlineUi.searchSongs("${m.words} songs") }.getOrDefault(emptyList())
-                                    if (list.isNotEmpty()) { vm.play(list, 0, m.label); onOpenNowPlaying() }
-                                }
-                            }
-                        }
+                if (tab == BROWSE) item(span = { GridItemSpan(2) }, key = "yours") {
+                    Column {
+                        SectionTitle("Your music", Modifier.padding(top = 6.dp, bottom = 10.dp))
+                        OnTop { Column(Modifier.padding(horizontal = 18.dp).fillMaxWidth().cardSurface(Radius.card).padding(vertical = 6.dp)) {
+                            YourMusicRow(Ic.Disc, "Albums", albums.size) { tab = 0 }
+                            YourMusicRow(Ic.Person, "Artists", artists.size) { tab = 1 }
+                            YourMusicRow(Ic.Wave, "Genres", genres.size) { tab = 2 }
+                            YourMusicRow(Ic.Queue, "Playlists", playlistList.size) { tab = 3 }
+                        } }
                     }
                 }
                 val list = when (tab) {
@@ -465,12 +439,17 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
                     2 -> genres.map { Quad(it.songs.first(), "genre:${it.name}", countLabel(it.songs.size, "song"), it.name) }
                     else -> playlistList.mapNotNull { p -> p.songs.firstOrNull()?.let { Quad(it, "playlist:${p.id}", countLabel(p.songs.size, "song"), p.name) } }
                 }
-                if (list.isNotEmpty()) item(span = { GridItemSpan(2) }, key = "tiles-h") {
-                    SectionTitle("Your " + listOf("albums", "artists", "genres", "playlists")[tab], Modifier.padding(top = 6.dp), count = list.size)
-                }
-                if (list.isEmpty() && tab == 2) {
-                    item(span = { GridItemSpan(2) }) {
-                        EmptyState(Ic.Wave, "No genres yet", "Your songs don't carry genre tags. Albums and artists still work.")
+                if (tab != BROWSE) {
+                    val name = listOf("albums", "artists", "genres", "playlists")[tab]
+                    item(span = { GridItemSpan(2) }, key = "tiles-h") {
+                        Row(Modifier.padding(horizontal = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            PlainIcon(Ic.Back, "Back to Search", { tab = BROWSE })
+                            Text("Your $name", Modifier.semantics { heading() }, style = T.h2, color = c.text)
+                        }
+                    }
+                    if (list.isEmpty()) item(span = { GridItemSpan(2) }) {
+                        if (tab == 2) EmptyState(Ic.Wave, "No genres yet", "Your songs don't carry genre tags. Albums and artists still work.")
+                        else EmptyState(Ic.Music, "No $name yet", "They show up here once there is music on this phone or in a playlist.")
                     }
                 }
                 gridItemsIndexed(list, key = { _, t -> t.key }, contentType = { _, _ -> "tile" }) { i, t ->
@@ -1160,6 +1139,8 @@ fun CollectionScreen(
     // Not a key: reading it here would rebuild the page as the title bar appears.
     LaunchedEffect(heroPast, loadFailed) { snapshotFlow { pastHero }.collect { CoverTop.gone = it || loadFailed } }
     val topScope = rememberCoroutineScope()
+    // How many songs and how long: Kairos has it on the cover, the templates in a line under it.
+    val factsOnCover = P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS
     // The same backdrop as every other page (album-art background, glow, glass), not a flat colour.
     ScreenBackground { Box(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -1180,22 +1161,41 @@ fun CollectionScreen(
                 if (remote !is Loadable.Failed) items(6, key = { "sk$it" }) { SkeletonRow() }
                 return@LazyColumn
             }
+            val pageSongs = remoteData?.songs ?: if (showOnline || isArtist && col?.songs.isNullOrEmpty()) onlineSongs else col?.songs.orEmpty()
+            val all = pageSongs
+            val totalMin = all.sumOf { it.durationMs } / 60_000
+            val facts = listOfNotNull(
+                    // What kind of page, where the title doesn't already say it (not on Favourites or mixes).
+                    when {
+                        remoteData != null -> null // the cover says it
+                        isAlbum -> "Album"; isArtist -> "Artist"; isGenre -> "Genre"
+                        pid != null -> "Playlist"
+                        else -> null
+                    },
+                    countLabel(all.size, "song"),
+                    (if (totalMin >= 60) "${totalMin / 60}h ${totalMin % 60}m" else "${totalMin}m").takeIf { totalMin > 0 },
+                )
             item(key = "head") {
                 CollectionHero(
                     title = if (remoteData != null) remoteTitle(remoteData) else col?.title ?: "Not found",
-                    subtitle = when {
+                    subtitle = listOfNotNull(when {
                         remoteData != null -> remoteData.owner.orEmpty()
                         artistOnlyOnline && onlineArtistData != null -> "On ${vm.onlineName}" // the count is on the line below
                         else -> col?.subtitle?.takeUnless { it == countLabel(col.songs.size, "song") }.orEmpty()
-                    },
+                    }.takeIf { it.isNotEmpty() }, *(if (factsOnCover) facts.filter { it != "Playlist" && it != "Artist" }.toTypedArray() else emptyArray())).joinToString(" · "),
                     onBack = onBack, listState = listState,
                     modifier = Modifier.sharedCard("col-$key", RoundedCornerShape(bottomStart = 46.dp, bottomEnd = 46.dp)),
-                    onMore = null,
+                    onMore = when {
+                        localKey != null && (col?.songs?.isNotEmpty() == true || pid != null) -> ({ menu = true })
+                        remoteData != null || onlineArtistData != null -> ({ remoteMenu = true })
+                        else -> null
+                    },
                     moreLabel = if (pid != null) "Playlist options" else "More options",
                     topCenter = { if (showToggle) SourceToggle(view.online, view.set, onArt = true) },
                     kicker = {
                         when {
                             remoteData != null -> HeroKicker(if (remoteData.isAlbum) "ALBUM" else "PLAYLIST")
+                            pid != null && factsOnCover -> HeroKicker("PLAYLIST")
                             isAlbum && first != null -> {
                                 val albumArtist = vm.albumGroup(first.albumId)?.artist ?: first.artist
                                 Text(
@@ -1222,32 +1222,17 @@ fun CollectionScreen(
                     }
                 }
             }
-            // Every page the same: what it is, then a wide Play and round buttons, the rest in ⋯.
-            val pageSongs = remoteData?.songs ?: if (showOnline || isArtist && col?.songs.isNullOrEmpty()) onlineSongs else col?.songs.orEmpty()
             // Nothing to play: no Play row (an empty playlist of yours keeps it, for its ⋯ menu).
             if (pageSongs.isNotEmpty() || pid != null) item(key = "actions-round") {
                 val likedCols by vm.onlineUi.likedCollections.collectAsStateWithLifecycle()
                 val likedArtists by vm.onlineUi.likedArtists.collectAsStateWithLifecycle()
-                val all = pageSongs
-                val totalMin = all.sumOf { it.durationMs } / 60_000
-                val facts = listOfNotNull(
-                        // What kind of page, where the title doesn't already say it (not on Favourites or mixes).
-                        when {
-                            remoteData != null -> null // the cover says it
-                            isAlbum -> "Album"; isArtist -> "Artist"; isGenre -> "Genre"
-                            pid != null -> "Playlist"
-                            else -> null
-                        },
-                        countLabel(all.size, "song"),
-                        (if (totalMin >= 60) "${totalMin / 60}h ${totalMin % 60}m" else "${totalMin}m").takeIf { totalMin > 0 },
-                    )
                 if (P.style.template == com.skarif.kairos.data.AppTemplate.STAGE) {
                     // Stage: the facts spread in a row with a rule under them, like its reference.
                     Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                         facts.forEach { Text(it.uppercase(), style = T.kicker.copy(fontSize = 20.sp), color = c.muted, maxLines = 1) }
                     }
                     androidx.compose.material3.HorizontalDivider(thickness = 1.dp, color = c.line)
-                } else Text(facts.joinToString(" • "), Modifier.padding(start = 18.dp, end = 18.dp, top = 4.dp), style = T.body, color = c.muted)
+                } else if (!factsOnCover) Text(facts.joinToString(" • "), Modifier.padding(start = 18.dp, end = 18.dp, top = 4.dp), style = T.body, color = c.muted)
                 val artistId = if ((onlineId ?: "_") == "_") "_:${onlineArtistData?.name}" else onlineId!!
                 val artist = onlineArtistData?.takeIf { isArtist && it.songs.isNotEmpty() }
                 CollectionActions(
@@ -1261,11 +1246,6 @@ fun CollectionScreen(
                     onLike = when {
                         remoteData != null -> ({ vm.onlineUi.toggleLike(OnlineItem.Collection(remoteId, remoteData.title, remoteData.owner, remoteData.art, remoteData.isAlbum, remoteData.songs.size)) })
                         artist != null -> ({ vm.onlineUi.toggleLike(OnlineItem.Artist(artistId, artist.name, artist.art, countLabel(artist.songs.size, "song"))) })
-                        else -> null
-                    },
-                    onMore = when {
-                        localKey != null && (col?.songs?.isNotEmpty() == true || pid != null) -> ({ menu = true })
-                        remoteData != null || onlineArtistData != null -> ({ remoteMenu = true })
                         else -> null
                     },
                 )
@@ -1445,25 +1425,24 @@ private fun localTwin(col: OnlineCollection, albums: List<AlbumGroup>): AlbumGro
         ?: sameTitle.firstOrNull()
 }
 
-/** Spotify's artist page: round buttons under the cover, Radio visible next to Play. */
-/** Every collection page's actions (album, playlist, artist): a wide Play, then Shuffle, Download, Like and ⋯ for the rest. */
+/** Every collection page's actions (album, playlist, artist); the rest is in the ⋯ on its cover. */
 @Composable
 private fun CollectionActions(
     vm: MainViewModel, visibleSongs: List<SongEntity>, title: String, smartShuffle: Boolean, onOpenNowPlaying: () -> Unit,
-    downloadable: List<SongEntity>, liked: Boolean?, onLike: (() -> Unit)?, onMore: (() -> Unit)? = null,
+    downloadable: List<SongEntity>, liked: Boolean?, onLike: (() -> Unit)?,
 ) {
     val c = P.colors
     val settings by vm.settings.collectAsStateWithLifecycle()
     val dl = downloadState(vm, downloadable)
     val ring by animateFloatAsState(if (dl.going > 0) dl.progress else 0f, tween(350, easing = LinearEasing), label = "dlRing")
     var sheet by remember { mutableStateOf(false) }
-    val idle = if (c.dark) c.chip else c.card
     PlayActionsRow(
         { if (visibleSongs.isNotEmpty()) { vm.play(visibleSongs, 0, title); onOpenNowPlaying() } },
         { vm.shuffle(visibleSongs, from = title); onOpenNowPlaying() },
-        Modifier.padding(18.dp), shuffleLabel = if (smartShuffle) "Smart shuffle" else "Shuffle",
+        Modifier.padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 8.dp), shuffleLabel = if (smartShuffle) "Smart shuffle" else "Shuffle",
     ) {
-        if (downloadable.isNotEmpty()) CircleButton(
+        if (onLike != null && liked != null) PlainIcon(if (liked) Ic.HeartFilled else Ic.Heart, if (liked) "Liked" else "Like", onLike, tint = if (liked) c.accent else c.text)
+        if (downloadable.isNotEmpty()) PlainIcon(
             if (dl.have == dl.total) Ic.Check else if (dl.going > 0) Ic.Close else Ic.DownArrow,
             if (dl.have == dl.total) "Downloaded" else if (dl.going > 0) "Downloading" else "Download",
             {
@@ -1473,15 +1452,9 @@ private fun CollectionActions(
                     else -> sheet = true
                 }
             },
-            modifier = Modifier.downloadRing(if (dl.going > 0) ring else null, c.accent),
-            container = if (dl.have == dl.total) c.accent else idle,
-            content = if (dl.have == dl.total) c.onAccent else c.text,
+            Modifier.downloadRing(if (dl.going > 0) ring else null, c.accent),
+            tint = if (dl.have == dl.total) c.accent else c.text,
         )
-        if (onLike != null && liked != null) CircleButton(
-            if (liked) Ic.HeartFilled else Ic.Heart, if (liked) "Liked" else "Like", onLike,
-            container = if (liked) c.accent else idle, content = if (liked) c.onAccent else c.text,
-        )
-        if (onMore != null) CircleButton(Ic.More, "More options", onMore, container = idle, content = c.text)
     }
     if (sheet) DownloadSheet(vm, downloadable) { sheet = false }
 }
@@ -1505,34 +1478,18 @@ private fun PageSection(title: String) {
     SectionTitle(title, Modifier.padding(top = 18.dp, bottom = 8.dp))
 }
 
-/** Search's mood cards: a label, the words searched for, and the card's colours (top to bottom). */
-private class SearchMood(val label: String, val words: String, val colors: List<Color>)
-
-private val SEARCH_MOODS = listOf(
-    SearchMood("Chill", "chill", listOf(Color(0xFF5B4A8B), Color(0xFFE08AA6), Color(0xFFF5B68A))),
-    SearchMood("Workout", "workout", listOf(Color(0xFF3A0A0E), Color(0xFF9E1B24), Color(0xFFD8333C))),
-    SearchMood("Sleep", "sleep", listOf(Color(0xFF0E1630), Color(0xFF1F2E55), Color(0xFF3B4C7A))),
-    SearchMood("Focus", "focus", listOf(Color(0xFF2B3A55), Color(0xFFE0866A), Color(0xFFF2B56B))),
-)
-
-/** One mood: its colours, the name bottom left, a round play button bottom right. Tapping plays it. */
+/** One way into your own music, with how much there is. */
 @Composable
-private fun MoodCard(m: SearchMood, onPlay: () -> Unit) {
-    // Mono: the mood's colours as greys.
-    val colors = if (P.style.template == com.skarif.kairos.data.AppTemplate.MONO) m.colors.map { (it.red + it.green + it.blue).div(3f).let { g -> Color(g, g, g) } } else m.colors
-    Box(
-        Modifier.fillMaxWidth().height(92.dp)
-            .cardClick("Play ${m.label}", shape = RoundedCornerShape(18.dp * Radius.scale), onClick = onPlay)
-            .background(Brush.linearGradient(colors)),
+private fun YourMusicRow(icon: ImageVector, label: String, count: Int, onClick: () -> Unit) {
+    val c = P.colors
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Open your ${label.lowercase()}", onClick = onClick).heightIn(min = 54.dp).padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text(
-            m.label, Modifier.align(Alignment.BottomStart).padding(14.dp),
-            style = T.h2.copy(fontSize = 22.sp), color = Color.White,
-        )
-        Box(
-            Modifier.align(Alignment.BottomEnd).padding(12.dp).size(38.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)),
-            contentAlignment = Alignment.Center,
-        ) { Icon(Ic.Play, null, tint = Color.White, modifier = Modifier.size(18.dp)) }
+        Icon(icon, null, tint = c.text, modifier = Modifier.size(22.dp))
+        Text(label, Modifier.weight(1f), style = T.rowTitle, color = c.text)
+        Text("$count", style = T.num, color = c.muted)
+        Icon(Ic.Chevron, null, tint = c.muted, modifier = Modifier.size(18.dp))
     }
 }
 

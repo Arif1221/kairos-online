@@ -1,5 +1,7 @@
 package com.skarif.kairos.ui.components
 
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
 import com.skarif.kairos.ui.theme.OnTop
 import com.skarif.kairos.ui.theme.onNightPage
 import com.skarif.kairos.ui.theme.onTop
@@ -44,6 +46,9 @@ import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -395,36 +400,22 @@ fun ActionRow(modifier: Modifier = Modifier, content: @Composable RowScope.() ->
     )
 }
 
-/**
- * Every song-list page's actions, the same everywhere (album, playlist, artist, favourites,
- * downloads, Home shelves): a wide Play, a round Shuffle, then the page's own round buttons
- * ([trailing]: download, like, ⋯).
- */
+/** The actions of a page that is a list of songs: [extras] (download, like) and shuffle as bare icons, and one filled button, play. */
 @Composable
 fun PlayActionsRow(
     onPlay: () -> Unit, onShuffle: () -> Unit, modifier: Modifier = Modifier, shuffleLabel: String = "Shuffle",
-    trailing: @Composable RowScope.() -> Unit = {},
+    extras: @Composable RowScope.() -> Unit = {},
 ) {
     val c = P.colors
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        when (P.style.template) {
-            // Midnight: a thin outlined pill on black.
-            com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Row(
-                Modifier.weight(1f).height(52.dp).clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape)
-                    .clickable(role = Role.Button, onClick = onPlay),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Ic.Play, null, tint = c.text, modifier = Modifier.size(18.dp))
-                Text("Play", style = T.label, color = c.text)
-            }
-            // On a narrow phone with every button there, the word doesn't fit: a round Play then, not "P".
-            else -> androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f)) {
-                if (maxWidth < 112.dp) CircleButton(Ic.Play, "Play", onPlay, size = 56.dp, container = c.accent, content = c.onAccent)
-                else Pill("Play", onPlay, accent = true, big = true, icon = Ic.Play, modifier = Modifier.fillMaxWidth())
-            }
-        }
-        CircleButton(Ic.Shuffle, shuffleLabel, onShuffle, container = if (c.dark) c.chip else c.card, content = c.text)
-        trailing()
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        // 13 dp out: the icons, not their touch areas, start at the page's margin.
+        Row(Modifier.weight(1f).offset(x = (-13).dp)) { extras() }
+        PlainIcon(Ic.Shuffle, shuffleLabel, onShuffle)
+        Spacer(Modifier.width(10.dp))
+        // Midnight: a thin ring on black.
+        if (P.style.template == com.skarif.kairos.data.AppTemplate.MIDNIGHT)
+            CircleButton(Ic.Play, "Play", onPlay, Modifier.border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape), size = 60.dp, container = Color.Transparent, content = c.text, iconSize = 24.dp)
+        else CircleButton(Ic.Play, "Play", onPlay, size = 60.dp, container = c.accent, content = c.onAccent, iconSize = 24.dp)
     }
 }
 
@@ -542,7 +533,6 @@ fun WaveformSeek(
     bars: Int = 36,
     playing: Boolean = false,
 ) {
-    if (onNightPage()) { OnTop { WaveformSeek(position, durationMs, seed, onSeek, modifier, barsHeight, bars, playing) }; return }
     val c = P.colors
     // Stage: many thin bars standing on one line, white where played and grey ahead, on the bare page.
     val stage = P.style.template == com.skarif.kairos.data.AppTemplate.STAGE
@@ -581,11 +571,7 @@ fun WaveformSeek(
         modifier
             .fillMaxWidth()
             .then(
-                if (stage) Modifier.padding(top = 6.dp)
-                // Not clipped: the time bubble floats above the card's edge while scrubbing.
-                else Modifier.background(c.card.copy(alpha = if (c.dark) 0.72f else 0.88f), Shapes.card)
-                    .border(c.hairlineWidth, c.hairline, Shapes.card)
-                    .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
+                Modifier.padding(top = 6.dp),
             ),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -833,6 +819,127 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
 }
 
 /**
+ * A page's tabs: plain words with a dot under the open one, which slides along. At most one such row on a page;
+ * a second choice is a [PickHeading]. Scrolls sideways where the words don't fit.
+ */
+@Composable
+fun <T> WordTabs(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
+    val c = P.colors
+    val view = LocalView.current
+    val boxes = remember { mutableStateMapOf<Int, androidx.compose.ui.geometry.Rect>() }
+    val index = options.indexOf(selected)
+    val target = boxes[index]
+    val dotX = remember { Animatable(Float.NaN) }
+    LaunchedEffect(target) {
+        val x = target?.center?.x ?: return@LaunchedEffect
+        if (dotX.value.isNaN()) dotX.snapTo(x) else dotX.animateTo(x, spring(dampingRatio = 0.72f, stiffness = 480f))
+    }
+    val stage = P.style.template == com.skarif.kairos.data.AppTemplate.STAGE
+    Row(
+        modifier.horizontalScroll(rememberScrollState()).selectableGroup().drawBehind {
+            if (target != null && !dotX.value.isNaN()) drawCircle(c.fixed.text, 2.5.dp.toPx(), Offset(dotX.value, target.bottom - 8.dp.toPx())) // not the accent: it is the wallpaper's own colour
+        },
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        options.forEachIndexed { i, o ->
+            val on = i == index
+            val fg by animateColorAsState(if (on) c.text else c.muted, tween(220), label = "tabFg")
+            Box(
+                Modifier
+                    .onPlaced { boxes[i] = androidx.compose.ui.geometry.Rect(it.positionInParent(), it.size.toSize()) }
+                    .clip(RoundedCornerShape(12.dp))
+                    .selectable(selected = on, role = Role.Tab) { view.tick(); onSelect(o) }
+                    .heightIn(min = 48.dp).padding(start = if (i == 0) 0.dp else 8.dp, end = 8.dp, bottom = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    label(o), color = fg, maxLines = 1,
+                    style = if (stage) T.kicker.copy(fontSize = 19.sp, lineHeight = 21.sp) else T.bodyLarge.copy(fontWeight = if (on) FontWeight.Bold else FontWeight.Medium),
+                )
+            }
+        }
+    }
+}
+
+/** A bare icon with a full touch area: every button that is not the page's one filled action. */
+@Composable
+fun PlainIcon(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color = P.colors.text, iconSize: Dp = 22.dp) =
+    CircleButton(icon, label, onClick, modifier, size = 48.dp, container = Color.Transparent, content = tint, iconSize = iconSize)
+
+/** [PageTop] for a tab page; Stage and Lime keep their own bar with the page's [name], and their headline under it if there is one. */
+@Composable
+fun TabTop(name: String, title: androidx.compose.ui.text.AnnotatedString, onMenu: () -> Unit, headline: Boolean = false, actions: @Composable RowScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
+    val own = P.style.template == com.skarif.kairos.data.AppTemplate.STAGE || P.style.template == com.skarif.kairos.data.AppTemplate.LIME
+    if (own) TabHeader(name, left = { PlainIcon(Ic.Menu, "Menu", onMenu) }, right = { Row { actions() } }) {
+        if (headline) DoodleTitle(title, oneLine = true)
+        Column { content() }
+    } else PageTop(title, actions = { actions(); PlainIcon(Ic.Menu, "Menu", onMenu) }, content = content)
+}
+
+/** A section's heading that is also its switch: tap it and pick what the section shows. */
+@Composable
+fun PickHeading(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val c = P.colors
+    val view = LocalView.current
+    var open by remember { mutableStateOf(false) }
+    val turn by animateFloatAsState(if (open) -90f else 90f, label = "pickTurn")
+    Box(modifier) {
+        Row(
+            Modifier.clip(RoundedCornerShape(12.dp))
+                .clickable(enabled = options.size > 1, role = Role.DropdownList, onClickLabel = "Choose what to show") { view.tick(); open = true }
+                .heightIn(min = 48.dp).padding(end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(options[selected], Modifier.semantics { heading() }, style = T.h2, color = c.text, maxLines = 1)
+            if (options.size > 1) Icon(Ic.Chevron, null, tint = c.muted, modifier = Modifier.size(16.dp).graphicsLayer { rotationZ = turn })
+        }
+        OnTop {
+            val top = P.colors
+            androidx.compose.material3.DropdownMenu(
+                open, { open = false }, shape = RoundedCornerShape(22.dp * com.skarif.kairos.ui.theme.Radius.scale),
+                containerColor = (P.style.surfaces?.sheet ?: top.sheet).copy(alpha = 1f), shadowElevation = 10.dp,
+            ) {
+                options.forEachIndexed { i, o ->
+                    androidx.compose.material3.DropdownMenuItem(
+                        { Text(o, style = T.label, color = top.text) },
+                        { view.tick(); open = false; onSelect(i) },
+                        Modifier.widthIn(min = 190.dp).semantics { this.selected = i == selected },
+                        trailingIcon = if (i == selected) ({ Icon(Ic.Check, null, tint = top.text, modifier = Modifier.size(18.dp)) }) else null,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The top of every main page: its title and at most two bare icons on one line (the menu last), then the page's tabs
+ * or search field. Kairos sets it on a light glass panel, apart from the page; the templates run to the top edge.
+ */
+@Composable
+fun PageTop(title: androidx.compose.ui.text.AnnotatedString, actions: @Composable RowScope.() -> Unit, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit = {}) {
+    if (onNightPage()) {
+        // The panel is white there: while it is under the phone's clock and icons, they are dark.
+        var there by remember { mutableStateOf(true) }
+        if (there) DisposableEffect(Unit) { LightTop.count++; onDispose { LightTop.count-- } }
+        val edge = with(LocalDensity.current) { 40.dp.toPx() }
+        OnTop { PageTop(title, actions, modifier.onGloballyPositioned { there = it.positionInRoot().y + it.size.height > edge }, content) }
+        return
+    }
+    Column(
+        if (P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS) modifier.headerPanel(bottom = 10.dp)
+        else modifier.fillMaxWidth().statusBarsPadding().padding(start = 18.dp, end = 18.dp, top = 10.dp),
+    ) {
+        // 13 dp out: the icon, not its touch area, ends at the page's margin.
+        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            DoodleTitle(title, Modifier.weight(1f).padding(bottom = 6.dp), oneLine = true)
+            Row(Modifier.offset(x = 13.dp)) { actions() }
+        }
+        content()
+    }
+}
+
+/**
  * One-of-several pills in a row (search types, tabs, quality). The chosen one is marked by a single
  * highlight that slides to it on a spring and stretches a little toward where it's going, as in the
  * player's Audio | Video switch, instead of one pill turning dark while another turns light.
@@ -864,36 +971,6 @@ fun <T> PillGroup(
         if (wide.value <= 0f) { left.snapTo(target.left); wide.snapTo(target.width); return@LaunchedEffect }
         launch { wide.animateTo(target.width, spec) }
         left.animateTo(target.left, spec)
-    }
-    // Lavender: plain text tabs with a small dot under the chosen one (the dot slides), as in its reference.
-    if (P.style.softTiles) {
-        val dotX = remember { Animatable(0f) }
-        LaunchedEffect(target) {
-            if (target == null) return@LaunchedEffect
-            val cx = target.center.x
-            if (dotX.value == 0f) dotX.snapTo(cx) else dotX.animateTo(cx, spec)
-        }
-        val dotColor = c.accent
-        Row(
-            modifier.drawBehind {
-                if (target != null) drawCircle(dotColor, 2.5.dp.toPx(), Offset(dotX.value, target.bottom - 4.dp.toPx()))
-            },
-            horizontalArrangement = Arrangement.spacedBy(gap + 10.dp),
-        ) {
-            options.forEachIndexed { i, o ->
-                val on = i == index
-                val fg by animateColorAsState(if (on) c.text else c.muted, tween(220), label = "tabFg")
-                Text(
-                    label(o), color = fg, style = T.body.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium), maxLines = 1,
-                    modifier = (if (fill) Modifier.weight(1f) else Modifier)
-                        .onPlaced { boxes[i] = androidx.compose.ui.geometry.Rect(it.positionInParent(), it.size.toSize()) }
-                        .clip(RoundedCornerShape(8.dp))
-                        .selectable(selected = on, role = Role.Tab) { view.tick(); onSelect(o) }
-                        .padding(top = 6.dp, bottom = 16.dp),
-                )
-            }
-        }
-        return
     }
     val rest = (LocalPillContainer.current ?: if (c.dark) c.chip else c.card).let { if (it == c.chip || it == c.card) wellFill(it) else it }
     val ink = c.ink
@@ -1222,20 +1299,18 @@ fun BoxScope.CompactTitleBar(
 private fun CompactTitleRow(title: String, left: (@Composable () -> Unit)?, right: (@Composable () -> Unit)?) {
     val c = P.colors
     val buttons = left != null || right != null
-    Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = if (buttons) 6.dp else 12.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = if (buttons) 2.dp else 12.dp), contentAlignment = Alignment.Center) {
         if (left != null) Box(Modifier.align(Alignment.CenterStart)) { left() }
         Text(title, Modifier.padding(horizontal = if (buttons) 96.dp else 10.dp), style = T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (right != null) Box(Modifier.align(Alignment.CenterEnd)) { right() }
     }
 }
 
-/** A button for the small title bar: smaller than a header's, on the same chip. */
+/** A button for the small title bar: a bare icon, like the page's top. */
 @Composable
 fun BarButton(icon: ImageVector, label: String, onClick: () -> Unit) {
     val c = P.colors
-    val t = P.style.template
-    val chip = if (t == com.skarif.kairos.data.AppTemplate.MIDNIGHT || t == com.skarif.kairos.data.AppTemplate.MONO) Color.Transparent else c.chip
-    CircleButton(icon, label, onClick, size = 40.dp, container = chip, content = c.text, iconSize = 19.dp)
+    CircleButton(icon, label, onClick, size = 48.dp, container = Color.Transparent, content = c.text, iconSize = 20.dp)
 }
 
 /** Scrolled this far, a page's big title is reaching the status bar: the small title bar takes over. */
@@ -1316,14 +1391,15 @@ val HeaderShape = RoundedCornerShape(bottomStart = 40.dp, bottomEnd = 40.dp)
  * the clip, the status bar and the padding. Used by [TabHeader] and the Home and Library headers.
  */
 @Composable
-fun Modifier.headerPanel(pull: () -> Float = { 0f }): Modifier = this
+fun Modifier.headerPanel(pull: () -> Float = { 0f }, bottom: Dp = 18.dp): Modifier = this
     .fillMaxWidth()
-    // See-through, tinted by the cover: on a dark cover a 92% white slab looked pasted on.
+    // The cards' own clear glass, with a thin lit edge at its foot, so the header reads as a piece of its own.
     // (Nothing scrolls under this panel, only the soft backdrop, so no blur is needed, just a lower alpha.)
-    .stretchPanel(if (!P.nightPage && frostFill() != null) Color.White.copy(alpha = 0.14f) else if (!P.colors.dark) topWhite() else frostTint(P.colors.panel, true, lift = -0.10f), pull = pull, light = com.skarif.kairos.ui.theme.LocalTopLayer.current?.glow.takeIf { !P.colors.dark })
+    .stretchPanel(if (!P.nightPage && frostFill() != null) Color.White.copy(alpha = 0.14f) else if (!P.colors.dark) topWhite() else frostFill() ?: P.colors.cardSoft, pull = pull, light = com.skarif.kairos.ui.theme.LocalTopLayer.current?.glow.takeIf { !P.colors.dark })
     .clip(HeaderShape)
+    .border(P.colors.hairlineWidth, Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color.White.copy(alpha = if (P.colors.dark) 0.18f else 0.7f)), HeaderShape)
     .statusBarsPadding()
-    .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 18.dp)
+    .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = bottom)
 
 fun Modifier.stretchPanel(
     color: Color,
@@ -1603,6 +1679,12 @@ fun Modifier.bleed(inset: Dp): Modifier = layout { measurable, constraints ->
     val wide = if (constraints.hasBoundedWidth) constraints.copy(minWidth = constraints.maxWidth + 2 * px, maxWidth = constraints.maxWidth + 2 * px) else constraints
     val p = measurable.measure(wide)
     layout(p.width - 2 * px, p.height) { p.place(-px, 0) }
+}
+
+/** Takes [by] off the gap a list leaves under this item: a page's tabs belong to what is under them. */
+fun Modifier.tuck(by: Dp): Modifier = layout { m, constraints ->
+    val p = m.measure(constraints)
+    layout(p.width, (p.height - by.roundToPx()).coerceAtLeast(0)) { p.place(0, 0) }
 }
 
 /** Unselected pills inside a header panel use the panel's chip colour, so they don't vanish into it. */

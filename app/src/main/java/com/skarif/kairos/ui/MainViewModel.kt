@@ -727,6 +727,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ---------------------------------------------------------------- library filter
 
     private val _libraryFilter = MutableStateFlow("")
+    /** Library shows only songs with this cover colour (picked in Sort); null shows all. */
+    val libraryColour = MutableStateFlow<com.skarif.kairos.data.CoverColour?>(null)
     fun setLibraryFilter(q: String) { _libraryFilter.value = q }
 
     /** What the Library filter box matches, per tab; null when the box is empty. */

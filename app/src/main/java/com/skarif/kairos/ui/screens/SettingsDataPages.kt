@@ -362,7 +362,7 @@ fun AboutPage(vm: MainViewModel, tab: Int, onReplayOnboarding: () -> Unit, servi
 
     // ---- Help
     if (tab == 1) Card(Modifier) {
-        HubRow(Ic.Info, "Show tips again", "The one-time hints on each screen") {
+        HubRow(Ic.Info, "Show tips again", "The one-time pop-ups on Home, Library, Search and the player") {
             Hints.resetAll(ctx)
             vm.notify("Tips will show on each screen again")
         }

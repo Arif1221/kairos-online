@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.components
 
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -56,12 +57,16 @@ private fun DrawScope.drawNote(at: Offset, s: Float, color: Color, alpha: Float)
  * settles into a soft wave. Tap the title to pluck it again. The templates keep their own plain titles.
  */
 @Composable
-fun DoodleTitle(text: AnnotatedString, modifier: Modifier = Modifier) {
+fun DoodleTitle(text: AnnotatedString, modifier: Modifier = Modifier, oneLine: Boolean = false) {
     val c = P.colors
+    // On one line with the page's icons: as big as fits, so a long greeting or large text never wraps under them.
+    val style = if (oneLine) T.h1.copy(fontSize = T.h1.fontSize * 0.84f) else T.h1
+    val fit = if (oneLine) TextAutoSize.StepBased(minFontSize = 18.sp, maxFontSize = style.fontSize) else null
+    val lines = if (oneLine) 1 else Int.MAX_VALUE
     val bold = text.spanStyles.lastOrNull()
     // Stage: the page name is the big title in its header, so this line is a small condensed one under it.
-    if (P.style.template == AppTemplate.STAGE) { Text(text, modifier, style = T.kicker.copy(fontSize = 20.sp, lineHeight = 22.sp), color = c.muted); return }
-    if (bold == null || P.style.template != AppTemplate.KAIROS) { Text(text, modifier, style = T.h1, color = c.text); return }
+    if (P.style.template == AppTemplate.STAGE && !oneLine) { Text(text, modifier, style = T.kicker.copy(fontSize = 20.sp, lineHeight = 22.sp), color = c.muted); return }
+    if (bold == null || P.style.template != AppTemplate.KAIROS) { Text(text, modifier, style = style, color = c.text, autoSize = fit, maxLines = lines); return }
     var played by rememberSaveable { mutableStateOf(false) }
     val pluck = remember { Animatable(if (played) 1f else 0f) }
     val scope = rememberCoroutineScope()
@@ -99,7 +104,7 @@ fun DoodleTitle(text: AnnotatedString, modifier: Modifier = Modifier) {
                 }
                 drawPath(path, c.fixed.accent, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             },
-        style = T.h1, color = c.text, onTextLayout = { layout = it },
+        style = style, color = c.text, onTextLayout = { layout = it }, autoSize = fit, maxLines = lines,
     )
 }
 

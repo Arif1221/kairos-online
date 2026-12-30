@@ -155,8 +155,11 @@ internal fun Modifier.listPanel(first: Boolean = true, last: Boolean = true, ins
         val panel = RoundedCornerShape(top, top, end, end).createOutline(Size(size.width, size.height + if (last) 0f else gap.toPx()), layoutDirection, this)
         val brush = if (grain) grainBrush(fill) else SolidColor(fill)
         onDrawBehind { drawOutline(panel, brush) }
-    }
+    }.padding(top = if (first) PANEL_ROOM else 0.dp, bottom = if (last) PANEL_ROOM else 0.dp)
 }
+
+/** Room between a panel's edge and its first and last rows, so a filled row (the playing one) stays inside the round corners. */
+internal val PANEL_ROOM = 8.dp
 
 /**
  * The app's card surface: clipped to [radius], filled with [color] and edged with the hairline.
@@ -308,12 +311,8 @@ fun SectionTitle(
             if (count != null) Text("$count", Modifier.padding(bottom = 3.dp), style = T.smallStrong, color = c.muted)
         }
         if (action != null) {
-            OnTop { Text(
-                action,
-                    // 48 dp to tap; the pill itself stays 29 dp.
-                    Modifier.padding(vertical = 10.dp).cardSurface(16.dp).cardClick(action, onClick = onAction).padding(horizontal = 12.dp, vertical = 6.dp),
-                style = T.smallStrong, color = c.text,
-            ) }
+            // A plain word, tall enough to tap (48 dp).
+            Text(action, Modifier.cardClick(action, onClick = onAction).padding(horizontal = 6.dp, vertical = 15.dp), style = T.small, color = c.muted)
         }
     }
 }

@@ -551,6 +551,12 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
                 if (s.look.seekHeightDp == 64) write(p, s.copy(look = s.look.copy(seekHeightDp = Look.DEFAULT_SEEK_HEIGHT)))
                 p[K.defaultsRound] = 8
             }
+            // Round 9: slimmer again, with the times under it. 54 was the default until now.
+            if (round < 9) {
+                val s = read(p)
+                if (s.look.seekHeightDp == 54) write(p, s.copy(look = s.look.copy(seekHeightDp = Look.DEFAULT_SEEK_HEIGHT)))
+                p[K.defaultsRound] = 9
+            }
         }
     }
 

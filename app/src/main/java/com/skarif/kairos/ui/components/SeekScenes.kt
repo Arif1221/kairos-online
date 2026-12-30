@@ -731,6 +731,8 @@ private fun rememberGlide(position: State<Long>, durationMs: Long): FloatState {
     return shown
 }
 
+private val SEEK_TOUCH = 48.dp
+
 /**
  * The player's seek bar as an animated scene. Same gestures as the bar waveform: tap to jump,
  * drag to scrub (a time bubble follows the finger; the song seeks once, on release).
@@ -806,7 +808,7 @@ fun SceneSeek(
         Box(
             m
                 .fillMaxWidth()
-                .height(if (compact) 44.dp else height) // compact: a slim bar, still easy to hit
+                .height(if (compact) 44.dp else maxOf(height, SEEK_TOUCH)) // a slim bar is still easy to hit
                 .onSizeChanged { widthPx = it.width }
                 .pointerInput(durationMs) { detectTapGestures { if (durationMs > 0) onSeek((xToFrac(it.x) * durationMs).toLong()) } }
                 .pointerInput(durationMs) {
@@ -830,7 +832,7 @@ fun SceneSeek(
         ) {
             com.skarif.kairos.ui.theme.OnTop { SeekBarBody(
                 style, palette, field, path, clock, motion.amp, bpm,
-                playK = { playK }, frac = { frac() }, lens = { lens }, compact = compact, knob = knob, knobScale = knobScale, edgeDp = edgeDp, reactive = reactive, sync = sync, modifier = if (compact) Modifier.align(Alignment.Center).fillMaxWidth().height(24.dp) else Modifier.fillMaxSize(),
+                playK = { playK }, frac = { frac() }, lens = { lens }, compact = compact, knob = knob, knobScale = knobScale, edgeDp = edgeDp, reactive = reactive, sync = sync, modifier = if (compact) Modifier.align(Alignment.Center).fillMaxWidth().height(24.dp) else Modifier.align(Alignment.Center).fillMaxWidth().height(height),
                 sway = { sway.value }, timeText = ::bubble,
             ) }
             // The Balloon is its own bubble.
@@ -875,7 +877,8 @@ fun SceneSeek(
         bar(Modifier)
         // No end padding: the right-hand time brings its own 6 dp for tapping.
         // Both by baseline: the minus sign is from a fallback font and the right one has a tap padding.
-        Row(Modifier.fillMaxWidth().padding(start = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        // Up against the bar itself, not its taller touch area.
+        Row(Modifier.fillMaxWidth().offset(y = -(SEEK_TOUCH - height).coerceAtLeast(0.dp) / 2).padding(start = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             elapsed(Modifier.alignByBaseline())
             remaining(Modifier.alignByBaseline())
         }

@@ -1,5 +1,6 @@
 package com.skarif.kairos.ui.screens
 
+import androidx.compose.foundation.layout.offset
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -83,6 +84,7 @@ import com.skarif.kairos.ui.LyricsState
 import com.skarif.kairos.ui.MainViewModel
 import com.skarif.kairos.ui.Shelf
 import com.skarif.kairos.ui.components.CircleButton
+import com.skarif.kairos.ui.components.PlainIcon
 import com.skarif.kairos.ui.components.Ic
 import com.skarif.kairos.ui.components.Pill
 import com.skarif.kairos.ui.components.detectSidewaysFirst
@@ -133,7 +135,7 @@ private val CardInk = Color(0xFF17121F)
 @Composable
 internal fun LimeHomeTop(
     vm: MainViewModel, part: String, cards: List<Collection>, top: Shelf?,
-    onMenu: () -> Unit, onSearch: () -> Unit, onOpenCollection: (String) -> Unit,
+    onMenu: () -> Unit, onOpenCollection: (String) -> Unit,
     onPlayMix: (Collection) -> Unit, onItem: (OnlineItem) -> Unit, onSeeAll: () -> Unit,
     chips: @Composable () -> Unit,
 ) {
@@ -147,14 +149,13 @@ internal fun LimeHomeTop(
                 contentAlignment = Alignment.Center,
             ) { cur?.let { SongArt(vm, it, 56.dp, corner = 28.dp) } ?: Icon(Ic.Menu, null, tint = c.text, modifier = Modifier.size(22.dp)) }
             Spacer(Modifier.weight(1f))
-            CircleButton(Ic.Zen, "Zen", { vm.zen.open() }, size = 48.dp)
-            Spacer(Modifier.width(10.dp))
-            CircleButton(Ic.Search, "Search", onSearch, size = 48.dp)
-            Spacer(Modifier.width(10.dp))
-            CircleButton(Ic.Heart, "Favourites", { onOpenCollection("favourites") }, size = 48.dp)
+            Row(Modifier.offset(x = 13.dp)) {
+                PlainIcon(Ic.Zen, "Zen", { vm.zen.open() })
+                PlainIcon(Ic.Heart, "Favourites", { onOpenCollection("favourites") })
+            }
         }
         Text(
-            "Good $part", Modifier.padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 18.dp).semantics { heading() },
+            "Good $part", Modifier.padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 6.dp).semantics { heading() },
             style = T.h1.copy(fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Medium), color = c.text,
         )
         chips()
@@ -352,6 +353,8 @@ internal fun SpotFirstPage(
     vm: MainViewModel, ctrl: PlayerController, s: SongEntity, pageDp: Float, liked: Boolean,
     onSkip: (dir: Int, velocityX: Float) -> Unit, hasPrev: Boolean, hasNext: Boolean,
     onLyrics: () -> Unit, onQueue: () -> Unit, onMenu: () -> Unit, onArtist: () -> Unit, toggle: @Composable () -> Unit,
+    /** Null where there is no online music to share. */
+    together: (@Composable (container: Color) -> Unit)?,
 ) {
     val c = P.colors
     val density = LocalDensity.current
@@ -366,7 +369,12 @@ internal fun SpotFirstPage(
         Spacer(Modifier.height(statusDp + CoverLayout.SPOT_TOP_DP.dp))
         Row(Modifier.fillMaxWidth().height(CoverLayout.SPOT_BAR_DP.dp), verticalAlignment = Alignment.CenterVertically) {
             CircleButton(Ic.Back, "Close player", { ctrl.collapse() }, size = 48.dp, container = glass, content = Color.White)
+            if (together != null) Spacer(Modifier.size(56.dp)) // as wide as the second button on the right
             Text("Now Playing", Modifier.weight(1f).semantics { heading() }, style = T.title.copy(fontSize = 18.sp, textAlign = TextAlign.Center), color = Color.White, maxLines = 1)
+            if (together != null) {
+                together(glass)
+                Spacer(Modifier.width(8.dp))
+            }
             CircleButton(
                 if (liked) Ic.HeartFilled else Ic.Heart, if (liked) "Remove from favourites" else "Add to favourites", { vm.toggleFavorite(s.id) },
                 size = 48.dp, container = glass, content = if (liked) c.accent else Color.White,

@@ -1,5 +1,8 @@
 package com.skarif.kairos.ui.components
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.DisposableEffect
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.Animatable
@@ -48,6 +51,11 @@ private val GLOW = listOf(Color(0xFF2A0F5C), Color(0xFF8A1E78), Color(0xFFF0713C
 private val RING = Color(0xFFFF5FA8)
 private val ARM = Color(0xFFCFD3DA)
 
+/** Above 0 while the opening covers the page, for what must not show over it. */
+object OpeningOn {
+    var count by androidx.compose.runtime.mutableIntStateOf(0)
+}
+
 /**
  * Needle drop: the launcher's record spins up, the tonearm swings in and lands (one light tick),
  * sound rings ripple out, and the label's colours grow to fill the screen before it fades onto the app.
@@ -62,6 +70,7 @@ fun OpeningAnimation(
     /** Set when the phone's launch screen played the needle drop: carry on from its record's angle, arm down. */
     fromAngle: Float? = null, onShown: () -> Unit = {}, onDone: () -> Unit,
 ) {
+    DisposableEffect(Unit) { OpeningOn.count++; onDispose { OpeningOn.count-- } }
     val context = LocalContext.current
     val view = LocalView.current
     val still = remember {

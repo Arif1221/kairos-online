@@ -129,6 +129,8 @@ fun CollectionHero(
         ) {
             art()
             Box(Modifier.fillMaxWidth().height(240.dp).align(Alignment.BottomCenter).background(HeroColors.scrim))
+            // The buttons are bare, so the cover is shaded behind them.
+            Box(Modifier.fillMaxWidth().height(130.dp).background(Brush.verticalGradient(listOf(Color(0x80000000), Color.Transparent))))
             Row(
                 Modifier.fillMaxWidth()
                     // Undo the stretch for the buttons, so they keep their size and place.
@@ -140,14 +142,14 @@ fun CollectionHero(
                             transformOrigin = TransformOrigin(0.5f, 0f)
                         }
                     }
-                    .statusBarsPadding().padding(horizontal = 18.dp, vertical = 12.dp),
+                    .statusBarsPadding().padding(horizontal = 6.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CircleButton(Ic.Back, "Back", onBack, container = HeroColors.backContainer, content = HeroColors.backContent)
+                PlainIcon(Ic.Back, "Back", onBack, tint = Color.White)
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { topCenter() }
                 // An empty slot the size of the button keeps the switch centred when there is no menu.
-                if (onMore != null) CircleButton(Ic.More, moreLabel, onMore, container = HeroColors.moreContainer, content = Color.White)
-                else Spacer(Modifier.size(52.dp))
+                if (onMore != null) PlainIcon(Ic.More, moreLabel, onMore, tint = Color.White)
+                else Spacer(Modifier.size(48.dp))
             }
             Column(
                 // 18 dp, the page margin: the title lines up with everything under the cover.
@@ -186,9 +188,9 @@ private fun LimeHero(
     val c = P.colors
     Column(modifier.fillMaxWidth().limeAurora(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            CircleButton(Ic.Back, "Back", onBack)
+            PlainIcon(Ic.Back, "Back", onBack)
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { topCenter() }
-            if (onMore != null) CircleButton(Ic.More, moreLabel, onMore) else Spacer(Modifier.size(52.dp))
+            if (onMore != null) PlainIcon(Ic.More, moreLabel, onMore) else Spacer(Modifier.size(48.dp))
         }
         Box(Modifier.padding(top = 10.dp).size(230.dp).clip(RoundedCornerShape(32.dp)).background(c.card), content = art)
         Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -306,9 +308,9 @@ private fun StageHero(
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 // The same rimmed glass buttons as the player's top bar.
                 val rim = Modifier.border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape)
-                CircleButton(Ic.Back, "Back", onBack, rim, container = glass, content = Color.White)
+                PlainIcon(Ic.Back, "Back", onBack, tint = Color.White)
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { topCenter() }
-                if (onMore != null) CircleButton(Ic.More, moreLabel, onMore, rim, container = glass, content = Color.White) else Spacer(Modifier.size(52.dp))
+                if (onMore != null) PlainIcon(Ic.More, moreLabel, onMore, tint = Color.White) else Spacer(Modifier.size(48.dp))
             }
             Column(Modifier.align(Alignment.BottomStart).padding(start = 18.dp, end = 18.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 kicker()
