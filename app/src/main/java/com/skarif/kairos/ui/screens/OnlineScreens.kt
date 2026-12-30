@@ -3,6 +3,7 @@ package com.skarif.kairos.ui.screens
 import com.skarif.kairos.ui.components.PANEL_ROOM
 import com.skarif.kairos.ui.components.tuck
 import com.skarif.kairos.ui.components.PageTop
+import com.skarif.kairos.ui.components.MiniTop
 import com.skarif.kairos.ui.components.PlainIcon
 import com.skarif.kairos.ui.components.WordTabs
 import com.skarif.kairos.ui.theme.OnTop
@@ -475,7 +476,9 @@ fun ExploreScreen(
     @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
     val list = rememberLazyListState(cacheWindow = androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow(ahead = 700.dp, behind = 300.dp))
     val scope = rememberCoroutineScope()
-    val pastTitle by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
+    val kairos = P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS
+    val miniAt = with(LocalDensity.current) { com.skarif.kairos.ui.components.MINI_AT.roundToPx() }
+    val pastTitle by remember(kairos) { derivedStateOf { list.firstVisibleItemIndex > 0 || kairos && list.firstVisibleItemScrollOffset > miniAt } }
 
     TipPopup(
         vm, "home2", "Getting around",
@@ -499,7 +502,6 @@ fun ExploreScreen(
 
     fun play(songs: List<SongEntity>, i: Int, from: String) { vm.play(songs, i, from); onOpenNowPlaying() }
     val openItem: (OnlineItem) -> Unit = { open(vm, it, onOpenNowPlaying, nav) }
-    val kairos = P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS
 
     // Stage and Lime, big card at the top: a mix for this time of day, else what you played, else the Quick picks.
     val heroMix = remember(mixes, state) {
@@ -528,7 +530,7 @@ fun ExploreScreen(
     fun closeMood() { if (moodIndex >= 0) o.selectMood(moodIndex) }
     androidx.activity.compose.BackHandler(moodIndex >= 0) { closeMood() }
     val tabs: @Composable (Modifier) -> Unit = { m ->
-        WordTabs(parts, homeTab, { when (it) { FOR_YOU -> "For you"; YOURS -> "Your music"; NEW -> "New"; else -> "Moods" } }, { closeMood(); homePart = it }, m)
+        WordTabs(parts, homeTab, { partName(it) }, { closeMood(); homePart = it }, m)
     }
     // Pulled down by hand; the refreshes Home makes on its own stay silent.
     var pulled by remember { mutableStateOf(false) }
@@ -578,10 +580,13 @@ fun ExploreScreen(
                     onSeeAll = { trendShelf?.let { onShelf(it.key) } },
                 ) { tabs(Modifier.padding(horizontal = 18.dp)) }
             } else item(key = "header") {
-                PageTop(mixedHeadline(greeting.first to false, greeting.second to true), actions = {
-                    PlainIcon(Ic.Zen, "Zen", { vm.zen.open() })
-                    PlainIcon(Ic.Menu, "Menu", onMenu)
-                }, Modifier.tuck(12.dp)) { tabs(Modifier) }
+                PageTop(
+                    mixedHeadline(greeting.first to false, greeting.second to true), onMenu, { vm.zen.open() },
+                    com.skarif.kairos.data.greetingLine(LocalDateTime.now()),
+                    Modifier.tuck(12.dp),
+                    // Kairos' header has the flower on every page.
+                    actions = { if (!kairos) PlainIcon(Ic.Zen, "Zen", { vm.zen.open() }) },
+                ) { tabs(Modifier) }
             }
             if (!stage && !lime && homeTab == FOR_YOU) item(key = "hero") {
                 val explore = remember(ready?.shelves) {
@@ -724,7 +729,13 @@ fun ExploreScreen(
                 }
             }
         } }
-        CompactTitleBar(
+        if (kairos) MiniTop(
+            greeting.second + ".", { pastTitle }, onMenu, { vm.zen.open() },
+            { scope.launch { list.animateScrollToItem(0) } },
+            // Another part starts at its top.
+            tabs = { WordTabs(parts, homeTab, { partName(it) }, { closeMood(); homePart = it; scope.launch { list.scrollToItem(0) } }) },
+        )
+        else CompactTitleBar(
             "Home", { pastTitle },
             left = { BarButton(Ic.Menu, "Menu", onMenu) },
         ) { scope.launch { list.animateScrollToItem(0) } }
@@ -1356,3 +1367,5 @@ private fun StageHomeTop(
         }
     }
 }
+
+private fun partName(part: Int) = when (part) { FOR_YOU -> "For you"; YOURS -> "Your music"; NEW -> "New"; else -> "Moods" }

@@ -66,7 +66,8 @@ fun DoodleTitle(text: AnnotatedString, modifier: Modifier = Modifier, oneLine: B
     val bold = text.spanStyles.lastOrNull()
     // Stage: the page name is the big title in its header, so this line is a small condensed one under it.
     if (P.style.template == AppTemplate.STAGE && !oneLine) { Text(text, modifier, style = T.kicker.copy(fontSize = 20.sp, lineHeight = 22.sp), color = c.muted); return }
-    if (bold == null || P.style.template != AppTemplate.KAIROS) { Text(text, modifier, style = style, color = c.text, autoSize = fit, maxLines = lines); return }
+    // A page's top has its own short bar under the title instead of the string.
+    if (bold == null || oneLine || P.style.template != AppTemplate.KAIROS) { Text(text, modifier, style = style, color = c.text, autoSize = fit, maxLines = lines); return }
     var played by rememberSaveable { mutableStateOf(false) }
     val pluck = remember { Animatable(if (played) 1f else 0f) }
     val scope = rememberCoroutineScope()
@@ -104,7 +105,7 @@ fun DoodleTitle(text: AnnotatedString, modifier: Modifier = Modifier, oneLine: B
                 }
                 drawPath(path, c.fixed.accent, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             },
-        style = style, color = c.text, onTextLayout = { layout = it }, autoSize = fit, maxLines = lines,
+        style = style, color = c.text, onTextLayout = { layout = it },
     )
 }
 

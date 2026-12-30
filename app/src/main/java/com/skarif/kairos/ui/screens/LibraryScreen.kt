@@ -6,6 +6,8 @@ import androidx.compose.ui.focus.FocusRequester
 import com.skarif.kairos.ui.components.PlainIcon
 import com.skarif.kairos.ui.components.WordTabs
 import com.skarif.kairos.ui.components.TabTop
+import com.skarif.kairos.ui.components.MiniTop
+import com.skarif.kairos.ui.components.MINI_AT
 import com.skarif.kairos.ui.theme.onNightPage
 import com.skarif.kairos.ui.theme.OnTop
 import com.skarif.kairos.ui.components.DoodleTitle
@@ -233,7 +235,9 @@ fun LibraryScreen(
 
     // The compact bar only appears once the header and the tile sections (tabs included) have scrolled
     // away, so it never sits on top of them and the tabs are never on screen twice.
-    val collapsed by remember { derivedStateOf { grid.firstVisibleItemIndex >= HEADER_ITEMS } }
+    val kairos = P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS
+    val miniAt = with(androidx.compose.ui.platform.LocalDensity.current) { MINI_AT.roundToPx() }
+    val collapsed by remember(kairos) { derivedStateOf { if (kairos) grid.firstVisibleItemIndex > 0 || grid.firstVisibleItemScrollOffset > miniAt else grid.firstVisibleItemIndex >= HEADER_ITEMS } }
     val letterSorted = settings.songSort in setOf(SongSort.TITLE, SongSort.ARTIST, SongSort.ALBUM)
     // Songs sorted by title/artist/album are shown in runs under a letter header ("A", "B", ...).
     val runs = remember(shownSongs, settings.songSort, settings.ignoreArticles, filter, sortKeys) {
@@ -338,7 +342,8 @@ fun LibraryScreen(
                     LimeLibraryChips(vm, onOpenCollection, onPlaylists, onDownloads, onOpenAlbums, onOpenArtists, onRadio, onPodcasts)
                 }
             } else item(span = { GridItemSpan(maxLineSpan) }, key = "header") {
-                TabTop("Library", mixedHeadline("Your " to false, "library" to true), onMenu, actions = { PlainIcon(Ic.Plus, "New playlist", { creating = true }) }) {
+                TabTop("Library", mixedHeadline("Your " to false, "library" to true), onMenu, { vm.zen.open() }, "Everything you keep, in one place.",
+                    actions = { PlainIcon(Ic.Plus, "New playlist", { creating = true }) }) {
                     if (hasLocal) WordTabs(LibTab.entries, tab, { it.label }, { picking = it })
                 }
             }
@@ -504,7 +509,12 @@ fun LibraryScreen(
 
         // Compact bar once the sections and tabs have scrolled away: count, sort, and back to top.
         // The same frosted bar as the other pages, with buttons in it.
-        CompactTitleBar("Library", { collapsed }, onTop = { scope.launch { grid.animateScrollToItem(0) } }, content = {
+        if (kairos) MiniTop(
+            "library.", { collapsed }, onMenu, { vm.zen.open() }, { scope.launch { grid.animateScrollToItem(0) } },
+            actions = { if (hasLocal) PlainIcon(Ic.Search, "Search ${tab.label.lowercase()}", { searchOpen = true; scope.launch { grid.animateScrollToItem(0) } }) },
+            tabs = if (!hasLocal) null else ({ WordTabs(LibTab.entries, tab, { it.label }, { picking = it; scope.launch { grid.scrollToItem(0) } }) }),
+        )
+        else CompactTitleBar("Library", { collapsed }, onTop = { scope.launch { grid.animateScrollToItem(0) } }, content = {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -534,7 +544,7 @@ fun LibraryScreen(
             ) {
                 FastScroller(
                     letters = letters.map { it.first },
-                    onPick = { idx -> scope.launch { grid.scrollToItem(letters[idx].second) } },
+                    onPick = { idx -> scope.launch { grid.scrollToItem(letters[idx].second, if (kairos) -miniAt else 0) } },
                     modifier = Modifier.padding(end = 2.dp, top = 120.dp, bottom = 170.dp),
                 )
             }

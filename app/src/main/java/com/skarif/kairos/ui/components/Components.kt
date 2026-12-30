@@ -98,6 +98,7 @@ import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -819,8 +820,9 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
 }
 
 /**
- * A page's tabs: plain words with a dot under the open one, which slides along. At most one such row on a page;
- * a second choice is a [PickHeading]. Evenly spread from edge to edge; scrolls sideways where the words don't fit.
+ * A page's tabs: plain words, the open one in a filled pill in Kairos and with a dot under it in the templates;
+ * either mark slides along. At most one such row on a page; a second choice is a [PickHeading]. Evenly spread
+ * from edge to edge; scrolls sideways where the words don't fit.
  */
 @Composable
 fun <T> WordTabs(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
@@ -829,34 +831,48 @@ fun <T> WordTabs(options: List<T>, selected: T, label: (T) -> String, onSelect: 
     val boxes = remember { mutableStateMapOf<Int, androidx.compose.ui.geometry.Rect>() }
     val index = options.indexOf(selected)
     val target = boxes[index]
-    val dotX = remember { Animatable(Float.NaN) }
+    val from = remember { Animatable(Float.NaN) }
+    val to = remember { Animatable(Float.NaN) }
     LaunchedEffect(target) {
-        val x = target?.center?.x ?: return@LaunchedEffect
-        if (dotX.value.isNaN()) dotX.snapTo(x) else dotX.animateTo(x, spring(dampingRatio = 0.72f, stiffness = 480f))
+        if (target == null) return@LaunchedEffect
+        val move = spring<Float>(dampingRatio = 0.8f, stiffness = 480f)
+        if (from.value.isNaN()) { from.snapTo(target.left); to.snapTo(target.right) }
+        else { launch { from.animateTo(target.left, move) }; to.animateTo(target.right, move) }
     }
     val stage = P.style.template == com.skarif.kairos.data.AppTemplate.STAGE
+    val pill = P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS
+    val side = if (pill) 13.dp else 12.dp
     Row(
         // The full width stays its least width inside the scroll, so short rows spread out.
-        modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup().drawBehind {
-            if (target != null && !dotX.value.isNaN()) drawCircle(c.fixed.text, 2.5.dp.toPx(), Offset(dotX.value, target.bottom - 4.dp.toPx())) // not the accent: it is the wallpaper's own colour
-        },
+        modifier.fillMaxWidth()
+            .horizontalScroll(rememberScrollState()).selectableGroup().drawBehind {
+                if (target == null || from.value.isNaN()) return@drawBehind
+                if (pill) {
+                    val inset = 4.dp.toPx()
+                    val left = from.value - side.toPx()
+                    val h = size.height - inset * 2
+                    drawRoundRect(c.fixed.accent, Offset(left, inset), Size(to.value + side.toPx() - left, h), CornerRadius(Radius.art.toPx().coerceAtMost(h / 2f)))
+                } else drawCircle(c.fixed.text, 2.5.dp.toPx(), Offset((from.value + to.value) / 2f, target.bottom - 4.dp.toPx())) // not the accent: it is the wallpaper's own colour
+            },
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         options.forEachIndexed { i, o ->
             val on = i == index
-            val fg by animateColorAsState(if (on) c.text else c.muted, tween(220), label = "tabFg")
+            val fg by animateColorAsState(if (on && pill) c.onAccent else if (on || pill) c.text else c.muted, tween(220), label = "tabFg")
             Box(
                 Modifier
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(if (pill) Shapes.art else RoundedCornerShape(12.dp))
                     .selectable(selected = on, role = Role.Tab) { view.tick(); onSelect(o) }
-                    .heightIn(min = 48.dp).padding(start = if (i == 0) 0.dp else 12.dp, end = if (i == options.lastIndex) 0.dp else 12.dp, bottom = 4.dp)
-                    // The word itself, so the dot is under its middle.
+                    .heightIn(min = 48.dp)
+                    .padding(start = if (i == 0 && !pill) 0.dp else side, end = if (i == options.lastIndex && !pill) 0.dp else side, bottom = if (pill) 0.dp else 4.dp)
+                    // The word itself, so the mark is centred on it.
                     .onPlaced { boxes[i] = androidx.compose.ui.geometry.Rect(it.positionInParent(), it.size.toSize()) },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     label(o), color = fg, maxLines = 1,
-                    style = if (stage) T.kicker.copy(fontSize = 19.sp, lineHeight = 21.sp) else T.bodyLarge.copy(fontSize = 17.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium),
+                    style = if (stage) T.kicker.copy(fontSize = 19.sp, lineHeight = 21.sp)
+                    else T.bodyLarge.copy(fontSize = if (pill) 15.sp else 17.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium),
                 )
             }
         }
@@ -870,12 +886,15 @@ fun PlainIcon(icon: ImageVector, label: String, onClick: () -> Unit, modifier: M
 
 /** [PageTop] for a tab page; Stage and Lime keep their own bar with the page's [name], and their headline under it if there is one. */
 @Composable
-fun TabTop(name: String, title: androidx.compose.ui.text.AnnotatedString, onMenu: () -> Unit, headline: Boolean = false, actions: @Composable RowScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
+fun TabTop(
+    name: String, title: androidx.compose.ui.text.AnnotatedString, onMenu: () -> Unit, onZen: () -> Unit, line: String,
+    headline: Boolean = false, actions: @Composable RowScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit,
+) {
     val own = P.style.template == com.skarif.kairos.data.AppTemplate.STAGE || P.style.template == com.skarif.kairos.data.AppTemplate.LIME
     if (own) TabHeader(name, left = { PlainIcon(Ic.Menu, "Menu", onMenu) }, right = { Row { actions() } }) {
         if (headline) DoodleTitle(title, oneLine = true)
         Column { content() }
-    } else PageTop(title, actions = { actions(); PlainIcon(Ic.Menu, "Menu", onMenu) }, content = content)
+    } else PageTop(title, onMenu, onZen, line, actions = actions, content = content)
 }
 
 /** A section's heading that is also its switch: tap it and pick what the section shows. */
@@ -915,29 +934,108 @@ fun PickHeading(options: List<String>, selected: Int, onSelect: (Int) -> Unit, m
 }
 
 /**
- * The top of every main page: its title and at most two bare icons on one line (the menu last), then the page's tabs
- * (Search has its field under it, so it is as tall as the others). Kairos sets it on a light glass panel, apart from the page; the templates run to the top edge.
+ * The top of every main page, the same height on all of them. Kairos: a light glass panel with a skyline in it; the menu
+ * and the app's name with the flower (Zen) at the far end, then the title, a [line] under it and the page's tabs.
+ * The templates run to the top edge, with the title and at most two bare icons on one line (the menu last).
  */
 @Composable
-fun PageTop(title: androidx.compose.ui.text.AnnotatedString, actions: @Composable RowScope.() -> Unit, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit = {}) {
+fun PageTop(
+    title: androidx.compose.ui.text.AnnotatedString, onMenu: () -> Unit, onZen: () -> Unit, line: String, modifier: Modifier = Modifier,
+    actions: @Composable RowScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit = {},
+) {
     if (onNightPage()) {
         // The panel is white there: while it is under the phone's clock and icons, they are dark.
         var there by remember { mutableStateOf(true) }
         if (there) DisposableEffect(Unit) { LightTop.count++; onDispose { LightTop.count-- } }
         val edge = with(LocalDensity.current) { 40.dp.toPx() }
-        OnTop { PageTop(title, actions, modifier.onGloballyPositioned { there = it.positionInRoot().y + it.size.height > edge }, content) }
+        OnTop { PageTop(title, onMenu, onZen, line, modifier.onGloballyPositioned { there = it.positionInRoot().y + it.size.height > edge }, actions, content) }
         return
     }
-    Column(
-        if (P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS) modifier.headerPanel(bottom = 12.dp)
-        else modifier.fillMaxWidth().statusBarsPadding().padding(start = 18.dp, end = 18.dp, top = 10.dp),
-    ) {
-        // 13 dp out: the icon, not its touch area, ends at the page's margin.
-        Row(Modifier.fillMaxWidth().padding(bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-            DoodleTitle(title, Modifier.weight(1f).padding(bottom = 6.dp), oneLine = true)
-            Row(Modifier.offset(x = 13.dp)) { actions() }
+    val c = P.colors
+    if (P.style.template != com.skarif.kairos.data.AppTemplate.KAIROS) {
+        Column(modifier.fillMaxWidth().statusBarsPadding().padding(start = 18.dp, end = 18.dp, top = 10.dp)) {
+            // 13 dp out: the icon, not its touch area, ends at the page's margin.
+            Row(Modifier.fillMaxWidth().padding(bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                DoodleTitle(title, Modifier.weight(1f).padding(bottom = 6.dp), oneLine = true)
+                Row(Modifier.offset(x = 13.dp)) { actions(); PlainIcon(Ic.Menu, "Menu", onMenu) }
+            }
+            content()
+        }
+        return
+    }
+    Column(modifier.headerPanel(top = 4.dp, bottom = 12.dp, skyline = true)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            PlainIcon(Ic.Menu, "Menu", onMenu, Modifier.offset(x = (-13).dp))
+            Text("Kairos", Modifier.offset(x = (-7).dp), style = T.title.copy(fontSize = 19.sp, lineHeight = 23.sp, fontWeight = FontWeight.Medium), color = c.text, maxLines = 1)
+            Spacer(Modifier.weight(1f))
+            Row(Modifier.offset(x = 13.dp)) { actions(); PlainIcon(Ic.Zen, "Zen", onZen, iconSize = 24.dp) }
+        }
+        val end = title.spanStyles.lastOrNull()?.item ?: androidx.compose.ui.text.SpanStyle()
+        val stopped = remember(title) { title + androidx.compose.ui.text.AnnotatedString(".", end) }
+        DoodleTitle(stopped, Modifier.padding(top = 2.dp).semantics { heading() }, oneLine = true)
+        Row(Modifier.padding(top = 5.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            Box(Modifier.size(width = 36.dp, height = 4.dp).clip(CircleShape).background(c.fixed.accent))
+            Text(line, style = T.label.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         content()
+    }
+}
+
+/** Scrolled this far, Kairos' [PageTop] has only its tabs left: [MiniTop] takes over with them in the same place. */
+val MINI_AT = 82.dp
+
+/** [PageTop] once the page has scrolled, in Kairos: its first line with the page's [title] beside the name, and the tabs. */
+@Composable
+fun BoxScope.MiniTop(
+    title: String, visible: () -> Boolean, onMenu: () -> Unit, onZen: () -> Unit, onTop: () -> Unit,
+    actions: @Composable RowScope.() -> Unit = {}, tabs: (@Composable () -> Unit)?,
+) = CompactTitleBar(title, visible, onTop = onTop, content = {
+    val c = P.colors
+    Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 10.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            PlainIcon(Ic.Menu, "Menu", onMenu, Modifier.offset(x = (-13).dp))
+            Row(Modifier.weight(1f).offset(x = (-7).dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Kairos", style = T.title.copy(fontSize = 19.sp, lineHeight = 23.sp, fontWeight = FontWeight.Medium), color = c.text, maxLines = 1)
+                Box(Modifier.size(width = 1.dp, height = 20.dp).background(c.text.copy(alpha = 0.35f)))
+                Text(title, style = T.title.copy(fontSize = 19.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Row(Modifier.offset(x = 13.dp)) { actions(); PlainIcon(Ic.Zen, "Zen", onZen, iconSize = 24.dp) }
+        }
+        tabs?.invoke()
+    }
+})
+
+/** Far hills at the header's right. Drawn once and kept. */
+@Composable
+private fun Modifier.skyline(): Modifier {
+    val c = P.colors
+    val dark = c.dark
+    val far = androidx.compose.ui.graphics.lerp(c.accent, if (c.dark) Color.White else Color(0xFF3A4668), 0.55f)
+    return drawWithCache {
+        val w = size.width
+        val foot = size.height * 0.78f
+        // Heights in hundredths of the panel, from its middle to its right edge.
+        fun ridge(vararg up: Float) = Path().apply {
+            val x0 = w * 0.42f
+            val step = (w - x0) / (up.size - 1)
+            moveTo(x0, foot)
+            var px = x0; var py = foot
+            up.forEachIndexed { i, u ->
+                if (i == 0) return@forEachIndexed
+                val x = x0 + step * i; val y = foot - size.height * u
+                cubicTo(px + step / 2f, py, x - step / 2f, y, x, y); px = x; py = y
+            }
+            lineTo(w, foot); close()
+        }
+        val back = ridge(0f, 0.07f, 0.13f, 0.12f, 0.24f, 0.21f, 0.31f)
+        val front = ridge(0f, 0.03f, 0.05f, 0.12f, 0.10f, 0.17f, 0.15f)
+        fun haze(alpha: Float, top: Float) = Brush.verticalGradient(listOf(far.copy(alpha = alpha), far.copy(alpha = 0f)), foot - size.height * top, foot)
+        val backFill = haze(if (dark) 0.30f else 0.34f, 0.31f)
+        val frontFill = haze(if (dark) 0.34f else 0.40f, 0.17f)
+        onDrawBehind {
+            drawPath(back, backFill)
+            drawPath(front, frontFill)
+        }
     }
 }
 
@@ -1339,6 +1437,31 @@ private fun BoxScope.ScrolledTitleBar(title: String, scrolled: () -> Int, toTop:
     CompactTitleBar(title, { visible }) { scope.launch { toTop() } }
 }
 
+/** The glass of the bars pages pass under: the small title bar, and Kairos' bottom panel. Without a real [blur] it needs to stay readable. */
+@Composable
+internal fun barTint(blur: Boolean): Color {
+    val back = LocalBackdrop.current
+    val kairosDark = blur && P.colors.dark && P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS && back.enabled && back.mode != com.skarif.kairos.data.BackgroundMode.SOLID
+    // Kairos in the dark: the big header's own frosted grey, a little fuller since the page passes under it.
+    return if (kairosDark) frostGrey().copy(alpha = 0.72f) else frostTint(P.colors.panel, blur, lift = -0.10f)
+}
+
+/** Kairos' bottom panel: the header's glass and corners, hanging from the bottom edge. [height] is read while measuring. */
+@Composable
+fun BottomPanel(height: androidx.compose.ui.unit.Density.() -> Float, active: () -> Boolean) {
+    if (onNightPage()) { OnTop { BottomPanel(height, active) }; return }
+    val blur = LocalAppLayer.current != null && Build.VERSION.SDK_INT >= 31
+    Box(
+        Modifier.fillMaxWidth()
+            .layout { m, limits ->
+                val pane = m.measure(androidx.compose.ui.unit.Constraints.fixed(limits.maxWidth, height().roundToInt().coerceAtLeast(0)))
+                layout(pane.width, pane.height) { pane.place(0, 0) }
+            }
+            .frosted(RoundedCornerShape(topStart = Radius.item, topEnd = Radius.item), P.colors.panel, edge = false, active = active, glass = barTint(blur))
+            .pointerInput(Unit) {}, // what scrolls under it is not tapped through it
+    )
+}
+
 /** The frosted small title bar, drawn by [ScreenBackground] above the recorded page. */
 @Composable
 internal fun BoxScope.GlassTitleBar(glass: GlassState) {
@@ -1349,8 +1472,7 @@ internal fun BoxScope.GlassTitleBar(glass: GlassState) {
         return
     }
     val blur = Build.VERSION.SDK_INT >= 31 && !rememberBatterySaver()
-    // The dock's glass. Without a real blur it needs to stay readable.
-    val tint = frostTint(P.colors.panel, blur, lift = -0.10f)
+    val tint = barTint(blur)
     val shared = LocalSharedBlur.current.takeIf { !P.colors.dark }
     val light = com.skarif.kairos.ui.theme.LocalTopLayer.current?.glow
     // Built once the page has settled, and then only shown and hidden: building it in the middle of a scroll was a hitch.
@@ -1385,23 +1507,27 @@ internal fun BoxScope.GlassTitleBar(glass: GlassState) {
  * the panel grows to fill the gap above it instead of the list sliding away from the top edge.
  * One shape drawn per frame, read in the draw phase only (no recomposition). Put it before any clip.
  */
-/** The tab header panel's shape: square top under the status bar, round bottom. */
-val HeaderShape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp)
+/** The tab header panel's shape: square top under the status bar, its bottom as round as the cards. */
+val HeaderShape get() = RoundedCornerShape(bottomStart = Radius.item, bottomEnd = Radius.item)
 
 /**
  * Everything a tab header panel needs, in one place: full width, the stretching background,
  * the clip, the status bar and the padding. Used by [TabHeader] and the Home and Library headers.
  */
 @Composable
-fun Modifier.headerPanel(pull: () -> Float = { 0f }, bottom: Dp = 18.dp): Modifier = this
+fun Modifier.headerPanel(pull: () -> Float = { 0f }, top: Dp = 14.dp, bottom: Dp = 18.dp, skyline: Boolean = false): Modifier = this
     .fillMaxWidth()
-    // The cards' own clear glass, with a thin lit edge at its foot, so the header reads as a piece of its own.
+    // The cards' own clear glass.
     // (Nothing scrolls under this panel, only the soft backdrop, so no blur is needed, just a lower alpha.)
     .stretchPanel(headerFill(), pull = pull, grain = P.nightPage)
     .clip(HeaderShape)
-    .border(P.colors.hairlineWidth, Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color.White.copy(alpha = if (P.colors.dark) 0.18f else 0.7f)), HeaderShape)
+    .then(if (skyline) Modifier.skyline() else Modifier)
     .statusBarsPadding()
-    .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = bottom)
+    .padding(start = 18.dp, end = 18.dp, top = top, bottom = bottom)
+
+/** The dark theme's header glass: a mid-grey with a breath of the song's colour. */
+@Composable
+private fun frostGrey(): Color = androidx.compose.ui.graphics.lerp(Color(0xFF4A4A4E), P.colors.accent, 0.12f)
 
 /** Frosted white; in the dark theme a frosted mid-grey, which lifts a dark page and calms a bright cover, so white words read on both. */
 @Composable
@@ -1411,7 +1537,7 @@ private fun headerFill(): Color {
     return when {
         !P.nightPage && frostFill() != null -> Color.White.copy(alpha = 0.14f)
         !P.colors.dark -> topWhite()
-        clear -> androidx.compose.ui.graphics.lerp(Color(0xFF4A4A4E), P.colors.accent, 0.12f).copy(alpha = 0.6f)
+        clear -> frostGrey().copy(alpha = 0.6f)
         else -> P.colors.cardSoft
     }
 }

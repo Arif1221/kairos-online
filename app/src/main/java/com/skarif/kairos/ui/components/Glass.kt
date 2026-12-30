@@ -153,6 +153,8 @@ fun Modifier.frosted(
     shape: Shape, base: Color, blur: Dp = 22.dp, lift: Float = 0f, edge: Boolean = true,
     /** Read while drawing; false skips the blur (the bar is moving or fading away) and draws a firmer tint. */
     active: () -> Boolean = { true },
+    /** Instead of the tint worked out from [base]. */
+    glass: Color? = null,
 ): Modifier {
     val shared = LocalSharedBlur.current
     if (shared != null && !P.colors.dark) {
@@ -163,7 +165,7 @@ fun Modifier.frosted(
     }
     val app = LocalAppLayer.current
     val real = app != null && Build.VERSION.SDK_INT >= 31
-    val tint = frostTint(base, real, lift)
+    val tint = glass ?: frostTint(base, real, lift)
     val frost = rememberGraphicsLayer()
     var origin by remember { mutableStateOf(Offset.Zero) }
     if (!real) return this.clip(shape).background(tint)

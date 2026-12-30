@@ -71,3 +71,15 @@ fun greeting(now: LocalDateTime): Pair<String, String> {
     ofTheWeek(now.dayOfWeek, now.hour)?.let { return it[now.dayOfYear / 7 % it.size] }
     return when (now.hour) { in 5..11 -> MORNING; in 12..16 -> AFTERNOON; in 17..21 -> EVENING; else -> NIGHT }.let { it[now.dayOfYear % it.size] }
 }
+
+/** The quiet line under the greeting: one for the special days, else another one each day for the part of the day. */
+fun greetingLine(now: LocalDateTime): String = when (MonthDay.from(now)) {
+    MonthDay.of(1, 1) -> "Track one of a new year."
+    MonthDay.of(12, 31) -> "A collection for the ending."
+    else -> when (now.hour) {
+        in 5..11 -> listOf("Something to wake up to.", "A soft start to the day.", "Songs for the first light.", "Good company for your coffee.", "Begin with a song you love.")
+        in 12..16 -> listOf("A little lift for the day.", "Songs to keep you moving.", "Your day, with a soundtrack.", "Good songs for a long afternoon.", "Take a break, take a song.")
+        in 17..21 -> listOf("Let the day fade out.", "Songs for the way home.", "Something warm for the evening.", "The day is done, the music isn't.", "Sit back, press play.")
+        else -> listOf("Quiet songs for late hours.", "For when the world is asleep.", "Low lights, good songs.", "A soundtrack for the small hours.", "One more before you sleep.")
+    }.let { it[now.dayOfYear % it.size] }
+}

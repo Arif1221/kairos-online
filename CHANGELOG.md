@@ -37,7 +37,7 @@
 - A control panel over the player: equalizer, effects, background, lyrics and sleep timer in one place. Moods have a panel of their own, and in Mix your own every sound is a tile with its picture: tap it to add the sound, slide across it to set how loud
 - Battery saver: when the phone turns it on, Kairos says so and rests its moving pictures, blurred glass and fast refresh. With music playing the app then needs about a quarter of the processor it does otherwise
 - Smoother: the player opens and closes more smoothly, the small title bar no longer makes a page stutter as it appears and is the same glass as the dock, Home builds its next shelves ahead of time, backgrounds hold still while you scroll, changing songs fades instead of jumping, and the background keeps moving evenly when the lyrics go on to the next line
-- Calmer pages: Home, Library, Search and Statistics have plain words at the top instead of rows of buttons, on a light panel of their own, and a smaller bar at the bottom. Library sorts, searches and picks songs by the colour of their cover from one row
+- Calmer pages: Home, Library, Search and Statistics share one header, with the menu on the left and Zen on the right, that shrinks as you scroll and keeps its tabs at hand, and one panel at the bottom for the song and the page buttons, which shrinks to one row while you scroll. Library sorts, searches and picks songs by the colour of their cover from one row
 - Home greets you with other words every day, and each mood there has a picture of its own
 - Tips show once as a small pop-up instead of a card on every page
 - Artist, album and playlist pages, the menu, sheets, messages and Settings are tidier and easier to read

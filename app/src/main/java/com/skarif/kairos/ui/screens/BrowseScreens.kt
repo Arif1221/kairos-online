@@ -5,6 +5,7 @@ import com.skarif.kairos.ui.components.PlainIcon
 import com.skarif.kairos.ui.components.PickHeading
 import com.skarif.kairos.ui.components.WordTabs
 import com.skarif.kairos.ui.components.TabTop
+import com.skarif.kairos.ui.components.MiniTop
 import com.skarif.kairos.ui.components.pane
 import com.skarif.kairos.ui.theme.OnTop
 import com.skarif.kairos.ui.theme.onNightPage
@@ -257,6 +258,12 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
     // Offline side: All, Songs, Artists, Albums or Genres.
     var localType by rememberSaveable { mutableStateOf(LocalType.ALL) }
 
+    // The kinds of result, for the side that is showing.
+    val kinds: @Composable () -> Unit = {
+        if (view.online) WordTabs(OnlineKind.entries, onlineKind, { it.label }, { vm.onlineUi.setKind(it) })
+        else WordTabs(LocalType.entries, localType, { it.label }, { localType = it })
+    }
+
     actionsFor?.let { s -> SongActionsDialog(vm, s, { onOpenCollection("album:$it") }) { actionsFor = null } }
 
     if (onlineName != null) TipPopup(
@@ -357,11 +364,7 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item(span = { GridItemSpan(2) }) {
-                TabTop("Search", mixedHeadline("Find " to false, "music" to true), onMenu) {
-                    // The kinds of result, for the side that is showing.
-                    if (view.online) WordTabs(OnlineKind.entries, onlineKind, { it.label }, { vm.onlineUi.setKind(it) })
-                    else WordTabs(LocalType.entries, localType, { it.label }, { localType = it })
-                }
+                TabTop("Search", mixedHeadline("Find " to false, "music" to true), onMenu, { vm.zen.open() }, if (view.online) "Millions of songs, one search." else "Everything on this phone.") { kinds() }
             }
             // Under the header, which is the same on every page.
             item(span = { GridItemSpan(2) }, key = "field") {
@@ -463,13 +466,20 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
                 }
             }
         }
-        val gonePx = with(androidx.compose.ui.platform.LocalDensity.current) { 100.dp.toPx() }
-        val pastTop by remember { derivedStateOf { searchGrid.firstVisibleItemIndex > 0 || searchGrid.firstVisibleItemScrollOffset > gonePx } }
-        CompactTitleBar(
+        val kairos = P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS
+        val gonePx = with(androidx.compose.ui.platform.LocalDensity.current) { (if (kairos) com.skarif.kairos.ui.components.MINI_AT else 100.dp).toPx() }
+        val pastTop by remember(gonePx) { derivedStateOf { searchGrid.firstVisibleItemIndex > 0 || searchGrid.firstVisibleItemScrollOffset > gonePx } }
+        // Back up to the search box, ready to type.
+        val toField: () -> Unit = { barScope.launch { searchGrid.animateScrollToItem(0); runCatching { fieldFocus.requestFocus() } } }
+        if (kairos) MiniTop(
+            "music.", { pastTop }, onMenu, { vm.zen.open() },
+            { barScope.launch { searchGrid.animateScrollToItem(0) } },
+            actions = { PlainIcon(Ic.Search, "Search", toField) }, tabs = kinds,
+        )
+        else CompactTitleBar(
             "Search", { pastTop },
             left = { BarButton(Ic.Menu, "Menu", onMenu) },
-            // Back up to the search box, ready to type.
-            right = { BarButton(Ic.Search, "Search", { barScope.launch { searchGrid.animateScrollToItem(0); runCatching { fieldFocus.requestFocus() } } }) },
+            right = { BarButton(Ic.Search, "Search", toField) },
         ) { barScope.launch { searchGrid.animateScrollToItem(0) } }
     }
 }

@@ -12,6 +12,7 @@ class GreetingTest {
         repeat(365 * 24) {
             val (a, b) = greeting(t)
             assertTrue("$a$b", a.endsWith(" ") && b.isNotBlank() && (a + b).length <= 21)
+            assertTrue(greetingLine(t).length <= 36)
             t = t.plusHours(1)
         }
     }
