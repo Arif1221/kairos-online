@@ -18,7 +18,7 @@ import kotlin.math.pow
  * fits you. Began as the method of Kairos for Windows (native/src/picks.rs), and learns from skips and finished songs too; all the ranking happens on this phone.
  */
 
-private const val MOST = 24
+internal const val MOST = 24
 private const val DAY_MS = 86_400_000L
 
 /** A song for you, and the song of yours it goes with best ([why], by [by]). */
@@ -54,6 +54,16 @@ private fun artistKey(s: SongEntity) = normalize(firstArtist(s))
 /** The same song under another id: "Song (Official Video)" is "Song". */
 fun songKey(s: SongEntity): String = SongMatch.titleKey(s.title) + "\n" + artistKey(s)
 
+/** A video's own upload: its picture is the video's, and its artist is often a label's channel. */
+val SongEntity.isVideoUpload: Boolean get() = ContentFilter.isVideoSong(this) && artUrl?.contains("ytimg.com") == true
+
+/** [found] when it is surely the song of the [video], with its own cover and its real artist; null when it could be another one. */
+fun songOf(video: SongEntity, found: SongEntity?): SongEntity? = found?.takeIf {
+    it.id != video.id && !it.isVideoUpload && SongMatch.titleKey(it.title) == SongMatch.titleKey(video.title) &&
+        (it.durationMs <= 0 || video.durationMs <= 0 || it.durationMs in video.durationMs * 7 / 10..video.durationMs + 20_000) &&
+        (ContentFilter.isExplicit(video) || !ContentFilter.isExplicit(it))
+}
+
 /**
  * The songs to start from, one per artist: the three you're most into now (a listen halves in weight every two
  * days, by how much of the song you heard; a skip takes away, likes fill in), two more that take turns, and what you usually play at this hour.
@@ -84,7 +94,11 @@ private class Candidate(val song: SongEntity, var score: Double, var seed: Int, 
  * [found]: for each seed, the most loved first, the songs that go with it. High in many of those lists counts most.
  * [known]: the [songKey]s to leave out.
  */
-fun choosePicks(found: List<Pair<SongEntity, List<SongEntity>>>, known: Set<String>, taste: Taste, old: Picks): List<Pick> {
+fun choosePicks(found: List<Pair<SongEntity, List<SongEntity>>>, known: Set<String>, taste: Taste, old: Picks): List<Pick> =
+    rankPicks(found, known, taste, old, MOST).together(found)
+
+/** [choosePicks], at most [most] of them and the best first. */
+fun rankPicks(found: List<Pair<SongEntity, List<SongEntity>>>, known: Set<String>, taste: Taste, old: Picks, most: Int = MOST): List<Pick> {
     val all = LinkedHashMap<String, Candidate>()
     found.forEachIndexed { seed, (_, list) ->
         list.forEachIndexed { rank, s ->
@@ -103,9 +117,14 @@ fun choosePicks(found: List<Pair<SongEntity, List<SongEntity>>>, known: Set<Stri
         val artist = artistKey(c.song)
         c.score *= taste.fit(c.song) * 0.5.pow(old.no.count { it.second == artist }) * (if (c.song.id in before) 0.25 else 1.0)
     }
-    val out = varied(left, MOST, { artistKey(it.song) }, { taste.isNew(it.song) }) { it.score }
-    // Together with the others that go with the same song; the best stay first within it.
-    return out.sortedBy { it.seed }.map { c -> found[c.seed].first.let { Pick(c.song, it.title, firstArtist(it)) } }
+    return varied(left, most, { artistKey(it.song) }, { taste.isNew(it.song) }) { it.score }
+        .map { c -> found[c.seed].first.let { Pick(c.song, it.title, firstArtist(it)) } }
+}
+
+/** The picks that go with the same song side by side, the most loved song first; the best stay first within it. */
+fun List<Pick>.together(found: List<Pair<SongEntity, List<SongEntity>>>): List<Pick> {
+    val order = found.map { (s, _) -> s.title to firstArtist(s) }
+    return sortedBy { order.indexOf(it.why to it.by) }
 }
 
 /** [old] without the song at hand, and fewer like it from now on. */

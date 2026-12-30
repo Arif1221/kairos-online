@@ -2,13 +2,18 @@ package com.skarif.kairos.ui
 
 import android.util.AtomicFile
 import com.skarif.kairos.data.Listen
+import com.skarif.kairos.data.Pick
 import com.skarif.kairos.data.Picks
 import com.skarif.kairos.data.Taste
 import com.skarif.kairos.data.choosePicks
+import com.skarif.kairos.data.MOST
 import com.skarif.kairos.data.firstArtist
+import com.skarif.kairos.data.isVideoUpload
 import com.skarif.kairos.data.pickSeeds
+import com.skarif.kairos.data.rankPicks
 import com.skarif.kairos.data.similarSongs
 import com.skarif.kairos.data.songKey
+import com.skarif.kairos.data.together
 import com.skarif.kairos.data.without
 import com.skarif.kairos.data.db.SongEntity
 import com.skarif.kairos.data.db.isOnline
@@ -43,6 +48,8 @@ class SongPicks(
     /** What goes with a song; empty without a connection. */
     private val radio: suspend (SongEntity) -> List<SongEntity>,
     private val seen: (List<SongEntity>) -> Unit,
+    /** The song of a video, with its own cover and artist, or null when there is no sure one. */
+    private val song: suspend (SongEntity) -> SongEntity? = { null },
 ) {
     private val file = AtomicFile(file)
     private val _picks = MutableStateFlow(Picks())
@@ -94,7 +101,7 @@ class SongPicks(
             if (online) {
                 val found = coroutineScope { seeds.map { s -> async { s to radio(s) } }.awaitAll() }.filter { it.second.isNotEmpty() }
                 val known = i.byId.values.filter { !it.isOnline || it.id in i.mine || i.taste.plays.containsKey(it.id) }.mapTo(HashSet(), ::songKey)
-                val list = choosePicks(found, known, i.taste, old).filter { it.song.id !in i.blocked }
+                val list = asSongs(rankPicks(found, known, i.taste, old, MOST + 8)) { songKey(it.song) !in known && it.song.id !in i.blocked }.together(found)
                 if (list.isNotEmpty()) return@withContext true to list
                 // No connection: what is on screen stays.
                 if (old.songs.isNotEmpty()) return@withContext null
@@ -108,6 +115,24 @@ class SongPicks(
         val no = _picks.value.no
         _picks.value = Picks(now, turn, made.second.filter { p -> no.none { it.first == p.song.id } }, no)
         save()
+    }
+
+    /**
+     * [ranked], with each video as the song itself: a mix is mostly music videos, whose picture is a still with
+     * words over it and whose artist is a label. A few at a time, the best first, until the list is full or [LOOK_MS]
+     * are over; the rest stay as they are. [keep] judges what a record turned out to be.
+     */
+    private suspend fun asSongs(ranked: List<Pick>, keep: (Pick) -> Boolean): List<Pick> {
+        val out = LinkedHashMap<String, Pick>()
+        val until = System.nanoTime() + LOOK_MS * 1_000_000
+        for (few in ranked.chunked(4)) {
+            if (out.size >= MOST) break
+            val now = if (System.nanoTime() > until) few else coroutineScope {
+                few.map { p -> async { if (p.song.isVideoUpload) song(p.song)?.let { p.copy(song = it) } ?: p else p } }.awaitAll()
+            }
+            for (p in now) if (keep(p)) out.putIfAbsent(songKey(p.song), p)
+        }
+        return out.values.take(MOST)
     }
 
     /** Takes [song] away and shows less of its artist from now on. Returns the way back. */
@@ -133,5 +158,5 @@ class SongPicks(
         }
     }
 
-    private companion object { const val KEEP_MS = 6 * 3600_000L }
+    private companion object { const val KEEP_MS = 6 * 3600_000L; const val LOOK_MS = 8_000L }
 }

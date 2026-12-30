@@ -1311,6 +1311,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             )
         },
         radio = { onlineUi.radio(it) }, seen = { l -> l.forEach { seenOnline[it.id] = it } },
+        song = { onlineUi.songFor(it) },
     )
 
     fun refreshPicks(force: Boolean = false) = songPicks.refresh(online = onlineName != null, force = force)

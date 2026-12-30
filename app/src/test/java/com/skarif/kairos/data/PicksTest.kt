@@ -68,4 +68,31 @@ class PicksTest {
         assertEquals(listOf("A", "B", "C"), names)
         assertEquals(listOf(0f, 0.5f, 1f, 2f, 2.5f), spots.toList())
     }
+
+    /** As a mix gives it: the video's own picture, and the channel for an artist. */
+    private fun video(id: String, channel: String, title: String = id, ms: Long = 200_000) = onlineSong(id, title, channel, ms, ContentFilter.VIDEO_ALBUM, "https://i.ytimg.com/vi/$id/hq720.jpg")
+    private fun proper(id: String, artist: String, title: String = id, ms: Long = 200_000) = onlineSong(id, title, artist, ms, ContentFilter.VIDEO_ALBUM, "https://lh3.googleusercontent.com/$id=w60-h60-l90-rj")
+
+    @Test fun `a video is told from the song itself`() {
+        assertTrue(video("v", "Label").isVideoUpload)
+        assertFalse(proper("p", "Anna").isVideoUpload)
+        assertFalse(onlineSong("t", "t", "Anna", 1, "YouTube Music", "https://i.ytimg.com/vi/t/hq720.jpg").isVideoUpload)
+    }
+
+    @Test fun `only the same song may stand in for a video`() {
+        val v = video("v", "Label", "Tide", 250_000)
+        val song = proper("p", "Anna", "Tide (From \"Shore\")", 240_000)
+        assertEquals(song, songOf(v, song))
+        assertEquals(null, songOf(v, null))
+        assertEquals("another title", null, songOf(v, proper("p", "Anna", "Tides")))
+        assertEquals("a short cut", null, songOf(v, proper("p", "Anna", "Tide", 90_000)))
+        assertEquals("a long mix", null, songOf(v, proper("p", "Anna", "Tide", 600_000)))
+        assertEquals("another video", null, songOf(v, video("w", "Label", "Tide", 250_000)))
+        assertEquals("explicit where the video isn't", null, songOf(v, proper("p", "Anna", "Tide (Explicit)", 250_000)))
+    }
+
+    @Test fun `records that go with the same song stand together, the most loved first`() {
+        val picks = listOf(Pick(s("z", "Zoe"), "b", "Ben"), Pick(s("x", "Xavi"), "a", "Anna"), Pick(s("y", "Yara"), "b", "Ben"))
+        assertEquals(listOf("x", "z", "y"), picks.together(found).map { it.song.fileName })
+    }
 }

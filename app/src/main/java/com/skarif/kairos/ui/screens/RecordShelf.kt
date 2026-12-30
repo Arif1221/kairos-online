@@ -35,7 +35,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,6 +73,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skarif.kairos.data.SeekMotion
 import com.skarif.kairos.data.db.SongEntity
 import com.skarif.kairos.ui.MainViewModel
+import com.skarif.kairos.ui.ShelfPlaces
+import com.skarif.kairos.ui.ShelfTab
 import com.skarif.kairos.ui.components.CircleButton
 import com.skarif.kairos.ui.components.Ic
 import com.skarif.kairos.ui.components.Pill
@@ -83,6 +84,8 @@ import com.skarif.kairos.ui.components.rememberHot
 import com.skarif.kairos.ui.components.rememberSceneClock
 import com.skarif.kairos.ui.countLabel
 import com.skarif.kairos.ui.player.LocalPlayer
+import com.skarif.kairos.ui.shelfTabs
+import com.skarif.kairos.ui.shownTab
 import com.skarif.kairos.ui.theme.OnTop
 import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.T
@@ -98,7 +101,7 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-/** One record of the shelf. Neighbours with the same [label] share a mark on the ruler; [fact] says why it is here. */
+/** One record of the shelf. Neighbours with the same [label] share a mark on the ruler; [fact] says why it is here, empty when the mark does. */
 class ShelfRecord(val song: SongEntity, val label: String, val fact: String)
 
 /** Where each record stands on the ruler: a whole step per label, its songs spread evenly over it. */
@@ -128,7 +131,7 @@ private fun dayLabel(at: Long): String {
 
 /**
  * The top of Home: songs picked for you as a row of records to sweep through, with the reason for each. [explore]:
- * songs from the page's other shelves (title and songs), which also stand in for the picks while there are none.
+ * songs from the page's other shelves (title and songs), shown under that name, and first while there are no picks.
  */
 @Composable
 internal fun RecordShelf(vm: MainViewModel, explore: List<Pair<String, List<SongEntity>>>, modifier: Modifier = Modifier, onSong: (song: SongEntity, picked: Boolean) -> Unit) {
@@ -141,18 +144,22 @@ internal fun RecordShelf(vm: MainViewModel, explore: List<Pair<String, List<Song
     LaunchedEffect(online) { vm.refreshPicks() }
     LifecycleEventEffect(Lifecycle.Event.ON_START) { vm.refreshPicks() }
 
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var want by rememberSaveable { mutableStateOf(ShelfTab.PICKED) }
+    // Going to another list and back returns to the record you left.
+    val kept = rememberSaveable { LongArray(ShelfTab.entries.size * 2) }
+    val places = remember(kept) { ShelfPlaces(kept) }
     val feed = remember(explore, blocked) {
-        explore.flatMap { (title, songs) -> songs.filter { it.id !in blocked }.take(12).map { ShelfRecord(it, title, title) } }.distinctBy { it.song.id }
+        explore.flatMap { (title, songs) -> songs.filter { it.id !in blocked }.take(12).map { ShelfRecord(it, title, "") } }.distinctBy { it.song.id }
     }
     val mine = remember(picks, blocked) { picks.songs.filter { it.song.id !in blocked }.map { ShelfRecord(it.song, it.by, "Goes with ${it.why}") } }
     val last = remember(played) { played.map { p -> ShelfRecord(p.song, dayLabel(p.at), countLabel(p.plays, "play")) } }
-    val tabs = listOfNotNull(0, 1.takeIf { last.isNotEmpty() }, 2.takeIf { feed.isNotEmpty() })
-    val on = tab.takeIf { it in tabs } ?: 0
-    val list = when (on) { 1 -> last; 2 -> feed; else -> mine.ifEmpty { if (busy) emptyList() else feed } }
+    val tabs = shelfTabs(picked = mine.isNotEmpty(), finding = busy, last = last.isNotEmpty(), explore = feed.isNotEmpty())
+    val on = shownTab(want, tabs)
+    val list = when (on) { ShelfTab.PICKED -> mine; ShelfTab.LAST -> last; ShelfTab.EXPLORE -> feed }
+    val madeAt = if (on == ShelfTab.PICKED) picks.at else 0L
 
     Column(modifier.padding(horizontal = 18.dp)) {
-        PickHeading(tabs.map { listOf("Picked for you", "Played last", "Explore")[it] }, tabs.indexOf(on), { tab = tabs[it] })
+        PickHeading(tabs.map { it.title }, tabs.indexOf(on), { want = tabs[it] })
         OnTop {
             val ink = P.colors
             Column(Modifier.fillMaxWidth().clearGlass(28.dp).padding(top = 12.dp)) {
@@ -164,8 +171,11 @@ internal fun RecordShelf(vm: MainViewModel, explore: List<Pair<String, List<Song
                             Pill("Try again", { vm.refreshPicks(force = true) })
                         }
                     }
-                } else androidx.compose.runtime.key(on, if (on == 0) picks.at else 0L) {
-                    Records(vm, list, if (on == 0) "Picked for you" else if (on == 1) "Recently played" else "Explore") { onSong(it, on == 0 && mine.isNotEmpty()) }
+                } else androidx.compose.runtime.key(on, madeAt) {
+                    Records(
+                        vm, list, if (on == ShelfTab.LAST) "Recently played" else on.title,
+                        place = places.of(on, madeAt), onPlace = { places.keep(on, madeAt, it) },
+                    ) { onSong(it, on == ShelfTab.PICKED) }
                 }
             }
         }
@@ -173,7 +183,7 @@ internal fun RecordShelf(vm: MainViewModel, explore: List<Pair<String, List<Song
 }
 
 @Composable
-private fun Records(vm: MainViewModel, list: List<ShelfRecord>, from: String, onSong: (SongEntity) -> Unit) {
+private fun Records(vm: MainViewModel, list: List<ShelfRecord>, from: String, place: Int, onPlace: (Int) -> Unit, onSong: (SongEntity) -> Unit) {
     val c = P.colors
     val scope = rememberCoroutineScope()
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -184,23 +194,20 @@ private fun Records(vm: MainViewModel, list: List<ShelfRecord>, from: String, on
     val items by rememberUpdatedState(list)
 
     // Which record is in front, as a place between them; read only where it is drawn.
-    val pos = remember { Animatable(0f) }
-    // Kept over a visit to another page, as rememberSaveable does for a scroll position.
-    var kept by rememberSaveable { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { pos.snapTo(kept.toFloat().coerceAtMost((items.size - 1).toFloat())) }
+    val pos = remember { Animatable(place.coerceIn(0, list.size - 1).toFloat()) }
     val index by remember { derivedStateOf { pos.value.roundToInt().coerceIn(0, (items.size - 1).coerceAtLeast(0)) } }
     var dragging by remember { mutableStateOf(false) }
     val out = remember { Animatable(0f) }
     fun go(to: Int, speed: Float = 0f) {
         val end = to.coerceIn(0, items.size - 1)
-        kept = end
+        onPlace(end)
         scope.launch { if (still) pos.snapTo(end.toFloat()) else pos.animateTo(end.toFloat(), spring(0.9f, 90f, 0.002f), speed) }
     }
     // The list changed (a song you play goes to the front of "Played last"): the record in front stays there.
     var front by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(list) {
         val i = list.indexOfFirst { it.song.id == front }
-        if (i >= 0 && i != pos.targetValue.roundToInt()) { kept = i; pos.snapTo(i.toFloat()) }
+        if (i >= 0 && i != pos.targetValue.roundToInt()) { onPlace(i); pos.snapTo(i.toFloat()) }
         else if (pos.targetValue > list.size - 1) go(list.size - 1)
     }
     // The record comes out of its sleeve when the row stands still, and goes back before it moves.
@@ -282,7 +289,7 @@ private fun Records(vm: MainViewModel, list: List<ShelfRecord>, from: String, on
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 val time = song.durationMs.takeIf { it > 0 }?.let { "%d:%02d".format(it / 60_000, it / 1000 % 60) }
                 Text(
-                    listOfNotNull("%02d / %02d".format(index + 1, list.size), time, item.fact).joinToString("  "),
+                    listOfNotNull("%02d / %02d".format(index + 1, list.size), time, item.fact.ifEmpty { null }).joinToString("  "),
                     style = mono, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Text(song.title, style = T.h1.copy(fontSize = 26.sp, lineHeight = 32.sp), color = textInk, maxLines = 1, overflow = TextOverflow.Ellipsis)

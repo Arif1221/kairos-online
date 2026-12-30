@@ -18,6 +18,7 @@ import com.skarif.kairos.data.DownloadInfo
 import com.skarif.kairos.data.DownloadMode
 import com.skarif.kairos.data.db.SongEntity
 import com.skarif.kairos.data.db.isOnline
+import com.skarif.kairos.data.songOf
 import com.skarif.kairos.lyrics.LyricsMatch
 import com.skarif.kairos.online.Flavor
 import com.skarif.kairos.online.OnlineArtist
@@ -1086,6 +1087,13 @@ class OnlineFeatures(
     suspend fun radio(song: SongEntity): List<SongEntity> {
         if (!networkUp.value) return emptyList()
         return try { source.radio(song).also(seen) } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
+    }
+
+    /** The song of a [video] as the source has it: its own cover, its real artist. Null when there is no sure one, or no connection. */
+    suspend fun songFor(video: SongEntity): SongEntity? {
+        if (!networkUp.value) return null
+        return try { songOf(video, source.findSong(video.title, video.artist))?.also { seen(listOf(it)) } }
+        catch (e: CancellationException) { throw e } catch (e: Exception) { null }
     }
 
     private val _checks = MutableStateFlow<Loadable<List<OnlineCheck>>?>(null)
