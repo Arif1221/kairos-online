@@ -1131,13 +1131,22 @@ private fun LimeDock(route: String?, tabs: List<AppTab>, onTab: (String) -> Unit
 private fun PanelTabs(route: String?, tabs: List<AppTab>, onTab: (String) -> Unit, onNow: () -> Unit, modifier: Modifier, play: Boolean) {
     if (onNightPage()) { OnTop { PanelTabs(route, tabs, onTab, onNow, modifier, play) }; return }
     val c = P.colors
-    Row(modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = DOCK_PAD), verticalAlignment = Alignment.CenterVertically) {
+    val pillShape = RoundedCornerShape(28.dp)
+    Row(
+        modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = DOCK_PAD)
+            .clip(pillShape)
+            .background(if (c.dark) Color.White.copy(alpha = 0.07f) else Color.White.copy(alpha = 0.45f))
+            .border(0.75.dp, Color.White.copy(alpha = if (c.dark) 0.12f else 0.55f), pillShape)
+            .padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         @Composable
         fun tab(r: String, icon: ImageVector, open: ImageVector, label: String) {
             val on = route == r
             val tint by androidx.compose.animation.animateColorAsState(if (on) c.text else c.text.copy(alpha = 0.74f), label = "panelTab")
             Column(
-                Modifier.weight(1f).heightIn(min = PANEL_ROW - DOCK_PAD * 2).clip(com.skarif.kairos.ui.theme.Shapes.item)
+                Modifier.weight(1f).heightIn(min = PANEL_ROW - DOCK_PAD * 2 - 8.dp).clip(RoundedCornerShape(24.dp))
+                    .background(if (on) c.accent.copy(alpha = if (c.dark) 0.28f else 0.20f) else Color.Transparent)
                     .selectable(selected = on, role = androidx.compose.ui.semantics.Role.Tab) { onTab(r) },
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
             ) {

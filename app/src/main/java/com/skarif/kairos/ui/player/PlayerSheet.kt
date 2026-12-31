@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -1066,6 +1067,13 @@ private fun MiniContent(vm: MainViewModel, ctrl: PlayerController, songId: Long,
                 }
             }
             .drawBehind {
+                // Kairos: the mini player is a pill let into the bottom panel, like the dock's.
+                if (ring && ctrl.progress.value < 0.25f) {
+                    val inset = 12.dp.toPx(); val top = 4.dp.toPx()
+                    val pill = androidx.compose.ui.geometry.RoundRect(inset, top, size.width - inset, size.height - top, androidx.compose.ui.geometry.CornerRadius(28.dp.toPx()))
+                    drawPath(androidx.compose.ui.graphics.Path().apply { addRoundRect(pill) }, if (c.dark) Color.White.copy(alpha = 0.07f) else Color.White.copy(alpha = 0.45f))
+                    drawPath(androidx.compose.ui.graphics.Path().apply { addRoundRect(pill) }, Color.White.copy(alpha = if (c.dark) 0.12f else 0.55f), style = Stroke(0.75.dp.toPx()))
+                }
                 // Invisible once the player is a quarter open: skip, and stop listening to the position meanwhile.
                 if (ring || ctrl.progress.value >= 0.25f || !miniSettings.look.miniProgress || durationMs <= 0) return@drawBehind
                 val p = pos.value.toFloat() / durationMs.coerceAtLeast(1)
@@ -1096,13 +1104,20 @@ private fun MiniContent(vm: MainViewModel, ctrl: PlayerController, songId: Long,
                 ) { line ->
                     Text(line, style = if (ring) T.small.copy(fontSize = 14.sp, lineHeight = 18.sp) else T.small.copy(fontSize = 13.sp), color = if (line == artist) c.muted else lerp(c.accent, c.text, 0.45f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                if (ring && miniSettings.look.miniProgress && durationMs > 0) {
+                    Spacer(Modifier.height(5.dp))
+                    Box(Modifier.fillMaxWidth().height(3.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.fixed.line)) {
+                        Box(Modifier.fillMaxWidth((pos.value.toFloat() / durationMs).coerceIn(0f, 1f)).height(3.dp).background(c.fixed.accent))
+                    }
+                }
             }
             if (miniSettings.look.miniLike && !stage) CircleButton(
                 if (liked) Ic.HeartFilled else Ic.Heart,
                 if (liked) "Remove from favourites" else "Add to favourites",
                 { vm.toggleFavorite(songId) },
-                size = 48.dp, container = Color.Transparent, content = if (liked) c.accent else c.text, iconSize = if (ring) 22.dp else 20.dp,
+                size = if (ring) 40.dp else 48.dp, container = Color.Transparent, content = if (liked) c.accent else c.text, iconSize = if (ring) 20.dp else 20.dp,
             )
+            if (ring) CircleButton(Ic.Prev, "Previous song", vm::previousTrack, size = 40.dp, container = if (c.dark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.5f), iconSize = 18.dp)
             CircleButton(if (playing) Ic.Pause else Ic.Play, if (playing) "Pause" else "Play", vm::toggle,
                 if (!ring) Modifier else Modifier
                     .drawBehind {
@@ -1115,7 +1130,7 @@ private fun MiniContent(vm: MainViewModel, ctrl: PlayerController, songId: Long,
                         drawArc(c.fixed.accent, -90f, 360f * (pos.value.toFloat() / durationMs).coerceIn(0f, 1f), false, Offset(center.x - r, center.y - r), Size(2 * r, 2 * r), style = line)
                     },
                 size = if (ring) 52.dp else 48.dp, container = if (stage || ring) Color.Transparent else c.ink, content = if (stage) c.text else c.inkFg, iconSize = if (stage) 24.dp else if (ring) 22.dp else 20.dp)
-            if (miniSettings.look.miniNext) CircleButton(Ic.Next, "Next song", vm::next, size = 48.dp, container = Color.Transparent, iconSize = if (ring) 22.dp else 20.dp)
+            if (miniSettings.look.miniNext) CircleButton(Ic.Next, "Next song", vm::next, size = if (ring) 40.dp else 48.dp, container = if (ring) (if (c.dark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.5f)) else Color.Transparent, iconSize = if (ring) 18.dp else 20.dp)
         }
     }
 }
