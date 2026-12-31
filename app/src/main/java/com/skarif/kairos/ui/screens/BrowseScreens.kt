@@ -2,6 +2,7 @@ package com.skarif.kairos.ui.screens
 
 import androidx.compose.foundation.layout.heightIn
 import com.skarif.kairos.ui.components.PlainIcon
+import com.skarif.kairos.ui.components.scrollToTopFast
 import com.skarif.kairos.ui.components.PickHeading
 import com.skarif.kairos.ui.components.WordTabs
 import com.skarif.kairos.ui.components.TabTop
@@ -279,7 +280,7 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
     val fieldFocus = remember { FocusRequester() }
     val barScope = rememberCoroutineScope()
     val scope = rememberCoroutineScope()
-    OnTabReselected(vm, "search") { searchGrid.animateScrollToItem(0) }
+    OnTabReselected(vm, "search") { searchGrid.scrollToTopFast() }
     // Scrolling the results puts the keyboard away, so the list isn't half hidden while you browse.
     val focusManager = LocalFocusManager.current
     LaunchedEffect(searchGrid.isScrollInProgress) { if (searchGrid.isScrollInProgress) focusManager.clearFocus() }
@@ -470,17 +471,17 @@ fun SearchScreen(vm: MainViewModel, onMenu: () -> Unit, onOpenCollection: (Strin
         val gonePx = with(androidx.compose.ui.platform.LocalDensity.current) { (if (kairos) com.skarif.kairos.ui.components.MINI_AT else 100.dp).toPx() }
         val pastTop by remember(gonePx) { derivedStateOf { searchGrid.firstVisibleItemIndex > 0 || searchGrid.firstVisibleItemScrollOffset > gonePx } }
         // Back up to the search box, ready to type.
-        val toField: () -> Unit = { barScope.launch { searchGrid.animateScrollToItem(0); runCatching { fieldFocus.requestFocus() } } }
+        val toField: () -> Unit = { barScope.launch { searchGrid.scrollToTopFast(); runCatching { fieldFocus.requestFocus() } } }
         if (kairos) MiniTop(
             "music.", { pastTop }, onMenu, { vm.zen.open() },
-            { barScope.launch { searchGrid.animateScrollToItem(0) } },
+            { barScope.launch { searchGrid.scrollToTopFast() } },
             actions = { PlainIcon(Ic.Search, "Search", toField) }, tabs = kinds,
         )
         else CompactTitleBar(
             "Search", { pastTop },
             left = { BarButton(Ic.Menu, "Menu", onMenu) },
             right = { BarButton(Ic.Search, "Search", toField) },
-        ) { barScope.launch { searchGrid.animateScrollToItem(0) } }
+        ) { barScope.launch { searchGrid.scrollToTopFast() } }
     }
 }
 
@@ -1394,7 +1395,7 @@ fun CollectionScreen(
         CompactTitleBar(
             if (remoteData != null) remoteTitle(remoteData) else col?.title.orEmpty(), { pastHero },
             left = { BarButton(Ic.Back, "Back", onBack) },
-        ) { topScope.launch { listState.animateScrollToItem(0) } }
+        ) { topScope.launch { listState.scrollToTopFast() } }
         AnimatedVisibility(
             selecting, Modifier.align(Alignment.BottomCenter),
             enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut(),

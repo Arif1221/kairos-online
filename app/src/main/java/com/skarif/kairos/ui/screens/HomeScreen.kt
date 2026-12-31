@@ -1,6 +1,7 @@
 package com.skarif.kairos.ui.screens
 
 import com.skarif.kairos.ui.components.tuck
+import com.skarif.kairos.ui.components.scrollToTopFast
 import com.skarif.kairos.ui.components.PageTop
 import com.skarif.kairos.ui.components.MiniTop
 import com.skarif.kairos.ui.components.PlainIcon
@@ -124,7 +125,7 @@ fun HomeScreen(
     val whole = P.style.template != com.skarif.kairos.data.AppTemplate.KAIROS
     val density = LocalDensity.current
     // Tapping Home again in the dock springs back to the top.
-    OnTabReselected(vm, "home") { scroll.animateScrollTo(0, Motion.sheet()) }
+    OnTabReselected(vm, "home") { scroll.scrollToTopFast() }
     val pastTitle by remember { derivedStateOf { scroll.value > with(density) { (if (whole) 150.dp else com.skarif.kairos.ui.components.MINI_AT).toPx() } } }
     val scope = rememberCoroutineScope()
 
@@ -322,14 +323,14 @@ fun HomeScreen(
         }
         if (!whole) MiniTop(
             greeting.second + ".", { pastTitle }, onMenu, { vm.zen.open() },
-            { scope.launch { scroll.animateScrollTo(0, Motion.sheet()) } },
+            { scope.launch { scroll.scrollToTopFast() } },
             // Another part starts at its top.
             tabs = if (songs.isEmpty()) null else ({ WordTabs(listOf(0, 1, 2), tab, { listOf("For you", "Recent", "Mixes")[it] }, { tab = it; scope.launch { scroll.scrollTo(0) } }) }),
         )
         else CompactTitleBar(
             hello, { pastTitle },
             left = { BarButton(Ic.Menu, "Menu", onMenu) },
-        ) { scope.launch { scroll.animateScrollTo(0, Motion.sheet()) } }
+        ) { scope.launch { scroll.scrollToTopFast() } }
     }
 }
 

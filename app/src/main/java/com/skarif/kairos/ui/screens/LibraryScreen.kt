@@ -1,6 +1,7 @@
 package com.skarif.kairos.ui.screens
 
 import com.skarif.kairos.ui.components.Tip
+import com.skarif.kairos.ui.components.scrollToTopFast
 import com.skarif.kairos.ui.components.TipPopup
 import androidx.compose.ui.focus.FocusRequester
 import com.skarif.kairos.ui.components.PlainIcon
@@ -315,7 +316,7 @@ fun LibraryScreen(
             Tip(Ic.Check, "Hold a song", "Queue it, or pick several at once"),
         ),
     )
-    OnTabReselected(vm, "library") { grid.animateScrollToItem(0) }
+    OnTabReselected(vm, "library") { grid.scrollToTopFast() }
 
     ScreenBackground {
         LazyVerticalGrid(
@@ -512,11 +513,11 @@ fun LibraryScreen(
         // Compact bar once the sections and tabs have scrolled away: count, sort, and back to top.
         // The same frosted bar as the other pages, with buttons in it.
         if (kairos) MiniTop(
-            "library.", { collapsed }, onMenu, { vm.zen.open() }, { scope.launch { grid.animateScrollToItem(0) } },
-            actions = { if (hasLocal) PlainIcon(Ic.Search, "Search ${tab.label.lowercase()}", { searchOpen = true; scope.launch { grid.animateScrollToItem(0) } }) },
+            "library.", { collapsed }, onMenu, { vm.zen.open() }, { scope.launch { grid.scrollToTopFast() } },
+            actions = { if (hasLocal) PlainIcon(Ic.Search, "Search ${tab.label.lowercase()}", { searchOpen = true; scope.launch { grid.scrollToTopFast() } }) },
             tabs = if (!hasLocal) null else ({ WordTabs(LibTab.entries, tab, { it.label }, { picking = it; scope.launch { grid.scrollToItem(0) } }) }),
         )
-        else CompactTitleBar("Library", { collapsed }, onTop = { scope.launch { grid.animateScrollToItem(0) } }, content = {
+        else CompactTitleBar("Library", { collapsed }, onTop = { scope.launch { grid.scrollToTopFast() } }, content = {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -527,7 +528,7 @@ fun LibraryScreen(
                     Text("${fmt.format(count)} $noun", style = T.small.copy(fontFeatureSettings = "tnum"), color = c.muted)
                 }
                 // What you reach for while scrolling a long list; tapping the bar goes back to the top.
-                PlainIcon(Ic.Search, "Search ${tab.label.lowercase()}", { searchOpen = true; scope.launch { grid.animateScrollToItem(0) } })
+                PlainIcon(Ic.Search, "Search ${tab.label.lowercase()}", { searchOpen = true; scope.launch { grid.scrollToTopFast() } })
                 if (tab == LibTab.SONGS && hasLocal) {
                     PlainIcon(Ic.Shuffle, "Shuffle songs", { vm.shuffleAll(shownSongs); onOpenNowPlaying() })
                     PlainIcon(Ic.Sort, "Sort songs", onSort)

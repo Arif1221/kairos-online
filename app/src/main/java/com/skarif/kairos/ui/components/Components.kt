@@ -1415,18 +1415,39 @@ fun BarButton(icon: ImageVector, label: String, onClick: () -> Unit) {
 /** Scrolled this far, a page's big title is reaching the status bar: the small title bar takes over. */
 private val TITLE_GONE = 100.dp
 
+
+/**
+ * Back to the top without travelling the whole page: from deep in a long list, animating through
+ * every row composed hundreds of rows under the frosted bar and froze/jumped. Jump near the top
+ * first, then animate the last stretch.
+ */
+suspend fun LazyListState.scrollToTopFast() {
+    if (firstVisibleItemIndex > 24) scrollToItem(24)
+    animateScrollToItem(0)
+}
+
+suspend fun LazyGridState.scrollToTopFast() {
+    if (firstVisibleItemIndex > 24) scrollToItem(24)
+    animateScrollToItem(0)
+}
+
+suspend fun ScrollState.scrollToTopFast() {
+    if (value > 2400) scrollTo(2400)
+    animateScrollTo(0, Motion.sheet())
+}
+
 /** [CompactTitleBar] for a page that scrolls in [scroll]: it comes and goes by itself, and a tap goes to the top. */
 @Composable
 fun BoxScope.CompactTitleBar(title: String, scroll: ScrollState) =
-    ScrolledTitleBar(title, { scroll.value }) { scroll.animateScrollTo(0, Motion.sheet()) }
+    ScrolledTitleBar(title, { scroll.value }) { scroll.scrollToTopFast() }
 
 @Composable
 fun BoxScope.CompactTitleBar(title: String, list: LazyListState) =
-    ScrolledTitleBar(title, { if (list.firstVisibleItemIndex > 0) Int.MAX_VALUE else list.firstVisibleItemScrollOffset }) { list.animateScrollToItem(0) }
+    ScrolledTitleBar(title, { if (list.firstVisibleItemIndex > 0) Int.MAX_VALUE else list.firstVisibleItemScrollOffset }) { list.scrollToTopFast() }
 
 @Composable
 fun BoxScope.CompactTitleBar(title: String, grid: LazyGridState) =
-    ScrolledTitleBar(title, { if (grid.firstVisibleItemIndex > 0) Int.MAX_VALUE else grid.firstVisibleItemScrollOffset }) { grid.animateScrollToItem(0) }
+    ScrolledTitleBar(title, { if (grid.firstVisibleItemIndex > 0) Int.MAX_VALUE else grid.firstVisibleItemScrollOffset }) { grid.scrollToTopFast() }
 
 @Composable
 private fun BoxScope.ScrolledTitleBar(title: String, scrolled: () -> Int, toTop: suspend () -> Unit) {
