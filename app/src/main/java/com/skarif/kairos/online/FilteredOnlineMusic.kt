@@ -14,7 +14,7 @@ import kotlinx.coroutines.sync.withLock
  * imported playlist from matching.
  *
  * Searches also pass one gate here: the same first page asked again within hours comes from memory, and
- * lookups start with a small gap between them, never as a burst — bursts are what get a network
+ * lookups go one at a time with a small gap, never as a burst — bursts are what get a network
  * rate-limited by the service.
  */
 class FilteredOnlineMusic(private val inner: OnlineMusic, private val prefs: () -> ContentPrefs) : OnlineMusic by inner {
@@ -22,14 +22,12 @@ class FilteredOnlineMusic(private val inner: OnlineMusic, private val prefs: () 
     private var lastStart = 0L
     private val pages = HashMap<String, Pair<Long, OnlinePage>>()
 
-    /** Start [block] at least [GAP_MS] after the previous lookup started; they may then run together. */
-    private suspend fun <T> gated(block: suspend () -> T): T {
-        gate.withLock {
-            val wait = lastStart + GAP_MS - System.currentTimeMillis()
-            if (wait > 0) delay(wait)
-            lastStart = System.currentTimeMillis()
-        }
-        return block()
+    /** Run [block] as the one lookup in flight, at least [GAP_MS] after the previous one started. */
+    private suspend fun <T> gated(block: suspend () -> T): T = gate.withLock {
+        val wait = lastStart + GAP_MS - System.currentTimeMillis()
+        if (wait > 0) delay(wait)
+        lastStart = System.currentTimeMillis()
+        block()
     }
 
     override suspend fun search(query: String, kind: OnlineKind, after: OnlinePage?): OnlinePage {
@@ -47,7 +45,7 @@ class FilteredOnlineMusic(private val inner: OnlineMusic, private val prefs: () 
     override suspend fun radio(song: SongEntity): List<SongEntity> = ContentFilter.songs(gated { inner.radio(song) }, prefs())
 
     private companion object {
-        const val GAP_MS = 300L
+        const val GAP_MS = 500L
         const val KEEP_MS = 6 * 3600_000L
     }
 }
