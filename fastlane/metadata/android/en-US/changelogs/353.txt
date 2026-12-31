@@ -1,0 +1,4 @@
+• Kairos asks YouTube for much less, so a network is less likely to be blocked
+• If YouTube does refuse a network, Kairos says so and rests there for a while; another network works at once
+• What you tap goes first, background lookups wait their turn
+• Online check in Settings shows the whole answer

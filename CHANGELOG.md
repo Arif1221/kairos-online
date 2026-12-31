@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.4.33 — 2027-01-01
+
+- Kairos asks YouTube for much less: radio and Picked for you come as one list from YouTube Music instead of a search for every song, and the next song's music video is only looked up while you watch videos
+- When YouTube refuses a network, Kairos says so and stops asking in the background there for a while, also after a restart. Another network works at once. This makes blocks less likely, it can't rule them out
+- What you tap goes first; everything in the background takes turns behind it
+- Settings > Online check shows the whole answer it got, and checks radio and streams even when search fails
+
 ## 0.9.4.32 — 2027-01-01
 
 - Kairos asks YouTube less: fewer searches behind Home, Moods and New, moods and searches remembered, lookups spaced instead of bursting, and a failed refresh waits ten minutes before trying again instead of five

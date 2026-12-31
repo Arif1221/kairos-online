@@ -23,6 +23,8 @@ import com.skarif.kairos.data.trust
 import com.skarif.kairos.data.without
 import com.skarif.kairos.data.db.SongEntity
 import com.skarif.kairos.data.db.isOnline
+import com.skarif.kairos.online.Urgency
+import com.skarif.kairos.online.youtubePace
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -83,7 +85,7 @@ class SongPicks(
                 if (newArtists && !online) return@launch
                 val fresh = old.songs.isNotEmpty() && own != online && System.currentTimeMillis() - old.at in 0..KEEP_MS
                 if (!force && fresh) return@launch
-                make(old, online)
+                youtubePace.at(if (old.songs.isEmpty()) Urgency.SOON else Urgency.LATER, asked = force) { make(old, online) }
             } finally { _busy.value = false }
         }
     }
@@ -159,6 +161,8 @@ class SongPicks(
      * are over; the rest stay as they are. [keep] judges what a record turned out to be.
      */
     private suspend fun asSongs(ranked: List<Pick>, soFar: (List<Pick>) -> Unit = {}, keep: (Pick) -> Boolean): List<Pick> {
+        // The list is known and on screen (or about to be); its songs' own covers come one by one.
+        youtubePace.current?.urgency = Urgency.LATER
         val out = LinkedHashMap<String, Pick>()
         val until = System.nanoTime() + LOOK_MS * 1_000_000
         val found = HashMap<Long, SongEntity>()
@@ -217,5 +221,5 @@ class SongPicks(
         }
     }
 
-    private companion object { const val KEEP_MS = 6 * 3600_000L; const val LOOK_MS = 8_000L }
+    private companion object { const val KEEP_MS = 6 * 3600_000L; const val LOOK_MS = 20_000L }
 }

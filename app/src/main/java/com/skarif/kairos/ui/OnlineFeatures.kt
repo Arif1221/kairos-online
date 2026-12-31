@@ -73,6 +73,11 @@ import java.util.Locale
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import com.skarif.kairos.online.REFUSED_HERE
+import com.skarif.kairos.online.RefusedException
+import com.skarif.kairos.online.RestingException
+import com.skarif.kairos.online.Urgency
+import com.skarif.kairos.online.youtubePace
 import com.skarif.kairos.online.DeezerImport
 import com.skarif.kairos.online.FilteredOnlineMusic
 import com.skarif.kairos.online.OnlineMusic
@@ -206,12 +211,13 @@ class OnlineFeatures(
             val name = t.javaClass.simpleName
             val msg = t.message.orEmpty()
             when {
+                t is RestingException -> return msg
                 t is UnknownHostException || t is ConnectException ->
                     return "No internet connection. Check your network and try again."
                 t is SocketTimeoutException ->
                     return "Connection timed out. Try again in a moment."
-                name == "ReCaptchaException" || "429" in msg ->
-                    return "Too many requests right now. Wait a moment and try again."
+                t is RefusedException || name == "ReCaptchaException" || name == "SignInConfirmNotBotException" || "429" in msg ->
+                    return "$REFUSED_HERE. Mobile data or another Wi-Fi may work."
                 name == "AgeRestrictedContentException" ->
                     return "This is age-restricted on ${source.name}."
                 name == "GeographicRestrictionException" ->
@@ -574,7 +580,8 @@ class OnlineFeatures(
                         _downloading.update { if (song.id in it) it + (song.id to p) else it }
                     }
                 }
-                try {
+                // A whole playlist to save is hundreds of requests: they take turns.
+                try { youtubePace.at(Urgency.LATER, asked = true) {
                     when (task.mode) {
                         DownloadMode.SAVE_TO_PHONE -> {
                             val tmp = File(app.cacheDir, "save/${song.fileName}.m4a").apply { parentFile?.mkdirs() }
@@ -608,7 +615,7 @@ class OnlineFeatures(
                             }
                         }
                     }
-                } catch (e: CancellationException) {
+                } } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     failed = e
@@ -828,7 +835,7 @@ class OnlineFeatures(
                 val fetched = withContext(Dispatchers.IO) { fetch() }
                 val list = fetched.list
                 if (list.tracks.isEmpty()) error("That playlist is empty, or private.")
-                val found = match(list, fetched.direct)
+                val found = youtubePace.at(Urgency.SOON, asked = true) { match(list, fetched.direct) }
                 val songs = found.filterNotNull().distinctBy { it.id }
                 if (songs.isEmpty()) error("None of its ${list.tracks.size} songs could be found.")
                 ct.db.songs().upsertAll(songs.filter { it.isOnline })
@@ -1134,12 +1141,13 @@ class OnlineFeatures(
         if (_explore.value !is ExploreState.Ready || exploreAt == 0L || !networkUp.value) return
         val now = System.currentTimeMillis()
         val period = { t: Long -> dayPart(java.time.Instant.ofEpochMilli(t).atZone(java.time.ZoneId.systemDefault()).hour) }
-        if (homeIsDue(now, exploreAt, exploreMisses, exploreTried, period(now) != period(exploreAt))) loadExplore(force = true)
+        if (homeIsDue(now, exploreAt, exploreMisses, exploreTried, period(now) != period(exploreAt))) loadExplore(force = true, asked = false)
     }
 
     private fun dayPart(hour: Int) = when (hour) { in 5..11 -> 0; in 12..16 -> 1; in 17..21 -> 2; else -> 3 }
 
-    fun loadExplore(force: Boolean = false) {
+    /** [asked]: you asked for it, so it is tried even while YouTube wants a pause. */
+    fun loadExplore(force: Boolean = false, asked: Boolean = force) {
         if (exploreJob?.isActive == true) return
         exploreJob = scope.launch {
             val cached = if (_explore.value is ExploreState.Ready) null else withContext(Dispatchers.IO) { readExplore() }
@@ -1152,7 +1160,8 @@ class OnlineFeatures(
                 return@launch
             }
             _explore.value = if (current != null) ExploreState.Ready(current, refreshing = true) else ExploreState.Loading
-            val (got, missing) = buildExplore(source.name)
+            // Behind what is on screen it can take its time; an empty Home can't.
+            val (got, missing) = youtubePace.at(if (current == null) Urgency.SOON else Urgency.LATER, asked) { buildExplore(source.name) }
             exploreTried = System.currentTimeMillis()
             exploreMisses = if (missing.isEmpty()) 0 else exploreMisses + 1
             when {
@@ -1165,7 +1174,10 @@ class OnlineFeatures(
                     withContext(Dispatchers.IO) { writeExplore(shelves) }
                 }
                 current != null -> _explore.value = ExploreState.Ready(current, refreshing = false)
-                else -> _explore.value = ExploreState.Failed("Couldn't reach ${source.name}. Try again in a moment.")
+                else -> _explore.value = ExploreState.Failed(
+                    if (youtubePace.resting) "$REFUSED_HERE. Mobile data or another Wi-Fi may work, or try again in a while."
+                    else "Couldn't reach ${source.name}. Try again in a moment.",
+                )
             }
         }
     }
@@ -1493,7 +1505,7 @@ class OnlineFeatures(
         // Coming back online retries whatever failed.
         scope.launch {
             networkUp.drop(1).filter { it }.collect {
-                if (_explore.value is ExploreState.Failed || exploreMisses > 0) loadExplore(force = true)
+                if (_explore.value is ExploreState.Failed || exploreMisses > 0) loadExplore(force = true, asked = false)
                 if (_results.value.error != null) retrySearch()
                 if (_mood.value is Loadable.Failed) retryMood()
             }

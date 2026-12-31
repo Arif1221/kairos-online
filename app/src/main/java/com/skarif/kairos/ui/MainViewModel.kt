@@ -56,6 +56,8 @@ import com.skarif.kairos.data.db.FavoriteEntity
 import com.skarif.kairos.data.db.PlayEventEntity
 import com.skarif.kairos.data.db.SongEntity
 import com.skarif.kairos.data.db.isOnline
+import com.skarif.kairos.online.Urgency
+import com.skarif.kairos.online.youtubePace
 import com.skarif.kairos.online.Flavor
 import com.skarif.kairos.online.SongMatch
 import com.skarif.kairos.online.VideoState
@@ -217,6 +219,8 @@ private const val LYRICS_PREFETCH_DELAY_MS = 4_000L
 private const val LYRICS_PREFETCH_AHEAD = 2
 /** How long a song plays before the next one's opening is fetched. */
 private const val NEXT_PREFETCH_DELAY_MS = 8_000L
+/** How long a song plays with the player open before its music video is looked for. */
+private const val VIDEO_LOOKUP_DELAY_MS = 2_500L
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -1306,7 +1310,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** What goes with songs of yours, for both lists of Home's record shelf. */
     private val pickMixes = Mixes(
         File(getApplication<Application>().filesDir, "pick_mixes.json"),
-        radio = { onlineUi.radio(it) }, song = { onlineUi.songFor(it) }, connected = { onlineUi.networkUp.value },
+        radio = { onlineUi.radio(it) }, song = { onlineUi.songFor(it) }, connected = { onlineUi.networkUp.value && youtubePace.open },
         allowed = { l -> ContentFilter.songs(l, settings.value.contentPrefs) },
     )
 
@@ -1383,6 +1387,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The full player is open: only then is the song's video looked for (one search per song). */
     private val playerOpen = MutableStateFlow(false)
     private val videoRetryTick = MutableStateFlow(0)
+    /** The last Retry that was acted on: it is about that song, not the ones after it. */
+    private var videoRetriesSeen = 0
     private var minimizeVideoGraceJob: Job? = null
     /** The song whose video already got its one automatic retry after an error. */
     private var videoRetriedFor: Long? = null
@@ -1427,14 +1433,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         videoRetryTick,
     ) { s, active, tick -> Triple(s, active, tick) }
         .distinctUntilChanged()
-        .flatMapLatest { (s, open, _) ->
+        .flatMapLatest { (s, open, retries) ->
             val online = activeOnline
             if (s == null || online == null || !s.isOnline || s.isStream || !open) flowOf<VideoState>(VideoState.None)
             else flow<VideoState> {
                 emit(VideoState.Checking)
                 try {
                     val t0 = SystemClock.elapsedRealtime()
-                    val id = online.videoFor(s)
+                    // A song you skip isn't looked up at all, unless you are watching videos.
+                    val again = retries != videoRetriesSeen
+                    videoRetriesSeen = retries
+                    if (!videoPreferred.value && !again && !online.videoKnown(s)) delay(VIDEO_LOOKUP_DELAY_MS)
+                    val id = youtubePace.at(Urgency.SOON, asked = videoPreferred.value || again) { online.videoFor(s) }
                     Log.i("KairosVideo", "timing: match ${SystemClock.elapsedRealtime() - t0} ms (${if (id != null) "found" else "none"})")
                     emit(if (id != null) VideoState.Available(s.id, id) else VideoState.Unavailable)
                 } catch (e: CancellationException) {
@@ -1637,17 +1647,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             }
                         }
                         !target && active -> ct.player.swapStream(online.mediaUri(song))
-                        // Its video was found but isn't on: resolve the stream now (no video bytes), so
-                        // tapping Video skips the slow lookup.
-                        !wanted && !active && st is VideoState.Available && st.songId == song.id -> runCatchingCancellable {
-                            online.prefetchVideoMetadata(song, videoPrefetchQuality())
+                        // You watch videos, but not this moment: resolve the stream now (no video bytes), so
+                        // coming back to the picture skips the slow lookup.
+                        videoPreferred.value && !wanted && !active && st is VideoState.Available && st.songId == song.id -> runCatchingCancellable {
+                            youtubePace.at(Urgency.SOON) { online.prefetchVideoMetadata(song, videoPrefetchQuality()) }
                         }
                     }
                 }
         }
 
-        // Prepare only the next song's match and stream metadata. No video bytes are downloaded
-        // until the listener explicitly enables Video for that song.
+        // Prepares the next song: its video only while you watch videos. Finding a video takes about ten requests,
+        // three times what its sound takes, so songs heard without the picture go without.
         viewModelScope.launch {
             now.map { n -> n.queue.getOrNull(n.queuePosition + 1)?.songId }
                 .distinctUntilChanged()
@@ -1656,8 +1666,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     val id = nextId ?: return@collectLatest
                     val song = anySong(id) ?: songById.first { it.containsKey(id) }[id] ?: return@collectLatest
                     if (!song.isOnline || song.isStream) return@collectLatest
-                    try {
-                        online.prefetchVideoMetadata(song, videoPrefetchQuality())
+                    if (videoPreferred.value) try {
+                        youtubePace.at(Urgency.SOON) { online.prefetchVideoMetadata(song, videoPrefetchQuality()) }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -1667,8 +1677,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     // its video when you watch videos, otherwise its sound. Either way the next song starts at once.
                     delay(NEXT_PREFETCH_DELAY_MS)
                     try {
-                        if (videoPreferred.value) online.prefetchVideo(getApplication(), song, videoPrefetchQuality())
-                        else online.prefetchAudio(getApplication(), song, videoPrefetchQuality())
+                        youtubePace.at(Urgency.SOON) {
+                            if (videoPreferred.value) online.prefetchVideo(getApplication(), song, videoPrefetchQuality())
+                            else online.prefetchAudio(getApplication(), song, videoPrefetchQuality())
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {

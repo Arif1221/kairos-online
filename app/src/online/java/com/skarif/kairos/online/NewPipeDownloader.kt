@@ -1,5 +1,6 @@
 package com.skarif.kairos.online
 
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.schabi.newpipe.extractor.downloader.Downloader
@@ -21,7 +22,13 @@ internal object NewPipeDownloader : Downloader() {
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
 
+    /** The one door to YouTube. Tests put a made-up YouTube behind it and count what goes through. */
+    internal var calls: okhttp3.Call.Factory = client
+
     override fun execute(request: Request): Response {
+        // The extractor asks who it is twice for every song, always in the same words. YouTube's own apps ask once and stay the same visitor.
+        val visitor = if ("/visitor_id?" in request.url()) request.url() + "\n" + request.dataToSend()?.decodeToString() else null
+        visitor?.let { visitors[it] }?.let { (at, was) -> if (System.currentTimeMillis() - at in 0..VISITOR_MS) return was }
         val body = request.dataToSend()?.toRequestBody()
         val builder = okhttp3.Request.Builder()
             .url(request.url())
@@ -31,10 +38,49 @@ internal object NewPipeDownloader : Downloader() {
             builder.removeHeader(name)
             values.forEach { builder.addHeader(name, it) }
         }
-        client.newCall(builder.build()).execute().use { r ->
+        return ask(calls.newCall(builder.build())) { r ->
+            Response(r.code, r.message, r.headers.toMultimap(), r.body?.string(), r.request.url.toString())
+        }.also { if (visitor != null && it.responseCode() == 200) visitors[visitor] = System.currentTimeMillis() to it }
+    }
+
+    private val visitors = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Response>>()
+    private const val VISITOR_MS = 3600_000L
+
+    /** Sends [call] when it is its turn (see [Pace]). */
+    private fun <T> ask(call: okhttp3.Call, read: (okhttp3.Response) -> T): T {
+        val host = call.request().url.host
+        val started = youtubePace.enter(host)
+        val answer = try { call.execute() } catch (e: java.net.UnknownHostException) { youtubePace.lost(); throw e }
+        answer.use { r ->
             // YouTube answers too many requests with a captcha page.
-            if (r.code == 429) throw ReCaptchaException("reCaptcha challenge requested", request.url())
-            return Response(r.code, r.message, r.headers.toMultimap(), r.body?.string(), r.request.url.toString())
+            if (r.code == 429) {
+                youtubePace.refused(started, host)
+                throw ReCaptchaException("reCaptcha challenge requested", call.request().url.toString())
+            }
+            // Or with a page to look at where data was asked for, whatever its status says.
+            if ("/youtubei/" in call.request().url.encodedPath && r.code < 500 && r.header("Content-Type").orEmpty().startsWith("text/html", ignoreCase = true)) {
+                youtubePace.refused(started, host)
+                val codes = generateSequence(r) { it.priorResponse }.map { it.code }.toList().reversed().joinToString(", then ")
+                throw RefusedException("a web page instead of an answer, HTTP $codes from ${r.request.url.host}")
+            }
+            if (r.isSuccessful) youtubePace.answered(started)
+            return read(r)
+        }
+    }
+
+    /** One InnerTube call as the YouTube Music web client; null on 4xx, throws on other failures and when refused for asking too much. */
+    fun innerTube(endpoint: String, body: String): String? {
+        val request = okhttp3.Request.Builder().url("https://music.youtube.com/youtubei/v1/$endpoint?prettyPrint=false")
+            .header("Origin", "https://music.youtube.com").header("User-Agent", "Mozilla/5.0")
+            .post(body.toRequestBody("application/json".toMediaType())).build()
+        val call = calls.newCall(request)
+        call.timeout().timeout(16, TimeUnit.SECONDS)
+        return ask(call) { r ->
+            when (r.code) {
+                200 -> r.body?.string()
+                in 400..499 -> null
+                else -> throw java.io.IOException("HTTP ${r.code}")
+            }
         }
     }
 

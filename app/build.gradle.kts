@@ -13,8 +13,8 @@ android {
         minSdk = 28 // DynamicsProcessing (10-band EQ) needs Android 9
         targetSdk = 37
         // Online: main's version + a 4th online number; versionCode = main's * 10 + that number.
-        versionCode = 352
-        versionName = "0.9.4.32"
+        versionCode = 353
+        versionName = "0.9.4.33"
     }
 
     // Release signing comes from the environment (GitHub secrets in CI), never from the repo.
@@ -63,6 +63,10 @@ android {
         unitTests.isIncludeAndroidResources = true
         // A fresh process every 25 test classes: the ones that draw screens add up to more memory than the build machine has.
         unitTests.all { it.setForkEvery(25) }
+        // RequestCountTest's numbers, in the build log.
+        unitTests.all { t ->
+            t.addTestOutputListener { _, e -> if (e.message.startsWith("COUNT")) t.logger.lifecycle(e.message.trim()) }
+        }
     }
 }
 

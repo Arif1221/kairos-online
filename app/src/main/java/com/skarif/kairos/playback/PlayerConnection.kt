@@ -1,6 +1,7 @@
 package com.skarif.kairos.playback
 
 import android.content.ComponentName
+import com.skarif.kairos.online.REFUSED_HERE
 import com.skarif.kairos.online.isStream
 import android.content.Context
 import android.net.Uri
@@ -251,7 +252,6 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
             "This video is private",
             "Paid content cannot be streamed",
             "Unavailable on YouTube",
-            "Too many requests — try again shortly",
             "No playable video stream",
             "No playable audio stream",
             "Offline mode is on",
@@ -261,6 +261,7 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
         for (t in generateSequence<Throwable>(error) { it.cause }) {
             val msg = t.message.orEmpty()
             known.firstOrNull { it in msg }?.let { return it }
+            Regex("$REFUSED_HERE(\\. Try again in \\d+ min)?").find(msg)?.let { return it.value }
             if (t is UnknownHostException || t is ConnectException) return "No internet connection"
             if (t is SocketTimeoutException) return "Connection timed out"
         }

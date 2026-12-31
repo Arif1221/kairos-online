@@ -12,6 +12,7 @@
 | Backup and restore | `BackupFlowTest` | Back up one phone, restore onto another with different song ids: favourites, playlists, plays land on the right songs; a non-backup is refused; own pictures come along, too big ones and unknown file names don't |
 | Download | `DownloadPlanTest` | File size from the URL, pieces that cover the file exactly once, quality never below the setting |
 | Play (queue) | `QueueOpsTest` | Removing several queue rows, stable keys |
+| Asking YouTube | `RequestCountTest`, `PaceTest` | How many requests each action costs, counted with the real extractor and a made-up YouTube; taps go first, the rest keep their gaps, and a refusal pauses only the network it came on |
 | Widgets | `WidgetLayoutTest` | Widget layouts use only views Android allows; anything else shows "Can't load widget" |
 | Scenes | `ScenesTest` | Which scene a song gets, when a song counts as having no lyrics, and that every scene draws at any size, by day and by night. Live wallpapers need a real graphics chip: look at them on a phone |
 | Moods and Zen | `AmbientSoundsTest`, `EffectsTest` | Every sound is in the app and credited, no two moods read the same, mixes survive saving, tones cut the highs, and Zen's timer keeps its time while paused. That a sound loops without a gap: listen on a phone |

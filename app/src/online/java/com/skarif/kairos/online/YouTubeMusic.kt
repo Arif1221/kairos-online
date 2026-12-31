@@ -88,7 +88,26 @@ internal object YouTubeMusic : OnlineMusic {
     }
 
     override fun init(context: Context) {
-        appContext = context.applicationContext
+        val app = context.applicationContext
+        appContext = app
+        // A pause YouTube wants goes on when the app is closed and opened again.
+        val prefs = app.getSharedPreferences("youtube_pace", Context.MODE_PRIVATE)
+        youtubePace.restore(prefs.getString("pauses", "").orEmpty())
+        youtubePace.keep = { prefs.edit().putString("pauses", it).apply() }
+        runCatching {
+            val cm = app.getSystemService(android.net.ConnectivityManager::class.java)
+            cm.getLinkProperties(cm.activeNetwork)?.let { youtubePace.onNetwork(networkId(it)) }
+            cm.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onLinkPropertiesChanged(network: android.net.Network, link: android.net.LinkProperties) = youtubePace.onNetwork(networkId(link))
+            })
+        }
+    }
+
+    /** Tells one network from another without asking for your location: Wi-Fi by its router's address at home, the rest by kind. Stays on the phone. */
+    private fun networkId(link: android.net.LinkProperties): String {
+        val kind = link.interfaceName.orEmpty().takeWhile { it.isLetter() }
+        val router = link.routes.firstOrNull { it.isDefaultRoute && it.gateway is java.net.Inet4Address }?.gateway?.hostAddress
+        return if (kind == "wlan" && router != null) "$kind $router" else kind
     }
 
     /**
@@ -98,20 +117,27 @@ internal object YouTubeMusic : OnlineMusic {
      */
     private class Extracted(val info: StreamInfo, val at: Long)
     private val extracted = ConcurrentHashMap<String, Extracted>()
-    private val inFlightInfo = ConcurrentHashMap<String, java.util.concurrent.CompletableFuture<StreamInfo>>()
+    private class Flight(val lane: Pace.Lane?) { val info = java.util.concurrent.CompletableFuture<StreamInfo>() }
+    private val inFlightInfo = ConcurrentHashMap<String, Flight>()
 
     /** Coalesces concurrent StreamInfo extractions for the same [videoId] into one network call. */
     private fun infoFor(videoId: String): StreamInfo {
         extracted[videoId]?.let { if (System.currentTimeMillis() - it.at < URL_TTL_MS) return it.info }
         var owner = false
-        val future = inFlightInfo.computeIfAbsent(videoId) {
+        val flight = inFlightInfo.computeIfAbsent(videoId) {
             owner = true
-            java.util.concurrent.CompletableFuture()
+            Flight(youtubePace.current)
         }
         if (!owner) {
+            // Prepared in the background, and now you tapped it: no more waiting its turn.
+            val hurry = youtubePace.current == null
+            if (hurry) flight.lane?.urgency = Urgency.NOW
             return try {
-                future.get()
+                flight.info.get()
+            } catch (e: CancellationException) {
+                infoFor(videoId) // whoever began it gave up
             } catch (e: java.util.concurrent.ExecutionException) {
+                if (hurry && e.cause is RestingException) return infoFor(videoId) // the background wasn't let through; you may be
                 throw (e.cause as? Exception) ?: IOException(e)
             }
         }
@@ -119,13 +145,13 @@ internal object YouTubeMusic : OnlineMusic {
             val info = retry { StreamInfo.getInfo(ServiceList.YouTube, watchUrl(videoId)) }
             extracted[videoId] = Extracted(info, System.currentTimeMillis())
             if (extracted.size > 40) extracted.entries.minByOrNull { it.value.at }?.let { extracted.remove(it.key) }
-            future.complete(info)
+            inFlightInfo.remove(videoId, flight)
+            flight.info.complete(info)
             info
         } catch (t: Throwable) {
-            future.completeExceptionally(t)
+            inFlightInfo.remove(videoId, flight)
+            flight.info.completeExceptionally(t)
             throw t
-        } finally {
-            inFlightInfo.remove(videoId, future)
         }
     }
 
@@ -152,16 +178,24 @@ internal object YouTubeMusic : OnlineMusic {
         countryOverride = c
         // Answers cached for the old country would keep showing until they age out.
         searches.clear(); collections.clear(); radios.clear(); artists.clear()
+        noSongs = 0; noSongsUntil = 0
         if (initOnce.isInitialized()) runCatching { NewPipe.setupLocalization(Localization.fromLocale(Locale.getDefault()), contentCountry()) }
+    }
+
+    /** YouTube wants fewer requests from this network, whether it was just said or is being waited out. */
+    private fun isRefusal(e: Throwable?): Boolean = generateSequence(e) { it.cause }.any {
+        it is RestingException || it is RefusedException || it is org.schabi.newpipe.extractor.exceptions.ReCaptchaException ||
+            it is org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException
     }
 
     /** Non-transient YouTube failures that should not be retried in a tight loop. */
     private fun isPermanentError(e: Throwable): Boolean {
+        if (isRefusal(e)) return true
         var cur: Throwable? = e
         while (cur != null) {
             when (cur) {
-                is org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException,
-                is org.schabi.newpipe.extractor.exceptions.ReCaptchaException -> return true
+                is CancellationException,
+                is org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException -> return true
             }
             cur = cur.cause
         }
@@ -173,6 +207,9 @@ internal object YouTubeMusic : OnlineMusic {
         var cur: Throwable? = e
         while (cur != null) {
             when (cur) {
+                is RestingException -> return cur
+                is RefusedException, is org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException ->
+                    return IOException(REFUSED_HERE, e)
                 is org.schabi.newpipe.extractor.exceptions.AgeRestrictedContentException ->
                     return IOException("Age-restricted on YouTube", e)
                 is org.schabi.newpipe.extractor.exceptions.GeographicRestrictionException ->
@@ -184,7 +221,7 @@ internal object YouTubeMusic : OnlineMusic {
                 is org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException ->
                     return IOException("Unavailable on YouTube", e)
                 is org.schabi.newpipe.extractor.exceptions.ReCaptchaException ->
-                    return IOException("Too many requests — try again shortly", e)
+                    return IOException(REFUSED_HERE, e)
                 is java.net.UnknownHostException,
                 is java.net.ConnectException ->
                     return IOException("No internet connection", e)
@@ -196,13 +233,19 @@ internal object YouTubeMusic : OnlineMusic {
         return (e as? IOException)?.takeIf { !it.message.isNullOrBlank() } ?: IOException(fallback, e)
     }
 
+    /** Where the extractor asks for a song's address. */
+    private const val PLAYER_HOST = "youtubei.googleapis.com"
+
     /** YouTube sometimes fails a request that works a moment later. */
     private inline fun <T> retry(times: Int = 2, block: () -> T): T {
         var last: Exception? = null
         repeat(times) { attempt ->
+            val started = youtubePace.now()
             try { return block() } catch (e: InterruptedException) {
                 throw e // cancelled or timed out: stop here instead of fetching again in the background
             } catch (e: Exception) {
+                // "Confirm you're not a bot" comes as an ordinary answer, so only here is it known to be a refusal.
+                if (generateSequence<Throwable>(e) { it.cause }.any { it is org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException }) youtubePace.refused(started, PLAYER_HOST)
                 if (isPermanentError(e)) throw e
                 last = e
                 if (attempt < times - 1) Thread.sleep(500L * (attempt + 1))
@@ -250,7 +293,8 @@ internal object YouTubeMusic : OnlineMusic {
         searches.get(cacheKey)?.let { return@withContext it }
         val result = when (kind) {
             // YouTube Music's song search answers empty in some regions; ranked music videos stand in.
-            OnlineKind.SONGS -> first(q, MUSIC_SONGS, kind).takeIf { it.items.isNotEmpty() }
+            // Where it always is, only the videos are asked for, and the songs again after an hour.
+            OnlineKind.SONGS -> (if (System.currentTimeMillis() < noSongsUntil) null else first(q, MUSIC_SONGS, kind).takeIf { it.items.isNotEmpty() }.also { noteSongs(it != null) })
                 ?: first(q, MUSIC_VIDEOS, kind)
             OnlineKind.VIDEOS -> first(q, YoutubeSearchQueryHandlerFactory.VIDEOS, kind)
             OnlineKind.ARTISTS -> first(q, MUSIC_ARTISTS, kind).takeIf { it.items.isNotEmpty() }
@@ -265,6 +309,13 @@ internal object YouTubeMusic : OnlineMusic {
             }
         }
         result.also { if (it.items.isNotEmpty()) searches.put(cacheKey, it) }
+    }
+
+    /** Song searches in a row that found nothing at all; after three they are left out until [noSongsUntil]. */
+    @Volatile private var noSongs = 0
+    @Volatile private var noSongsUntil = 0L
+    private fun noteSongs(found: Boolean) {
+        if (found) noSongs = 0 else if (++noSongs >= 3) { noSongs = 0; noSongsUntil = System.currentTimeMillis() + 3600_000L }
     }
 
     private fun first(query: String, filter: String, kind: OnlineKind): OnlinePage = retry {
@@ -429,6 +480,12 @@ internal object YouTubeMusic : OnlineMusic {
         val seed = if (song.isOnline) song else findSong(song.title, song.artist) ?: return@withContext emptyList()
         val id = seed.fileName
         radios.get(id)?.let { return@withContext it }
+        // YouTube Music's own radio: the songs themselves, with their covers and singers. YouTube's mix, below, has mostly
+        // videos, and each of those took a search of its own to become a song.
+        val music = runCatching { musicRadio(id) }.getOrDefault(emptyList())
+            .filter { it.durationMs !in 1L..44_999L && it.durationMs <= 900_000L && it.fileName != id && SongMatch.titleKey(it.title) != SongMatch.titleKey(song.title) }
+            .distinctBy { SongMatch.titleKey(it.title) }
+        if (music.size >= 8) return@withContext music.take(50).also { radios.put(id, it) }
         init
         val yt = ServiceList.YouTube
         val mix = runCatching {
@@ -447,6 +504,11 @@ internal object YouTubeMusic : OnlineMusic {
             .also { if (it.isNotEmpty()) radios.put(id, it) }
     }
 
+    private fun musicRadio(id: String): List<SongEntity> = innerTube(
+        "next", org.json.JSONObject().put("videoId", id).put("playlistId", "RDAMVM$id")
+            .put("isAudioOnly", true).put("enablePersistentPlaylistPanel", true).put("tunerSettingValue", "AUTOMIX_SETTING_NORMAL"),
+    )?.let { songsInQueue(it, name) }.orEmpty().map { it.copy(artUrl = it.artUrl?.let(::squareArt)) }
+
     override suspend fun findSong(title: String, artist: String): SongEntity? = withContext(Dispatchers.IO) {
         val key = "${title.lowercase()}|${artist.lowercase()}"
         found.get(key)?.let { return@withContext it }
@@ -457,8 +519,10 @@ internal object YouTubeMusic : OnlineMusic {
         }).also { found.put(key, it) }
     }
 
-    override fun lyricsFor(title: String, artist: String, videoId: String?): String? {
-        val id = videoId ?: kotlinx.coroutines.runBlocking { findSong(title, artist) }?.fileName ?: return null
+    override fun lyricsFor(title: String, artist: String, videoId: String?): String? = youtubePace.blocking(Urgency.SOON) { lyrics(title, artist, videoId) }
+
+    private fun lyrics(title: String, artist: String, videoId: String?): String? {
+        val id = videoId ?: kotlinx.coroutines.runBlocking { youtubePace.at(Urgency.SOON) { findSong(title, artist) } }?.fileName ?: return null
         lyricsCache.get(id)?.let { return it.ifEmpty { null } }
         val next = innerTube("next", org.json.JSONObject().put("videoId", id)) ?: return null
         val browseId = Regex("\"browseId\":\"(MPLY[^\"]+)\"").find(next)?.groupValues?.get(1)
@@ -489,11 +553,11 @@ internal object YouTubeMusic : OnlineMusic {
      * preview: in a real video about a tenth or more of the pixels change from one frame to the next;
      * in a still upload almost none do (measured: still uploads 0.00-0.03, real videos 0.10-0.18).
      * The storyboard is a few small images, and the extraction it comes from is reused for playback.
-     * Unknown (no storyboard, or the lookup failed) counts as a real video.
+     * Unknown (no storyboard, or the lookup failed) counts as a real video; a refused lookup throws, since the answer is kept.
      */
     private fun isStillPicture(videoId: String, title: String? = null): Boolean {
         if (title != null && NOT_A_VIDEO.containsMatchIn(title)) return true
-        val info = runCatching { infoFor(videoId) }.getOrNull() ?: return false
+        val info = runCatching { infoFor(videoId) }.getOrElse { if (it is CancellationException || isRefusal(it)) throw it else return false }
         if (NOT_A_VIDEO.containsMatchIn(info.name)) return true
         return runCatching {
             val f = info.previewFrames.filter { it.frameWidth > 0 && it.frameHeight > 0 && it.totalCount > 4 }
@@ -539,20 +603,7 @@ internal object YouTubeMusic : OnlineMusic {
             .put("clientName", "WEB_REMIX").put("clientVersion", "1.20241127.01.00")
             .put("hl", "en").put("gl", contentCountry().countryCode))
         body.put("context", ctx)
-        val c = java.net.URL("https://music.youtube.com/youtubei/v1/$endpoint?prettyPrint=false").openConnection() as java.net.HttpURLConnection
-        try {
-            c.connectTimeout = 8_000; c.readTimeout = 8_000
-            c.requestMethod = "POST"; c.doOutput = true
-            c.setRequestProperty("Content-Type", "application/json")
-            c.setRequestProperty("Origin", "https://music.youtube.com")
-            c.setRequestProperty("User-Agent", "Mozilla/5.0")
-            c.outputStream.use { it.write(body.toString().toByteArray()) }
-            return when (val code = c.responseCode) {
-                200 -> c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
-                in 400..499 -> null
-                else -> throw java.io.IOException("HTTP $code")
-            }
-        } finally { c.disconnect() }
+        return NewPipeDownloader.innerTube(endpoint, body.toString())
     }
 
     /** The JSON object that starts [s] (s begins at '{'), cut at its matching brace. */
@@ -565,7 +616,9 @@ internal object YouTubeMusic : OnlineMusic {
         return s
     }
 
-    override suspend fun diagnose(): List<OnlineCheck> = withContext(Dispatchers.IO) {
+    override suspend fun diagnose(): List<OnlineCheck> = youtubePace.at(Urgency.SOON, probe = true) { checks() }
+
+    private suspend fun checks(): List<OnlineCheck> = withContext(Dispatchers.IO) {
         init
         val out = mutableListOf<OnlineCheck>()
         suspend fun check(name: String, block: suspend () -> String) {
@@ -573,28 +626,28 @@ internal object YouTubeMusic : OnlineMusic {
             out += try {
                 OnlineCheck(name, true, "${block()} · ${System.currentTimeMillis() - t} ms")
             } catch (e: Exception) {
-                OnlineCheck(name, false, e.message?.take(80) ?: e.javaClass.simpleName)
+                OnlineCheck(name, false, (e.message ?: e.javaClass.simpleName).take(300))
             }
         }
-        var sample: SongEntity? = null
+        // Radio and streams come from other addresses than searches, so they are tried even when no song was found.
+        var sample = "dQw4w9WgXcQ"
         check("Suggestions") { "${ServiceList.YouTube.suggestionExtractor.suggestionList("arijit").size} found" }
         check("Song search") {
             val songs = first("kesariya", MUSIC_SONGS, OnlineKind.SONGS).items
             val videos = if (songs.isEmpty()) first("kesariya", MUSIC_VIDEOS, OnlineKind.SONGS).items else songs
-            sample = (videos.firstOrNull() as? OnlineItem.Track)?.song
+            (videos.firstOrNull() as? OnlineItem.Track)?.let { sample = it.song.fileName }
             if (videos.isEmpty()) error("No results")
             if (songs.isEmpty()) "${videos.size} via videos (songs tab empty)" else "${songs.size} songs"
         }
         check("Artists") { "${first("arijit singh", MUSIC_ARTISTS, OnlineKind.ARTISTS).items.size} found" }
         check("Playlists") { "${first("bollywood hits", MUSIC_PLAYLISTS, OnlineKind.PLAYLISTS).items.size} found" }
-        sample?.let { s ->
-            check("Radio") { "${PlaylistInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=${s.fileName}&list=RD${s.fileName}").relatedItems.size} songs" }
-            check("Stream") {
-                val url = streamUrl(s.fileName, StreamQuality.LOW)
-                val code = NewPipeDownloader.probe(url)
-                if (code !in 200..299) error("HTTP $code — streams are blocked on this network")
-                "plays (HTTP $code)"
-            }
+        check("Radio") { musicRadio(sample).size.let { if (it == 0) error("No songs") else "$it songs" } }
+        check("Radio, the other way") { "${PlaylistInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$sample&list=RD$sample").relatedItems.size} songs" }
+        check("Stream") {
+            val url = streamUrl(sample, StreamQuality.LOW)
+            val code = NewPipeDownloader.probe(url)
+            if (code !in 200..299) error("HTTP $code — streams are blocked on this network")
+            "plays (HTTP $code)"
         }
         out
     }
@@ -790,13 +843,22 @@ internal object YouTubeMusic : OnlineMusic {
 
     override fun forgetVideoMatch(song: SongEntity) {
         videos.remove(song.fileName)
-        appContext?.getSharedPreferences(VIDEO_MATCH_PREFS, Context.MODE_PRIVATE)?.edit()?.remove(song.fileName)?.apply()
+        appContext?.getSharedPreferences(VIDEO_MATCH_PREFS, Context.MODE_PRIVATE)?.edit()?.remove(song.fileName)?.remove(NO_VIDEO + song.fileName)?.apply()
     }
 
     override fun chooseVideo(song: SongEntity, videoId: String) {
         videos.put(song.fileName, videoId)
         appContext?.getSharedPreferences(VIDEO_MATCH_PREFS, Context.MODE_PRIVATE)?.edit()?.putString(song.fileName, videoId)?.apply()
     }
+
+    override fun videoKnown(song: SongEntity): Boolean {
+        val prefs = appContext?.getSharedPreferences(VIDEO_MATCH_PREFS, Context.MODE_PRIVATE)
+        return !song.isOnline || videos.get(song.fileName) != null || prefs != null && (song.fileName in prefs || noVideo(prefs, song))
+    }
+
+    /** Looked for within the last week, and there was none. */
+    private fun noVideo(prefs: android.content.SharedPreferences, song: SongEntity) =
+        System.currentTimeMillis() - prefs.getLong(NO_VIDEO + song.fileName, 0) in 0..NO_VIDEO_MS
 
     override suspend fun videoFor(song: SongEntity): String? = withContext(Dispatchers.IO) {
         if (!song.isOnline) return@withContext null
@@ -806,6 +868,7 @@ internal object YouTubeMusic : OnlineMusic {
             if (saved.isEmpty()) return@withContext null
         }
         videos.get(song.fileName)?.let { return@withContext it.ifEmpty { null } }
+        if (prefs != null && noVideo(prefs, song)) return@withContext null
         init
         // Found as a video (Videos tab, Home, or a region where song search is empty): it is its own
         // video only when YouTube says it is an official music video. Most such uploads are lyric
@@ -875,6 +938,7 @@ internal object YouTubeMusic : OnlineMusic {
         val id = best?.let { runCatching { YoutubeStreamLinkHandlerFactory.getInstance().getId(usable[it].url) }.getOrNull() }
         videos.put(song.fileName, id ?: "")
         if (id != null) prefs?.edit()?.putString(song.fileName, id)?.apply()
+        else prefs?.edit()?.putLong(NO_VIDEO + song.fileName, System.currentTimeMillis())?.apply()
         id
     }
 
@@ -1316,10 +1380,37 @@ internal object YouTubeMusic : OnlineMusic {
  * picture and never fall back. v2 starts clean, so every song is looked up again with the fixed picker.
  */
 private const val VIDEO_MATCH_PREFS = "video_matches_v6"
+/** Before a song's id there: when it was last found to have no video. */
+private const val NO_VIDEO = "none:"
+private const val NO_VIDEO_MS = 7 * 86_400_000L
 /** Below this share of pixels changing between storyboard frames, an upload is a still picture (see isStillPicture). */
 private const val STILL_CHANGE = 0.06
 /** Titles of uploads that are the song over lyrics or a visualiser, not a music video. */
 private val NOT_A_VIDEO = Regex("""\b(lyrics?|lyric video|visuali[sz]er|official audio|audio only|letra|testo)\b""", RegexOption.IGNORE_CASE)
+
+/**
+ * The songs in YouTube Music's answer for a radio ([page]); none when it looks different. [topic]: the album shown for
+ * a song that is its own upload, as against a video of it.
+ */
+internal fun songsInQueue(page: String, topic: String): List<SongEntity> = runCatching {
+    fun org.json.JSONObject.at(vararg keys: String) = keys.fold(this as org.json.JSONObject?) { o, k -> o?.optJSONObject(k) }
+    fun org.json.JSONObject?.text(): String = this?.optJSONArray("runs")?.let { r -> (0 until r.length()).joinToString("") { r.getJSONObject(it).optString("text") } }.orEmpty()
+    val tab = org.json.JSONObject(page).at("contents", "singleColumnMusicWatchNextResultsRenderer", "tabbedRenderer", "watchNextTabbedResultsRenderer")!!
+        .getJSONArray("tabs").getJSONObject(0)
+    val list = tab.at("tabRenderer", "content", "musicQueueRenderer", "content", "playlistPanelRenderer")!!.getJSONArray("contents")
+    (0 until list.length()).mapNotNull { i ->
+        val o = list.getJSONObject(i).let { it.optJSONObject("playlistPanelVideoRenderer") ?: it.at("playlistPanelVideoWrapperRenderer", "primaryRenderer", "playlistPanelVideoRenderer") } ?: return@mapNotNull null
+        val id = o.optString("videoId").ifEmpty { return@mapNotNull null }
+        val name = o.optJSONObject("title").text().ifEmpty { return@mapNotNull null }
+        // "Singer & Singer • Album • 2024", or "Channel • 5M views • 40K likes".
+        val by = o.optJSONObject("longBylineText").text().substringBefore(" • ").trim()
+        val length = o.optJSONObject("lengthText").text().split(':').mapNotNull { it.trim().toLongOrNull() }.fold(0L) { sum, n -> sum * 60 + n }
+        val itself = o.at("navigationEndpoint", "watchEndpoint", "watchEndpointMusicSupportedConfigs", "watchEndpointMusicConfig")?.optString("musicVideoType") == "MUSIC_VIDEO_TYPE_ATV"
+        val art = o.optJSONObject("thumbnail")?.optJSONArray("thumbnails")?.let { t -> t.optJSONObject(t.length() - 1)?.optString("url") }
+        val (title, artist) = if (itself) name to by else SongMatch.clean(name, by, "")
+        onlineSong(id, title, artist.ifBlank { "Unknown artist" }, length * 1000, if (itself) topic else com.skarif.kairos.data.ContentFilter.VIDEO_ALBUM, art)
+    }
+}.getOrDefault(emptyList())
 
 /** The id of the list with all of an artist's songs, in the answer for their YouTube Music page; null when there is none. */
 internal fun songListIn(page: String): String? = Regex("\"browseId\":\"VL(OLAK5uy_[\\w-]+)\"").find(page)?.groupValues?.get(1)
