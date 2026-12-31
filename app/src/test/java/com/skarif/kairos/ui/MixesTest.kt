@@ -3,77 +3,110 @@ package com.skarif.kairos.ui
 import com.skarif.kairos.data.ContentFilter
 import com.skarif.kairos.data.db.SongEntity
 import com.skarif.kairos.online.onlineSong
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
-import java.util.Collections
 
-/** The lists picks are chosen from: few lookups, kept a week. */
+/** The songs picks are chosen from: whatever came, kept on the phone. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class MixesTest {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val file = File.createTempFile("mixes", ".json").apply { delete() }
-    private val asked = Collections.synchronizedList(ArrayList<String>())
-    private var up = true
-    private var works = true
-    @After fun done() { file.delete() }
+    private var now = 1_000_000_000_000L
+    @After fun done() { scope.cancel(); file.delete() }
 
-    private fun song(id: String, artist: String = "By $id", art: String = "https://lh3.googleusercontent.com/$id") = onlineSong(id, id, artist, 200_000, ContentFilter.VIDEO_ALBUM, art)
-    private val seeds = (0 until 20).map { song("seed$it") }
-    private fun mixes(allowed: (List<SongEntity>) -> List<SongEntity> = { it }) = Mixes(
-        file, { s -> asked += s.fileName; if (works) listOf(song("a${s.fileName}"), song("b${s.fileName}")) else emptyList() }, { v -> song("clean", "Anna").copy(title = v.title) }, { up }, allowed,
-    )
-    private val week = 7 * 86_400_000L
+    private fun song(id: String, artist: String = "By $id", title: String = id, art: String = "https://lh3.googleusercontent.com/$id") = onlineSong(id, title, artist, 200_000, ContentFilter.VIDEO_ALBUM, art)
+    private fun video(id: String, title: String) = song(id, "Label", title, "https://i.ytimg.com/vi/$id/x.jpg")
+    private fun mixes(allowed: (List<SongEntity>) -> List<SongEntity> = { it }) = Mixes(scope, file, allowed) { now }
+    private fun Kept.names(vararg seeds: SongEntity) = of(seeds.toList()).values.map { (_, l) -> l.map { it.fileName } }
+    private val a = song("a", "Anna")
+    private val b = song("b", "Ben")
 
-    @Test fun `ten the first time, six a time after that, none once all are there, and again after a week`() = runBlocking {
-        assertEquals(10, mixes().of(seeds, 1000).size)
-        assertEquals(16, mixes().of(seeds, 2000).size)
-        assertEquals("the first ones first", seeds.take(16).map { it.fileName }.toSet(), asked.toSet())
-        assertEquals(20, mixes().of(seeds, 3000).size)
-        asked.clear()
-        assertEquals(20, mixes().of(seeds, 4000).size)
-        assertTrue(asked.isEmpty())
-        mixes().of(seeds, 1500 + week)
-        assertEquals(6, asked.size)
+    @Test fun `what came is there at once, and after a restart`() = runBlocking {
+        val m = mixes()
+        m.sent(a, listOf(song("1"), song("2")))
+        assertEquals(listOf(listOf("1", "2")), m.all().names(a, b))
+        assertEquals(listOf(listOf("1", "2")), mixes().all().names(a, b))
     }
 
-    @Test fun `without a connection there is nothing, and what was kept stays`() = runBlocking {
-        mixes().of(seeds.take(3), 1000)
-        up = false
-        assertTrue(mixes().of(seeds.take(3), 2000).isEmpty())
-        up = true; works = false
-        assertTrue("every lookup failed", mixes().of(seeds.take(4), 2000).isEmpty())
-        works = true
-        asked.clear()
-        assertEquals(3, mixes().of(seeds.take(3), 3000).size)
-        assertTrue(asked.isEmpty())
+    @Test fun `it is saved by itself, without anyone asking`() = runBlocking {
+        mixes().sent(a, listOf(song("1")))
+        withTimeout(20_000) { while (!file.exists()) delay(100) }
+        assertEquals(listOf(listOf("1")), mixes().all().names(a))
     }
 
-    @Test fun `a list survives being saved, with who sings the song it is for`() = runBlocking {
-        val upload = song("video", "Label", "https://i.ytimg.com/vi/video/x.jpg")
-        mixes().of(listOf(upload, seeds[0]), 1000)
-        val m = mixes().of(listOf(upload, seeds[0]), 2000)
-        assertEquals("Anna", m.getValue(upload.id).by)
-        assertEquals("By seed0", m.getValue(seeds[0].id).by)
-        assertEquals(listOf("aseed0", "bseed0"), m.getValue(seeds[0].id).songs.map { it.fileName })
-        mixes().replace(mapOf(song("aseed0").id to song("better")))
-        assertEquals(listOf("better", "bseed0"), mixes().of(seeds.take(1), 3000).values.single().songs.map { it.fileName })
+    @Test fun `the lists 0_9_4_33 kept are used as they are, with who sings the song they are for`() = runBlocking {
+        val upload = video("v", "Tide")
+        fun track(id: String) = """{"t":"s","id":"$id","title":"$id","artist":"By $id","album":"","ms":200000}"""
+        file.writeText("""[{"seed":${upload.id},"at":${now - 8 * DAY},"by":"Anna","songs":[${track("1")},${track("2")}]}]""")
+        val kept = mixes().all()
+        assertEquals(listOf(listOf("1", "2")), kept.names(upload))
+        assertEquals("Anna", kept.of(listOf(upload)).values.single().first.artist)
+        // A newer list for it keeps the name that was found.
+        mixes().apply { sent(upload, listOf(song("3"))); assertEquals("Anna", all().of(listOf(upload)).values.single().first.artist) }
+        assertEquals(listOf(listOf("3")), mixes().all().names(upload))
     }
 
-    @Test fun `settings changed since still count, a broken file is started again, and clearing empties it`() = runBlocking {
-        mixes().of(seeds.take(1), 1000)
-        assertEquals(1, mixes { l -> l.filter { it.fileName != "aseed0" } }.of(seeds.take(1), 2000).values.single().songs.size)
+    @Test fun `a broken file is started again`() = runBlocking {
         file.writeText("{broken")
-        assertEquals(1, mixes().of(seeds.take(1), 3000).size)
-        mixes().clear()
-        asked.clear()
-        mixes().of(seeds.take(1), 4000)
-        assertEquals(1, asked.size)
+        assertTrue(mixes().all().names(a).isEmpty())
+        mixes().apply { sent(a, listOf(song("1"))); all() }
+        assertEquals(listOf(listOf("1")), mixes().all().names(a))
     }
+
+    @Test fun `songs that were only shown go with their own artist, once`() = runBlocking {
+        val m = mixes()
+        m.sent(null, listOf(song("more", "Anna"), song("else", "Zed"), video("v", "Tide")))
+        val kept = m.all()
+        assertTrue(kept.has(a))
+        assertFalse(kept.has(b))
+        assertFalse("nothing but the song itself", kept.has(song("else", "Zed")))
+        assertEquals(listOf(listOf("more")), kept.names(a, song("a2", "Anna"), b))
+    }
+
+    @Test fun `a video is known by the song that came another time`() = runBlocking {
+        val m = mixes()
+        m.sent(a, listOf(video("v", "Tide"), video("w", "Wave")))
+        m.sent(null, listOf(song("tide", "Bella", "Tide")))
+        val kept = m.all()
+        assertEquals("Bella", kept.song(video("v", "Tide"))?.artist)
+        assertEquals(null, kept.song(video("w", "Wave")))
+    }
+
+    @Test fun `it stays small, and old lists go`() = runBlocking {
+        val m = mixes()
+        for (i in 0 until 70) { now += 1000; m.sent(song("s$i"), listOf(song("x$i"))) }
+        for (i in 0 until 40) m.sent(null, (0 until 20).map { song("n$i-$it") })
+        m.all()
+        val all = JSONArray(file.readText())
+        assertEquals(61, all.length())
+        assertEquals(600, all.getJSONObject(60).getJSONArray("songs").length())
+        assertTrue("the newest stay", m.all().has(song("s69")) && !m.all().has(song("s0")))
+        now += 61 * DAY
+        assertFalse(mixes().all().has(song("s69")))
+    }
+
+    @Test fun `settings changed since still count, and clearing empties it`() = runBlocking {
+        mixes().apply { sent(a, listOf(song("1"), song("2"))); all() }
+        assertEquals(listOf(listOf("2")), mixes { l -> l.filter { it.fileName != "1" } }.all().names(a))
+        mixes().apply { sent(b, listOf(song("3"))); clear(); assertTrue(all().names(a, b).isEmpty()) }
+        assertFalse(file.exists())
+    }
+
+    private companion object { const val DAY = 86_400_000L }
 }

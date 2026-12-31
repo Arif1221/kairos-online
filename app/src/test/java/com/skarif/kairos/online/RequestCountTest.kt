@@ -1,11 +1,8 @@
 package com.skarif.kairos.online
 
-import com.skarif.kairos.data.ContentFilter
 import com.skarif.kairos.data.ContentPrefs
 import com.skarif.kairos.data.Listen
 import com.skarif.kairos.data.Taste
-import com.skarif.kairos.data.db.SongEntity
-import com.skarif.kairos.data.songOf
 import com.skarif.kairos.ui.Mixes
 import com.skarif.kairos.ui.PickInput
 import com.skarif.kairos.ui.SongPicks
@@ -13,7 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -68,16 +65,43 @@ class RequestCountTest {
         most(2, "a song's lyrics on YouTube") { YouTubeMusic.lyricsFor("Words", "Anna", song("Words").fileName) }
         most(30, "ten songs in a row, video off") { for (i in 0 until 10) YouTubeMusic.song(song("Row$i").fileName) }
         most(0, "the same searches again") { source.search("Tide Anna", OnlineKind.SONGS); source.search("Best Anna", OnlineKind.ARTISTS) }
-        most(13, "Home, all shelves") { home() }
+        most(10, "Home, all shelves") { home() }
         most(3, "a mood") { source.search("chill playlist", OnlineKind.PLAYLISTS); source.search("chill songs", OnlineKind.SONGS) }
-        most(10, "Picked for you, the first time") { picks((0 until 14).map { song("Seed$it", "Singer$it") }) }
-        most(18, "a fresh install: Home, and picks from four songs on the phone") {
+        most(8, "Home on a fresh install") {
             source.search("top hits 2027", OnlineKind.SONGS)
-            listOf("Arijit", "Taylor", "Diljit", "Weeknd").forEach { source.search(it, OnlineKind.ARTISTS) }
+            listOf("Arijit", "Taylor").forEach { source.search(it, OnlineKind.ARTISTS) }
             listOf("top hits 2027", "top 50 2028").forEach { source.search(it, OnlineKind.PLAYLISTS) }
             source.search("new songs January 2028", OnlineKind.SONGS)
-            picks((0 until 4).map { song("Local$it", "Someone$it").copy(id = it + 1L, volume = "external_primary", fileName = "$it.mp3") })
         }
+    }
+
+    @Test fun `picks ask for nothing, online or in a pause`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val files = List(3) { File.createTempFile("count", ".json").apply { delete() } }
+        try {
+            val mixes = Mixes(scope, files[0])
+            val door = FilteredOnlineMusic(YouTubeMusic, mixes::sent) { ContentPrefs() }
+            val seeds = (0 until 3).map { song("Played$it", "Singer$it") }
+            most(3, "three songs' radios, asked for by playing them") { seeds.forEach { door.radio(it) } }
+            val now = System.currentTimeMillis()
+            val input = PickInput(
+                seeds.map { Listen(it.id, now) }, seeds.associateBy { it.id }, emptyList(), emptySet(), emptySet(),
+                Taste(seeds.associate { it.id to 1 }, emptySet(), seeds.associate { it.artist.lowercase() to 1L }), emptySet(),
+            )
+            val picked = SongPicks(scope, files[1], { input }, mixes, {})
+            val explore = SongPicks(scope, files[2], { input }, mixes, {}, newArtists = true, beside = { picked.picks.value })
+            suspend fun SongPicks.make() { val was = picks.value.turn; withTimeout(20_000) { while (picks.value.turn == was) { refresh(true, force = true); delay(50) } } }
+            most(0, "Picked for you and Explore") { picked.make(); explore.make() }
+            assertEquals(24, picked.picks.value.songs.size)
+            assertTrue(explore.picks.value.songs.isNotEmpty())
+            yt.tooMany = true
+            runBlocking { runCatching { door.search("Refused picks", OnlineKind.SONGS) } }
+            assertTrue(youtubePace.resting)
+            val turn = picked.picks.value.turn
+            most(0, "Picked for you and Explore in a pause") { picked.make(); explore.make() }
+            assertTrue("made again all the same", picked.picks.value.turn > turn)
+            assertEquals(24, picked.picks.value.songs.size)
+        } finally { scope.cancel(); files.forEach { it.delete() } }
     }
 
     @Test fun `after a refusal nothing is asked in the background, and a tap is tried once`() {
@@ -85,7 +109,7 @@ class RequestCountTest {
         most(1, "a search that is refused") { assertTrue(runCatching { source.search("Refused Anna", OnlineKind.SONGS) }.isFailure) }
         most(0, "searched again at once") { assertTrue(runCatching { source.search("Refused Anna", OnlineKind.SONGS) }.exceptionOrNull() is RestingException) }
         clock += 60_000
-        most(0, "Home and picks in the pause") { youtubePace.at(Urgency.LATER) { runCatching { home() }; assertTrue(!youtubePace.open) } }
+        most(0, "Home in the pause") { youtubePace.at(Urgency.LATER) { runCatching { home() }; assertTrue(!youtubePace.open) } }
         most(1, "tapped a minute later") { runCatching { YouTubeMusic.song(song("Refused").fileName) } }
     }
 
@@ -116,25 +140,10 @@ class RequestCountTest {
 
     /** What OnlineFeatures.buildExplore asks for someone who has played four artists or more. */
     private suspend fun home() {
-        listOf("HomeA", "HomeB", "HomeC").forEach { source.radio(song(it)) }
+        listOf("HomeA", "HomeB").forEach { source.radio(song(it)) }
         source.search("Bella", OnlineKind.SONGS)
-        listOf("Bella", "Cleo", "Dora", "Emil").forEach { source.search(it, OnlineKind.ARTISTS) }
+        listOf("Cleo", "Dora").forEach { source.search(it, OnlineKind.ARTISTS) }
         listOf("Bella hits", "top 50 2027").forEach { source.search(it, OnlineKind.PLAYLISTS) }
         source.search("new songs January 2027", OnlineKind.SONGS)
-    }
-
-    private suspend fun picks(seeds: List<SongEntity>) {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val files = List(2) { File.createTempFile("count", ".json").apply { delete() } }
-        try {
-            val now = System.currentTimeMillis()
-            val plays = seeds.flatMapIndexed { i, s -> List(3) { Listen(s.id, now - i * 3600_000L - it * 86_400_000L) } }
-            val input = PickInput(plays, seeds.associateBy { it.id }, emptyList(), emptySet(), emptySet(), Taste(seeds.associate { it.id to 3 }, emptySet(), emptyMap()), emptySet())
-            val made = SongPicks(scope, files[0], { input }, Mixes(files[1], { source.radio(it) }, { v -> songOf(v, source.findSong(v.title, v.artist)) }), {})
-            made.refresh(true)
-            withTimeout(90_000) { made.busy.first { !it } }
-            assertEquals(24, made.picks.value.songs.count { "googleusercontent" in it.song.artUrl.orEmpty() })
-            println("COUNT picks shown: ${made.picks.value.songs.size}, with a cover of their own: ${made.picks.value.songs.count { "googleusercontent" in it.song.artUrl.orEmpty() }}")
-        } finally { scope.cancel(); files.forEach { it.delete() } }
     }
 }

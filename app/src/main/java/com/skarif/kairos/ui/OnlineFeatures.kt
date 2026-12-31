@@ -18,7 +18,6 @@ import com.skarif.kairos.data.DownloadInfo
 import com.skarif.kairos.data.DownloadMode
 import com.skarif.kairos.data.db.SongEntity
 import com.skarif.kairos.data.db.isOnline
-import com.skarif.kairos.data.songOf
 import com.skarif.kairos.lyrics.LyricsMatch
 import com.skarif.kairos.online.Flavor
 import com.skarif.kairos.online.OnlineArtist
@@ -165,6 +164,8 @@ class OnlineFeatures(
     private val scope: CoroutineScope,
     /** Records songs seen in results, so they can be saved when favourited or added to a playlist. */
     private val seen: (List<SongEntity>) -> Unit,
+    /** Every song the source sends, with the song whose radio it came in, if any (see [Mixes]). */
+    sent: (seed: SongEntity?, songs: List<SongEntity>) -> Unit = { _, _ -> },
     /** Shows a short message (download finished or failed). */
     private val notify: (String) -> Unit = {},
     /** A file was saved to Music/Kairos: rescan so it shows in the Library. */
@@ -176,7 +177,7 @@ class OnlineFeatures(
     online: OnlineMusic = Flavor.online,
 ) {
     /** What browsing shows: the online source with the user's content settings (hide explicit, ...) applied. */
-    private val source: OnlineMusic = FilteredOnlineMusic(online) { ct.settings.settings.value.contentPrefs }
+    private val source: OnlineMusic = FilteredOnlineMusic(online, sent) { ct.settings.settings.value.contentPrefs }
 
     /** True while the phone has a working connection and Offline mode is off. */
     val networkUp: StateFlow<Boolean> = combine(networkFlow(), offline) { net, off -> net && !off }
@@ -1096,13 +1097,6 @@ class OnlineFeatures(
         return try { source.radio(song).also(seen) } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
     }
 
-    /** The song of a [video] as the source has it: its own cover, its real artist. Null when there is no sure one, or no connection. */
-    suspend fun songFor(video: SongEntity): SongEntity? {
-        if (!networkUp.value) return null
-        return try { songOf(video, source.findSong(video.title, video.artist))?.also { seen(listOf(it)) } }
-        catch (e: CancellationException) { throw e } catch (e: Exception) { null }
-    }
-
     private val _checks = MutableStateFlow<Loadable<List<OnlineCheck>>?>(null)
     val checks: StateFlow<Loadable<List<OnlineCheck>>?> = _checks.asStateFlow()
 
@@ -1204,7 +1198,7 @@ class OnlineFeatures(
 
         val picks = safe {
             // Mixes of what you play most (local songs are matched online first), woven together.
-            val seeds = (topSongs.take(3) + recentlyStreamed.value.take(1)).distinctBy { it.title.lowercase() }.take(3)
+            val seeds = (topSongs.take(2) + recentlyStreamed.value.take(1)).distinctBy { it.title.lowercase() }.take(2)
             val mixes = seeds.map { seed -> async { runCatchingCancellable { source.radio(seed) }.getOrDefault(emptyList()) } }.awaitAll()
             val woven = mixes.flatMap { it.withIndex() }.sortedBy { it.index }.map { it.value }
                 .distinctBy { SongMatch.titleKey(it.title) }.filter { m -> seeds.none { SongMatch.titleKey(it.title) == SongMatch.titleKey(m.title) } }
@@ -1222,7 +1216,7 @@ class OnlineFeatures(
             val liked = _likedArtists.value
             val names = topArtists.filter { n -> liked.none { it.name.equals(n, true) } }
                 .ifEmpty { if (liked.isEmpty()) listOf("Arijit Singh", "Taylor Swift", "Diljit Dosanjh", "The Weeknd") else emptyList() }
-            val found = names.map { n -> async { runCatchingCancellable { source.search(n, OnlineKind.ARTISTS).items.firstOrNull() }.getOrNull() } }.awaitAll()
+            val found = names.take(2).map { n -> async { runCatchingCancellable { source.search(n, OnlineKind.ARTISTS).items.firstOrNull() }.getOrNull() } }.awaitAll()
             (liked + found.filterNotNull()).distinctBy { it.key }.takeIf { it.size >= 2 }
                 ?.let { Shelf("artists", if (topArtists.isEmpty() && liked.isEmpty()) "Artists to try" else "Your artists", null, ShelfStyle.ARTISTS, it) }
         }

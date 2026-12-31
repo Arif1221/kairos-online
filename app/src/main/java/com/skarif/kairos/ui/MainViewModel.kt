@@ -1278,8 +1278,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val offlineFlow: StateFlow<Boolean> = settings.map { it.offlineMode }.distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, settings.value.offlineMode)
 
+    /** The songs YouTube has sent, for both lists of Home's record shelf to choose from. */
+    private val pickMixes = Mixes(
+        viewModelScope, File(getApplication<Application>().filesDir, "pick_mixes.json"),
+        allowed = { l -> ContentFilter.songs(l, settings.value.contentPrefs) },
+    )
+
     /** Explore, online search, network state and the stream cache. */
-    val onlineUi = OnlineFeatures(app, ct, viewModelScope, seen = { l -> l.forEach { seenOnline[it.id] = it } },
+    val onlineUi = OnlineFeatures(app, ct, viewModelScope,
+        sent = { seed, songs ->
+            pickMixes.sent(seed, songs)
+            // The first picks: as soon as there is something to choose from.
+            if (seed != null) viewModelScope.launch(Dispatchers.Main) { if (songPicks.thin) refreshPicks() }
+        },
+        seen = { l -> l.forEach { seenOnline[it.id] = it } },
         offline = offlineFlow,
         notify = { notify(it) },
         saveCover = { id, bytes -> writeCover(id, bytes) },
@@ -1307,13 +1319,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (rows.isNotEmpty()) ct.db.songs().upsertAll(rows)
     }
 
-    /** What goes with songs of yours, for both lists of Home's record shelf. */
-    private val pickMixes = Mixes(
-        File(getApplication<Application>().filesDir, "pick_mixes.json"),
-        radio = { onlineUi.radio(it) }, song = { onlineUi.songFor(it) }, connected = { onlineUi.networkUp.value && youtubePace.open },
-        allowed = { l -> ContentFilter.songs(l, settings.value.contentPrefs) },
-    )
-
     /** Home's record shelf: songs picked for you. */
     val songPicks: SongPicks = shelfPicks("picks.json", newArtists = false)
 
@@ -1335,7 +1340,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         },
         mixes = pickMixes, seen = { l -> l.forEach { seenOnline[it.id] = it } },
         newArtists = newArtists, beside = { songPicks.picks.value },
+        home = {
+            val home = withTimeoutOrNull(30_000) { onlineUi.explore.first { it !is ExploreState.Loading } }
+            // Not opened yet: its rows come when it is.
+            home == null || (home as? ExploreState.Ready)?.shelves.orEmpty().any { sh -> sh.items.any { it is com.skarif.kairos.online.OnlineItem.Track } }
+        },
     )
+
+    init {
+        // The first picks come once you have played something: not only when Home opens again.
+        viewModelScope.launch { allEvents.collect { if (it.isNotEmpty() && songPicks.thin) refreshPicks() } }
+    }
 
     fun refreshPicks(force: Boolean = false) = songPicks.refresh(online = onlineName != null, force = force)
     fun refreshNewArtists(force: Boolean = false) = newArtists.refresh(online = onlineName != null, force = force)
