@@ -16,6 +16,8 @@ import kotlin.math.ceil
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawOutline
@@ -87,32 +89,82 @@ internal fun frostFill(): Color? {
     if (!P.colors.dark) return Color.White.copy(alpha = 0.38f)
     // On a sheet or a menu, which are grey glass themselves, and on the light theme's night page, a card stays grey.
     if (LocalOnGlass.current || com.skarif.kairos.ui.theme.LocalTopLayer.current != null) return Color(0xFF3A3A45).copy(alpha = 0.46f)
-    return deepGlass(pageHue(), CARD_LIGHT).copy(alpha = CARD_GLASS)
+    return cardGlass(pageHue())
 }
 
 /** The colour the page's picture is painted in: the cover's own, whatever accent the theme uses. */
 @Composable
 internal fun pageHue(): Color = com.skarif.kairos.ui.theme.LocalCoverColor.current ?: LocalBackdrop.current.tints?.a ?: P.colors.accent
 
-/** Light and strength of the dark theme's cards and header. */
-internal const val CARD_LIGHT = 0.26f
-internal const val CARD_GLASS = 0.62f
+/** Light and strength of the dark theme's cards and header: clear glass, as bright as white words allow. Over a pale cover ([paleness]) the firm ones. */
+internal const val CARD_LIGHT = 0.40f
+internal const val CARD_GLASS = 0.58f
+internal const val CARD_LIGHT_FIRM = 0.26f
+internal const val CARD_GLASS_FIRM = 0.72f
 
 /** Light and strength of the dark theme's bars, which pages pass under. */
-internal const val BAR_LIGHT = 0.22f
-internal const val BAR_GLASS = 0.72f
+internal const val BAR_LIGHT = 0.33f
+internal const val BAR_LIGHT_FIRM = 0.24f
+internal const val BAR_GLASS = 0.56f
+
+/** How much light falls on a clear pane's top left corner in the dark theme, and on a bar's, where covers pass under the words. */
+private const val PANE_SHINE = 0.15f
+private const val BAR_SHINE = 0.08f
+
+/** The dark theme's cards and header. */
+internal fun cardGlass(hue: Color): Color = paleness(hue).let { p ->
+    deepGlass(hue, CARD_LIGHT + (CARD_LIGHT_FIRM - CARD_LIGHT) * p).copy(alpha = CARD_GLASS + (CARD_GLASS_FIRM - CARD_GLASS) * p)
+}
+
+/** The dark theme's dock and small title bar. */
+internal fun barGlass(hue: Color): Color = deepGlass(hue, BAR_LIGHT + (BAR_LIGHT_FIRM - BAR_LIGHT) * paleness(hue)).copy(alpha = BAR_GLASS)
+
+/** Whether a card here is Kairos' clear glass, with light on its edge: over its moving pictures in the dark theme, everywhere on the light one's page. Not on a sheet. */
+@Composable
+internal fun clearPane(): Boolean =
+    !LocalOnGlass.current && if (P.colors.dark) com.skarif.kairos.ui.theme.LocalTopLayer.current == null && frostFill() != null else P.nightPage
+
+/** A dark pane's [fill] with light falling on it from its top left corner, in one go. */
+internal fun shine(fill: Color, bar: Boolean = false): Brush {
+    val lit = Color.White.copy(alpha = if (bar) BAR_SHINE else PANE_SHINE).compositeOver(fill)
+    return Brush.linearGradient(0f to lit, 0.45f to fill, 1f to fill)
+}
+
+/** The light on a clear pane's edge: bright where it falls, faint between, bright again at the far corner. */
+internal fun edgeLight(dark: Boolean, end: Offset = Offset.Infinite): Brush = Brush.linearGradient(
+    0f to Color.White, 0.12f to Color.White.copy(alpha = 0.75f),
+    0.42f to Color.White.copy(alpha = if (dark) 0.30f else 0.45f), 0.62f to Color.White.copy(alpha = if (dark) 0.30f else 0.45f),
+    0.9f to Color.White.copy(alpha = 0.85f), 1f to Color.White.copy(alpha = 0.7f), start = Offset.Zero, end = end,
+)
+
+private val EDGE = 1.2.dp
+
+/** A clear pane's bright edge. One thin line, in place of the hairline it would have. */
+internal fun Modifier.clearEdge(shape: androidx.compose.ui.graphics.Shape, dark: Boolean): Modifier = border(EDGE, edgeLight(dark), shape)
+
+/** The bright edge of a bar that runs from side to side: only where it faces the page. [top]: it hangs from the bottom of the screen. */
+internal fun DrawScope.barEdge(shape: androidx.compose.ui.graphics.Shape, dark: Boolean, top: Boolean = false, height: Float = size.height) {
+    val line = EDGE.toPx()
+    val past = 40.dp.toPx() // the other end of the outline, well off the bar
+    val whole = Size(size.width + 2 * line, height + past)
+    clipRect(0f, size.height - height, size.width, size.height) {
+        translate(-line, if (top) line / 2 else size.height - height - past - line / 2) {
+            drawOutline(shape.createOutline(whole, layoutDirection, this), edgeLight(dark, Offset(whole.width, whole.height)), style = Stroke(line))
+        }
+    }
+}
 
 /**
- * Frosted white: the blurred page, white tinted with the song's colour, light falling across it and a fine grain. (A real luminosity blend
+ * Frosted white: the blurred page, white tinted with the song's colour, and light falling across it. (A real luminosity blend
  * looks the same this light, but made the chip read the screen back for every card: scrolling was twice as slow as in the dark theme.)
  */
-internal const val TOP_WHITE = 0.56f
+internal const val TOP_WHITE = 0.60f
 
 /**
- * How much of the song's colour is in that white: without it so thin a white goes grey ("muddy"). More white than this
- * and the panels are blank paper patches on the page; it is about as clear as the dark theme's glass.
+ * How much of the song's colour is in that white: a trace, or so thin a white goes grey ("muddy"). Much more white than this
+ * and the panels are blank paper patches on the page.
  */
-internal const val TOP_HUE = 0.10f
+internal const val TOP_HUE = 0.045f
 
 /** [solid], or frosted white where that is a white card of the light theme. */
 @Composable
@@ -122,7 +174,7 @@ internal fun frostedWhite(solid: Color): Color = if (!P.colors.dark && P.nightPa
 @Composable
 internal fun topWhite(share: Float = TOP_HUE, alpha: Float = TOP_WHITE): Color = androidx.compose.ui.graphics.lerp(Color.White, P.colors.accent, share).copy(alpha = alpha)
 
-/** Fills a pane with [top] (running to [bottom]); in the light theme the light and the grain of frosted white lie on it. */
+/** Fills a pane with [top] (running to [bottom]); in the light theme light falls across it. */
 @Composable
 internal fun Modifier.pane(top: Color, bottom: Color = top): Modifier =
     if (P.colors.dark || com.skarif.kairos.ui.theme.LocalTopLayer.current == null) background(if (top == bottom) SolidColor(top) else Brush.verticalGradient(listOf(top, bottom)))
@@ -132,21 +184,16 @@ internal fun Modifier.pane(top: Color, bottom: Color = top): Modifier =
     }
 
 /**
- * The colour, the light falling across it from its top corner, and the grain, painted in one go. As three layers each pane
- * was three draws and three blends for the graphics chip, and a page has dozens (measured: 5 to 20% more of its time).
+ * The colour and the light falling across it from its top corner, painted in one go. As layers each pane was as many draws
+ * and blends for the graphics chip, and a page has dozens (measured: 5 to 20% more of its time). No grain: it is dark specks, and looked like dirt.
  */
-private fun paneBrush(size: Size, top: Color, bottom: Color = top): ShaderBrush {
+internal fun paneBrush(size: Size, top: Color, bottom: Color = top): ShaderBrush {
     val light = LinearGradientShader(
         Offset.Zero, Offset(size.width, size.height),
-        listOf(Color.White.copy(alpha = 0.24f), Color.Transparent, Color.White.copy(alpha = 0.08f)), listOf(0f, 0.5f, 1f),
+        listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.05f), Color.White.copy(alpha = 0.16f)), listOf(0f, 0.5f, 1f),
     )
-    return grained(ComposeShader(LinearGradientShader(Offset.Zero, Offset(0f, size.height), listOf(top, bottom)), light, PorterDuff.Mode.SRC_OVER))
+    return ShaderBrush(ComposeShader(LinearGradientShader(Offset.Zero, Offset(0f, size.height), listOf(top, bottom)), light, PorterDuff.Mode.SRC_OVER))
 }
-
-private fun grained(fill: Shader) = ShaderBrush(ComposeShader(fill, frostGrain, PorterDuff.Mode.SRC_OVER))
-
-/** A plain [fill] with the grain on it, in one go too. */
-internal fun grainBrush(fill: Color): ShaderBrush = grained(LinearGradientShader(Offset.Zero, Offset(0f, 1f), listOf(fill, fill)))
 
 /** A bar's frosted white over the page's own blur ([shared], see [LocalSharedBlur]), which lies [at] this far from the bar. */
 internal fun DrawScope.frostBar(shared: GraphicsLayer, hue: Color, at: Offset = Offset.Zero) {
@@ -165,11 +212,9 @@ internal fun Modifier.listPanel(first: Boolean = true, last: Boolean = true, ins
     val fill = frostFill() ?: return this
     val top = if (first) Radius.card else 0.dp
     val end = if (last) Radius.card else 0.dp
-    val grain = !P.colors.dark && com.skarif.kairos.ui.theme.LocalTopLayer.current != null
     return padding(horizontal = inset).drawWithCache {
         val panel = RoundedCornerShape(top, top, end, end).createOutline(Size(size.width, size.height + if (last) 0f else gap.toPx()), layoutDirection, this)
-        val brush = if (grain) grainBrush(fill) else SolidColor(fill)
-        onDrawBehind { drawOutline(panel, brush) }
+        onDrawBehind { drawOutline(panel, fill) }
     }.padding(top = if (first) PANEL_ROOM else 0.dp, bottom = if (last) PANEL_ROOM else 0.dp)
 }
 
@@ -197,6 +242,8 @@ fun Modifier.cardSurface(radius: Dp = Radius.card, color: Color = P.colors.cardS
     val dark = P.colors.dark
     val sheen = Color.White.copy(alpha = if (dark) 0.035f else 0.10f)
     val rim = Color.White.copy(alpha = if (dark) 0.11f else 0.7f)
+    // Clear glass: its own light and edge.
+    if (frost != null && clearPane()) return lifted.clip(shape).then(if (dark) Modifier.background(shine(color)) else Modifier.pane(color)).clearEdge(shape, dark)
     // Fill and sheen in one go: each see-through layer over a whole card costs the graphics chip as much as the card itself.
     return lifted.clip(shape).then(sheen.compositeOver(color).let { if (frost != null) Modifier.pane(it, color) else Modifier.background(Brush.verticalGradient(listOf(it, color))) })
         .border(P.colors.hairlineWidth, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(rim, edge)), shape)

@@ -46,6 +46,10 @@ import com.skarif.kairos.ui.Shelf
 import com.skarif.kairos.ui.components.Ic
 import com.skarif.kairos.ui.components.ShelfRow
 import com.skarif.kairos.ui.components.cardClick
+import com.skarif.kairos.ui.components.shine
+import com.skarif.kairos.ui.components.frostFill
+import com.skarif.kairos.ui.components.clearPane
+import com.skarif.kairos.ui.components.clearEdge
 import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.T
 
@@ -54,10 +58,14 @@ import com.skarif.kairos.ui.theme.T
  * shaped by what it holds instead of every shelf being the same row of squares.
  */
 
-/** Clear glass: a light fill, no edge line (a line round every panel made Home busy). */
+/** Clear glass: the cards' own over the moving pictures, with light on its edge. Elsewhere a light fill and no edge line (a line round every panel made Home busy). */
 @Composable
-internal fun Modifier.clearGlass(radius: Dp) = clip(RoundedCornerShape(radius))
-    .pane(com.skarif.kairos.ui.components.frostFill() ?: Color.White.copy(alpha = if (P.colors.dark) 0.09f else 0.45f))
+internal fun Modifier.clearGlass(radius: Dp): Modifier {
+    val fill = frostFill() ?: return clip(RoundedCornerShape(radius)).pane(Color.White.copy(alpha = if (P.colors.dark) 0.09f else 0.45f))
+    val pane = clip(RoundedCornerShape(radius))
+    if (!clearPane()) return pane.pane(fill)
+    return (if (P.colors.dark) pane.background(shine(fill)) else pane.pane(fill)).clearEdge(RoundedCornerShape(radius), P.colors.dark)
+}
 
 /** A heading with a small line icon before it and "See all" spelled out. */
 @Composable
