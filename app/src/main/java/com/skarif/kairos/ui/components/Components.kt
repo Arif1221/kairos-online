@@ -1460,7 +1460,7 @@ fun BottomPanel(height: androidx.compose.ui.unit.Density.() -> Float, active: ()
                 val pane = m.measure(androidx.compose.ui.unit.Constraints.fixed(limits.maxWidth, height().roundToInt().coerceAtLeast(0)))
                 layout(pane.width, pane.height) { pane.place(0, 0) }
             }
-            .frosted(HangingShape, P.colors.panel, edge = false, active = active, glass = barTint(blur), calm = deepBars())
+            .frosted(HangingShape, P.colors.panel, edge = false, active = active, glass = barTint(blur), calm = deepBars(), white = PANEL_WHITE, share = PANEL_HUE)
             .then(if (clearBars()) edgedBar(HangingShape, top = true) else Modifier)
             .pointerInput(Unit) {}, // what scrolls under it is not tapped through it
     )

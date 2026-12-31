@@ -647,7 +647,7 @@ fun PlayerSheet(
                 Modifier.fillMaxSize().graphicsLayer {
                     val p = ctrl.progress.value
                     alpha = if (p >= BACK_IN) 0f else 1f // the background covers it
-                }.drawBehind { frostBar(shared, light?.value ?: Color.White) },
+                }.drawBehind { frostBar(shared, light?.value ?: Color.White, white = com.skarif.kairos.ui.components.PANEL_WHITE, share = com.skarif.kairos.ui.components.PANEL_HUE) },
             )
             else if (appLayer != null) Box(
                 Modifier.fillMaxSize().drawBehind {

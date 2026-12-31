@@ -1186,7 +1186,7 @@ private fun Dock(
         modifier
             // Mono: a flat paper pill on a very soft shadow, no glass.
             .then(if (mono) Modifier.shadow(8.dp, dockShape, ambientColor = Color.Black.copy(alpha = 0.10f), spotColor = Color.Black.copy(alpha = 0.12f)).clip(dockShape).background(dockBase) else Modifier
-            .frosted(dockShape, dockBase, blur = 22.dp, lift = -0.10f, active = frostOn))
+            .frosted(dockShape, dockBase, blur = 22.dp, lift = -0.10f, active = frostOn, white = com.skarif.kairos.ui.components.PANEL_WHITE, share = com.skarif.kairos.ui.components.PANEL_HUE))
             .padding(DOCK_PAD),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -172,6 +172,10 @@ internal const val TOP_WHITE = 0.60f
  */
 internal const val TOP_HUE = 0.045f
 
+/** The bottom panel (mini player and dock) in the light theme: the header's frosted white, calmer — less white, half the song's colour — so it belongs to the page under it. */
+internal const val PANEL_WHITE = 0.44f
+internal const val PANEL_HUE = TOP_HUE / 2
+
 /** [solid], or frosted white where that is a white card of the light theme. */
 @Composable
 internal fun frostedWhite(solid: Color): Color = if (!P.colors.dark && P.nightPage) topWhite() else solid
@@ -202,9 +206,9 @@ internal fun paneBrush(size: Size, top: Color, bottom: Color = top): ShaderBrush
 }
 
 /** A bar's frosted white over the page's own blur ([shared], see [LocalSharedBlur]), which lies [at] this far from the bar. */
-internal fun DrawScope.frostBar(shared: GraphicsLayer, hue: Color, at: Offset = Offset.Zero) {
+internal fun DrawScope.frostBar(shared: GraphicsLayer, hue: Color, at: Offset = Offset.Zero, white: Float = TOP_WHITE, share: Float = TOP_HUE) {
     translate(-at.x, -at.y) { drawLayer(shared) }
-    drawRect(paneBrush(size, androidx.compose.ui.graphics.lerp(Color.White, hue, TOP_HUE).copy(alpha = TOP_WHITE)))
+    drawRect(paneBrush(size, androidx.compose.ui.graphics.lerp(Color.White, hue, share).copy(alpha = white)))
 }
 
 /** What a control is let into on a frosted card or sheet (the track of a switcher, a plain pill): a shade of the glass itself. [solid] anywhere else. */
