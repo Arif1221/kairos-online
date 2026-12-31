@@ -241,6 +241,30 @@ private const val MOTION_STEP_NANOS = 40_000_000L
 /** The same while nothing is playing: the idle drift is slow enough that half the redraws look identical. */
 private const val IDLE_STEP_NANOS = 60_000_000L
 
+/*
+ * Dark theme: a picture behind the pages is as bright as it is. Only its own bright parts, where white words would be lost, are held
+ * back: nothing up to *_FROM (how light a spot is, 0..1), rising to *_MOST on pure white. A shade over all of it made every one murky.
+ * The scenes' lights are small and pass by; a cover can be white all over.
+ */
+internal const val SCENE_FROM = 0.38f
+internal const val SCENE_MOST = 0.22f
+internal const val COVER_FROM = 0.36f
+internal const val COVER_MOST = 0.32f
+/** A pale cover also gets darker toward the bottom, where the player's times and buttons are. */
+private const val COVER_FOOT = 0.38f
+
+/** Background glow and Veil as one strength of that shade: 1 as they come, 0 none at all. */
+internal fun shadeStrength(glow: Float, veil: Float): Float = veil * (0.15f + 1.7f * (1f - glow)) / (0.15f + 1.7f * (1f - DEFAULT_BACKGROUND_GLOW))
+
+/**
+ * Turns a picture into its own shade: black, and as thick as the picture is light there. All in the one filter, with nothing left to the
+ * alpha it is drawn at: whether that comes before or after a filter is the phone's business.
+ */
+internal fun shadeOf(from: Float, most: Float): ColorFilter {
+    val k = most / (1f - from)
+    return ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0.2126f * k, 0.7152f * k, 0.0722f * k, 0f, -255f * from * k)))
+}
+
 /** How strongly the cover colours show behind the pages (1 = the old, stronger look). */
 private const val COLOUR_STRENGTH = 0.85f
 
@@ -348,6 +372,7 @@ fun KeepBackdrop(
     state.effect = effect
     val c = P.colors
     val dark = c.dark
+    val lit = litPictures()
     val saver = rememberBatterySaver() // then it is a still picture
     @Suppress("NAME_SHADOWING") val playing = playing && !saver
     if (enabled && mode == BackgroundMode.SCENE) PaintScene(wallpaper, if (wallAlbum) sceneInks(state.tints) else com.skarif.kairos.ui.scenes.ownColour(wallpaper) to null, dark, playing, reactive, wallBlur, hold = { state.covered }, scrolled = { if (com.skarif.kairos.ui.motion.PlayerMotion.animating) System.nanoTime() else state.lastScrollNanos }, reading = state.reading) { state.wall = it }
@@ -394,7 +419,7 @@ fun KeepBackdrop(
         }
     }
     val plain = if (mode == BackgroundMode.SCENE && art == null) c.accent else null // a song without a cover: the theme's colour, whenever that is known
-    LaunchedEffect(art, enabled, dark, mode, imageFile, imageVersion, blur, color, effect, plain) {
+    LaunchedEffect(art, enabled, dark, lit, mode, imageFile, imageVersion, blur, color, effect, plain) {
         // Tints are read from the plain blur; the colour boost is then baked into the bitmap once,
         // so drawing never runs a saturation filter over a full-screen texture again.
         val built = if (!enabled || (art == null && mode != BackgroundMode.IMAGE && mode != BackgroundMode.SOLID && mode != BackgroundMode.SCENE)) null else withContext(Dispatchers.Default) {
@@ -417,7 +442,7 @@ fun KeepBackdrop(
                     // The picture doesn't change with the song, so decode it once per file and version.
                     val pic = imageFile?.takeIf { it.exists() }?.let { f -> pictureCache.load(f, imageVersion) }
                     if (pic != null) {
-                        val shown = tone(pic.asImageBitmap())
+                        val shown = if (lit) pic.asImageBitmap() else tone(pic.asImageBitmap())
                         val tiny = blurredTiny(pic)
                         Built(shown, coverTints(tiny), lumaOf(shown), BackgroundMode.IMAGE)
                     } else art?.let { blurred(it, BackgroundMode.BLUR) } // no picture (yet, or the file is gone): the usual look
@@ -435,7 +460,7 @@ fun KeepBackdrop(
                     // The cover itself, recognisable: enough pixels to fill a screen without looking blurred
                     // (192 px was blown up into a smear), and a gentler lift in the light theme, so it isn't
                     // washed into the same pale tint as the other looks.
-                    val soft = if (dark) dimmed(blurredTiny(art!!, side = 420, radius = 1), DARK_CEILING, DARK_FLOOR)
+                    val soft = if (lit) blurredTiny(art!!, side = 420, radius = 1) else if (dark) dimmed(blurredTiny(art!!, side = 420, radius = 1), DARK_CEILING, DARK_FLOOR)
                     // Light theme: as Blur, light tones of the cover's own colours.
                     else lightened(blurredTiny(art!!, side = 420, radius = 1))
                     Built(saturated(soft, 1.1f), coverTints(blurredTiny(art)), lumaOf(soft), BackgroundMode.ARTWORK)
@@ -706,6 +731,7 @@ fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
     val state = LocalBackdrop.current
     // The light theme's page: the same picture by day, without the shade the dark theme lays over it.
     val day = com.skarif.kairos.ui.theme.LocalTopLayer.current != null
+    val litPictures = litPictures()
     return drawWithCache {
         val step = 20.dp.toPx().toInt().coerceAtLeast(4)
         // Light dots on dark, grey on light: the old grey dots read as noise on a dark page.
@@ -729,17 +755,25 @@ fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
             if (state.enabled && state.mode != BackgroundMode.SOLID && (hasCover || !pure || day)) {
                 val f = state.fade.value
                 // The colour layers only, a little under full strength; the page colour shows through (no extra veil).
-                val ca = a * COLOUR_STRENGTH
+                val lit = litPictures && hasCover && (state.mode == BackgroundMode.SCENE || state.mode == BackgroundMode.BLUR || state.mode == BackgroundMode.ARTWORK || state.mode == BackgroundMode.IMAGE)
+                val strength = if (lit) shadeStrength(state.glow, state.veil) else 0f
+                val ca = if (lit) a else a * COLOUR_STRENGTH
                 val t = state.phase
+                /** A picture, and over it its own shade. */
+                fun lay(img: ImageBitmap, alpha: Float, draw: DrawScope.(ImageBitmap, Float, ColorFilter?) -> Unit) {
+                    draw(img, alpha, if (state.mode == BackgroundMode.SCENE) state.wallColor else null)
+                    val most = (if (state.mode == BackgroundMode.SCENE) SCENE_MOST else COVER_MOST) * strength.coerceAtMost(1.5f) * alpha
+                    if (most > 0f) draw(img, 1f, shadeOf(if (state.mode == BackgroundMode.SCENE) SCENE_FROM else COVER_FROM, most))
+                }
                 if (hasCover) {
                     when (state.mode) {
                         // Still looks: the cover (or the chosen picture) as it is, or just its colours as a gradient.
                         // The old look stays at full strength and the new one fades in on top: fading both
                         // at once would let the page colour show through halfway.
                         BackgroundMode.ARTWORK, BackgroundMode.IMAGE -> {
-                            state.older?.let { drawStill(it, ca) }
-                            state.previous?.let { drawStill(it, ca * state.previousBase) }
-                            cur?.let { drawStill(it, ca * f) }
+                            state.older?.let { lay(it, ca, filling) }
+                            state.previous?.let { lay(it, ca * state.previousBase, filling) }
+                            cur?.let { lay(it, ca * f, filling) }
                         }
                         BackgroundMode.GRADIENT -> {
                             // Still: always drawn at the same moment of its old drift.
@@ -752,14 +786,14 @@ fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
                             state.tints?.let { drawOrbit(it, ca * f, t, c.fixed.dark, state.glow, state.pulse) }
                         }
                         // It melts from one song's colours to the next by itself.
-                        BackgroundMode.SCENE -> state.wall?.let { drawStill(it, a * f, state.wallColor) }
+                        BackgroundMode.SCENE -> state.wall?.let { lay(it, a * f, filling) }
                         // Solid has nothing to draw over the page colour (and the branch above skips it).
                         BackgroundMode.SOLID -> Unit
                         BackgroundMode.BLUR -> {
                             // Still, no drift: the soft cover spread a little past the screen, as on the share card.
-                            state.older?.let { drawSoftCover(it, ca) }
-                            state.previous?.let { drawSoftCover(it, ca * state.previousBase) }
-                            cur?.let { drawSoftCover(it, ca * f) }
+                            state.older?.let { lay(it, ca, softly) }
+                            state.previous?.let { lay(it, ca * state.previousBase, softly) }
+                            cur?.let { lay(it, ca * f, softly) }
                         }
                     }
                 } else {
@@ -777,8 +811,13 @@ fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
                     else -> 1f
                 }
                 // White text lies right on the wallpaper, and its suns and moons are bright.
-                if (c.fixed.dark && !day && state.mode == BackgroundMode.SCENE) drawRect(Color.Black, alpha = (a * 0.1f * state.veil).coerceIn(0f, 0.9f))
-                if (c.fixed.dark) {
+                if (c.fixed.dark && !day && !lit && state.mode == BackgroundMode.SCENE) drawRect(Color.Black, alpha = (a * 0.1f * state.veil).coerceIn(0f, 0.9f))
+                if (lit) {
+                    // Settings above what they come with: a plain wash of the theme on top.
+                    if (strength > 1f) drawRect(c.fixed.veil, alpha = (a * 0.3f * (strength - 1f)).coerceIn(0f, 1f))
+                    val foot = if (state.mode == BackgroundMode.SCENE) 0f else COVER_FOOT * ((state.luma - 0.3f) / 0.3f).coerceIn(0f, 1f) * strength.coerceAtMost(1.5f)
+                    if (foot > 0f) drawRect(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = foot)), alpha = a)
+                } else if (c.fixed.dark) {
                     // A thin veil so the cover's colour can bloom through. It stays heavier only at
                     // the top and bottom edges, where the status bar, titles and dock need contrast.
                     // glow 0.5 keeps the constants as they are (default is a little lower, so a little heavier); 1 leaves only a trace, 0 doubles them.
@@ -807,11 +846,11 @@ fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
                     if (BlendMode.Saturation.isSupported()) drawRect(Color.Gray, alpha = a * DAY_CALM, blendMode = BlendMode.Saturation)
                     drawRect(Color.White, alpha = a * 0.05f)
                 }
-                // Blur in the dark theme: clear at the top, deeper toward the bottom, and a soft vignette
-                // that pulls the eye to the middle, like a lens. Then a whisper of film grain, which also
+                // Blur on Stage: clear at the top, deeper toward the bottom, and a soft vignette
+                // that pulls the eye to the middle, like a lens. On all: a whisper of film grain, which also
                 // hides the banding a stretched blur shows on big screens.
                 if (state.mode == BackgroundMode.BLUR && hasCover) {
-                    if (c.fixed.dark && !day) {
+                    if (c.fixed.dark && !day && !lit) {
                         drawRect(
                             Brush.verticalGradient(
                                 0f to Color.Black.copy(alpha = (0.06f * state.veil).coerceIn(0f, 1f)),
@@ -852,6 +891,10 @@ fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
     }
 }
 
+/** The dark theme shows its pictures as bright as they are. Not Stage: a dark stage is its look. The light theme has a way of its own. */
+@Composable
+private fun litPictures() = P.colors.dark && com.skarif.kairos.ui.theme.LocalTopLayer.current == null && P.style.template != com.skarif.kairos.data.AppTemplate.STAGE
+
 /** A finished background look: the bitmap to draw, the glow colours, how bright it is, and which look it is for. */
 private class Built(val image: ImageBitmap, val tints: CoverTints, val luma: Float, val mode: BackgroundMode)
 
@@ -870,16 +913,19 @@ internal fun DrawScope.drawStill(img: ImageBitmap, alpha: Float, filter: ColorFi
 }
 
 /** Blur: the softened cover filling the screen, centred and no larger than it must be, so as many of its shapes as possible show (still). */
-private fun DrawScope.drawSoftCover(img: ImageBitmap, alpha: Float) {
+private fun DrawScope.drawSoftCover(img: ImageBitmap, alpha: Float, filter: ColorFilter? = null) {
     if (alpha <= 0f) return
     val side = maxOf(size.width, size.height)
     clipRect {
         drawImage(
             img, dstOffset = IntOffset(((size.width - side) / 2f).toInt(), ((size.height - side) / 2f).toInt()),
-            dstSize = IntSize(side.toInt(), side.toInt()), alpha = alpha, filterQuality = FilterQuality.High,
+            dstSize = IntSize(side.toInt(), side.toInt()), alpha = alpha, colorFilter = filter, filterQuality = FilterQuality.High,
         )
     }
 }
+
+private val filling: DrawScope.(ImageBitmap, Float, ColorFilter?) -> Unit = { img, alpha, filter -> drawStill(img, alpha, filter) }
+private val softly: DrawScope.(ImageBitmap, Float, ColorFilter?) -> Unit = { img, alpha, filter -> drawSoftCover(img, alpha, filter) }
 
 /**
  * Gradient: the cover's colours as a slowly moving frosted wash. A soft top-to-bottom gradient with
@@ -1317,7 +1363,8 @@ internal fun boxPass(src: IntArray, dst: IntArray, w: Int, r: Int, horizontal: B
     val win = 2 * r + 1
     val n = if (horizontal) w else h
     for (line in 0 until if (horizontal) h else w) {
-        var a = 0; var rr = 0; var g = 0; var b = 0
+        // Half a step up, so that it rounds: cut off, each pass took half a level of light, and a background goes through four to eight.
+        var a = win / 2; var rr = a; var g = a; var b = a
         fun at(i: Int): Int {
             val k = i.coerceIn(0, n - 1)
             return if (horizontal) src[line * w + k] else src[k * w + line]
