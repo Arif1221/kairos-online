@@ -3,6 +3,7 @@ package com.skarif.kairos.online
 import com.skarif.kairos.data.ContentPrefs
 import com.skarif.kairos.data.Listen
 import com.skarif.kairos.data.Taste
+import com.skarif.kairos.data.db.SongEntity
 import com.skarif.kairos.ui.Mixes
 import com.skarif.kairos.ui.PickInput
 import com.skarif.kairos.ui.ShelfTab
@@ -116,18 +117,17 @@ class RequestCountTest {
             val mixes = Mixes(scope, files[0])
             val door = FilteredOnlineMusic(YouTubeMusic, mixes::sent) { ContentPrefs() }
             val first = song("First", "Nina")
-            var played = false
+            val played = java.util.concurrent.CopyOnWriteArrayList<SongEntity>()
             val input = {
                 PickInput(
-                    if (played) listOf(Listen(first.id, System.currentTimeMillis())) else emptyList(), if (played) mapOf(first.id to first) else emptyMap(),
-                    emptyList(), emptySet(), emptySet(),
-                    if (played) Taste(mapOf(first.id to 1), emptySet(), mapOf("nina" to 1L)) else Taste(emptyMap(), emptySet(), emptyMap()), emptySet(),
+                    played.map { Listen(it.id, System.currentTimeMillis()) }, played.associateBy { it.id }, emptyList(), emptySet(), emptySet(),
+                    Taste(played.associate { it.id to 1 }, emptySet(), played.associate { it.artist.lowercase() to 1L }), emptySet(),
                 )
             }
-            val picked = SongPicks(scope, files[1], { input() }, mixes, {}, home = { true })
-            val explore = SongPicks(scope, files[2], { input() }, mixes, {}, newArtists = true, beside = { picked.picks.value })
+            val picked = SongPicks(scope, files[1], { input() }, mixes, {}, home = { true }, plays = { played.size })
+            val explore = SongPicks(scope, files[2], { input() }, mixes, {}, newArtists = true, beside = { picked.picks.value }, plays = { played.size })
             suspend fun SongPicks.settle() { refresh(true); withTimeout(20_000) { busy.first { !it } } }
-            fun shelf() = shelfTabs(picked.picks.value.songs.isNotEmpty(), finding = false, last = played, explore = true)
+            fun shelf() = shelfTabs(picked.picks.value.songs.isNotEmpty(), finding = false, last = played.isNotEmpty(), explore = true)
 
             most(8, "someone new opens Home") {
                 door.search("top hits 2029", OnlineKind.SONGS)
@@ -140,7 +140,7 @@ class RequestCountTest {
             assertEquals("Home's songs, under Explore", listOf(ShelfTab.EXPLORE), shelf())
 
             most(4, "their first song, found by searching: its address and what plays next") { YouTubeMusic.song(first.fileName); door.radio(first) }
-            played = true
+            played += first
             most(0, "Picked for you and Explore after it") {
                 withTimeout(20_000) { while (picked.picks.value.songs.isEmpty()) { picked.refresh(true); delay(30) } }
                 explore.refresh(true); delay(500)
@@ -154,6 +154,9 @@ class RequestCountTest {
             val second = song("Second", "Omar")
             most(1, "a second song's radio") { door.radio(second) }
             val before = picked.picks.value.songs
+            most(0, "asked before that play counts") { picked.settle(); delay(300) }
+            assertEquals(before, picked.picks.value.songs)
+            played += second
             most(0, "Picked for you and Explore after the second song") {
                 withTimeout(20_000) { while (picked.picks.value.songs.size < 30) { picked.refresh(true); delay(30) } }
                 withTimeout(20_000) { while (explore.picks.value.songs.isEmpty()) { explore.refresh(true); delay(30) } }

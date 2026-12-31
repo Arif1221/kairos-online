@@ -61,6 +61,8 @@ class SongPicks(
     private val beside: () -> Picks = { Picks() },
     /** Waits until Home's rows are there, or can't be had; are there songs in them? */
     private val home: suspend () -> Boolean = { false },
+    /** How many times you have played something: a song's radio often comes before its play counts. */
+    private val plays: () -> Int = { 0 },
 ) {
     private val file = AtomicFile(file)
     private val _picks = MutableStateFlow(Picks())
@@ -72,8 +74,8 @@ class SongPicks(
     private val loading = Mutex()
     /** The songs shown are the phone's own (Offline mode or no connection): never saved, and made again once online. */
     private var own = false
-    /** [Mixes.grown] when the picks were made. */
-    private var grown = -1
+    /** What there was to choose by when the picks were made. */
+    private var basis = -1 to -1
     private val most = if (newArtists) MOST else MOST_PICKED
     /** Too few picks: more are added as soon as there is more to choose from. */
     val thin: Boolean get() = own || _picks.value.songs.size < most
@@ -89,7 +91,7 @@ class SongPicks(
                 // Everything on this phone is known, so there is nothing to explore in it: what was found stays.
                 if (newArtists && !online) return@launch
                 val fresh = old.songs.isNotEmpty() && own != online && System.currentTimeMillis() - old.at in 0..KEEP_MS
-                if (!force && fresh && !(thin && online && mixes.grown != grown)) return@launch
+                if (!force && fresh && !(thin && online && basis != mixes.grown to plays())) return@launch
                 // Not due yet, only not full: what you see stays where it is, and more songs come after it.
                 make(old, online, add = !force && fresh)
             } finally { _busy.value = false }
@@ -113,6 +115,7 @@ class SongPicks(
     private suspend fun make(old: Picks, online: Boolean, add: Boolean) {
         val now = System.currentTimeMillis()
         val turn = old.turn + 1
+        basis = mixes.grown to plays()
         val made = withContext(Dispatchers.Default) {
             val i = input()
             // Everything you ever played counts, not only the last days.
@@ -147,7 +150,6 @@ class SongPicks(
     /** The picks from the songs on this phone's list, and whether Home has songs of its own (looked at only when there are no picks). */
     private suspend fun fromKept(old: Picks, i: PickInput, you: Profile, now: Long, turn: Int): Pair<List<Pick>, Boolean> {
         var homeHas = false
-        grown = mixes.grown
         var kept = mixes.all()
         // Of the songs you love, those there is something for.
         fun lovedNow() = Profile(you.songs.filter { it.song.id !in i.blocked && kept.has(it.song) }, you.artists).seeds(i.plays, now, turn)
@@ -155,7 +157,7 @@ class SongPicks(
         var loved = lovedNow()
         if (loved.isEmpty() && old.songs.isEmpty() && !newArtists) {
             homeHas = home()
-            grown = mixes.grown
+            basis = basis.copy(first = mixes.grown)
             kept = mixes.all()
             loved = lovedNow()
         }

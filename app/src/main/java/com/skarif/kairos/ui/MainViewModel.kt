@@ -1339,7 +1339,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             )
         },
         mixes = pickMixes, seen = { l -> l.forEach { seenOnline[it.id] = it } },
-        newArtists = newArtists, beside = { songPicks.picks.value },
+        newArtists = newArtists, beside = { songPicks.picks.value }, plays = { allEvents.value.size },
         home = {
             val home = withTimeoutOrNull(30_000) { onlineUi.explore.first { it !is ExploreState.Loading } }
             // Not opened yet: its rows come when it is.
