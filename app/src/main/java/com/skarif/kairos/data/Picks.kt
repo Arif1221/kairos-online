@@ -15,7 +15,9 @@ import kotlin.math.pow
  * fits you. Began as the method of Kairos for Windows (native/src/picks.rs), and learns from skips and finished songs too; all the ranking happens on this phone.
  */
 
+/** How many songs Explore shows at most, and Picked for you. */
 internal const val MOST = 24
+internal const val MOST_PICKED = 30
 private const val DAY_MS = 86_400_000L
 
 /** Longer is a mix, not a song. */
@@ -111,8 +113,8 @@ private class Candidate(val song: SongEntity) {
  * [found]: for each of your songs, the most loved first, the songs that go with it. High in many of those lists counts most.
  * [known]: the [songKey]s to leave out.
  */
-fun choosePicks(found: List<Pair<SongEntity, List<SongEntity>>>, known: Set<String>, taste: Taste, old: Picks): List<Pick> =
-    rankPicks(found, known, taste, old, MOST).together(found)
+fun choosePicks(found: List<Pair<SongEntity, List<SongEntity>>>, known: Set<String>, taste: Taste, old: Picks, most: Int = MOST): List<Pick> =
+    rankPicks(found, known, taste, old, most).together(found)
 
 /** [choosePicks], at most [most] of them and the best first. [weights]: how far to follow each of [found]. [artists]: see [Profile.artists]. */
 fun rankPicks(

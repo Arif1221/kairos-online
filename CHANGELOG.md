@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.4.34 — 2027-01-01
+
+- Picked for you and Explore are chosen on your phone, from songs YouTube already sent while you played, searched and browsed. They no longer ask YouTube for anything of their own
+- Picked for you shows up to 30 songs. While it fills up, new ones join at the end, so the ones you see stay in place
+- New here? Home's own songs stand there until you have played one
+- New, its playlists and Moods no longer search for each of your artists first, so they ask YouTube less often
+- Explore leaves out videos whose singer isn't known, so it can be shorter
+
 ## 0.9.4.33 — 2027-01-01
 
 - Kairos asks YouTube for much less: radio and Picked for you come as one list from YouTube Music instead of a search for every song, and the next song's music video is only looked up while you watch videos

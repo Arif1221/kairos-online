@@ -7,11 +7,11 @@ import com.skarif.kairos.data.Picks
 import com.skarif.kairos.data.Taste
 import com.skarif.kairos.data.db.SongEntity
 import com.skarif.kairos.online.onlineSong
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -24,7 +24,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
-import java.util.Collections
 
 /** The two lists of the record shelf, made end to end with a made-up source. */
 @RunWith(RobolectricTestRunner::class)
@@ -32,13 +31,12 @@ import java.util.Collections
 class SongPicksTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val file = File.createTempFile("picks", ".json").apply { delete() }
-    @After fun done() { scope.cancel(); file.delete(); kept.delete() }
+    @After fun done() { scope.cancel(); for (f in listOf(file, kept)) listOf("", ".none", ".new", ".some").forEach { File(f.path + it).delete() } }
 
     private fun song(id: String, artist: String, title: String = id) = onlineSong(id, title, artist, 200_000, ContentFilter.VIDEO_ALBUM, "https://lh3.googleusercontent.com/$id=w60-h60")
     private fun video(id: String, channel: String, title: String = id) = onlineSong(id, title, channel, 200_000, ContentFilter.VIDEO_ALBUM, "https://i.ytimg.com/vi/$id/hq720.jpg")
     private val seed = song("seed", "Anna")
     private val kept = File.createTempFile("mixes", ".json").apply { delete() }
-    private val asked = Collections.synchronizedList(ArrayList<String>())
 
     private fun input(plays: Boolean = true) = PickInput(
         if (plays) listOf(Listen(seed.id, System.currentTimeMillis())) else emptyList(), mapOf(seed.id to seed), emptyList(), emptySet(), emptySet(),
@@ -46,7 +44,10 @@ class SongPicksTest {
     )
 
     private fun picks(mix: List<SongEntity>, songs: Map<String, SongEntity> = emptyMap(), newArtists: Boolean = false, plays: Boolean = true, beside: List<SongEntity> = emptyList(), file: File = this.file) =
-        SongPicks(scope, file, { input(plays) }, Mixes(kept, { mix }, { v -> asked += v.fileName; songs[v.fileName] }), {}, newArtists, { Picks(songs = beside.map { Pick(it, "", "") }) })
+        SongPicks(scope, file, { input(plays) }, came(mix, songs.values.toList()), {}, newArtists, { Picks(songs = beside.map { Pick(it, "", "") }) })
+
+    /** What came from the source before: the radio of [seed], and [others] in searches or on pages. */
+    private fun came(mix: List<SongEntity>, others: List<SongEntity> = emptyList()) = Mixes(scope, kept).apply { sent(seed, mix); others.chunked(20).forEach { sent(null, it) } }
 
     private fun SongPicks.made(online: Boolean = true) = runBlocking {
         refresh(online)
@@ -54,23 +55,14 @@ class SongPicksTest {
         picks.value.songs
     }
 
-    @Test fun `a video gives way to the song itself, and only videos are looked up`() {
+    /** Asked again until it is so: a refresh while the last one is just ending does nothing. */
+    private fun SongPicks.until(so: (Picks) -> Boolean) = runBlocking { withTimeout(10_000) { while (!so(picks.value)) { refresh(online = true); delay(30) } } }
+
+    @Test fun `a video gives way to the song itself when that came too, and stays when it did not`() {
         val clean = song("clean", "Bella", "Tide")
         val out = picks(listOf(video("v", "Label", "Tide"), video("w", "Label", "Wave"), song("s", "Cleo")), mapOf("v" to clean)).made()
         assertEquals(setOf("clean", "w", "s"), out.map { it.song.fileName }.toSet())
         assertEquals("Bella", out.first { it.song.id == clean.id }.song.artist)
-        assertEquals(setOf("v", "w"), asked.toSet())
-    }
-
-    @Test fun `the first picks show at once, and the songs take over when they are found`() = runBlocking {
-        val gate = CompletableDeferred<SongEntity?>()
-        val made = SongPicks(scope, file, { input() }, Mixes(kept, { listOf(video("v", "Label", "Tide")) }, { gate.await() }), {})
-        made.refresh(online = true)
-        val first = withTimeout(10_000) { made.picks.first { it.songs.isNotEmpty() } }
-        assertEquals("v", first.songs.single().song.fileName)
-        gate.complete(song("clean", "Bella", "Tide"))
-        val then = withTimeout(10_000) { made.picks.first { it.songs.single().song.fileName == "clean" } }
-        assertEquals("the same list, so the row stays where it is", first.at, then.at)
     }
 
     @Test fun `a song you know is not picked because a label uploaded it`() {
@@ -89,20 +81,6 @@ class SongPicksTest {
         assertTrue(out.all { it.why == "seed" && it.by == "Anna" })
     }
 
-    @Test fun `explore shows what it has found while it looks for more`() = runBlocking {
-        val gate = CompletableDeferred<Unit>()
-        val mix = (0 until 8).map { video("v$it", "Channel $it", "Song $it") }
-        val made = SongPicks(scope, file, { input() }, Mixes(kept, { mix }, { v ->
-            if (v.fileName.drop(1).toInt() >= 4) gate.await()
-            song("s${v.fileName}", "Singer ${v.fileName}", v.title)
-        }), {}, newArtists = true)
-        made.refresh(online = true)
-        assertEquals(4, withTimeout(10_000) { made.picks.first { it.songs.isNotEmpty() } }.songs.size)
-        assertTrue(made.busy.value)
-        gate.complete(Unit)
-        assertEquals(8, withTimeout(10_000) { made.picks.first { it.songs.size > 4 } }.songs.size)
-    }
-
     @Test fun `explore keeps its list without a connection, and never falls back to the phone's songs`() {
         val made = picks(listOf(song("6", "Eli")), newArtists = true)
         assertEquals(1, made.made().size)
@@ -111,12 +89,9 @@ class SongPicksTest {
         assertTrue(picks(emptyList(), newArtists = true, plays = false, file = File(file.path + ".none")).made().isEmpty())
     }
 
-    @Test fun `looking up stops once the list is full`() {
-        val mix = (0 until 48).map { video("v$it", "Channel $it", "Song $it") }
-        val songs = mix.associate { it.fileName to song("s${it.fileName}", "Singer ${it.fileName}", it.title) }
-        val out = picks(mix, songs, newArtists = true).made()
-        assertEquals(24, out.size)
-        assertTrue("${asked.size} looked up", asked.size in 24..28)
+    @Test fun `explore leaves out a label's video when nobody knows who sings it`() {
+        val out = picks(listOf(video("1", "Label two", "One"), song("6", "Eli")), newArtists = true).made()
+        assertEquals(listOf("6"), out.map { it.song.fileName })
     }
 
     @Test fun `not for me takes the record away until undone`() {
@@ -128,13 +103,54 @@ class SongPicksTest {
         assertTrue(made.picks.value.songs.any { it.song.id == eli.id })
     }
 
-    @Test fun `a song found for a video is not looked up again`() {
-        val mix = listOf(video("v", "Label", "Tide"), song("s", "Cleo"))
-        val songs = mapOf("v" to song("clean", "Bella", "Tide"))
-        picks(mix, songs).made()
-        file.delete()
-        assertEquals(setOf("clean", "s"), picks(mix, songs).made().map { it.song.fileName }.toSet())
-        assertEquals(listOf("v"), asked.toList())
+    @Test fun `songs of an artist you love count from wherever they came, songs of others do not`() {
+        val out = SongPicks(scope, file, { input() }, came(emptyList(), listOf(song("more", "Anna"), song("other", "Zed"))), {}).made()
+        assertEquals(listOf("more"), out.map { it.song.fileName })
+        assertEquals("seed" to "Anna", out.single().why to out.single().by)
+    }
+
+    @Test fun `with nothing to choose from Home's rows stand there, and the first list makes the first picks`() {
+        val mixes = Mixes(scope, kept)
+        val made = SongPicks(scope, file, { input() }, mixes, {}, home = { true })
+        assertTrue(made.made().isEmpty() && made.thin)
+        mixes.sent(seed, listOf(song("6", "Eli")))
+        made.until { it.songs.map { p -> p.song.fileName } == listOf("6") }
+        // Still too few: more to choose from is used at once, but nothing changes while there is no more.
+        val turn = made.picks.value.turn
+        repeat(5) { made.refresh(online = true); Thread.sleep(50) }
+        assertEquals(turn, made.picks.value.turn)
+        mixes.sent(seed, listOf(song("6", "Eli"), song("7", "Fay")))
+        made.until { it.songs.size == 2 }
+    }
+
+    @Test fun `Picked for you holds up to 30 songs, Explore 24, and what is shown stays in place while more songs are added`() {
+        val mixes = came((0 until 50).map { song("m$it", "Artist $it") })
+        val picked = SongPicks(scope, file, { input() }, mixes, {})
+        assertEquals(30, picked.made().size)
+        assertEquals(24, picks((0 until 50).map { song("m$it", "Artist $it") }, newArtists = true, file = File(file.path + ".new")).made().size)
+
+        val few = Mixes(scope, File(kept.path + ".some")).apply { sent(seed, (0 until 15).map { song("s$it", "Artist $it") }) }
+        val some = SongPicks(scope, File(file.path + ".some"), { input() }, few, {})
+        val was = some.made()
+        assertEquals(15, was.size)
+        val at = some.picks.value.at
+        few.sent(seed, (0 until 40).map { song("s$it", "Artist $it") })
+        some.until { it.songs.size == 30 }
+        val full = some.picks.value
+        assertEquals("the same songs first, in the same order", was, full.songs.take(15))
+        assertEquals(30, full.songs.distinctBy { it.song.id }.size)
+        assertEquals("still made anew when it is due", at, full.at)
+        few.sent(seed, (0 until 50).map { song("s$it", "Artist $it") })
+        repeat(5) { some.refresh(online = true); Thread.sleep(50) }
+        assertEquals("a full list stays", full.songs, some.picks.value.songs)
+    }
+
+    @Test fun `a song that was only shown or suggested is not one you love`() {
+        // In the database because it was queued, with a list of its own, but never played.
+        val queued = song("queued", "Quinn")
+        val mixes = Mixes(scope, kept).apply { sent(queued, listOf(song("6", "Eli"))) }
+        val none = PickInput(emptyList(), mapOf(queued.id to queued), emptyList(), emptySet(), emptySet(), Taste(emptyMap(), emptySet(), emptyMap()), emptySet())
+        assertTrue(SongPicks(scope, file, { none }, mixes, {}, home = { true }).made().isEmpty())
     }
 
     @Test fun `records you keep passing over make room, and clearing your history forgets them but not the turned down`() = runBlocking {
