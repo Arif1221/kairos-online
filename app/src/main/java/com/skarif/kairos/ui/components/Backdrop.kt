@@ -679,6 +679,26 @@ internal fun richTint(hue: Color, top: Float): Color {
     return Color(full(hue.red), full(hue.green) * gold, full(hue.blue))
 }
 
+/** How full the glass's colour gets: fuller than this a red or a green one glows beside the page. */
+private const val GLASS_COLOUR = 0.55f
+
+/**
+ * The dark theme's glass: a deep tone of [hue]. Grey laid over a coloured page takes its colour out and looks dirty; this has the
+ * page's own. [light] is how bright it looks (all hues the same, so white words read as well on yellow as on blue). A grey hue stays grey.
+ */
+internal fun deepGlass(hue: Color, light: Float): Color {
+    val most = maxOf(hue.red, hue.green, hue.blue)
+    val range = most - minOf(hue.red, hue.green, hue.blue)
+    if (range < 0.08f) return Color(light, light, light)
+    val full = minOf(range / most, GLASS_COLOUR)
+    fun tone(v: Float) = 1f - full * (most - v) / range
+    // A dark yellow looks olive: it leans to gold.
+    val gold = if (hue.red >= hue.green && hue.green > hue.blue) 1f - 0.12f * (hue.green - hue.blue) / range else 1f
+    val r = tone(hue.red); val g = tone(hue.green) * gold; val b = tone(hue.blue)
+    val k = light / (0.2126f * r + 0.7152f * g + 0.0722f * b)
+    return Color((r * k).coerceAtMost(1f), (g * k).coerceAtMost(1f), (b * k).coerceAtMost(1f))
+}
+
 /** Draws the backdrop behind this element. [alpha] is read while drawing. */
 @Composable
 fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
