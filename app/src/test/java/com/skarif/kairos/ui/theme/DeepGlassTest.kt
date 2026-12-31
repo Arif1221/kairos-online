@@ -9,6 +9,7 @@ import com.skarif.kairos.ui.components.CARD_LIGHT
 import com.skarif.kairos.ui.components.barGlass
 import com.skarif.kairos.ui.components.cardGlass
 import com.skarif.kairos.ui.components.deepGlass
+import com.skarif.kairos.ui.components.headerGlass
 import com.skarif.kairos.ui.components.paleness
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -50,6 +51,13 @@ class DeepGlassTest {
         val grey = deepGlass(Color(0xFFF0F0F0), CARD_LIGHT)
         assertEquals(grey.red, grey.blue, 0.001f)
         assertEquals(deepGlass(Color.Black, CARD_LIGHT), grey)
+    }
+
+    /** The header and the dock take about half a card's colour, so the frame stays calm. */
+    @Test fun panelsTakeLessColourThanCards() {
+        val hue = Color(0xFF0075EB)
+        assertTrue(fullness(headerGlass(hue)) < fullness(cardGlass(hue)) * 0.65f)
+        assertTrue(fullness(barGlass(hue)) < fullness(cardGlass(hue)) * 0.65f)
     }
 
     @Test fun onlyPaleCoversGetFirmGlass() {
