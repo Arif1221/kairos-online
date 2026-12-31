@@ -63,6 +63,10 @@ android {
         unitTests.isIncludeAndroidResources = true
         // A fresh process every 25 test classes: the ones that draw screens add up to more memory than the build machine has.
         unitTests.all { it.setForkEvery(25) }
+        // RequestCountTest's numbers, in the build log.
+        unitTests.all { t ->
+            t.addTestOutputListener { _, e -> if (e.message.startsWith("COUNT")) t.logger.lifecycle(e.message.trim()) }
+        }
     }
 }
 

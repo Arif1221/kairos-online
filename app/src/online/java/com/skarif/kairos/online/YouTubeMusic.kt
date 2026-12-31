@@ -539,20 +539,7 @@ internal object YouTubeMusic : OnlineMusic {
             .put("clientName", "WEB_REMIX").put("clientVersion", "1.20241127.01.00")
             .put("hl", "en").put("gl", contentCountry().countryCode))
         body.put("context", ctx)
-        val c = java.net.URL("https://music.youtube.com/youtubei/v1/$endpoint?prettyPrint=false").openConnection() as java.net.HttpURLConnection
-        try {
-            c.connectTimeout = 8_000; c.readTimeout = 8_000
-            c.requestMethod = "POST"; c.doOutput = true
-            c.setRequestProperty("Content-Type", "application/json")
-            c.setRequestProperty("Origin", "https://music.youtube.com")
-            c.setRequestProperty("User-Agent", "Mozilla/5.0")
-            c.outputStream.use { it.write(body.toString().toByteArray()) }
-            return when (val code = c.responseCode) {
-                200 -> c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
-                in 400..499 -> null
-                else -> throw java.io.IOException("HTTP $code")
-            }
-        } finally { c.disconnect() }
+        return NewPipeDownloader.innerTube(endpoint, body.toString())
     }
 
     /** The JSON object that starts [s] (s begins at '{'), cut at its matching brace. */

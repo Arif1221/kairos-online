@@ -1,5 +1,6 @@
 package com.skarif.kairos.online
 
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.schabi.newpipe.extractor.downloader.Downloader
@@ -21,6 +22,9 @@ internal object NewPipeDownloader : Downloader() {
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
 
+    /** The one door to YouTube. Tests put a made-up YouTube behind it and count what goes through. */
+    internal var calls: okhttp3.Call.Factory = client
+
     override fun execute(request: Request): Response {
         val body = request.dataToSend()?.toRequestBody()
         val builder = okhttp3.Request.Builder()
@@ -31,10 +35,26 @@ internal object NewPipeDownloader : Downloader() {
             builder.removeHeader(name)
             values.forEach { builder.addHeader(name, it) }
         }
-        client.newCall(builder.build()).execute().use { r ->
+        calls.newCall(builder.build()).execute().use { r ->
             // YouTube answers too many requests with a captcha page.
             if (r.code == 429) throw ReCaptchaException("reCaptcha challenge requested", request.url())
             return Response(r.code, r.message, r.headers.toMultimap(), r.body?.string(), r.request.url.toString())
+        }
+    }
+
+    /** One InnerTube call as the YouTube Music web client; null on 4xx, throws on other failures. */
+    fun innerTube(endpoint: String, body: String): String? {
+        val request = okhttp3.Request.Builder().url("https://music.youtube.com/youtubei/v1/$endpoint?prettyPrint=false")
+            .header("Origin", "https://music.youtube.com").header("User-Agent", "Mozilla/5.0")
+            .post(body.toRequestBody("application/json".toMediaType())).build()
+        val call = calls.newCall(request)
+        call.timeout().timeout(16, TimeUnit.SECONDS)
+        call.execute().use { r ->
+            return when (r.code) {
+                200 -> r.body?.string()
+                in 400..499 -> null
+                else -> throw java.io.IOException("HTTP ${r.code}")
+            }
         }
     }
 
