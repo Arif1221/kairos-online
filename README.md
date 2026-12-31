@@ -117,7 +117,7 @@ Kairos Music collects nothing and has no account. To stream, it talks to YouTube
 ### Online features
 
 - **Same dock as offline Kairos**: Home · Library · ▶ Now playing · Stats · Search.
-- **Home** (streaming and your phone together): **Quick picks** woven from YouTube mixes of the songs you play most, **Jump back in** (streamed and local), **Your downloads**, **Made for you** mixes, then **Your artists**, **Playlists for you**, **New releases** and **Charts**. Mood chips (Chill, Party, Focus, Bollywood, Lo-fi...) switch Home to playlists and songs for that mood. Online shelves are saved on the phone, so Home opens instantly and refreshes every 6 hours.
+- **Home** (streaming and your phone together): **Jump back in** (streamed and local), **Quick picks** woven from YouTube mixes of the songs you play most, **Your downloads**, **Made for you** mixes, then **Your artists**, **Playlists for you**, **New releases** and **Charts**. Mood chips (Chill, Party, Focus, Bollywood, Lo-fi...) switch Home to playlists and songs for that mood. Online shelves are saved on the phone, so Home opens instantly and refreshes every 6 hours.
 - **Library**: tiles for **Favourites, Playlists, liked Artists, liked Albums, Downloads and Recently played** (streamed or not) above the music files on this phone.
 - **Artist pages** list all the songs YouTube Music has for an artist, best known first (up to about 150), with their albums.
 - **Like** online artists, albums and playlists from their pages; liked artists lead Home's "Your artists".

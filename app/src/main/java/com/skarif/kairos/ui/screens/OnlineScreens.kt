@@ -691,12 +691,12 @@ fun ExploreScreen(
                         if (up || offline.isEmpty()) item(key = "fail") { Status(st.message, "Try again" to { o.loadExplore(force = true) }) }
                     }
                     is ExploreState.Ready -> {
-                        // For you: Quick picks, what you played last, your artists. New and charts: the rest.
+                        // For you: what you played last, Quick picks, your artists. New and charts: the rest.
                         val here = st.shelves.filter { (it.key in NEW_SHELVES) == (homeTab == NEW) }
-                        if (homeTab == FOR_YOU && here.isEmpty()) { recent(); yours() }
+                        if (homeTab == FOR_YOU) { recent(); if (here.isEmpty()) yours() }
                         here.forEachIndexed { i, shelf ->
                             // Stage shows these two in its top already.
-                            if (homeTab == FOR_YOU && (shelf === trendShelf || shelf === artistShelf)) { if (i == 0) recent(); return@forEachIndexed }
+                            if (homeTab == FOR_YOU && (shelf === trendShelf || shelf === artistShelf)) return@forEachIndexed
                             item(key = "shelf:${shelf.key}") {
                                 Box(Modifier.staggerIn(i + 1, offsetY = 22.dp, motion = settings.seekMotion)) {
                                 val tracks = shelf.items.filterIsInstance<OnlineItem.Track>().map { it.song }
@@ -722,8 +722,6 @@ fun ExploreScreen(
                                 }
                                 }
                             }
-                            // What you played last sits right after Quick picks.
-                            if (i == 0 && homeTab == FOR_YOU) recent()
                         }
                     }
                 }
