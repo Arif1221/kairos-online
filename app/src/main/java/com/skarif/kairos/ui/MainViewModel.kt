@@ -9,21 +9,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
 import com.skarif.kairos.data.splitArtists
 import com.skarif.kairos.data.AlbumGroup
-import com.skarif.kairos.data.Listen
 import com.skarif.kairos.data.PLAY_SHOWN_MS
-import com.skarif.kairos.data.isListen
-import com.skarif.kairos.data.liking
-import com.skarif.kairos.data.listens
-import com.skarif.kairos.data.rankMixes
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import com.skarif.kairos.data.Taste
 import com.skarif.kairos.data.UNKNOWN_ARTIST_KEY
 import com.skarif.kairos.data.genreKey
 import com.skarif.kairos.data.groupAlbums
 import com.skarif.kairos.data.groupGenres
 import com.skarif.kairos.data.normalize
-import com.skarif.kairos.data.ContentFilter
 import com.skarif.kairos.data.sortKey
 import kotlinx.coroutines.flow.first
 import com.skarif.kairos.data.splitGenres
@@ -260,9 +252,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** True once the database has loaded and the library really has no songs; false while loading or when it has some. */
     val libraryEmpty: StateFlow<Boolean> = combine(dbSongs, downloadedOnline) { db, dl -> db != null && db.none { !it.isOnline || it.id in dl } }
         .always(false)
-    private val allEvents: StateFlow<List<PlayEventEntity>> = ct.db.playEvents().observeAll().state(emptyList())
-    /** Without the quickest skips, which only [history] learns from. */
-    private val events: StateFlow<List<PlayEventEntity>> = allEvents.map { l -> l.filter { it.listenedMs >= PLAY_SHOWN_MS } }.state(emptyList())
+    private val events: StateFlow<List<PlayEventEntity>> =
+        ct.db.playEvents().observeAll().map { l -> l.filter { it.listenedMs >= PLAY_SHOWN_MS } }.state(emptyList())
     val favorites: StateFlow<Set<Long>> = ct.db.favorites().observeIds().map { it.toSet() }.always(emptySet())
 
     /**
@@ -519,7 +510,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val hour: Flow<Int> = clock.map { LocalTime.now().hour }.distinctUntilChanged()
 
     /** Real listens (30 s, or half a short song) and skips, minus songs kept out of your taste. */
-    private class History(val plays: List<PlayEventEntity>, val skips: List<PlayEventEntity>, val listens: List<Listen>, val taste: Taste)
+    private class History(val plays: List<PlayEventEntity>, val skips: List<PlayEventEntity>, val taste: Taste)
     private data class MixIn(
         val songs: List<SongEntity>, val events: List<PlayEventEntity>, val history: History, val byId: Map<Long, SongEntity>, val genres: List<GenreUi>,
     )
@@ -539,9 +530,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun history(ev: List<PlayEventEntity>, byId: Map<Long, SongEntity>, favs: Set<Long>, excluded: Set<Long>): History {
-        val open = ev.filter { it.songId !in excluded }
-        val (plays, skips) = open.partition { it.isListen(byId[it.songId]) }
-        val listens = listens(open, byId)
+        val (plays, skips) = ev.filter { it.songId !in excluded }.partition { e ->
+            val d = byId[e.songId]?.durationMs ?: 0L
+            e.listenedMs >= minOf(30_000L, if (d > 0) d / 2 else 30_000L)
+        }
         val artistMs = HashMap<String, Long>()
         // A song is usually played many times: split and normalise its artists once, not once per play.
         val artistsOf = HashMap<Long, List<String>>()
@@ -552,15 +544,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         val lastAt = HashMap<Long, Long>()
         plays.forEach { e -> lastAt.merge(e.songId, e.startedAt, ::maxOf) }
-        return History(plays, skips, listens, Taste(
-            plays.groupingBy { it.songId }.eachCount(), favs, artistMs,
+        return History(plays, skips, Taste(
+            plays.groupingBy { it.songId }.eachCount(), skips.groupingBy { it.songId }.eachCount(), favs, artistMs,
             together = togetherFor(plays),
-            lastPlayedAt = lastAt, liking = liking(listens, byId, System.currentTimeMillis()),
+            lastPlayedAt = lastAt,
         ))
     }
 
-    private val historyFlow: StateFlow<History> = combine(allEvents, songById, favorites, tasteExcluded) { ev, byId, favs, ex -> history(ev, byId, favs, ex) }
-        .flowOn(Dispatchers.Default).always(History(emptyList(), emptyList(), emptyList(), Taste(emptyMap(), emptySet(), emptyMap())))
+    private val historyFlow: StateFlow<History> = combine(events, songById, favorites, tasteExcluded) { ev, byId, favs, ex -> history(ev, byId, favs, ex) }
+        .flowOn(Dispatchers.Default).always(History(emptyList(), emptyList(), Taste(emptyMap(), emptyMap(), emptySet(), emptyMap())))
 
     // Before [mixes]: it starts at once, and may be done before a later line of this class has run.
     private val _mixesReady = MutableStateFlow(false)
@@ -761,7 +753,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Checked that it reads back before it replaces anything: a half-made file is worse than none. */
     private suspend fun backupJson(): String =
-        backup.export(ct.db.songs().observeAll().first(), playlistCovers.value, appVersionName(), onlineUi.likesJson(), Backup.Extras(onlineUi.downloadsForBackup(), podcast.toJson(), onlineUi.importedFrom(), Backup.ownFiles(getApplication<Application>().filesDir).first, songPicks.turnedDown())).also { backup.preview(it) }
+        backup.export(ct.db.songs().observeAll().first(), playlistCovers.value, appVersionName(), onlineUi.likesJson(), Backup.Extras(onlineUi.downloadsForBackup(), podcast.toJson(), onlineUi.importedFrom(), Backup.ownFiles(getApplication<Application>().filesDir).first, turnedDown.all())).also { backup.preview(it) }
 
     /** Writes a backup file (favourites, playlists, history, settings) to where you picked. */
     fun backupTo(uri: Uri) {
@@ -845,7 +837,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val before = ct.settings.settings.value.look
                 backup.restore(pending.json, ct.db.songs().observeAll().first(), hasCover = { _covers.value.containsKey(it) }, saveCover = { id, bytes ->
                     writeCover(id, bytes)
-                }, parts = parts, mergeLikes = onlineUi::mergeLikes, mergePodcasts = podcast::merge, setImportedFrom = onlineUi::setImportedFrom, saveFile = ::restoreOwnFile, mergeNotForMe = songPicks::mergeTurnedDown).also {
+                }, parts = parts, mergeLikes = onlineUi::mergeLikes, mergePodcasts = podcast::merge, setImportedFrom = onlineUi::setImportedFrom, saveFile = ::restoreOwnFile, mergeNotForMe = { turnedDown.merge(it) }).also {
                     _covers.value = readCovers()
                     // New numbers, so that what shows the picture, the font or a GIF reads it again.
                     if (parts.settings) {
@@ -1011,8 +1003,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun clearHistory() {
         viewModelScope.launch(Dispatchers.IO) {
             ct.db.playEvents().clear()
-            // What Home's records learned from it, too.
-            pickMixes.clear(); songPicks.forget(); newArtists.forget(); refreshPicks()
+            // What Picked for you had learned from it, too.
+            turnedDown.forgetPicks()
+            listOf("pick_mixes.json", "new_artists.json").forEach { File(getApplication<Application>().filesDir, it).delete() }
             toast("Listening history cleared")
         }
     }
@@ -1307,53 +1300,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (rows.isNotEmpty()) ct.db.songs().upsertAll(rows)
     }
 
-    /** What goes with songs of yours, for both lists of Home's record shelf. */
-    private val pickMixes = Mixes(
-        File(getApplication<Application>().filesDir, "pick_mixes.json"),
-        radio = { onlineUi.radio(it) }, song = { onlineUi.songFor(it) }, connected = { onlineUi.networkUp.value && youtubePace.open },
-        allowed = { l -> ContentFilter.songs(l, settings.value.contentPrefs) },
-    )
-
-    /** Home's record shelf: songs picked for you. */
-    val songPicks: SongPicks = shelfPicks("picks.json", newArtists = false)
-
-    /** Its Explore: only artists you have never played. Made when it is opened, not before. */
-    val newArtists: SongPicks = shelfPicks("new_artists.json", newArtists = true)
-
-    private fun shelfPicks(file: String, newArtists: Boolean): SongPicks = SongPicks(
-        viewModelScope, File(getApplication<Application>().filesDir, file),
-        input = {
-            // Straight from the database: at a cold start the flows above are still empty when Home asks.
-            val byId = ct.db.songs().observeAll().first().associateBy { it.id }
-            val liked = ct.db.favorites().observeIds().first().toSet()
-            val h = history(ct.db.playEvents().observeAll().first(), byId, liked, tasteExcluded.value)
-            PickInput(
-                h.listens, byId, songs.value.ifEmpty { byId.values.filter { !it.isOnline } }, liked,
-                liked + ct.db.playlists().allItems().map { it.songId } + onlineUi.downloadedIds.value, h.taste, blocked.value,
-                onlineUi.likedArtists.value.mapTo(HashSet()) { normalize(it.name) },
-            )
-        },
-        mixes = pickMixes, seen = { l -> l.forEach { seenOnline[it.id] = it } },
-        newArtists = newArtists, beside = { songPicks.picks.value },
-    )
-
-    fun refreshPicks(force: Boolean = false) = songPicks.refresh(online = onlineName != null, force = force)
-    fun refreshNewArtists(force: Boolean = false) = newArtists.refresh(online = onlineName != null, force = force)
-
-    fun notForMe(song: SongEntity) {
-        // Picked for you remembers it for both lists; Explore's own record goes too.
-        val back = songPicks.notForMe(song)
-        val backNew = if (newArtists.picks.value.songs.any { it.song.id == song.id }) newArtists.notForMe(song) else null
-        val undo = { back(); backNew?.invoke(); Unit }
-        notify("Less like ${song.title}", undo = undo)
-    }
-
-    /** A song played lately: when, and how often in all. */
-    class Played(val song: SongEntity, val at: Long, val plays: Int)
-    val lastPlayed: StateFlow<List<Played>> = combine(historyFlow, songById, blocked) { h, byId, no ->
-        h.taste.lastPlayedAt.entries.sortedByDescending { it.value }.asSequence().filter { it.key !in no }
-            .mapNotNull { e -> byId[e.key]?.takeIf { !it.isStream }?.let { Played(it, e.value, h.taste.plays[e.key] ?: 0) } }.take(40).toList()
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    /** "Not for me", from when Home had Picked for you: kept for the listener. */
+    private val turnedDown = com.skarif.kairos.data.TurnedDown(File(getApplication<Application>().filesDir, "picks.json"))
 
     /** Online songs aren't in [songById] until kept; this finds them either way. */
     fun anySong(id: Long): SongEntity? = songById.value[id] ?: seenOnline[id]
@@ -1721,10 +1669,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             viewModelScope.launch {
                 val playedIds = if (alreadyPlaying) now.value.queue.take(now.value.queuePosition + 1).map { it.songId }.toSet() else emptySet()
-                val mix = onlineUi.radio(song)
-                val more = withContext(Dispatchers.Default) {
-                    rankMixes(listOf(mix), historyFlow.value.taste, 50, setOf(SongMatch.titleKey(song.title)), blocked.value + playedIds + song.id)
-                }
+                val more = onlineUi.radio(song).filter { it.id != song.id && it.id !in playedIds && it.id !in blocked.value }
                 if (more.isEmpty()) {
                     notify(if (onlineUi.networkUp.value) "Couldn't load radio for ${song.title}" else "Radio needs a connection")
                 } else if (now.value.songId == song.id) {
@@ -2619,14 +2564,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (lastSong?.isStream == true) return@collect
                 if (lastSong != null && lastSong.isOnline) {
                     val inQueue = queued.mapTo(HashSet()) { it.id }
-                    // The last three songs of the session, the newest first, without those you skipped: one odd song doesn't turn it.
-                    val likes = historyFlow.value.taste.liking.songs
-                    val from = queued.filter { it.isOnline && !it.isStream && (likes[it.id] ?: 0.0) >= 0 }.takeLast(3).reversed().ifEmpty { listOf(lastSong) }
-                    val mixes = from.map { async { onlineUi.radio(it) } }.awaitAll()
+                    val mix = onlineUi.radio(lastSong)
                     // Off the main thread: comparing titles takes a tenth of a second, right as the song changes.
                     val online = withContext(Dispatchers.Default) {
                         val titles = queued.mapTo(HashSet()) { SongMatch.titleKey(it.title) }
-                        rankMixes(mixes, historyFlow.value.taste, 15, titles, blocked.value + inQueue)
+                        mix.filter { it.id !in inQueue && it.id !in blocked.value && SongMatch.titleKey(it.title) !in titles }.take(15)
                     }
                     if (online.isNotEmpty()) { keepOnline(online); ct.player.append(online); return@collect }
                     // No connection, or no mix for it: go on with what is on this phone.

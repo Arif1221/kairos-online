@@ -140,6 +140,7 @@ import com.skarif.kairos.data.CUSTOM_FONT_FILE
 import com.skarif.kairos.data.ColorStyle
 import com.skarif.kairos.data.ContentCountries
 import com.skarif.kairos.data.CoverShape
+import com.skarif.kairos.data.HomeCardStyle
 import com.skarif.kairos.data.EdgeStyle
 import com.skarif.kairos.data.KeepScreenOn
 import com.skarif.kairos.data.LibraryCard
@@ -524,6 +525,18 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                         else -> "Only in dark mode"
                     },
                     enabled = darkPossible,
+                )
+            }
+
+            if (tab == 0) Card(Modifier) {
+                SectionHeading("Home card")
+                Segmented(HomeCardStyle.entries.map { it.label }, s.homeCardStyle.ordinal, { i ->
+                    vm.updateSettings { it.copy(homeCardStyle = HomeCardStyle.entries[i]) }
+                })
+                Text(
+                    if (s.homeCardStyle == HomeCardStyle.TIME_OF_DAY) "Petals at sunrise, waves in the afternoon, a ringed planet at dusk, stars at night."
+                    else "The big card on Home uses the seekbar's style.",
+                    style = T.small, color = c.muted,
                 )
             }
 

@@ -146,6 +146,8 @@ enum class SeekMotion(val label: String, val speed: Float, val amp: Float) {
     REACTIVE("Reactive", 1f, 1f),
 }
 
+/** What the big card on Home draws: a scene for the time of day, or the seekbar's own style. */
+enum class HomeCardStyle(val label: String) { TIME_OF_DAY("Time of day"), MATCH_SEEKBAR("Match seekbar") }
 
 /** A little heavier veil than the old 0.5 so text stays easy to read over bright covers. */
 const val DEFAULT_BACKGROUND_GLOW = 0.38f
@@ -160,6 +162,7 @@ data class Settings(
     val pureBlack: Boolean = true,
     val seekStyle: SeekStyle = SeekStyle.WAVE,
     val seekMotion: SeekMotion = SeekMotion.NORMAL,
+    val homeCardStyle: HomeCardStyle = HomeCardStyle.TIME_OF_DAY,
     /** Knob, buttons, seek bar height and the effects toggles. One json value; see [Look]. */
     val look: Look = Look(),
     /** The look before the last template change (see [PreviousLook]). About this phone only, so it is not in backups. */
@@ -380,6 +383,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         val pureBlack = booleanPreferencesKey("pure_black")
         val seekStyle = stringPreferencesKey("seek_style")
         val seekMotion = stringPreferencesKey("seek_motion")
+        val homeCardStyle = stringPreferencesKey("home_card_style")
         val look = stringPreferencesKey("look")
         val previousLook = stringPreferencesKey("previous_look")
         val embedded = booleanPreferencesKey("lyrics_embedded")
@@ -645,6 +649,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             pureBlack = p[K.pureBlack] ?: d.pureBlack,
             seekStyle = SeekStyle.fromName(p[K.seekStyle]) ?: d.seekStyle,
             seekMotion = enumOr(p[K.seekMotion], d.seekMotion),
+            homeCardStyle = enumOr(p[K.homeCardStyle], d.homeCardStyle),
             look = Look.fromJson(p[K.look]),
             previousLook = p[K.previousLook],
             offlineMode = p[K.offline] ?: d.offlineMode,
@@ -748,6 +753,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         p[K.pureBlack] = s.pureBlack
         p[K.seekStyle] = s.seekStyle.name
         p[K.seekMotion] = s.seekMotion.name
+        p[K.homeCardStyle] = s.homeCardStyle.name
         p[K.look] = s.look.toJson()
         if (s.previousLook != null) p[K.previousLook] = s.previousLook else p.remove(K.previousLook)
         p[K.offline] = s.offlineMode

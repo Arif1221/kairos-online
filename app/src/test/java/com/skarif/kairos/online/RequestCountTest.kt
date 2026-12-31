@@ -2,20 +2,7 @@ package com.skarif.kairos.online
 
 import com.skarif.kairos.data.ContentFilter
 import com.skarif.kairos.data.ContentPrefs
-import com.skarif.kairos.data.Listen
-import com.skarif.kairos.data.Taste
-import com.skarif.kairos.data.db.SongEntity
-import com.skarif.kairos.data.songOf
-import com.skarif.kairos.ui.Mixes
-import com.skarif.kairos.ui.PickInput
-import com.skarif.kairos.ui.SongPicks
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -25,7 +12,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.io.File
 
 /** How many requests YouTube gets for what a listener does, counted at the door with the real extractor. */
 @RunWith(RobolectricTestRunner::class)
@@ -68,14 +54,14 @@ class RequestCountTest {
         most(2, "a song's lyrics on YouTube") { YouTubeMusic.lyricsFor("Words", "Anna", song("Words").fileName) }
         most(30, "ten songs in a row, video off") { for (i in 0 until 10) YouTubeMusic.song(song("Row$i").fileName) }
         most(0, "the same searches again") { source.search("Tide Anna", OnlineKind.SONGS); source.search("Best Anna", OnlineKind.ARTISTS) }
-        most(14, "Home, all shelves") { home() }
-        most(10, "Picked for you, the first time") { picks((0 until 14).map { song("Seed$it", "Singer$it") }) }
-        most(16, "a fresh install: Home, and picks from four songs on the phone") {
+        most(13, "Home, all shelves") { home() }
+        most(3, "a mood") { mood("chill") }
+        most(1, "autoplay after the last song") { source.radio(song("Last")) }
+        most(10, "Home on a fresh install") {
             source.search("top hits 2027", OnlineKind.SONGS)
-            listOf("Arijit", "Taylor").forEach { source.search(it, OnlineKind.ARTISTS) }
+            listOf("Arijit", "Taylor", "Diljit", "Weeknd").forEach { source.search(it, OnlineKind.ARTISTS) }
             listOf("top hits 2027", "top 50 2028").forEach { source.search(it, OnlineKind.PLAYLISTS) }
             source.search("new songs January 2028", OnlineKind.SONGS)
-            picks((0 until 4).map { song("Local$it", "Someone$it").copy(id = it + 1L, volume = "external_primary", fileName = "$it.mp3") })
         }
     }
 
@@ -84,7 +70,7 @@ class RequestCountTest {
         most(1, "a search that is refused") { assertTrue(runCatching { source.search("Refused Anna", OnlineKind.SONGS) }.isFailure) }
         most(0, "searched again at once") { assertTrue(runCatching { source.search("Refused Anna", OnlineKind.SONGS) }.exceptionOrNull() is RestingException) }
         clock += 60_000
-        most(0, "Home and picks in the pause") { youtubePace.at(Urgency.LATER) { runCatching { home() }; assertTrue(!youtubePace.open) } }
+        most(0, "Home in the pause") { youtubePace.at(Urgency.LATER) { runCatching { home() }; assertTrue(!youtubePace.open) } }
         most(1, "tapped a minute later") { runCatching { YouTubeMusic.song(song("Refused").fileName) } }
     }
 
@@ -115,25 +101,16 @@ class RequestCountTest {
 
     /** What OnlineFeatures.buildExplore asks for someone who has played four artists or more. */
     private suspend fun home() {
-        listOf("HomeA", "HomeB").forEach { source.radio(song(it)) }
+        listOf("HomeA", "HomeB", "HomeC").forEach { source.radio(song(it)) }
         source.search("Bella", OnlineKind.SONGS)
-        listOf("Cleo", "Dora").forEach { source.search(it, OnlineKind.ARTISTS) }
-        listOf("Bella hits", "Cleo hits", "top 50 2027").forEach { source.search(it, OnlineKind.PLAYLISTS) }
-        listOf("Bella new song 2027", "Cleo new song 2027", "new songs January 2027").forEach { source.search(it, OnlineKind.SONGS) }
+        listOf("Bella", "Cleo", "Dora", "Emil").forEach { source.search(it, OnlineKind.ARTISTS) }
+        listOf("Bella hits", "top 50 2027").forEach { source.search(it, OnlineKind.PLAYLISTS) }
+        source.search("new songs January 2027", OnlineKind.SONGS)
     }
 
-    private suspend fun picks(seeds: List<SongEntity>) {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val files = List(2) { File.createTempFile("count", ".json").apply { delete() } }
-        try {
-            val now = System.currentTimeMillis()
-            val plays = seeds.flatMapIndexed { i, s -> List(3) { Listen(s.id, now - i * 3600_000L - it * 86_400_000L) } }
-            val input = PickInput(plays, seeds.associateBy { it.id }, emptyList(), emptySet(), emptySet(), Taste(seeds.associate { it.id to 3 }, emptySet(), emptyMap()), emptySet())
-            val made = SongPicks(scope, files[0], { input }, Mixes(files[1], { source.radio(it) }, { v -> songOf(v, source.findSong(v.title, v.artist)) }), {})
-            made.refresh(true)
-            withTimeout(90_000) { made.busy.first { !it } }
-            assertEquals(24, made.picks.value.songs.count { "googleusercontent" in it.song.artUrl.orEmpty() })
-            println("COUNT picks shown: ${made.picks.value.songs.size}, with a cover of their own: ${made.picks.value.songs.count { "googleusercontent" in it.song.artUrl.orEmpty() }}")
-        } finally { scope.cancel(); files.forEach { it.delete() } }
+    /** What OnlineFeatures.selectMood asks for. */
+    private suspend fun mood(words: String) {
+        source.search("$words playlist", OnlineKind.PLAYLISTS)
+        source.search("$words songs", OnlineKind.SONGS)
     }
 }

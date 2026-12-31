@@ -148,6 +148,7 @@ import com.skarif.kairos.data.SceneId
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import java.time.LocalDateTime
+import java.time.LocalTime
 
 // ---- Building blocks ------------------------------------------------------------------------
 
@@ -477,8 +478,6 @@ fun ExploreScreen(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { greeting = greetingOf(LocalDateTime.now()) }
     val hello = greeting.first + greeting.second
     var actionsFor by remember { mutableStateOf<SongEntity?>(null) }
-    // The menu was opened on a picked record: it can say "Not for me" there.
-    var picked by remember { mutableStateOf(false) }
     // The next shelves are built in idle moments, not in the middle of a scroll, where one cost a few frames.
     @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
     val list = rememberLazyListState(cacheWindow = androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow(ahead = 700.dp, behind = 300.dp))
@@ -491,7 +490,7 @@ fun ExploreScreen(
         vm, "home2", "Getting around",
         listOf(
             Tip(Ic.Music, "Words at the top", "For you, your music, what's new, and moods"),
-            Tip(Ic.Chevron, "Picked for you", "Tap this heading to see something else in its place"),
+            Tip(Ic.Discover, "It learns from you", "The big card and the shelves follow what you play"),
             Tip(Ic.More, "Hold any song", "Queue it, save it or add it to a playlist"),
             Tip(Ic.Zen, "Zen", "The flower at the top: calm sounds and scenes"),
         ),
@@ -510,7 +509,7 @@ fun ExploreScreen(
     fun play(songs: List<SongEntity>, i: Int, from: String) { vm.play(songs, i, from); onOpenNowPlaying() }
     val openItem: (OnlineItem) -> Unit = { open(vm, it, onOpenNowPlaying, nav) }
 
-    // Stage and Lime, big card at the top: a mix for this time of day, else what you played, else the Quick picks.
+    // The big card at the top of Home: a mix for this time of day, else what you played, else the Quick picks.
     val heroMix = remember(mixes, state) {
         listOf("daylist", "forgotten", "never", "onrepeat", "most", "favourites", "lastplayed", "recent", "quick")
             .firstNotNullOfOrNull { k -> mixes.firstOrNull { it.key == k }?.takeIf { it.songs.isNotEmpty() } }
@@ -541,13 +540,12 @@ fun ExploreScreen(
     }
     // Pulled down by hand; the refreshes Home makes on its own stay silent.
     var pulled by remember { mutableStateOf(false) }
-    val picksBusy by vm.songPicks.busy.collectAsStateWithLifecycle()
-    val busy = ready?.refreshing == true || state is ExploreState.Loading || picksBusy
+    val busy = ready?.refreshing == true || state is ExploreState.Loading
     LaunchedEffect(pulled, busy) { if (pulled && !busy) { kotlinx.coroutines.delay(400); pulled = false } }
     fun refresh() {
         if (!up) { vm.notify("New songs need a connection"); return }
         pulled = true
-        if (moodIndex >= 0) o.retryMood() else { o.loadExplore(force = true); vm.refreshPicks(force = true); if (vm.newArtists.picks.value.songs.isNotEmpty()) vm.refreshNewArtists(force = true) }
+        if (moodIndex >= 0) o.retryMood() else o.loadExplore(force = true)
     }
     ScreenBackground {
         PullToRefresh(pulled, ::refresh) { LazyColumn(
@@ -595,12 +593,13 @@ fun ExploreScreen(
                     actions = { if (!kairos) PlainIcon(Ic.Zen, "Zen", { vm.zen.open() }) },
                 ) { tabs(Modifier) }
             }
-            if (!stage && !lime && homeTab == FOR_YOU) item(key = "hero") {
-                val explore = remember(ready?.shelves) {
-                    ready?.shelves.orEmpty().sortedByDescending { it.key in NEW_SHELVES }
-                        .map { sh -> sh.title to sh.items.filterIsInstance<OnlineItem.Track>().map { it.song } }.filter { it.second.isNotEmpty() }
-                }
-                RecordShelf(vm, explore, Modifier.staggerIn(0, offsetY = 20.dp, startScale = 0.96f, motion = settings.seekMotion)) { s, pick -> picked = pick; actionsFor = s }
+            if (!stage && !lime && homeTab == FOR_YOU && heroMix != null) item(key = "hero") {
+                RightNowCard(
+                    vm, heroMix, remember(greeting) { dayPart(LocalTime.now().hour) },
+                    Modifier.staggerIn(0, offsetY = 20.dp, startScale = 0.96f, motion = settings.seekMotion).padding(horizontal = 18.dp),
+                    onOpen = { if (heroMix.key == "picks") onShelf("picks") else onOpenCollection(heroMix.key) },
+                    onPlay = { play(heroMix.songs, 0, heroMix.title) },
+                )
             }
             (update as? UpdateState.Available)?.let { u ->
                 item(key = "update") {
@@ -647,8 +646,8 @@ fun ExploreScreen(
                         }
                     }
                 }
-                // Not the ones already on Home: Jump back in, and Stage's and Lime's big card.
-                val own = mixes.filter { it.songs.isNotEmpty() && it.key != "lastplayed" && (!(stage || lime) || it.key != heroMix?.key) }.take(10)
+                // Not the ones already on Home: Jump back in, and the big card at the top.
+                val own = mixes.filter { it.songs.isNotEmpty() && it.key != "lastplayed" && it.key != heroMix?.key }.take(10)
                 if (own.isNotEmpty()) item(key = "mixes") {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         ShelfHeader("Made for you")
@@ -753,7 +752,7 @@ fun ExploreScreen(
         ) { scope.launch { list.scrollToTopFast() } }
     }
     actionsFor?.let { s ->
-        SongActionsDialog(vm, s, onOpenAlbum = {}, extra = if (picked) listOf(SheetAction("Not for me", Ic.Close) { vm.notForMe(s) }) else emptyList()) { actionsFor = null; picked = false }
+        SongActionsDialog(vm, s, onOpenAlbum = {}) { actionsFor = null }
     }
 }
 

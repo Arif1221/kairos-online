@@ -2,7 +2,7 @@ package com.skarif.kairos.ui
 
 /*
  * What a refresh of Home may change. Every shelf is a lookup of its own, and on a weak connection some of them fail:
- * those shelves stay as they were, and are asked for again soon instead of after the full hour.
+ * those shelves stay as they were until the next refresh.
  */
 
 /** A shelf's place on Home. "More from" one artist takes the place of "More from" another, whose key differs. */
@@ -16,9 +16,5 @@ internal fun keepShelves(old: List<Shelf>, got: List<Shelf>, missing: Set<String
 
 internal const val HOME_HOUR_MS = 3600_000L
 
-/** How long to wait after [misses] refreshes in a row that didn't get everything: ten minutes, then twice as long each time, an hour at most. */
-internal fun retryAfter(misses: Int): Long = (10 * 60_000L shl (misses - 1).coerceIn(0, 3)).coerceAtMost(HOME_HOUR_MS)
-
-/** Is it time to build Home again? [at]: when all of it was last built, [tried]: the last try, [newPart]: another part of the day began since. */
-internal fun homeIsDue(now: Long, at: Long, misses: Int, tried: Long, newPart: Boolean): Boolean =
-    if (misses > 0) now - tried !in 0 until retryAfter(misses) else now - at > HOME_HOUR_MS || newPart
+/** Is it time to build Home again? [at]: the last try, [newPart]: another part of the day began since. */
+internal fun homeIsDue(now: Long, at: Long, newPart: Boolean): Boolean = now - at !in 0..HOME_HOUR_MS || newPart

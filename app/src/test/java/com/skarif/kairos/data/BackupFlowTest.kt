@@ -142,9 +142,9 @@ class BackupFlowTest {
 
     @Test fun whatYouTurnedDownComesAlongAndAnOldLookGetsTheNewDefaults() = runTest {
         val settings = SettingsStore(ctx, scope)
-        settings.update { it.copy(lyricsProviders = listOf(LyricsProviderId.KUGOU, LyricsProviderId.LRCLIB), look = it.look.copy(seekHeightDp = 28, news = 1)) }
+        settings.update { it.copy(homeCardStyle = HomeCardStyle.MATCH_SEEKBAR, lyricsProviders = listOf(LyricsProviderId.KUGOU, LyricsProviderId.LRCLIB), look = it.look.copy(seekHeightDp = 28, news = 1)) }
         val json = Backup(oldPhone, settings).export(emptyList(), extras = Backup.Extras(notForMe = listOf(-5L to "anna", 7L to "ben")))
-        settings.update { it.copy(look = it.look.copy(seekHeightDp = 70, news = NEWS)) }
+        settings.update { it.copy(homeCardStyle = HomeCardStyle.TIME_OF_DAY, look = it.look.copy(seekHeightDp = 70, news = NEWS)) }
         var no = emptyList<Pair<Long, String>>()
         Backup(newPhone, settings).restore(json, emptyList(), mergeNotForMe = { no = it })
         // A song of the old phone's own has another number here: only its artist counts.
@@ -152,6 +152,7 @@ class BackupFlowTest {
         assertEquals(28, settings.load().look.seekHeightDp) // chosen, not an old default
         assertEquals(listOf(LyricsProviderId.KUGOU, LyricsProviderId.LRCLIB), settings.load().lyricsProviders)
         assertEquals(NEWS, settings.load().look.news)
+        assertEquals(HomeCardStyle.MATCH_SEEKBAR, settings.load().homeCardStyle)
 
         val older = JSONObject(json).apply { getJSONObject("settings").remove("defaultsRound"); remove("notForMe") }.toString()
         Backup(newPhone, settings).restore(older, emptyList())

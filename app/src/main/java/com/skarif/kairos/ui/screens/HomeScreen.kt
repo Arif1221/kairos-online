@@ -71,6 +71,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
+import com.skarif.kairos.data.DayPart
+import com.skarif.kairos.data.HomeCardStyle
+import com.skarif.kairos.data.SeekStyle
+import com.skarif.kairos.ui.components.SceneBackdrop
+import com.skarif.kairos.ui.components.rememberSceneClock
+import com.skarif.kairos.ui.player.LocalPlayer
+import com.skarif.kairos.data.dayPart
 import com.skarif.kairos.data.db.SongEntity
 import com.skarif.kairos.data.db.isOnline
 import com.skarif.kairos.ui.components.OnTabReselected
@@ -79,6 +92,8 @@ import com.skarif.kairos.ui.motion.Motion
 import com.skarif.kairos.ui.theme.Radius
 import com.skarif.kairos.data.greeting as greetingOf
 import java.time.LocalDateTime
+import java.time.LocalTime
+import kotlin.math.sin
 
 /** "1 song", "2 songs": counts read right at one, and thousands get separators. */
 
@@ -167,13 +182,21 @@ fun HomeScreen(
                 )
             }
 
-            // Songs picked for you, as a row of records.
-            if (tab == 0 && songs.isNotEmpty()) {
-                val explore = remember(byKey) { listOf("never", "forgotten", "quick").mapNotNull { k -> byKey[k]?.let { it.title to it.songs } } }
-                RecordShelf(vm, explore, Modifier.staggerIn(0, offsetY = 20.dp, startScale = 0.96f, motion = settings.seekMotion)) { s, _ -> songMenu = s }
+            // Right now: the mix for this time of day, on a card that changes colour with the hour.
+            // Falls back to forgotten gems, then something never played, so it's never empty.
+            val picked = listOf("daylist", "forgotten", "never", "onrepeat", "most", "favourites", "recent", "quick").firstNotNullOfOrNull { k -> byKey[k]?.takeIf { it.songs.size >= 1 } }
+            // Last resort so the card is there on any library with songs: the library itself.
+            val rightNow = picked ?: songs.takeIf { it.isNotEmpty() }?.let { Collection("library", "Your library", countLabel(it.size, "song"), it.take(40)) }
+            if (tab == 0 && rightNow != null) {
+                RightNowCard(
+                    vm, rightNow, remember(greeting) { dayPart(LocalTime.now().hour) },
+                    Modifier.staggerIn(0, offsetY = 20.dp, startScale = 0.96f, motion = settings.seekMotion).padding(horizontal = 18.dp),
+                    onOpen = { if (rightNow.key == "library") { vm.shuffleAll(songs); onOpenNowPlaying() } else onOpenCollection(rightNow.key) },
+                    onPlay = { vm.play(rightNow.songs, 0, rightNow.title); onOpenNowPlaying() },
+                )
             }
             // Rediscover: one song you loved and drifted away from, one tap to hear it again.
-            val gem = byKey["forgotten"]?.songs?.firstOrNull()
+            val gem = byKey["forgotten"]?.songs?.firstOrNull()?.takeIf { rightNow?.key != "forgotten" }
             val hairline = c.hairline
             if (tab == 0 && gem != null) {
                 OnTop { Row(
@@ -358,6 +381,103 @@ internal fun QuickPick(vm: MainViewModel, m: Collection, card: Color, modifier: 
             Text(countLabel(m.songs.size, "song"), style = T.small.copy(fontFeatureSettings = "tnum"), color = c.muted, maxLines = 1)
         }
     } }
+}
+
+/**
+ * "Right now": the mix for this part of the day, on the same animated scenes as the seek bar.
+ * By default the scene follows the clock (petals at sunrise, waves in the afternoon, a planet at
+ * dusk, stars at night) and takes the album's colour; Settings > Seekbar can make it match the
+ * seek bar's style instead. It moves only while on screen and not scrolling, and holds still
+ * when Animation is set to Still. The three covers float on the same clock.
+ */
+@Composable
+internal fun RightNowCard(
+    vm: MainViewModel, m: Collection, part: DayPart, modifier: Modifier,
+    onOpen: () -> Unit, onPlay: () -> Unit,
+) {
+    val c = P.colors
+    val menu = LocalCollectionMenu.current
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val isPlaying by vm.isPlaying.collectAsStateWithLifecycle()
+    val sky = when (part) {
+        DayPart.MORNING -> Color(0xFFF6A55B)
+        DayPart.AFTERNOON -> Color(0xFF3FA7E0)
+        DayPart.EVENING -> Color(0xFF7A45D8)
+        DayPart.NIGHT -> Color(0xFF14204A)
+    }
+    val timeStyle = when (part) {
+        DayPart.MORNING -> SeekStyle.SAKURA
+        DayPart.AFTERNOON -> SeekStyle.WAVE
+        DayPart.EVENING -> SeekStyle.AURORA
+        DayPart.NIGHT -> SeekStyle.STARRY
+    }
+    val style = when {
+        settings.homeCardStyle == HomeCardStyle.TIME_OF_DAY -> timeStyle
+        settings.seekStyle == SeekStyle.BARS || settings.seekStyle.simple -> SeekStyle.WAVE
+        else -> settings.seekStyle
+    }
+    val lift = when (part) {
+        DayPart.MORNING -> 0.8f
+        DayPart.AFTERNOON -> 1f
+        DayPart.EVENING -> 0.3f
+        DayPart.NIGHT -> 0f
+    }
+    // The time of day sets the hue's mood, the album pulls it towards its own colour.
+    // Mono has no colour, so neither does its card: a grey scene, darker at night.
+    val accent = if (P.style.template == com.skarif.kairos.data.AppTemplate.MONO) lerp(Color(0xFF3A3A3A), Color(0xFF9A9A9A), lift) else lerp(sky, c.accent, 0.5f)
+    val motion = settings.seekMotion
+    // Nothing to animate while the full player covers Home.
+    val ctrl = LocalPlayer.current
+    val covered by remember { derivedStateOf { ctrl.progress.value > 0.001f } }
+    // Moves only while music plays, at ~30 fps: it ran at the full 120 Hz whenever Home was open, so Home never
+    // went idle (every frame also re-blurred the glass bars over it), which heated the phone and slowed everything.
+    val clock = rememberSceneClock(!covered && isPlaying, motion.speed * 0.6f, pauseOnScroll = true, halfRate = true)
+    val label = if (m.key == "daylist") "RIGHT NOW · ${part.label.uppercase()}" else "FOR YOU"
+    Box(
+        modifier.fillMaxWidth().height(188.dp)
+            .cardClick("Open ${m.title}", onLongClick = { menu(m.key) }, onClick = onOpen)
+            .clip(Shapes.card),
+    ) {
+        SceneBackdrop(
+            style, accent, lift, clock, motion, seed = m.key.hashCode().toLong(), playing = isPlaying,
+            modifier = Modifier.matchParentSize(),
+        )
+        // A soft shade on the text side, so the white words stay readable on the brightest scenes too.
+        Box(
+            Modifier.matchParentSize().background(
+                Brush.horizontalGradient(
+                    0f to Color.Black.copy(alpha = 0.30f),
+                    0.65f to Color.Transparent,
+                ),
+            ),
+        )
+        // Fan of covers, tilted like cards in a hand, floating gently.
+        Box(Modifier.align(Alignment.CenterEnd).padding(end = 18.dp).size(width = 130.dp, height = 120.dp)) {
+            m.songs.take(3).forEachIndexed { i, s ->
+                SongArt(
+                    vm, s, 84.dp, corner = 18.dp,
+                    modifier = Modifier.align(Alignment.Center).graphicsLayer {
+                        val bob = sin(clock.value * 1.1f + i * 1.7f) * 3.dp.toPx()
+                        rotationZ = (i - 1) * 9f + sin(clock.value * 0.8f + i) * 1.5f
+                        translationX = (i - 1) * 20.dp.toPx()
+                        translationY = (if (i == 1) -6.dp.toPx() else 0f) + bob
+                        shadowElevation = 8.dp.toPx()
+                        shape = RoundedCornerShape(18.dp)
+                    }.zIndex(if (i == 1) 1f else 0f),
+                )
+            }
+        }
+        Column(Modifier.align(Alignment.TopStart).padding(top = 18.dp, start = 18.dp, end = 158.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(label, style = T.small.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp), color = Color.White.copy(alpha = 0.88f))
+            Text(m.title, style = T.h2.copy(fontSize = 24.sp, lineHeight = 28.sp), color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(countLabel(m.songs.size, "song"), style = T.small, color = Color.White.copy(alpha = 0.82f))
+        }
+        // Kairos: no play button on Home's cards, a tap opens the mix.
+        if (P.style.template != com.skarif.kairos.data.AppTemplate.KAIROS) CircleButton(
+            Ic.Play, "Play ${m.title}", onPlay, modifier = Modifier.align(Alignment.BottomStart).padding(start = 18.dp, bottom = 18.dp),
+            container = Color(0xFFFDFDFD), content = Color.Black, // not pure white: Mono draws card-coloured buttons without their circle
+        )
+    }
 }
 
 /** Resume from the "Continue listening" card: start playback if paused, then open the player. Reads the playback state itself, so Home does not recompose with it. */

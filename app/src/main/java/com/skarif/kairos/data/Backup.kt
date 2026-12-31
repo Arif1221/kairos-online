@@ -76,7 +76,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
         val importedFrom: Map<Long, String> = emptyMap(),
         /** See [ownFiles]. */
         val files: List<File> = emptyList(),
-        /** "Not for me": song id and artist (see Picks.no). */
+        /** "Not for me": song id and artist (see [TurnedDown]). */
         val notForMe: List<Pair<Long, String>> = emptyList(),
     )
 
@@ -184,7 +184,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
             .put("hideExplicit", s.hideExplicit).put("hideVideoSongs", s.hideVideoSongs).put("hideNonMusical", s.hideNonMusical)
             .put("contentCountry", ContentCountries.normalise(s.contentCountry))
             .put("hiddenLibraryCards", org.json.JSONArray(LibraryCards.sanitize(s.hiddenLibraryCards).toList()))
-            .put("seekStyle", s.seekStyle.name).put("seekMotion", s.seekMotion.name)
+            .put("seekStyle", s.seekStyle.name).put("seekMotion", s.seekMotion.name).put("homeCardStyle", s.homeCardStyle.name)
             .put("look", s.look.toJson()).put("defaultsRound", DEFAULTS_ROUND)
             .put("collectionSource", s.collectionSource)
             .put("excludedFolders", JSONArray(s.excludedFolders.toList()))
@@ -489,6 +489,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
                         ?.let { a -> LibraryCards.sanitize((0 until a.length()).map { a.optString(it) }) } ?: n.hiddenLibraryCards,
                     seekStyle = SeekStyle.fromName(p.optString("seekStyle")) ?: n.seekStyle,
                     seekMotion = enum("seekMotion", SeekMotion.entries.toTypedArray(), n.seekMotion),
+                    homeCardStyle = enum("homeCardStyle", HomeCardStyle.entries.toTypedArray(), n.homeCardStyle),
                     // A backup from before the Look existed has no "look": keep what is set now.
                     look = p.optString("look").takeIf { it.isNotBlank() }?.let { Look.fromJson(it) }?.let { l ->
                         // What was news then is not news now, and a seek bar height nobody chose follows the new default.

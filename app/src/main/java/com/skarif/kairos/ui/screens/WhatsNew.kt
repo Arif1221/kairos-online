@@ -1,7 +1,6 @@
 package com.skarif.kairos.ui.screens
 
 import com.skarif.kairos.ui.theme.OnTop
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -20,7 +18,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,8 +28,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -63,11 +58,6 @@ internal fun novelties(today: LocalDate) = if (today < LocalDate.of(2027, 2, 1))
 
 /** For [com.skarif.kairos.data.NEWS]: change both together. */
 private val NOVELTIES = listOf(
-    Novelty(
-        SceneId.EMBER, "Picked for you",
-        "Home opens with a row of records you don't have yet, and each says which song of yours it goes with. Kairos learns as you listen, here and in what plays next: finish a song and more like it comes, skip one and it steps back, and there's always someone new. All of it stays on your phone.",
-        over = { Sleeves() },
-    ),
     Novelty(SceneId.GROVE, "Meet Zen", "The music rests and the world gets quiet: 22 places to look at, with real rain, birds, waves or a soft piano, and a ring of light to breathe with. It's the ring on Home, and a widget for your home screen."),
     Novelty(
         SceneId.LIQUID, "Your PC and your phone, one Kairos",
@@ -79,26 +69,6 @@ private val NOVELTIES = listOf(
     Novelty(SceneId.ROOM, "A mood beside the music", "Real rain, birds or a crackling fire under any song, which then sounds as if it played there: underwater, or on an old radio. Tap Moods on the player, or mix your own: tap a sound to add it, slide across it for its volume."),
     Novelty(SceneId.LIGHTS, "Calmer all over", "Plain words instead of rows of buttons, a smaller dock, and volume, speed, equalizer and sleep timer together under Sound on the player. Online songs no longer stutter or get skipped, loud ones no longer distort, and the phone stays cooler."),
 )
-
-/** Records out of a shelf, as at the top of Home. */
-@Composable
-private fun Sleeves() = Box(Modifier.size(234.dp, 132.dp)) {
-    listOf(SceneId.OCEAN to 118.dp, SceneId.MEADOW to 84.dp).forEach { (scene, x) ->
-        Box(Modifier.offset(x, 10.dp).graphicsLayer { rotationY = -38f; cameraDistance = 9f }.size(112.dp).clip(RoundedCornerShape(3.dp))) {
-            ScenePicture(scene, day = false, own = true, Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.2f)))
-        }
-    }
-    Canvas(Modifier.offset(54.dp, 5.dp).size(122.dp)) {
-        drawCircle(Color(0xFF0E0E11))
-        for (k in 5..9) drawCircle(Color.White.copy(alpha = 0.08f), size.minDimension / 2 * k / 10f, style = Stroke(1f))
-        drawCircle(Color(0xFFE2714B), size.minDimension * 0.18f)
-        drawCircle(Color(0xFF0E0E11), size.minDimension * 0.02f)
-    }
-    Box(Modifier.graphicsLayer { rotationY = 8f; rotationZ = -2f }.size(132.dp).clip(RoundedCornerShape(3.dp))) {
-        ScenePicture(SceneId.GRAMOPHONE, day = false, own = true, Modifier.fillMaxSize())
-    }
-}
 
 /** A PC and a phone with the same picture on. */
 @Composable

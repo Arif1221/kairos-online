@@ -43,19 +43,12 @@ class HomeRefreshTest {
     @Test fun `with nothing from before there is only what came`() =
         assertEquals(listOf("artists"), keepShelves(emptyList(), listOf(shelf("artists", "fresh")), setOf("new", "charts")).map { it.key })
 
-    @Test fun `half a refresh is tried again soon, then less and less often`() {
-        assertEquals(listOf(10L, 20L, 40L, 60L, 60L, 60L), (1..6).map { retryAfter(it) / 60_000 })
+    @Test fun `the next refresh is in an hour or with the next part of the day, also after one that failed`() {
         val min = 60_000L
-        assertFalse(homeIsDue(now = 109 * min, at = 1, misses = 1, tried = 100 * min, newPart = true))
-        assertTrue(homeIsDue(now = 110 * min, at = 1, misses = 1, tried = 100 * min, newPart = false))
-        assertTrue("the phone's clock was set back", homeIsDue(now = 50 * min, at = 1, misses = 1, tried = 100 * min, newPart = false))
-    }
-
-    @Test fun `a whole refresh lasts an hour or to the next part of the day`() {
-        val min = 60_000L
-        assertFalse(homeIsDue(now = 60 * min, at = 0, misses = 0, tried = 0, newPart = false))
-        assertTrue(homeIsDue(now = 61 * min, at = 0, misses = 0, tried = 0, newPart = false))
-        assertTrue(homeIsDue(now = 1 * min, at = 0, misses = 0, tried = 0, newPart = true))
+        assertFalse(homeIsDue(now = 60 * min, at = 0, newPart = false))
+        assertTrue(homeIsDue(now = 61 * min, at = 0, newPart = false))
+        assertTrue(homeIsDue(now = 1 * min, at = 0, newPart = true))
+        assertTrue("the phone's clock was set back", homeIsDue(now = 50 * min, at = 100 * min, newPart = false))
     }
 
     @Test fun `New and Moods are always there`() {

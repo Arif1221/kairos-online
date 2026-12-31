@@ -177,7 +177,7 @@ class LibraryIndexTest {
         assertTrue("heavy picked $heavyPicked", heavyPicked > 200 * 5)
     }
 
-    private val noTaste = Taste(emptyMap(), emptySet(), emptyMap())
+    private val noTaste = Taste(emptyMap(), emptyMap(), emptySet(), emptyMap())
 
     @Test
     fun similarSongsPreferSameArtistAndGenre() {
@@ -222,7 +222,7 @@ class LibraryIndexTest {
         val seed = song("seed", "X", genre = "Pop", albumId = 1)
         val buddy = song("buddy", "Unrelated", genre = "Jazz", albumId = 2)
         val others = (1..30).map { song("o$it", "Other $it", genre = "Metal", albumId = 10L + it) }
-        val taste = Taste(emptyMap(), emptySet(), emptyMap(), together = mapOf(seed.id to mapOf(buddy.id to 1f)))
+        val taste = Taste(emptyMap(), emptyMap(), emptySet(), emptyMap(), together = mapOf(seed.id to mapOf(buddy.id to 1f)))
         val r = similarSongs(listOf(seed), listOf(seed, buddy) + others, taste, 3, Random(5), drift = true)
         // Played together beats unrelated songs, with nothing else in common.
         assertTrue(buddy in r)

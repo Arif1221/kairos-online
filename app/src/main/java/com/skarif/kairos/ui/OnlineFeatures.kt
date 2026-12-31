@@ -18,7 +18,6 @@ import com.skarif.kairos.data.DownloadInfo
 import com.skarif.kairos.data.DownloadMode
 import com.skarif.kairos.data.db.SongEntity
 import com.skarif.kairos.data.db.isOnline
-import com.skarif.kairos.data.songOf
 import com.skarif.kairos.lyrics.LyricsMatch
 import com.skarif.kairos.online.Flavor
 import com.skarif.kairos.online.OnlineArtist
@@ -1096,13 +1095,6 @@ class OnlineFeatures(
         return try { source.radio(song).also(seen) } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
     }
 
-    /** The song of a [video] as the source has it: its own cover, its real artist. Null when there is no sure one, or no connection. */
-    suspend fun songFor(video: SongEntity): SongEntity? {
-        if (!networkUp.value) return null
-        return try { songOf(video, source.findSong(video.title, video.artist))?.also { seen(listOf(it)) } }
-        catch (e: CancellationException) { throw e } catch (e: Exception) { null }
-    }
-
     private val _checks = MutableStateFlow<Loadable<List<OnlineCheck>>?>(null)
     val checks: StateFlow<Loadable<List<OnlineCheck>>?> = _checks.asStateFlow()
 
@@ -1126,22 +1118,18 @@ class OnlineFeatures(
     /** Shows the saved Explore at once, and rebuilds it when it's old, missing, or [force]d. */
     /** When the shelves on Home were built (from the cache's time stamp, or a fresh load). */
     private var exploreAt = 0L
-    /** Refreshes in a row that didn't get every shelf, and when the last one was. */
-    private var exploreMisses = 0
-    private var exploreTried = 0L
 
     /**
      * Auto refresh: Home rebuilds itself, quietly in place, when its shelves are over an hour old or
-     * were made for another part of the day (the "afternoon mix" in the evening), and sooner when the
-     * last refresh didn't get every shelf (see [homeIsDue]). Called when Home
+     * were made for another part of the day (the "afternoon mix" in the evening). Called when Home
      * shows, when the app comes back, and every few minutes while Home is open. Nothing happens
-     * offline, while a load is running, or when Home hasn't loaded at all yet (loadExplore does that).
+     * offline, in a pause YouTube asked for, while a load is running, or when Home hasn't loaded at all yet (loadExplore does that).
      */
     fun refreshExploreIfStale() {
-        if (_explore.value !is ExploreState.Ready || exploreAt == 0L || !networkUp.value) return
+        if (_explore.value !is ExploreState.Ready || exploreAt == 0L || !networkUp.value || youtubePace.resting) return
         val now = System.currentTimeMillis()
         val period = { t: Long -> dayPart(java.time.Instant.ofEpochMilli(t).atZone(java.time.ZoneId.systemDefault()).hour) }
-        if (homeIsDue(now, exploreAt, exploreMisses, exploreTried, period(now) != period(exploreAt))) loadExplore(force = true, asked = false)
+        if (homeIsDue(now, exploreAt, period(now) != period(exploreAt))) loadExplore(force = true, asked = false)
     }
 
     private fun dayPart(hour: Int) = when (hour) { in 5..11 -> 0; in 12..16 -> 1; in 17..21 -> 2; else -> 3 }
@@ -1162,15 +1150,13 @@ class OnlineFeatures(
             _explore.value = if (current != null) ExploreState.Ready(current, refreshing = true) else ExploreState.Loading
             // Behind what is on screen it can take its time; an empty Home can't.
             val (got, missing) = youtubePace.at(if (current == null) Urgency.SOON else Urgency.LATER, asked) { buildExplore(source.name) }
-            exploreTried = System.currentTimeMillis()
-            exploreMisses = if (missing.isEmpty()) 0 else exploreMisses + 1
+            // Also when little or nothing came: the next try on its own is in an hour, not at once.
+            exploreAt = System.currentTimeMillis()
             when {
                 got.isNotEmpty() -> {
-                    // A shelf that couldn't be had stays as it was, and Home keeps its old time: not all of it is new.
+                    // A shelf that couldn't be had stays as it was.
                     val shelves = keepShelves(current.orEmpty(), got, missing)
                     _explore.value = ExploreState.Ready(shelves, refreshing = false)
-                    if (missing.isEmpty()) exploreAt = exploreTried
-                    else if (exploreAt == 0L) exploreAt = exploreTried - EXPLORE_TTL_MS
                     withContext(Dispatchers.IO) { writeExplore(shelves) }
                 }
                 current != null -> _explore.value = ExploreState.Ready(current, refreshing = false)
@@ -1204,7 +1190,7 @@ class OnlineFeatures(
 
         val picks = safe {
             // Mixes of what you play most (local songs are matched online first), woven together.
-            val seeds = (topSongs.take(2) + recentlyStreamed.value.take(1)).distinctBy { it.title.lowercase() }.take(2)
+            val seeds = (topSongs.take(3) + recentlyStreamed.value.take(1)).distinctBy { it.title.lowercase() }.take(3)
             val mixes = seeds.map { seed -> async { runCatchingCancellable { source.radio(seed) }.getOrDefault(emptyList()) } }.awaitAll()
             val woven = mixes.flatMap { it.withIndex() }.sortedBy { it.index }.map { it.value }
                 .distinctBy { SongMatch.titleKey(it.title) }.filter { m -> seeds.none { SongMatch.titleKey(it.title) == SongMatch.titleKey(m.title) } }
@@ -1222,33 +1208,18 @@ class OnlineFeatures(
             val liked = _likedArtists.value
             val names = topArtists.filter { n -> liked.none { it.name.equals(n, true) } }
                 .ifEmpty { if (liked.isEmpty()) listOf("Arijit Singh", "Taylor Swift", "Diljit Dosanjh", "The Weeknd") else emptyList() }
-            val found = names.take(2).map { n -> async { runCatchingCancellable { source.search(n, OnlineKind.ARTISTS).items.firstOrNull() }.getOrNull() } }.awaitAll()
+            val found = names.map { n -> async { runCatchingCancellable { source.search(n, OnlineKind.ARTISTS).items.firstOrNull() }.getOrNull() } }.awaitAll()
             (liked + found.filterNotNull()).distinctBy { it.key }.takeIf { it.size >= 2 }
                 ?.let { Shelf("artists", if (topArtists.isEmpty() && liked.isEmpty()) "Artists to try" else "Your artists", null, ShelfStyle.ARTISTS, it) }
         }
         val playlists = safe {
-            // Playlists around each of your artists, not one generic hits list.
-            val qs = topArtists.take(2).map { "$it hits" }.ifEmpty { listOf("top hits ${now.year}") }
-            val found = qs.map { q -> async { runCatchingCancellable { source.search(q, OnlineKind.PLAYLISTS).items }.getOrDefault(emptyList()) } }.awaitAll()
-            found.flatMap { it.withIndex() }.sortedBy { it.index }.map { it.value }
-                .distinctBy { it.key }.take(12).takeIf { it.isNotEmpty() }
+            val q = topArtists.firstOrNull()?.let { "$it hits" } ?: "top hits ${now.year}"
+            source.search(q, OnlineKind.PLAYLISTS).items.take(12).takeIf { it.isNotEmpty() }
                 ?.let { Shelf("lists", "Playlists for you", null, ShelfStyle.CARDS, it) }
         }
         val fresh = safe {
-            // New from your artists first, the month's general new songs behind them.
-            val mine = topArtists.take(2).map { a ->
-                async { runCatchingCancellable { tracks("$a new song ${now.year}", 8) }.getOrDefault(emptyList())
-                    .filter { it.song.artist.contains(a, ignoreCase = true) } }
-            }.awaitAll().flatMap { it.withIndex() }.sortedBy { it.index }.map { it.value }
-            val rest = if (mine.size >= 10) emptyList() else tracks("new songs $month ${now.year}", 15)
-            val woven = ArrayList<OnlineItem.Track>()
-            var m = 0; var g = 0
-            while (woven.size < 15 && (m < mine.size || g < rest.size)) {
-                repeat(2) { if (m < mine.size) woven += mine[m++] }
-                if (g < rest.size) woven += rest[g++]
-            }
-            woven.distinctBy { SongMatch.titleKey(it.song.title) }.takeIf { it.size >= 3 }
-                ?.let { Shelf("new", "New releases", if (mine.isEmpty()) "$month ${now.year}" else "From your artists, and $month", ShelfStyle.CARDS, it) }
+            tracks("new songs $month ${now.year}", 15).takeIf { it.size >= 3 }
+                ?.let { Shelf("new", "New releases", "$month ${now.year}", ShelfStyle.CARDS, it) }
         }
         val charts = safe {
             source.search("top 50 ${now.year}", OnlineKind.PLAYLISTS).items.take(12).takeIf { it.isNotEmpty() }
@@ -1281,31 +1252,12 @@ class OnlineFeatures(
             _mood.value = Loadable.Loading
             _mood.value = if (!networkUp.value) Loadable.Failed(offlineMessage()) else try {
                 coroutineScope {
-                    // A mood through your taste first: your most-played and liked artists, searched
-                    // with the mood, woven ahead of the generic list instead of a random YouTube page.
-                    val byId = ct.db.songs().observeAll().first().associateBy { it.id }
-                    val played = ct.db.playEvents().observeAll().first().filter { it.listenedMs >= 30_000 }
-                        .mapNotNull { byId[it.songId]?.artist?.substringBefore(",")?.substringBefore(" & ")?.trim() }
-                        .filter { it.isNotBlank() && !it.startsWith("Unknown") }
-                        .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
-                    val yours = (played + _likedArtists.value.map { it.name }).distinctBy { it.lowercase() }.take(2)
-                    suspend fun tracks(q: String) = runCatchingCancellable { source.search(q, OnlineKind.SONGS).items }
-                        .getOrDefault(emptyList()).filterIsInstance<OnlineItem.Track>().map { it.song }
                     val lists = async { runCatchingCancellable { source.search("$words playlist", OnlineKind.PLAYLISTS).items }.getOrDefault(emptyList()) }
-                    val generic = async { tracks("$words songs") }
-                    val mine = yours.map { a -> async { tracks("$a $words").filter { it.artist.contains(a, ignoreCase = true) } } }
-                    val woven = mine.awaitAll().flatMap { it.withIndex() }.sortedBy { it.index }.map { it.value }
-                    val rest = generic.await()
-                    val songs = ArrayList<SongEntity>()
-                    var m = 0; var g = 0
-                    while (songs.size < 30 && (m < woven.size || g < rest.size)) {
-                        repeat(2) { if (m < woven.size) songs += woven[m++] }
-                        if (g < rest.size) songs += rest[g++]
-                    }
+                    val songs = async { runCatchingCancellable { source.search("$words songs", OnlineKind.SONGS).items }.getOrDefault(emptyList()) }
                     val page = MoodPage(
                         label,
                         lists.await().filterIsInstance<OnlineItem.Collection>().take(12),
-                        songs.distinctBy { SongMatch.titleKey(it.title) },
+                        songs.await().filterIsInstance<OnlineItem.Track>().map { it.song },
                     )
                     seen(page.songs)
                     if (page.playlists.isEmpty() && page.songs.isEmpty()) Loadable.Failed("Couldn't load $label.") else { moodCache[i] = page; Loadable.Ready(page) }
@@ -1324,7 +1276,7 @@ class OnlineFeatures(
                 .put("items", JSONArray().apply { sh.items.forEach { put(it.toJson()) } }))
         }
         val tmp = File(exploreFile.path + ".tmp")
-        tmp.writeText(JSONObject().put("at", exploreAt).put("misses", exploreMisses).put("tried", exploreTried).put("v", 1).put("shelves", arr).toString())
+        tmp.writeText(JSONObject().put("at", exploreAt).put("v", 1).put("shelves", arr).toString())
         tmp.renameTo(exploreFile)
     }
 
@@ -1333,7 +1285,6 @@ class OnlineFeatures(
         val o = JSONObject(exploreFile.readText())
         if (o.optInt("v") != 1) return null
         val arr = o.getJSONArray("shelves")
-        exploreMisses = o.optInt("misses"); exploreTried = o.optLong("tried")
         o.getLong("at") to (0 until arr.length()).map { i ->
             val sh = arr.getJSONObject(i)
             val items = sh.getJSONArray("items")
@@ -1505,7 +1456,7 @@ class OnlineFeatures(
         // Coming back online retries whatever failed.
         scope.launch {
             networkUp.drop(1).filter { it }.collect {
-                if (_explore.value is ExploreState.Failed || exploreMisses > 0) loadExplore(force = true, asked = false)
+                if (_explore.value is ExploreState.Failed) loadExplore(force = true, asked = false)
                 if (_results.value.error != null) retrySearch()
                 if (_mood.value is Loadable.Failed) retryMood()
             }
