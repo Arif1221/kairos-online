@@ -196,9 +196,6 @@ class BackdropState {
     }
 }
 
-/** How much of the page's colour the light theme takes out. Higher = greyer. */
-private const val DAY_CALM = 0.35f
-
 // How much of the theme's veil is drawn over the living cover (was 0.58 / 0.20 / 0.30 / 0.28 before the Dec 2026 trim).
 // Lower = more cover colour shows through; raise VEIL_MID if text over a very bright cover gets hard to read.
 private const val VEIL_EDGE = 0.46f
@@ -707,7 +704,7 @@ internal fun paleness(hue: Color): Float = ((0.2126f * hue.red + 0.7152f * hue.g
 fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
     val c = P.colors
     val state = LocalBackdrop.current
-    // The light theme's page: the same picture by day, without the shade the dark theme lays over it.
+    // The light theme's page is the dark theme's picture as it is; only its cards and bars are white.
     val day = com.skarif.kairos.ui.theme.LocalTopLayer.current != null
     return drawWithCache {
         val step = 20.dp.toPx().toInt().coerceAtLeast(4)
@@ -780,12 +777,12 @@ fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
                     else -> 1f
                 }
                 // White text lies right on the wallpaper, and its suns and moons are bright.
-                if (c.fixed.dark && !day && state.mode == BackgroundMode.SCENE) drawRect(Color.Black, alpha = (a * 0.1f * state.veil).coerceIn(0f, 0.9f))
+                if (c.fixed.dark && state.mode == BackgroundMode.SCENE) drawRect(Color.Black, alpha = (a * 0.1f * state.veil).coerceIn(0f, 0.9f))
                 if (c.fixed.dark) {
                     // A thin veil so the cover's colour can bloom through. It stays heavier only at
                     // the top and bottom edges, where the status bar, titles and dock need contrast.
                     // glow 0.5 keeps the constants as they are (default is a little lower, so a little heavier); 1 leaves only a trace, 0 doubles them.
-                    val k = (0.15f + 1.7f * (1f - state.glow)) * lookVeil * state.veil * (if (day) 0.4f else 1f)
+                    val k = (0.15f + 1.7f * (1f - state.glow)) * lookVeil * state.veil
                     val mid = (if (pure) VEIL_MID_PURE else VEIL_MID) * k
                     val edge = VEIL_EDGE * k
                     drawRect(
@@ -797,24 +794,11 @@ fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
                         alpha = a,
                     )
                 } else drawRect(c.fixed.veil, alpha = (a * VEIL_LIGHT * lookVeil * state.veil * (0.15f + 1.7f * (1f - state.glow))).coerceIn(0f, 1f))
-                if (day) {
-                    // The words on the page are white. So a dark cover is made brighter, a pale one deeper in the song's own colour
-                    // (multiplied: a plain shade would only make it beige), and a clear wash of that colour lights up the blacks.
-                    val pale = ((state.luma - 0.25f) / 0.25f).coerceIn(0f, 1f)
-                    val lift = 0.15f * (1f - pale)
-                    if (lift > 0f) drawRect(Color(lift, lift, lift), alpha = a, blendMode = BlendMode.ColorDodge)
-                    val rich = richTint(state.tintNow ?: c.fixed.accent, 0.66f - 0.04f * pale)
-                    if (pale > 0f) drawRect(androidx.compose.ui.graphics.lerp(Color.White, rich, 0.8f * pale), alpha = a, blendMode = BlendMode.Multiply)
-                    drawRect(rich, alpha = a * 0.36f)
-                    // Calmer: some of the colour taken out, its light left alone. More light here instead made a red cover glare.
-                    if (BlendMode.Saturation.isSupported()) drawRect(Color.Gray, alpha = a * DAY_CALM, blendMode = BlendMode.Saturation)
-                    drawRect(Color.White, alpha = a * 0.05f)
-                }
                 // Blur in the dark theme: clear at the top, deeper toward the bottom, and a soft vignette
                 // that pulls the eye to the middle, like a lens. Then a whisper of film grain, which also
                 // hides the banding a stretched blur shows on big screens.
                 if (state.mode == BackgroundMode.BLUR && hasCover) {
-                    if (c.fixed.dark && !day) {
+                    if (c.fixed.dark) {
                         drawRect(
                             Brush.verticalGradient(
                                 0f to Color.Black.copy(alpha = (0.06f * state.veil).coerceIn(0f, 1f)),
