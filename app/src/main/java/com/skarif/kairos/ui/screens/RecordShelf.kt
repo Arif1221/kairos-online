@@ -102,8 +102,14 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-/** One record of the shelf. Neighbours with the same [label] share a mark on the ruler; [fact] says why it is here, empty when the mark does. */
-class ShelfRecord(val song: SongEntity, val label: String, val fact: String)
+/**
+ * One record of the shelf. Neighbours with the same [label] share a mark on the ruler; the mark of the one in front
+ * says [lead] before it ("Goes with" an artist of yours). [fact]: what else there is to say, over the title.
+ */
+class ShelfRecord(val song: SongEntity, val label: String, val fact: String, val lead: String = "") {
+    /** The words under the dot while this record is in front. */
+    val reason: String get() = if (lead.isEmpty()) label else "$lead $label"
+}
 
 /** Where each record stands on the ruler: a whole step per label, its songs spread evenly over it. */
 internal fun rulerSpots(labels: List<String>): Pair<List<String>, FloatArray> {
@@ -155,8 +161,8 @@ internal fun RecordShelf(vm: MainViewModel, explore: List<Pair<String, List<Song
     val feed = remember(explore, blocked) {
         explore.flatMap { (title, songs) -> songs.filter { it.id !in blocked }.take(12).map { ShelfRecord(it, title, "") } }.distinctBy { it.song.id }
     }
-    val mine = remember(picks, blocked) { picks.songs.filter { it.song.id !in blocked }.map { ShelfRecord(it.song, it.by, "Goes with ${it.why}") } }
-    val new = remember(found, blocked) { found.songs.filter { it.song.id !in blocked }.map { ShelfRecord(it.song, it.by, "New artist, goes with ${it.why}") } }
+    val mine = remember(picks, blocked) { picks.songs.filter { it.song.id !in blocked }.map { ShelfRecord(it.song, it.by, "", lead = "Goes with") } }
+    val new = remember(found, blocked) { found.songs.filter { it.song.id !in blocked }.map { ShelfRecord(it.song, it.by, "New artist", lead = "Goes with") } }
     val last = remember(played) { played.map { p -> ShelfRecord(p.song, dayLabel(p.at), countLabel(p.plays, "play")) } }
     val canFind = vm.onlineName != null
     val tabs = shelfTabs(picked = mine.isNotEmpty(), finding = busy, last = last.isNotEmpty(), explore = feed.isNotEmpty() || canFind && mine.isNotEmpty())
@@ -258,10 +264,11 @@ private fun Records(vm: MainViewModel, list: List<ShelfRecord>, from: String, pl
         val measurer = rememberTextMeasurer()
         val mono = T.small.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp)
         val (names, spots) = remember(list) { rulerSpots(list.map { it.label }) }
-        val gap = with(density) { 112.dp.toPx() }
+        val gap = with(density) { 132.dp.toPx() }
         val marks: List<TextLayoutResult> = remember(names, mono, gap) {
             names.map { measurer.measure(it, mono, TextOverflow.Ellipsis, softWrap = false, maxLines = 1, constraints = Constraints(maxWidth = (gap * 0.9f).toInt())) }
         }
+        val reason = remember(item.reason, mono, gap) { measurer.measure(item.reason, mono, TextOverflow.Ellipsis, softWrap = false, maxLines = 1, constraints = Constraints(maxWidth = (gap * 1.7f).toInt())) }
 
         Column(
             Modifier.pointerInput(Unit) {
@@ -309,7 +316,7 @@ private fun Records(vm: MainViewModel, list: List<ShelfRecord>, from: String, pl
             PlainIcon(if (liked) Ic.HeartFilled else Ic.Heart, if (liked) "Unlike" else "Like", { vm.toggleFavorite(song.id) }, tint = if (liked) accent else textInk)
             }
             // The ruler: a slice of a huge circle that turns under the dot, a mark for each song of yours (or each day).
-            Canvas(Modifier.fillMaxWidth().height(54.dp).graphicsLayer { clip = true }) {
+            Canvas(Modifier.fillMaxWidth().height(54.dp).graphicsLayer { clip = true }.semantics { contentDescription = item.reason }) {
                 val p = pos.value.coerceIn(0f, (spots.size - 1).toFloat())
                 val i = p.toInt()
                 val next = if (i + 1 < spots.size) spots[i + 1] else spots[i]
@@ -319,6 +326,7 @@ private fun Records(vm: MainViewModel, list: List<ShelfRecord>, from: String, pl
                 val top = 15.dp.toPx()
                 val mid = size.width / 2
                 drawCircle(accent, 2.5.dp.toPx(), Offset(mid, top - 8.dp.toPx()))
+                val frontX = (here - at) * gap
                 val first = ((at - mid / gap) * 6).toInt() - 1
                 val end = ((at + mid / gap) * 6).toInt() + 1
                 for (k in first..end) {
@@ -329,7 +337,9 @@ private fun Records(vm: MainViewModel, list: List<ShelfRecord>, from: String, pl
                     translate(mid + x, top + x * x / (2 * r)) {
                         rotate(Math.toDegrees((x / r).toDouble()).toFloat(), Offset.Zero) {
                             drawLine(muted.copy(alpha = muted.alpha * fade * (if (name != null) 1f else 0.5f)), Offset.Zero, Offset(0f, (if (name != null) 12 else 6).dp.toPx()), 1.dp.toPx())
-                            if (name != null) drawText(name, if (k / 6 == here) textInk else muted, Offset(-name.size.width / 2f, 17.dp.toPx()), fade)
+                            // The one in front has its reason, kept inside the card; a neighbour's name waits until it is clear of it.
+                            if (name != null && k / 6 == here) drawText(reason, textInk, Offset((-reason.size.width / 2f).coerceAtLeast(8.dp.toPx() - mid - x), 17.dp.toPx()), fade)
+                            else if (name != null && abs(x - frontX) > (reason.size.width + name.size.width) / 2f + 8.dp.toPx()) drawText(name, muted, Offset(-name.size.width / 2f, 17.dp.toPx()), fade)
                         }
                     }
                 }
