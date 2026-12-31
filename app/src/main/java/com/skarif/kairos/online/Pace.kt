@@ -36,8 +36,8 @@ class Pace(internal var now: () -> Long = System::currentTimeMillis, internal va
         @Volatile var urgency: Urgency, internal val asked: Boolean = false, internal val probe: Boolean = false, private val job: Job? = null,
     ) { internal fun check() { job?.ensureActive() } }
 
-    /** Background requests on a network wait until [quiet], and what you tap until [closed]. */
-    private class Record { var quiet = 0L; var closed = 0L; var refusedAt = 0L; var strikes = 0 }
+    /** Background requests on a network wait until [quiet]; what you tap only until [closed], and only at the address that refused: another may still answer. */
+    private class Record { var quiet = 0L; val closed = HashMap<String, Long>(); var refusedAt = 0L; var strikes = 0 }
 
     private val lane = ThreadLocal<Lane?>()
     private val waiting = IntArray(Urgency.entries.size)
@@ -80,11 +80,11 @@ class Pace(internal var now: () -> Long = System::currentTimeMillis, internal va
     val current: Lane? get() = lane.get()
 
     /** Would a request of the work this thread is doing be let through now? */
-    val open: Boolean get() { val l = lane.get(); return synchronized(this) { now() >= until(l) } }
+    val open: Boolean get() { val l = lane.get(); return synchronized(this) { now() >= until(l, null) } }
 
-    private fun until(l: Lane?): Long = when {
+    private fun until(l: Lane?, host: String?): Long = when {
         l?.probe == true -> 0
-        l == null || l.asked || l.urgency == Urgency.NOW -> here.closed
+        l == null || l.asked || l.urgency == Urgency.NOW -> (if (host != null) here.closed[host] else here.closed.values.maxOrNull()) ?: 0
         else -> maxOf(here.quiet, lostUntil)
     }
 
@@ -103,8 +103,8 @@ class Pace(internal var now: () -> Long = System::currentTimeMillis, internal va
         try { return block() } finally { lane.remove() }
     }
 
-    /** Call before each request: waits for its turn and returns the time it starts, or throws [RestingException]. */
-    fun enter(): Long {
+    /** Call before each request to [host]: waits for its turn and returns the time it starts, or throws [RestingException]. */
+    fun enter(host: String = ""): Long {
         val l = lane.get()
         var mine = -1
         try {
@@ -113,7 +113,7 @@ class Pace(internal var now: () -> Long = System::currentTimeMillis, internal va
                 val u = l?.urgency ?: Urgency.NOW
                 val wait = synchronized(this) {
                     val t = now()
-                    val until = until(l)
+                    val until = until(l, host)
                     if (t < until) throw RestingException(until, t, refused = t < here.quiet)
                     if (mine < 0) { mine = u.ordinal; waiting[mine]++ }
                     val gap = when (u) { Urgency.NOW -> 0L; Urgency.SOON -> SOON_GAP_MS; Urgency.LATER -> LATER_GAP_MS }
@@ -126,15 +126,17 @@ class Pace(internal var now: () -> Long = System::currentTimeMillis, internal va
         } finally { if (mine >= 0) synchronized(this) { waiting[mine]-- } }
     }
 
-    /** The request (or the work) that began at [started] was refused for asking too much. */
-    @Synchronized fun refused(started: Long) {
-        // Several on their way together are refused together: that is one refusal. One from before the network changed says nothing about this one.
-        if (started <= here.refusedAt || started < joinedAt) return
+    /** The request (or the work) that began at [started] was refused by [host] for asking too much. */
+    @Synchronized fun refused(started: Long, host: String = "") {
+        // From before the network changed: it says nothing about this one.
+        if (started < joinedAt) return
         val t = now()
+        // Several on their way together are refused together: that is one refusal.
+        if (started <= here.refusedAt) { here.closed[host] = maxOf(here.closed[host] ?: 0, t + FIRST_CLOSED_MS); return }
         if (lane.get()?.probe == true && t < here.quiet) return
         here.refusedAt = t
         here.strikes++
-        here.closed = t + (FIRST_CLOSED_MS shl (here.strikes - 1).coerceAtMost(3))
+        here.closed[host] = t + (FIRST_CLOSED_MS shl (here.strikes - 1).coerceAtMost(3))
         here.quiet = maxOf(here.quiet, t + (FIRST_QUIET_MS shl (here.strikes - 1).coerceAtMost(4)).coerceAtMost(LONGEST_QUIET_MS))
         save()
     }

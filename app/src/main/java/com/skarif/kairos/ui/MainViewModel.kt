@@ -1387,6 +1387,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The full player is open: only then is the song's video looked for (one search per song). */
     private val playerOpen = MutableStateFlow(false)
     private val videoRetryTick = MutableStateFlow(0)
+    /** The last Retry that was acted on: it is about that song, not the ones after it. */
+    private var videoRetriesSeen = 0
     private var minimizeVideoGraceJob: Job? = null
     /** The song whose video already got its one automatic retry after an error. */
     private var videoRetriedFor: Long? = null
@@ -1439,8 +1441,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 try {
                     val t0 = SystemClock.elapsedRealtime()
                     // A song you skip isn't looked up at all, unless you are watching videos.
-                    if (!videoPreferred.value && retries == 0 && !online.videoKnown(s)) delay(VIDEO_LOOKUP_DELAY_MS)
-                    val id = youtubePace.at(Urgency.SOON, asked = videoPreferred.value || retries > 0) { online.videoFor(s) }
+                    val again = retries != videoRetriesSeen
+                    videoRetriesSeen = retries
+                    if (!videoPreferred.value && !again && !online.videoKnown(s)) delay(VIDEO_LOOKUP_DELAY_MS)
+                    val id = youtubePace.at(Urgency.SOON, asked = videoPreferred.value || again) { online.videoFor(s) }
                     Log.i("KairosVideo", "timing: match ${SystemClock.elapsedRealtime() - t0} ms (${if (id != null) "found" else "none"})")
                     emit(if (id != null) VideoState.Available(s.id, id) else VideoState.Unavailable)
                 } catch (e: CancellationException) {
@@ -1653,7 +1657,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         // Prepares the next song: its video only while you watch videos. Finding a video takes about ten requests,
-        // and doing it for every song that came up next is what got networks refused by YouTube.
+        // three times what its sound takes, so songs heard without the picture go without.
         viewModelScope.launch {
             now.map { n -> n.queue.getOrNull(n.queuePosition + 1)?.songId }
                 .distinctUntilChanged()

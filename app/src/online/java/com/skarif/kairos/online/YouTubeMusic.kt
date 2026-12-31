@@ -233,6 +233,9 @@ internal object YouTubeMusic : OnlineMusic {
         return (e as? IOException)?.takeIf { !it.message.isNullOrBlank() } ?: IOException(fallback, e)
     }
 
+    /** Where the extractor asks for a song's address. */
+    private const val PLAYER_HOST = "youtubei.googleapis.com"
+
     /** YouTube sometimes fails a request that works a moment later. */
     private inline fun <T> retry(times: Int = 2, block: () -> T): T {
         var last: Exception? = null
@@ -242,7 +245,7 @@ internal object YouTubeMusic : OnlineMusic {
                 throw e // cancelled or timed out: stop here instead of fetching again in the background
             } catch (e: Exception) {
                 // "Confirm you're not a bot" comes as an ordinary answer, so only here is it known to be a refusal.
-                if (generateSequence<Throwable>(e) { it.cause }.any { it is org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException }) youtubePace.refused(started)
+                if (generateSequence<Throwable>(e) { it.cause }.any { it is org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException }) youtubePace.refused(started, PLAYER_HOST)
                 if (isPermanentError(e)) throw e
                 last = e
                 if (attempt < times - 1) Thread.sleep(500L * (attempt + 1))

@@ -82,7 +82,7 @@ class RequestCountTest {
     @Test fun `after a refusal nothing is asked in the background, and a tap is tried once`() {
         yt.tooMany = true
         most(1, "a search that is refused") { assertTrue(runCatching { source.search("Refused Anna", OnlineKind.SONGS) }.isFailure) }
-        most(0, "tapped again at once") { assertTrue(runCatching { YouTubeMusic.song(song("Refused").fileName) }.exceptionOrNull() is RestingException) }
+        most(0, "searched again at once") { assertTrue(runCatching { source.search("Refused Anna", OnlineKind.SONGS) }.exceptionOrNull() is RestingException) }
         clock += 60_000
         most(0, "Home and picks in the pause") { youtubePace.at(Urgency.LATER) { runCatching { home() }; assertTrue(!youtubePace.open) } }
         most(1, "tapped a minute later") { runCatching { YouTubeMusic.song(song("Refused").fileName) } }

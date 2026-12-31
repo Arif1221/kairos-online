@@ -104,6 +104,13 @@ class PaceTest {
         assertTrue("back on it, it still wants its pause", pace.resting)
     }
 
+    @Test fun `a tap is held back only at the address that refused`() {
+        pace.refused(pace.enter("music"), "music")
+        assertThrows(RestingException::class.java) { pace.enter("music") }
+        pace.enter("player")
+        assertThrows(RestingException::class.java) { pace.blocking(Urgency.SOON) { pace.enter("player") } }
+    }
+
     @Test fun `with nobody to be found the background waits half a minute, a tap doesn't`() {
         pace.lost()
         assertFalse(assertThrows(RestingException::class.java) { later() }.refused)

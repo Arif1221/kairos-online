@@ -48,17 +48,18 @@ internal object NewPipeDownloader : Downloader() {
 
     /** Sends [call] when it is its turn (see [Pace]). */
     private fun <T> ask(call: okhttp3.Call, read: (okhttp3.Response) -> T): T {
-        val started = youtubePace.enter()
+        val host = call.request().url.host
+        val started = youtubePace.enter(host)
         val answer = try { call.execute() } catch (e: java.net.UnknownHostException) { youtubePace.lost(); throw e }
         answer.use { r ->
             // YouTube answers too many requests with a captcha page.
             if (r.code == 429) {
-                youtubePace.refused(started)
+                youtubePace.refused(started, host)
                 throw ReCaptchaException("reCaptcha challenge requested", call.request().url.toString())
             }
             // Or with a page to look at where data was asked for, whatever its status says.
             if ("/youtubei/" in call.request().url.encodedPath && r.code < 500 && r.header("Content-Type").orEmpty().startsWith("text/html", ignoreCase = true)) {
-                youtubePace.refused(started)
+                youtubePace.refused(started, host)
                 val codes = generateSequence(r) { it.priorResponse }.map { it.code }.toList().reversed().joinToString(", then ")
                 throw RefusedException("a web page instead of an answer, HTTP $codes from ${r.request.url.host}")
             }
