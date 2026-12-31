@@ -5,12 +5,16 @@ import com.skarif.kairos.data.Listen
 import com.skarif.kairos.data.Taste
 import com.skarif.kairos.ui.Mixes
 import com.skarif.kairos.ui.PickInput
+import com.skarif.kairos.ui.ShelfTab
 import com.skarif.kairos.ui.SongPicks
+import com.skarif.kairos.ui.shelfTabs
+import com.skarif.kairos.ui.shownTab
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -81,8 +85,8 @@ class RequestCountTest {
         try {
             val mixes = Mixes(scope, files[0])
             val door = FilteredOnlineMusic(YouTubeMusic, mixes::sent) { ContentPrefs() }
-            val seeds = (0 until 3).map { song("Played$it", "Singer$it") }
-            most(3, "three songs' radios, asked for by playing them") { seeds.forEach { door.radio(it) } }
+            val seeds = (0 until 4).map { song("Played$it", "Singer$it") }
+            most(4, "four songs' radios, asked for by playing them") { seeds.forEach { door.radio(it) } }
             val now = System.currentTimeMillis()
             val input = PickInput(
                 seeds.map { Listen(it.id, now) }, seeds.associateBy { it.id }, emptyList(), emptySet(), emptySet(),
@@ -92,15 +96,72 @@ class RequestCountTest {
             val explore = SongPicks(scope, files[2], { input }, mixes, {}, newArtists = true, beside = { picked.picks.value })
             suspend fun SongPicks.make() { val was = picks.value.turn; withTimeout(20_000) { while (picks.value.turn == was) { refresh(true, force = true); delay(50) } } }
             most(0, "Picked for you and Explore") { picked.make(); explore.make() }
-            assertEquals(24, picked.picks.value.songs.size)
-            assertTrue(explore.picks.value.songs.isNotEmpty())
+            assertEquals(30, picked.picks.value.songs.size)
+            assertEquals(24, explore.picks.value.songs.size)
             yt.tooMany = true
             runBlocking { runCatching { door.search("Refused picks", OnlineKind.SONGS) } }
             assertTrue(youtubePace.resting)
             val turn = picked.picks.value.turn
             most(0, "Picked for you and Explore in a pause") { picked.make(); explore.make() }
             assertTrue("made again all the same", picked.picks.value.turn > turn)
-            assertEquals(24, picked.picks.value.songs.size)
+            assertEquals(30, picked.picks.value.songs.size)
+        } finally { scope.cancel(); files.forEach { it.delete() } }
+    }
+
+    /** The shelf as RecordShelf shows it: with no picks Explore leads, and with nothing found it has Home's rows. */
+    @Test fun `someone new sees Home's songs, and picks after the first song`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val files = List(3) { File.createTempFile("new", ".json").apply { delete() } }
+        try {
+            val mixes = Mixes(scope, files[0])
+            val door = FilteredOnlineMusic(YouTubeMusic, mixes::sent) { ContentPrefs() }
+            val first = song("First", "Nina")
+            var played = false
+            val input = {
+                PickInput(
+                    if (played) listOf(Listen(first.id, System.currentTimeMillis())) else emptyList(), if (played) mapOf(first.id to first) else emptyMap(),
+                    emptyList(), emptySet(), emptySet(),
+                    if (played) Taste(mapOf(first.id to 1), emptySet(), mapOf("nina" to 1L)) else Taste(emptyMap(), emptySet(), emptyMap()), emptySet(),
+                )
+            }
+            val picked = SongPicks(scope, files[1], { input() }, mixes, {}, home = { true })
+            val explore = SongPicks(scope, files[2], { input() }, mixes, {}, newArtists = true, beside = { picked.picks.value })
+            suspend fun SongPicks.settle() { refresh(true); withTimeout(20_000) { busy.first { !it } } }
+            fun shelf() = shelfTabs(picked.picks.value.songs.isNotEmpty(), finding = false, last = played, explore = true)
+
+            most(8, "someone new opens Home") {
+                door.search("top hits 2029", OnlineKind.SONGS)
+                listOf("Arijit Singh", "Taylor Swift").forEach { door.search(it, OnlineKind.ARTISTS) }
+                listOf("top hits 2029", "top 50 2029").forEach { door.search(it, OnlineKind.PLAYLISTS) }
+                door.search("new songs January 2029", OnlineKind.SONGS)
+            }
+            most(0, "their Picked for you and Explore") { picked.settle(); explore.settle() }
+            assertTrue(picked.picks.value.songs.isEmpty() && explore.picks.value.songs.isEmpty())
+            assertEquals("Home's songs, under Explore", listOf(ShelfTab.EXPLORE), shelf())
+
+            most(4, "their first song, found by searching: its address and what plays next") { YouTubeMusic.song(first.fileName); door.radio(first) }
+            played = true
+            most(0, "Picked for you and Explore after it") {
+                withTimeout(20_000) { while (picked.picks.value.songs.isEmpty()) { picked.refresh(true); delay(30) } }
+                explore.refresh(true); delay(500)
+            }
+            println("COUNT after the first song: ${picked.picks.value.songs.size} picked, ${explore.picks.value.songs.size} in Explore")
+            assertEquals("all 25 that came with it", 25, picked.picks.value.songs.size)
+            assertTrue(picked.picks.value.songs.all { it.why == first.title && it.by == "Nina" })
+            assertTrue("none left over, so Explore still has Home's songs", explore.picks.value.songs.isEmpty())
+            assertEquals(ShelfTab.PICKED, shownTab(ShelfTab.PICKED, shelf()))
+
+            val second = song("Second", "Omar")
+            most(1, "a second song's radio") { door.radio(second) }
+            val before = picked.picks.value.songs
+            most(0, "Picked for you and Explore after the second song") {
+                withTimeout(20_000) { while (picked.picks.value.songs.size < 30) { picked.refresh(true); delay(30) } }
+                withTimeout(20_000) { while (explore.picks.value.songs.isEmpty()) { explore.refresh(true); delay(30) } }
+            }
+            println("COUNT after the second song: ${picked.picks.value.songs.size} picked, ${explore.picks.value.songs.size} in Explore")
+            assertEquals("what was there stays in place", before, picked.picks.value.songs.take(25))
+            assertEquals(30, picked.picks.value.songs.size)
+            assertEquals("the second song's others", 20, explore.picks.value.songs.size)
         } finally { scope.cancel(); files.forEach { it.delete() } }
     }
 

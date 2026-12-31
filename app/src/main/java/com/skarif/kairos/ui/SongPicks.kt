@@ -9,6 +9,7 @@ import com.skarif.kairos.data.Taste
 import com.skarif.kairos.data.byNewArtist
 import com.skarif.kairos.data.choosePicks
 import com.skarif.kairos.data.MOST
+import com.skarif.kairos.data.MOST_PICKED
 import com.skarif.kairos.data.firstArtist
 import com.skarif.kairos.data.isVideoUpload
 import com.skarif.kairos.data.newArtistPool
@@ -73,8 +74,9 @@ class SongPicks(
     private var own = false
     /** [Mixes.grown] when the picks were made. */
     private var grown = -1
-    /** Too few picks: they are made again as soon as there is more to choose from. */
-    val thin: Boolean get() = own || _picks.value.songs.size < MOST
+    private val most = if (newArtists) MOST else MOST_PICKED
+    /** Too few picks: more are added as soon as there is more to choose from. */
+    val thin: Boolean get() = own || _picks.value.songs.size < most
 
     /** [online]: from the online source; otherwise from the songs on this phone. */
     fun refresh(online: Boolean, force: Boolean = false) {
@@ -88,7 +90,8 @@ class SongPicks(
                 if (newArtists && !online) return@launch
                 val fresh = old.songs.isNotEmpty() && own != online && System.currentTimeMillis() - old.at in 0..KEEP_MS
                 if (!force && fresh && !(thin && online && mixes.grown != grown)) return@launch
-                make(old, online)
+                // Not due yet, only not full: what you see stays where it is, and more songs come after it.
+                make(old, online, add = !force && fresh)
             } finally { _busy.value = false }
         }
     }
@@ -107,7 +110,7 @@ class SongPicks(
         save()
     }
 
-    private suspend fun make(old: Picks, online: Boolean) {
+    private suspend fun make(old: Picks, online: Boolean, add: Boolean) {
         val now = System.currentTimeMillis()
         val turn = old.turn + 1
         val made = withContext(Dispatchers.Default) {
@@ -125,12 +128,16 @@ class SongPicks(
             val library = i.library.filter { it.id !in i.blocked }
             val seeds = loved.take(6).map { it.song }
             val found = seeds.map { s -> s to similarSongs(listOf(s), library, i.taste, 24, Random(turn), seeds.mapTo(HashSet()) { it.id }) }
-            false to choosePicks(found, seeds.mapTo(HashSet(), ::songKey), i.taste, old)
+            false to choosePicks(found, seeds.mapTo(HashSet(), ::songKey), i.taste, old, most)
         } ?: return
         own = !made.first
         // "Not for me" may have been tapped meanwhile: keep its latest list.
         val latest = _picks.value
-        val fresh = Picks(now, turn, made.second.filter { p -> latest.no.none { it.first == p.song.id } }, latest.no, latest.shown)
+        val songs = made.second.filter { p -> latest.no.none { it.first == p.song.id } }
+        val fresh = if (add) {
+            val there = latest.songs.mapTo(HashSet()) { songKey(it.song) }
+            latest.copy(songs = (latest.songs + songs.filter { songKey(it.song) !in there }).take(most))
+        } else Picks(now, turn, songs, latest.no, latest.shown)
         // The phone's own songs are ones you know: nothing to learn from them here.
         if (!own) seen(fresh.songs.map { it.song })
         _picks.value = if (own) fresh else fresh.logged(latest)
@@ -167,7 +174,7 @@ class SongPicks(
                 // Who sings a label's video isn't known, so it may be someone you have played.
                 !it.song.isVideoUpload && songKey(it.song) !in known && it.song.id !in i.blocked && byNewArtist(it.song, i.taste, heard)
             }
-        } else asSongs(rankPicks(found, known, i.taste, old, MOST + 8, weights, you.artists, now), kept) { songKey(it.song) !in known && it.song.id !in i.blocked }
+        } else asSongs(rankPicks(found, known, i.taste, old, most + 8, weights, you.artists, now), kept) { songKey(it.song) !in known && it.song.id !in i.blocked }
         return list.together(found) to homeHas
     }
 
@@ -180,16 +187,16 @@ class SongPicks(
         val by = HashMap<String, Int>()
         val spare = LinkedHashMap<String, Pick>()
         for (video in ranked) {
-            if (out.size >= MOST) break
+            if (out.size >= most) break
             val p = if (video.song.isVideoUpload) kept.song(video.song)?.let { video.copy(song = it) } ?: video else video
             if (!keep(p)) continue
             // Uploads by one label may turn out to be all by one singer.
-            if (songKey(p.song) !in out && by.merge(normalize(firstArtist(p.song)), 1, Int::plus)!! <= MOST / 6) out[songKey(p.song)] = p
+            if (songKey(p.song) !in out && by.merge(normalize(firstArtist(p.song)), 1, Int::plus)!! <= most / 6) out[songKey(p.song)] = p
             else spare.putIfAbsent(songKey(p.song), p)
         }
         // Nobody else to show: the limit gives way.
-        for ((k, p) in spare) if (out.size < MOST) out.putIfAbsent(k, p)
-        return out.values.take(MOST)
+        for ((k, p) in spare) if (out.size < most) out.putIfAbsent(k, p)
+        return out.values.take(most)
     }
 
     /** Takes [song] away and shows less of its artist from now on. Returns the way back. */
