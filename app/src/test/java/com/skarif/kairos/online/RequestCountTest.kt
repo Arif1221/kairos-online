@@ -47,9 +47,9 @@ class RequestCountTest {
 
     /** The pace's own clock: its gaps take no time here. */
     @Before fun warm() {
-        clock += 3 * Pace.LONGEST_QUIET_MS // nothing left of a pause from another test
         youtubePace.now = { clock }
         youtubePace.sleep = { clock += it }
+        youtubePace.onNetwork("test ${System.nanoTime()}") // no pause left over from another test
         yt.open()
         // What the extractor asks once per start of the app isn't part of any count.
         runBlocking { YouTubeMusic.search("warm up", OnlineKind.SONGS); YouTubeMusic.search("warm up", OnlineKind.VIDEOS); YouTubeMusic.song(song("Warm").fileName) }
