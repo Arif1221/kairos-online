@@ -31,7 +31,7 @@ import java.io.File
 class SongPicksTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val file = File.createTempFile("picks", ".json").apply { delete() }
-    @After fun done() { scope.cancel(); for (f in listOf(file, kept)) listOf("", ".none", ".new", ".some").forEach { File(f.path + it).delete() } }
+    @After fun done() { scope.cancel(); for (f in listOf(file, kept)) listOf("", ".none", ".explore", ".some").forEach { File(f.path + it).delete() } }
 
     private fun song(id: String, artist: String, title: String = id) = onlineSong(id, title, artist, 200_000, ContentFilter.VIDEO_ALBUM, "https://lh3.googleusercontent.com/$id=w60-h60")
     private fun video(id: String, channel: String, title: String = id) = onlineSong(id, title, channel, 200_000, ContentFilter.VIDEO_ALBUM, "https://i.ytimg.com/vi/$id/hq720.jpg")
@@ -127,7 +127,7 @@ class SongPicksTest {
         val mixes = came((0 until 50).map { song("m$it", "Artist $it") })
         val picked = SongPicks(scope, file, { input() }, mixes, {})
         assertEquals(30, picked.made().size)
-        assertEquals(24, picks((0 until 50).map { song("m$it", "Artist $it") }, newArtists = true, file = File(file.path + ".new")).made().size)
+        assertEquals(24, picks((0 until 50).map { song("m$it", "Artist $it") }, newArtists = true, file = File(file.path + ".explore")).made().size)
 
         val few = Mixes(scope, File(kept.path + ".some")).apply { sent(seed, (0 until 15).map { song("s$it", "Artist $it") }) }
         val some = SongPicks(scope, File(file.path + ".some"), { input() }, few, {})
