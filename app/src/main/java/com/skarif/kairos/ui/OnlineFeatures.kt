@@ -1215,13 +1215,28 @@ class OnlineFeatures(
                 ?.let { Shelf("artists", if (topArtists.isEmpty() && liked.isEmpty()) "Artists to try" else "Your artists", null, ShelfStyle.ARTISTS, it) }
         }
         val playlists = safe {
-            val q = topArtists.firstOrNull()?.let { "$it hits" } ?: "top hits ${now.year}"
-            source.search(q, OnlineKind.PLAYLISTS).items.take(12).takeIf { it.isNotEmpty() }
+            // Playlists around each of your artists, not one generic hits list.
+            val qs = topArtists.take(3).map { "$it hits" }.ifEmpty { listOf("top hits ${now.year}") }
+            val found = qs.map { q -> async { runCatchingCancellable { source.search(q, OnlineKind.PLAYLISTS).items }.getOrDefault(emptyList()) } }.awaitAll()
+            found.flatMap { it.withIndex() }.sortedBy { it.index }.map { it.value }
+                .distinctBy { it.key }.take(12).takeIf { it.isNotEmpty() }
                 ?.let { Shelf("lists", "Playlists for you", null, ShelfStyle.CARDS, it) }
         }
         val fresh = safe {
-            tracks("new songs $month ${now.year}", 15).takeIf { it.size >= 3 }
-                ?.let { Shelf("new", "New releases", "$month ${now.year}", ShelfStyle.CARDS, it) }
+            // New from your artists first, the month's general new songs behind them.
+            val mine = topArtists.take(4).map { a ->
+                async { runCatchingCancellable { tracks("$a new song ${now.year}", 8) }.getOrDefault(emptyList())
+                    .filter { it.song.artist.contains(a, ignoreCase = true) } }
+            }.awaitAll().flatMap { it.withIndex() }.sortedBy { it.index }.map { it.value }
+            val rest = tracks("new songs $month ${now.year}", 15)
+            val woven = ArrayList<OnlineItem.Track>()
+            var m = 0; var g = 0
+            while (woven.size < 15 && (m < mine.size || g < rest.size)) {
+                repeat(2) { if (m < mine.size) woven += mine[m++] }
+                if (g < rest.size) woven += rest[g++]
+            }
+            woven.distinctBy { SongMatch.titleKey(it.song.title) }.takeIf { it.size >= 3 }
+                ?.let { Shelf("new", "New releases", if (mine.isEmpty()) "$month ${now.year}" else "From your artists, and $month", ShelfStyle.CARDS, it) }
         }
         val charts = safe {
             source.search("top 50 ${now.year}", OnlineKind.PLAYLISTS).items.take(12).takeIf { it.isNotEmpty() }
