@@ -952,8 +952,8 @@ fun PickHeading(options: List<String>, selected: Int, onSelect: (Int) -> Unit, m
 }
 
 /**
- * The top of every main page, the same height on all of them. Kairos: a light glass panel with a skyline in it; the menu
- * and the app's name with the flower (Zen) at the far end, then the title, a [line] under it and the page's tabs.
+ * The top of every main page, the same height on all of them. Kairos: a light glass panel; the
+ * title on the first line with the flower (Zen) and the menu at the far end, a [line] under it and the page's tabs.
  * The templates run to the top edge, with the title and at most two bare icons on one line (the menu last).
  */
 @Composable
@@ -981,17 +981,18 @@ fun PageTop(
         }
         return
     }
-    Column(modifier.headerPanel(top = 0.dp, bottom = 8.dp, skyline = true)) {
-        // The buttons keep their 48 dp; the title moves up into the empty room under their icons.
-        Row(Modifier.fillMaxWidth().tuck(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            PlainIcon(Ic.Menu, "Menu", onMenu, Modifier.offset(x = (-13).dp), iconSize = 24.dp)
-            Text("Kairos", Modifier.offset(x = (-7).dp), style = T.title.copy(fontSize = 21.sp, lineHeight = 25.sp, fontWeight = FontWeight.Medium), color = c.text, maxLines = 1)
-            Spacer(Modifier.weight(1f))
-            Row(Modifier.offset(x = 13.dp)) { actions(); PlainIcon(Ic.Zen, "Zen", onZen, iconSize = 26.dp) }
-        }
+    Column(modifier.headerPanel(top = 0.dp, bottom = 8.dp)) {
         val end = title.spanStyles.lastOrNull()?.item ?: androidx.compose.ui.text.SpanStyle()
         val stopped = remember(title) { title + androidx.compose.ui.text.AnnotatedString(".", end) }
-        DoodleTitle(stopped, Modifier.semantics { heading() }, oneLine = true, grow = 1.1f)
+        // The title takes the first line; the flower and the menu sit at its far end, the menu last.
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            DoodleTitle(stopped, Modifier.weight(1f).semantics { heading() }, oneLine = true, grow = 1.1f)
+            Row(Modifier.offset(x = 13.dp)) {
+                actions()
+                PlainIcon(Ic.Zen, "Zen", onZen, iconSize = 26.dp)
+                PlainIcon(Ic.Menu, "Menu", onMenu, iconSize = 24.dp)
+            }
+        }
         Row(Modifier.padding(top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             Box(Modifier.size(width = 40.dp, height = 4.dp).clip(CircleShape).background(c.fixed.accent))
             Text(line, style = T.label.copy(fontSize = 15.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1004,9 +1005,9 @@ fun PageTop(
 val pageFoot: Dp @Composable get() = if (P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS) 208.dp else 196.dp
 
 /** Scrolled this far, Kairos' [PageTop] has only its tabs left: [MiniTop] takes over with them in the same place. */
-val MINI_AT = 69.dp
+val MINI_AT = 35.dp
 
-/** [PageTop] once the page has scrolled, in Kairos: its first line with the page's [title] beside the name, and the tabs. */
+/** [PageTop] once the page has scrolled, in Kairos: its first line with the page's [title], and the tabs. */
 @Composable
 fun BoxScope.MiniTop(
     title: String, visible: () -> Boolean, onMenu: () -> Unit, onZen: () -> Unit, onTop: () -> Unit,
@@ -1015,51 +1016,16 @@ fun BoxScope.MiniTop(
     val c = P.colors
     Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            PlainIcon(Ic.Menu, "Menu", onMenu, Modifier.offset(x = (-13).dp), iconSize = 24.dp)
-            Row(Modifier.weight(1f).offset(x = (-7).dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Kairos", style = T.title.copy(fontSize = 21.sp, lineHeight = 25.sp, fontWeight = FontWeight.Medium), color = c.text, maxLines = 1)
-                Box(Modifier.size(width = 1.dp, height = 22.dp).background(c.text.copy(alpha = 0.35f)))
-                Text(title, style = T.title.copy(fontSize = 21.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, Modifier.weight(1f), style = T.title.copy(fontSize = 21.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.offset(x = 13.dp)) {
+                actions()
+                PlainIcon(Ic.Zen, "Zen", onZen, iconSize = 26.dp)
+                PlainIcon(Ic.Menu, "Menu", onMenu, iconSize = 24.dp)
             }
-            Row(Modifier.offset(x = 13.dp)) { actions(); PlainIcon(Ic.Zen, "Zen", onZen, iconSize = 26.dp) }
         }
         tabs?.invoke()
     }
 })
-
-/** Far hills at the header's right. Drawn once and kept. */
-@Composable
-private fun Modifier.skyline(): Modifier {
-    val c = P.colors
-    val dark = c.dark
-    val far = androidx.compose.ui.graphics.lerp(c.accent, if (c.dark) Color.White else Color(0xFF3A4668), 0.55f)
-    return drawWithCache {
-        val w = size.width
-        val foot = size.height * 0.78f
-        // Heights in hundredths of the panel, from its middle to its right edge.
-        fun ridge(vararg up: Float) = Path().apply {
-            val x0 = w * 0.42f
-            val step = (w - x0) / (up.size - 1)
-            moveTo(x0, foot)
-            var px = x0; var py = foot
-            up.forEachIndexed { i, u ->
-                if (i == 0) return@forEachIndexed
-                val x = x0 + step * i; val y = foot - size.height * u
-                cubicTo(px + step / 2f, py, x - step / 2f, y, x, y); px = x; py = y
-            }
-            lineTo(w, foot); close()
-        }
-        val back = ridge(0f, 0.07f, 0.13f, 0.12f, 0.24f, 0.21f, 0.31f)
-        val front = ridge(0f, 0.03f, 0.05f, 0.12f, 0.10f, 0.17f, 0.15f)
-        fun haze(alpha: Float, top: Float) = Brush.verticalGradient(listOf(far.copy(alpha = alpha), far.copy(alpha = 0f)), foot - size.height * top, foot)
-        val backFill = haze(if (dark) 0.30f else 0.34f, 0.31f)
-        val frontFill = haze(if (dark) 0.34f else 0.40f, 0.17f)
-        onDrawBehind {
-            drawPath(back, backFill)
-            drawPath(front, frontFill)
-        }
-    }
-}
 
 /**
  * One-of-several pills in a row (search types, tabs, quality). The chosen one is marked by a single
@@ -1557,13 +1523,12 @@ val HeaderShape get() = RoundedCornerShape(bottomStart = Radius.item, bottomEnd 
  * the clip, the status bar and the padding. Used by [TabHeader] and the Home and Library headers.
  */
 @Composable
-fun Modifier.headerPanel(pull: () -> Float = { 0f }, top: Dp = 14.dp, bottom: Dp = 18.dp, skyline: Boolean = false): Modifier = this
+fun Modifier.headerPanel(pull: () -> Float = { 0f }, top: Dp = 14.dp, bottom: Dp = 18.dp): Modifier = this
     .fillMaxWidth()
     // The cards' own clear glass.
     // (Nothing scrolls under this panel, only the soft backdrop, so no blur is needed, just a lower alpha.)
     .stretchPanel(headerFill(), pull = pull, clear = if (clearBars()) P.colors.dark else null)
     .clip(HeaderShape)
-    .then(if (skyline) Modifier.skyline() else Modifier)
     .statusBarsPadding()
     .padding(start = 18.dp, end = 18.dp, top = top, bottom = bottom)
 
