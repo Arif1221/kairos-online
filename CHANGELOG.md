@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.4.32 — 2027-01-01
+
+- Kairos asks YouTube less: fewer searches behind Home, Moods and New, moods and searches remembered, lookups spaced instead of bursting, and a failed refresh waits ten minutes before trying again instead of five
+
 ## 0.9.4.31 — 2027-01-01
 
 - Happy New Year! Thank you for listening with Kairos, and sorry for so many updates in such a short time
