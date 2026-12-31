@@ -1465,7 +1465,6 @@ class OnlineFeatures(
 
     private companion object {
         const val EXPLORE_TTL_MS = 6 * 3600_000L
-        /** How old Home's shelves may get before they rebuild on their own. */
     }
 }
 
