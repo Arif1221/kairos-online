@@ -1304,7 +1304,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val newArtists: SongPicks = shelfPicks("new_artists.json", newArtists = true)
 
     private fun shelfPicks(file: String, newArtists: Boolean): SongPicks = SongPicks(
-        viewModelScope, File(app.filesDir, file),
+        viewModelScope, File(getApplication<Application>().filesDir, file),
         input = {
             // Straight from the database: at a cold start the flows above are still empty when Home asks.
             val byId = ct.db.songs().observeAll().first().associateBy { it.id }
