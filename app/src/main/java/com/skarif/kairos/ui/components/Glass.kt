@@ -70,10 +70,10 @@ internal val lastEffect = WeakHashMap<GraphicsLayer, Any>()
 private val VIVID = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(1.45f) })
 
 /** How much of its colour and of its light the page keeps under Kairos' dark bars (see [CALM]). */
-internal const val CALM_COLOUR = 0.5f
+internal const val CALM_COLOUR = 1.1f
 internal const val CALM_LIGHT = 0.6f
 
-/** For the dark bars in the song's own colour: covers passing under them showed as orange and green stains, and a white one made the words hard to read. */
+/** For the dark bars in the song's own colour: covers pass under them as soft shapes, with less light, or a white one made the words hard to read. */
 private val CALM = android.graphics.ColorMatrixColorFilter(
     android.graphics.ColorMatrix().apply { setSaturation(CALM_COLOUR); postConcat(android.graphics.ColorMatrix().apply { setScale(CALM_LIGHT, CALM_LIGHT, CALM_LIGHT, 1f) }) },
 )
@@ -189,7 +189,7 @@ fun Modifier.frosted(
         .drawBehind {
             if (active()) {
                 drawFrost(app, frost, origin.x, origin.y, 0f, 0f, size.width, size.height, blur.toPx(), calm)
-                drawRect(tint)
+                if (calm) drawRect(shine(tint, bar = true)) else drawRect(tint)
             } else drawRect(tint.copy(alpha = 0.95f))
         }
         .then(if (edge) Modifier.border(if (dark) 0.5.dp else 0.75.dp, edgeColor, shape) else Modifier)

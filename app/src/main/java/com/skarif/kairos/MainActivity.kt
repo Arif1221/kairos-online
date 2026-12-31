@@ -1135,7 +1135,7 @@ private fun PanelTabs(route: String?, tabs: List<AppTab>, onTab: (String) -> Uni
         @Composable
         fun tab(r: String, icon: ImageVector, open: ImageVector, label: String) {
             val on = route == r
-            val tint by androidx.compose.animation.animateColorAsState(if (on) c.text else c.text.copy(alpha = 0.66f), label = "panelTab")
+            val tint by androidx.compose.animation.animateColorAsState(if (on) c.text else c.text.copy(alpha = 0.74f), label = "panelTab")
             Column(
                 Modifier.weight(1f).heightIn(min = PANEL_ROW - DOCK_PAD * 2).clip(com.skarif.kairos.ui.theme.Shapes.item)
                     .selectable(selected = on, role = androidx.compose.ui.semantics.Role.Tab) { onTab(r) },

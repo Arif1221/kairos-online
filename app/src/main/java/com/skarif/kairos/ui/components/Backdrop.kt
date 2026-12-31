@@ -699,6 +699,9 @@ internal fun deepGlass(hue: Color, light: Float): Color {
     return Color((r * k).coerceAtMost(1f), (g * k).coerceAtMost(1f), (b * k).coerceAtMost(1f))
 }
 
+/** 0 for a cover whose page stays dark enough for the clear glass, up to 1 for a pale or yellow one: white words need firmer glass there. */
+internal fun paleness(hue: Color): Float = ((0.2126f * hue.red + 0.7152f * hue.green + 0.0722f * hue.blue - 0.55f) / 0.15f).coerceIn(0f, 1f)
+
 /** Draws the backdrop behind this element. [alpha] is read while drawing. */
 @Composable
 fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
@@ -970,8 +973,6 @@ private fun grainTile(dark: Boolean): ImageBitmap = if (dark) grainOnDark else g
 // Made once and kept (36 KB each): every page that opened made its own again.
 private val grainOnDark by lazy { bakeGrain(true) }
 private val grainOnLight by lazy { bakeGrain(false) }
-/** The same grain, for the light theme's frosted white. */
-internal val frostGrain by lazy { ImageShader(grainOnLight, TileMode.Repeated, TileMode.Repeated) }
 
 private fun bakeGrain(dark: Boolean): ImageBitmap {
     val side = 96

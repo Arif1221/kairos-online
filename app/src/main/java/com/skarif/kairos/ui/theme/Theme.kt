@@ -595,7 +595,7 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
         // Neutral greys with the same slight warmth as the light theme's off-white, instead of flat #2A2A2A, which looked
         // muddy over a coloured background. Elevation goes bg < card < chip.
         PlayerColors(
-            bg = Color(0xFF121211), card = Color(0xFF1D1D1B), text = Color(0xFFF4F4F0), muted = Color(0xCCF4F4F0),
+            bg = Color(0xFF121211), card = Color(0xFF1D1D1B), text = Color(0xFFF4F4F0), muted = Color(0xE3F4F4F0),
             // ink = the selected pill and the big round buttons: a soft stone, not near-white glare.
             ink = Color(0xFFDEDED8), inkFg = Color(0xFF151515), veil = Color(0xD10E0E10),
             line = Color(0x29FFFFFF), sheet = Color(0xFF1D1D1B),

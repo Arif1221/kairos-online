@@ -315,6 +315,8 @@ fun Pill(
     big: Boolean = false,
     small: Boolean = false,
     icon: ImageVector? = null,
+    /** A piece of clear glass, with light on its edge in place of the hairline. */
+    edge: Boolean = false,
 ) {
     if (onNightPage()) { OnPage { Pill(text, onClick, modifier, selected, accent, big, small, icon) }; return }
     val c = P.colors
@@ -357,7 +359,7 @@ fun Pill(
             .clip(pillShape)
             .background(bgA)
             .then(
-                if (!accent && !selected && template != com.skarif.kairos.data.AppTemplate.LIME) Modifier.border(
+                if (edge) Modifier.clearEdge(pillShape, c.dark) else if (!accent && !selected && template != com.skarif.kairos.data.AppTemplate.LIME) Modifier.border(
                     if (template == com.skarif.kairos.data.AppTemplate.KAIROS) c.hairlineWidth else 1.dp,
                     when (template) { com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.White.copy(alpha = 0.3f); com.skarif.kairos.data.AppTemplate.STAGE -> c.text.copy(alpha = 0.18f); else -> c.hairlineSoft },
                     pillShape,
@@ -844,6 +846,8 @@ fun <T> WordTabs(options: List<T>, selected: T, label: (T) -> String, onSelect: 
     val pill = P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS
     val side = if (pill) 14.dp else 12.dp
     val glass = Color.White.copy(alpha = if (c.dark) 0.16f else 0.42f)
+    val clear = clearBars()
+    val dark = c.dark
     Row(
         // The full width stays its least width inside the scroll, so short rows spread out.
         modifier.fillMaxWidth()
@@ -853,7 +857,9 @@ fun <T> WordTabs(options: List<T>, selected: T, label: (T) -> String, onSelect: 
                     val inset = 4.dp.toPx()
                     val left = from.value - side.toPx()
                     val h = size.height - inset * 2
-                    drawRoundRect(glass, Offset(left, inset), Size(to.value + side.toPx() - left, h), CornerRadius(h / 2f))
+                    val wide = Size(to.value + side.toPx() - left, h)
+                    drawRoundRect(glass, Offset(left, inset), wide, CornerRadius(h / 2f))
+                    if (clear) translate(left, inset) { drawRoundRect(edgeLight(dark, Offset(wide.width, h)), size = wide, cornerRadius = CornerRadius(h / 2f), alpha = 0.8f, style = Stroke(1.dp.toPx())) }
                 } else drawCircle(c.fixed.text, 2.5.dp.toPx(), Offset((from.value + to.value) / 2f, target.bottom - 4.dp.toPx())) // not the accent: it is the wallpaper's own colour
             },
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -905,7 +911,10 @@ fun PickHeading(options: List<String>, selected: Int, onSelect: (Int) -> Unit, m
     if (beside in options.indices) {
         Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PickHeading(options, selected, onSelect, Modifier.weight(1f))
-            Pill(options[beside], { onSelect(beside) }, Modifier.minimumInteractiveComponentSize(), small = true)
+            // On the page itself: a light piece of the glass, not the dark well a pill has on a card.
+            val clear = P.colors.dark && clearPane()
+            val lit = if (clear) Color.White.copy(alpha = 0.17f) else LocalPillContainer.current
+            CompositionLocalProvider(LocalPillContainer provides lit) { Pill(options[beside], { onSelect(beside) }, Modifier.minimumInteractiveComponentSize(), small = true, edge = clear) }
         }
         return
     }
@@ -1454,7 +1463,7 @@ private fun BoxScope.ScrolledTitleBar(title: String, scrolled: () -> Int, toTop:
 @Composable
 internal fun barTint(blur: Boolean): Color {
     // Kairos in the dark: the big header's own glass, a little deeper and fuller since the page passes under it.
-    return if (blur && deepBars()) deepGlass(pageHue(), BAR_LIGHT).copy(alpha = BAR_GLASS) else frostTint(P.colors.panel, blur, lift = -0.10f)
+    return if (blur && deepBars()) barGlass(pageHue()) else frostTint(P.colors.panel, blur, lift = -0.10f)
 }
 
 /** Whether the bars are the song's deep glass: Kairos' own look in the dark, over any background but a plain one. What passes under them is calmed, see [CALM]. */
@@ -1463,6 +1472,16 @@ internal fun deepBars(): Boolean {
     val back = LocalBackdrop.current
     return P.colors.dark && P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS && back.enabled && back.mode != com.skarif.kairos.data.BackgroundMode.SOLID
 }
+
+/** Whether the bars and the header have a bright edge: Kairos' clear glass, dark or light. */
+@Composable
+private fun clearBars(): Boolean = deepBars() || !P.colors.dark && P.nightPage
+
+/** [DrawScope.barEdge] as a modifier. */
+@Composable
+private fun edgedBar(shape: Shape, top: Boolean = false): Modifier { val dark = P.colors.dark; return Modifier.drawBehind { barEdge(shape, dark, top) } }
+
+private val HangingShape get() = RoundedCornerShape(topStart = Radius.item, topEnd = Radius.item)
 
 /** Kairos' bottom panel: the header's glass and corners, hanging from the bottom edge. [height] is read while measuring. */
 @Composable
@@ -1475,7 +1494,8 @@ fun BottomPanel(height: androidx.compose.ui.unit.Density.() -> Float, active: ()
                 val pane = m.measure(androidx.compose.ui.unit.Constraints.fixed(limits.maxWidth, height().roundToInt().coerceAtLeast(0)))
                 layout(pane.width, pane.height) { pane.place(0, 0) }
             }
-            .frosted(RoundedCornerShape(topStart = Radius.item, topEnd = Radius.item), P.colors.panel, edge = false, active = active, glass = barTint(blur), calm = deepBars())
+            .frosted(HangingShape, P.colors.panel, edge = false, active = active, glass = barTint(blur), calm = deepBars())
+            .then(if (clearBars()) edgedBar(HangingShape, top = true) else Modifier)
             .pointerInput(Unit) {}, // what scrolls under it is not tapped through it
     )
 }
@@ -1492,6 +1512,8 @@ internal fun BoxScope.GlassTitleBar(glass: GlassState) {
     val blur = Build.VERSION.SDK_INT >= 31 && !rememberBatterySaver()
     val tint = barTint(blur)
     val calm = deepBars()
+    val clear = clearBars()
+    val dark = P.colors.dark
     val shared = LocalSharedBlur.current.takeIf { !P.colors.dark }
     val light = com.skarif.kairos.ui.theme.LocalTopLayer.current?.glow
     // Built once the page has settled, and then only shown and hidden: building it in the middle of a scroll was a hitch.
@@ -1508,9 +1530,10 @@ internal fun BoxScope.GlassTitleBar(glass: GlassState) {
             .fillMaxWidth()
             .clip(HeaderShape)
             .drawBehind {
-                if (shared != null) { frostBar(shared, light?.value ?: Color.White); return@drawBehind }
+                if (shared != null) { frostBar(shared, light?.value ?: Color.White); if (clear) barEdge(HeaderShape, dark); return@drawBehind }
                 if (blur) drawFrost(glass.source, glass.frost, 0f, 0f, 0f, 0f, size.width, size.height, 22.dp.toPx(), calm)
-                drawRect(tint)
+                if (calm) drawRect(shine(tint, bar = true)) else drawRect(tint)
+                if (clear) barEdge(HeaderShape, dark)
             }
             .clickable(onClickLabel = "Scroll to top", role = Role.Button) { glass.onTop() }
             .statusBarsPadding(),
@@ -1538,8 +1561,7 @@ fun Modifier.headerPanel(pull: () -> Float = { 0f }, top: Dp = 14.dp, bottom: Dp
     .fillMaxWidth()
     // The cards' own clear glass.
     // (Nothing scrolls under this panel, only the soft backdrop, so no blur is needed, just a lower alpha.)
-    // (The grain is dark specks, for white glass: on dark glass they looked like dirt.)
-    .stretchPanel(headerFill(), pull = pull, grain = P.nightPage && !P.colors.dark)
+    .stretchPanel(headerFill(), pull = pull, clear = if (clearBars()) P.colors.dark else null)
     .clip(HeaderShape)
     .then(if (skyline) Modifier.skyline() else Modifier)
     .statusBarsPadding()
@@ -1553,7 +1575,7 @@ private fun headerFill(): Color {
     return when {
         !P.nightPage && frostFill() != null -> Color.White.copy(alpha = 0.14f)
         !P.colors.dark -> topWhite()
-        clear -> deepGlass(pageHue(), CARD_LIGHT).copy(alpha = CARD_GLASS)
+        clear -> cardGlass(pageHue())
         else -> P.colors.cardSoft
     }
 }
@@ -1562,13 +1584,19 @@ fun Modifier.stretchPanel(
     color: Color,
     shape: Shape = HeaderShape,
     pull: () -> Float,
-    grain: Boolean = false,
+    /** Kairos' clear glass, dark (true) or light: light falls on it and its lower edge is bright. */
+    clear: Boolean? = null,
 ): Modifier = drawBehind {
     val p = pull().coerceAtLeast(0f)
     val outline = shape.createOutline(Size(size.width, size.height + p), layoutDirection, this)
     translate(top = -p) {
-        if (grain) drawOutline(outline, grainBrush(color)) else drawOutline(outline, color)
+        when (clear) {
+            true -> drawOutline(outline, shine(color))
+            false -> drawOutline(outline, paneBrush(Size(size.width, size.height + p), color))
+            null -> drawOutline(outline, color)
+        }
     }
+    if (clear != null) barEdge(shape, clear, height = size.height + p)
 }
 
 /**
