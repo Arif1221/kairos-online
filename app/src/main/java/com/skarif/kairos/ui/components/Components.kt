@@ -1356,15 +1356,26 @@ fun BoxScope.CompactTitleBar(
     val glass = LocalGlass.current
     val show = visible()
     if (glass != null) {
-        // Hand over to ScreenBackground, which draws the bar above the recorded page. Written only
-        // when something changed, so this never loops.
+        // Hand over to ScreenBackground, which draws the bar above the recorded page. The slots are
+        // stable wrappers reading the latest lambdas: a fresh lambda every recomposition used to
+        // rebuild the bar mid-scroll, which froze and jumped while scrolling to the top.
+        val latestContent by rememberUpdatedState(content)
+        val latestLeft by rememberUpdatedState(left)
+        val latestRight by rememberUpdatedState(right)
+        val latestOnTop by rememberUpdatedState(onTop)
+        val stableContent: @Composable () -> Unit = remember { { latestContent?.invoke() } }
+        val stableLeft: @Composable () -> Unit = remember { { latestLeft?.invoke() } }
+        val stableRight: @Composable () -> Unit = remember { { latestRight?.invoke() } }
         SideEffect {
             if (glass.title != title) glass.title = title
             if (glass.showBar != show) glass.showBar = show
-            if (glass.content !== content) glass.content = content
-            if (glass.left !== left) glass.left = left
-            if (glass.right !== right) glass.right = right
-            glass.onTop = onTop
+            val wantContent = if (content != null) stableContent else null
+            if (glass.content !== wantContent) glass.content = wantContent
+            val wantLeft = if (left != null) stableLeft else null
+            if (glass.left !== wantLeft) glass.left = wantLeft
+            val wantRight = if (right != null) stableRight else null
+            if (glass.right !== wantRight) glass.right = wantRight
+            glass.onTop = { latestOnTop() }
         }
         DisposableEffect(glass) { onDispose { glass.title = null; glass.showBar = false; glass.content = null; glass.left = null; glass.right = null } }
         return

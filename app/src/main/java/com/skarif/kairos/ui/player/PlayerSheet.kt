@@ -1068,13 +1068,6 @@ private fun MiniContent(vm: MainViewModel, ctrl: PlayerController, songId: Long,
                 }
             }
             .drawBehind {
-                // Kairos: the mini player is a pill let into the bottom panel, like the dock's.
-                if (ring && ctrl.progress.value < 0.25f) {
-                    val inset = 12.dp.toPx(); val top = 4.dp.toPx()
-                    val pill = androidx.compose.ui.geometry.RoundRect(inset, top, size.width - inset, size.height - top, androidx.compose.ui.geometry.CornerRadius(28.dp.toPx()))
-                    drawPath(androidx.compose.ui.graphics.Path().apply { addRoundRect(pill) }, if (dark) Color.White.copy(alpha = 0.07f) else Color.White.copy(alpha = 0.45f))
-                    drawPath(androidx.compose.ui.graphics.Path().apply { addRoundRect(pill) }, Color.White.copy(alpha = if (dark) 0.12f else 0.55f), style = Stroke(0.75.dp.toPx()))
-                }
                 // Invisible once the player is a quarter open: skip, and stop listening to the position meanwhile.
                 if (ring || ctrl.progress.value >= 0.25f || !miniSettings.look.miniProgress || durationMs <= 0) return@drawBehind
                 val p = pos.value.toFloat() / durationMs.coerceAtLeast(1)
@@ -1118,20 +1111,11 @@ private fun MiniContent(vm: MainViewModel, ctrl: PlayerController, songId: Long,
                 { vm.toggleFavorite(songId) },
                 size = if (ring) 40.dp else 48.dp, container = Color.Transparent, content = if (liked) c.accent else c.text, iconSize = if (ring) 20.dp else 20.dp,
             )
-            if (ring) CircleButton(Ic.Prev, "Previous song", vm::previousTrack, size = 40.dp, container = if (c.dark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.5f), iconSize = 18.dp)
+            if (ring) CircleButton(Ic.Prev, "Previous song", vm::previousTrack, size = 40.dp, container = Color.Transparent, iconSize = 18.dp)
             CircleButton(if (playing) Ic.Pause else Ic.Play, if (playing) "Pause" else "Play", vm::toggle,
-                if (!ring) Modifier else Modifier
-                    .drawBehind {
-                        val shows = miniSettings.look.miniProgress && durationMs > 0
-                        drawCircle(ink, (if (shows) 21.5.dp else 25.5.dp).toPx())
-                        if (!shows || ctrl.progress.value >= 0.25f) return@drawBehind
-                        val line = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round)
-                        val r = 24.75.dp.toPx()
-                        drawCircle(c.fixed.line, r, style = line)
-                        drawArc(c.fixed.accent, -90f, 360f * (pos.value.toFloat() / durationMs).coerceIn(0f, 1f), false, Offset(center.x - r, center.y - r), Size(2 * r, 2 * r), style = line)
-                    },
+                if (!ring) Modifier else Modifier.drawBehind { drawCircle(ink, 25.5.dp.toPx()) },
                 size = if (ring) 52.dp else 48.dp, container = if (stage || ring) Color.Transparent else c.ink, content = if (stage) c.text else c.inkFg, iconSize = if (stage) 24.dp else if (ring) 22.dp else 20.dp)
-            if (miniSettings.look.miniNext) CircleButton(Ic.Next, "Next song", vm::next, size = if (ring) 40.dp else 48.dp, container = if (ring) (if (c.dark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.5f)) else Color.Transparent, iconSize = if (ring) 18.dp else 20.dp)
+            if (miniSettings.look.miniNext) CircleButton(Ic.Next, "Next song", vm::next, size = if (ring) 40.dp else 48.dp, container = Color.Transparent, iconSize = if (ring) 18.dp else 20.dp)
         }
     }
 }
