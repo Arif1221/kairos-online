@@ -1251,12 +1251,31 @@ class OnlineFeatures(
             _mood.value = Loadable.Loading
             _mood.value = if (!networkUp.value) Loadable.Failed(offlineMessage()) else try {
                 coroutineScope {
+                    // A mood through your taste first: your most-played and liked artists, searched
+                    // with the mood, woven ahead of the generic list instead of a random YouTube page.
+                    val byId = ct.db.songs().observeAll().first().associateBy { it.id }
+                    val played = ct.db.playEvents().observeAll().first().filter { it.listenedMs >= 30_000 }
+                        .mapNotNull { byId[it.songId]?.artist?.substringBefore(",")?.substringBefore(" & ")?.trim() }
+                        .filter { it.isNotBlank() && !it.startsWith("Unknown") }
+                        .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
+                    val yours = (played + _likedArtists.value.map { it.name }).distinctBy { it.lowercase() }.take(4)
+                    suspend fun tracks(q: String) = runCatchingCancellable { source.search(q, OnlineKind.SONGS).items }
+                        .getOrDefault(emptyList()).filterIsInstance<OnlineItem.Track>().map { it.song }
                     val lists = async { runCatchingCancellable { source.search("$words playlist", OnlineKind.PLAYLISTS).items }.getOrDefault(emptyList()) }
-                    val songs = async { runCatchingCancellable { source.search("$words songs", OnlineKind.SONGS).items }.getOrDefault(emptyList()) }
+                    val generic = async { tracks("$words songs") }
+                    val mine = yours.map { a -> async { tracks("$a $words").filter { it.artist.contains(a, ignoreCase = true) } } }
+                    val woven = mine.awaitAll().flatMap { it.withIndex() }.sortedBy { it.index }.map { it.value }
+                    val rest = generic.await()
+                    val songs = ArrayList<SongEntity>()
+                    var m = 0; var g = 0
+                    while (songs.size < 30 && (m < woven.size || g < rest.size)) {
+                        repeat(2) { if (m < woven.size) songs += woven[m++] }
+                        if (g < rest.size) songs += rest[g++]
+                    }
                     val page = MoodPage(
                         label,
                         lists.await().filterIsInstance<OnlineItem.Collection>().take(12),
-                        songs.await().filterIsInstance<OnlineItem.Track>().map { it.song },
+                        songs.distinctBy { SongMatch.titleKey(it.title) },
                     )
                     seen(page.songs)
                     if (page.playlists.isEmpty() && page.songs.isEmpty()) Loadable.Failed("Couldn't load $label.") else Loadable.Ready(page)
