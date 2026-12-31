@@ -68,11 +68,12 @@ class RequestCountTest {
         most(2, "a song's lyrics on YouTube") { YouTubeMusic.lyricsFor("Words", "Anna", song("Words").fileName) }
         most(30, "ten songs in a row, video off") { for (i in 0 until 10) YouTubeMusic.song(song("Row$i").fileName) }
         most(0, "the same searches again") { source.search("Tide Anna", OnlineKind.SONGS); source.search("Best Anna", OnlineKind.ARTISTS) }
-        most(14, "Home, all shelves") { home() }
+        most(13, "Home, all shelves") { home() }
+        most(3, "a mood") { source.search("chill playlist", OnlineKind.PLAYLISTS); source.search("chill songs", OnlineKind.SONGS) }
         most(10, "Picked for you, the first time") { picks((0 until 14).map { song("Seed$it", "Singer$it") }) }
-        most(16, "a fresh install: Home, and picks from four songs on the phone") {
+        most(18, "a fresh install: Home, and picks from four songs on the phone") {
             source.search("top hits 2027", OnlineKind.SONGS)
-            listOf("Arijit", "Taylor").forEach { source.search(it, OnlineKind.ARTISTS) }
+            listOf("Arijit", "Taylor", "Diljit", "Weeknd").forEach { source.search(it, OnlineKind.ARTISTS) }
             listOf("top hits 2027", "top 50 2028").forEach { source.search(it, OnlineKind.PLAYLISTS) }
             source.search("new songs January 2028", OnlineKind.SONGS)
             picks((0 until 4).map { song("Local$it", "Someone$it").copy(id = it + 1L, volume = "external_primary", fileName = "$it.mp3") })
@@ -115,11 +116,11 @@ class RequestCountTest {
 
     /** What OnlineFeatures.buildExplore asks for someone who has played four artists or more. */
     private suspend fun home() {
-        listOf("HomeA", "HomeB").forEach { source.radio(song(it)) }
+        listOf("HomeA", "HomeB", "HomeC").forEach { source.radio(song(it)) }
         source.search("Bella", OnlineKind.SONGS)
-        listOf("Cleo", "Dora").forEach { source.search(it, OnlineKind.ARTISTS) }
-        listOf("Bella hits", "Cleo hits", "top 50 2027").forEach { source.search(it, OnlineKind.PLAYLISTS) }
-        listOf("Bella new song 2027", "Cleo new song 2027", "new songs January 2027").forEach { source.search(it, OnlineKind.SONGS) }
+        listOf("Bella", "Cleo", "Dora", "Emil").forEach { source.search(it, OnlineKind.ARTISTS) }
+        listOf("Bella hits", "top 50 2027").forEach { source.search(it, OnlineKind.PLAYLISTS) }
+        source.search("new songs January 2027", OnlineKind.SONGS)
     }
 
     private suspend fun picks(seeds: List<SongEntity>) {
