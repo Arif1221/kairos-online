@@ -23,6 +23,7 @@ import com.skarif.kairos.data.genreKey
 import com.skarif.kairos.data.groupAlbums
 import com.skarif.kairos.data.groupGenres
 import com.skarif.kairos.data.normalize
+import com.skarif.kairos.data.ContentFilter
 import com.skarif.kairos.data.sortKey
 import kotlinx.coroutines.flow.first
 import com.skarif.kairos.data.splitGenres
@@ -1004,7 +1005,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Deletes all listening history (Stats and the mixes built from it start over). */
     fun clearHistory() {
-        viewModelScope.launch(Dispatchers.IO) { ct.db.playEvents().clear(); toast("Listening history cleared") }
+        viewModelScope.launch(Dispatchers.IO) {
+            ct.db.playEvents().clear()
+            // What Home's records learned from it, too.
+            pickMixes.clear(); songPicks.forget(); newArtists.forget(); refreshPicks()
+            toast("Listening history cleared")
+        }
     }
 
     // ---------------------------------------------------------------- resume queue
@@ -1297,6 +1303,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (rows.isNotEmpty()) ct.db.songs().upsertAll(rows)
     }
 
+    /** What goes with songs of yours, for both lists of Home's record shelf. */
+    private val pickMixes = Mixes(
+        File(getApplication<Application>().filesDir, "pick_mixes.json"),
+        radio = { onlineUi.radio(it) }, song = { onlineUi.songFor(it) }, connected = { onlineUi.networkUp.value },
+        allowed = { l -> ContentFilter.songs(l, settings.value.contentPrefs) },
+    )
+
     /** Home's record shelf: songs picked for you. */
     val songPicks: SongPicks = shelfPicks("picks.json", newArtists = false)
 
@@ -1312,11 +1325,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val h = history(ct.db.playEvents().observeAll().first(), byId, liked, tasteExcluded.value)
             PickInput(
                 h.listens, byId, songs.value.ifEmpty { byId.values.filter { !it.isOnline } }, liked,
-                liked + ct.db.playlists().allItems().map { it.songId }, h.taste, blocked.value,
+                liked + ct.db.playlists().allItems().map { it.songId } + onlineUi.downloadedIds.value, h.taste, blocked.value,
+                onlineUi.likedArtists.value.mapTo(HashSet()) { normalize(it.name) },
             )
         },
-        radio = { onlineUi.radio(it) }, seen = { l -> l.forEach { seenOnline[it.id] = it } },
-        song = { onlineUi.songFor(it) },
+        mixes = pickMixes, seen = { l -> l.forEach { seenOnline[it.id] = it } },
         newArtists = newArtists, beside = { songPicks.picks.value },
     )
 

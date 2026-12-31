@@ -32,11 +32,12 @@ import java.util.Collections
 class SongPicksTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val file = File.createTempFile("picks", ".json").apply { delete() }
-    @After fun done() { scope.cancel(); file.delete() }
+    @After fun done() { scope.cancel(); file.delete(); kept.delete() }
 
     private fun song(id: String, artist: String, title: String = id) = onlineSong(id, title, artist, 200_000, ContentFilter.VIDEO_ALBUM, "https://lh3.googleusercontent.com/$id=w60-h60")
     private fun video(id: String, channel: String, title: String = id) = onlineSong(id, title, channel, 200_000, ContentFilter.VIDEO_ALBUM, "https://i.ytimg.com/vi/$id/hq720.jpg")
     private val seed = song("seed", "Anna")
+    private val kept = File.createTempFile("mixes", ".json").apply { delete() }
     private val asked = Collections.synchronizedList(ArrayList<String>())
 
     private fun input(plays: Boolean = true) = PickInput(
@@ -45,7 +46,7 @@ class SongPicksTest {
     )
 
     private fun picks(mix: List<SongEntity>, songs: Map<String, SongEntity> = emptyMap(), newArtists: Boolean = false, plays: Boolean = true, beside: List<SongEntity> = emptyList()) =
-        SongPicks(scope, file, { input(plays) }, { mix }, {}, { v -> asked += v.fileName; songs[v.fileName] }, newArtists, { Picks(songs = beside.map { Pick(it, "", "") }) })
+        SongPicks(scope, file, { input(plays) }, Mixes(kept, { mix }, { v -> asked += v.fileName; songs[v.fileName] }), {}, newArtists, { Picks(songs = beside.map { Pick(it, "", "") }) })
 
     private fun SongPicks.made(online: Boolean = true) = runBlocking {
         refresh(online)
@@ -63,7 +64,7 @@ class SongPicksTest {
 
     @Test fun `the first picks show at once, and the songs take over when they are found`() = runBlocking {
         val gate = CompletableDeferred<SongEntity?>()
-        val made = SongPicks(scope, file, { input() }, { listOf(video("v", "Label", "Tide")) }, {}, { gate.await() })
+        val made = SongPicks(scope, file, { input() }, Mixes(kept, { listOf(video("v", "Label", "Tide")) }, { gate.await() }), {})
         made.refresh(online = true)
         val first = withTimeout(10_000) { made.picks.first { it.songs.isNotEmpty() } }
         assertEquals("v", first.songs.single().song.fileName)
@@ -91,10 +92,10 @@ class SongPicksTest {
     @Test fun `explore shows what it has found while it looks for more`() = runBlocking {
         val gate = CompletableDeferred<Unit>()
         val mix = (0 until 8).map { video("v$it", "Channel $it", "Song $it") }
-        val made = SongPicks(scope, file, { input() }, { mix }, {}, { v ->
+        val made = SongPicks(scope, file, { input() }, Mixes(kept, { mix }, { v ->
             if (v.fileName.drop(1).toInt() >= 4) gate.await()
             song("s${v.fileName}", "Singer ${v.fileName}", v.title)
-        }, newArtists = true)
+        }), {}, newArtists = true)
         made.refresh(online = true)
         assertEquals(4, withTimeout(10_000) { made.picks.first { it.songs.isNotEmpty() } }.songs.size)
         assertTrue(made.busy.value)
@@ -124,5 +125,26 @@ class SongPicksTest {
         assertFalse(made.picks.value.songs.any { it.song.id == eli.id })
         undo()
         assertTrue(made.picks.value.songs.any { it.song.id == eli.id })
+    }
+
+    @Test fun `a song found for a video is not looked up again`() {
+        val mix = listOf(video("v", "Label", "Tide"), song("s", "Cleo"))
+        val songs = mapOf("v" to song("clean", "Bella", "Tide"))
+        picks(mix, songs).made()
+        file.delete()
+        assertEquals(setOf("clean", "s"), picks(mix, songs).made().map { it.song.fileName }.toSet())
+        assertEquals(listOf("v"), asked.toList())
+    }
+
+    @Test fun `records you keep passing over make room, and clearing your history forgets them but not the turned down`() = runBlocking {
+        val made = picks(listOf(song("6", "Eli"), song("7", "Fay"), song("8", "Gus")))
+        val eli = made.made().first { it.song.fileName == "6" }.song
+        made.looked(eli); made.looked(eli)
+        assertEquals("once per list", 1, made.picks.value.shown.first { it.id == eli.id }.times)
+        assertEquals("both logged though only one was looked at", 3, made.picks.value.shown.size)
+        made.notForMe(made.picks.value.songs.first { it.song.fileName == "7" }.song)
+        made.forget()
+        assertTrue(made.picks.value.shown.isEmpty() && made.picks.value.songs.isEmpty())
+        assertEquals(1, made.picks.value.no.size)
     }
 }

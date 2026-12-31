@@ -90,6 +90,7 @@ import com.skarif.kairos.ui.shownTab
 import com.skarif.kairos.ui.theme.OnTop
 import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.T
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
@@ -161,8 +162,8 @@ internal fun RecordShelf(vm: MainViewModel, explore: List<Pair<String, List<Song
     val feed = remember(explore, blocked) {
         explore.flatMap { (title, songs) -> songs.filter { it.id !in blocked }.take(12).map { ShelfRecord(it, title, "") } }.distinctBy { it.song.id }
     }
-    val mine = remember(picks, blocked) { picks.songs.filter { it.song.id !in blocked }.map { ShelfRecord(it.song, it.by, "", lead = "Goes with") } }
-    val new = remember(found, blocked) { found.songs.filter { it.song.id !in blocked }.map { ShelfRecord(it.song, it.by, "New artist", lead = "Goes with") } }
+    val mine = remember(picks.songs, blocked) { picks.songs.filter { it.song.id !in blocked }.map { ShelfRecord(it.song, it.by, "", lead = "Goes with") } }
+    val new = remember(found.songs, blocked) { found.songs.filter { it.song.id !in blocked }.map { ShelfRecord(it.song, it.by, "New artist", lead = "Goes with") } }
     val last = remember(played) { played.map { p -> ShelfRecord(p.song, dayLabel(p.at), countLabel(p.plays, "play")) } }
     val canFind = vm.onlineName != null
     val tabs = shelfTabs(picked = mine.isNotEmpty(), finding = busy, last = last.isNotEmpty(), explore = feed.isNotEmpty() || canFind && mine.isNotEmpty())
@@ -191,6 +192,7 @@ internal fun RecordShelf(vm: MainViewModel, explore: List<Pair<String, List<Song
                     Records(
                         vm, list, if (on == ShelfTab.LAST) "Recently played" else on.title,
                         place = places.of(on, madeAt), onPlace = { places.keep(on, madeAt, it) },
+                        onLook = { if (on == ShelfTab.PICKED) vm.songPicks.looked(it) else if (on == ShelfTab.EXPLORE && exploring) vm.newArtists.looked(it) },
                     ) { onSong(it, on == ShelfTab.PICKED || on == ShelfTab.EXPLORE && exploring) }
                 }
             }
@@ -199,7 +201,7 @@ internal fun RecordShelf(vm: MainViewModel, explore: List<Pair<String, List<Song
 }
 
 @Composable
-private fun Records(vm: MainViewModel, list: List<ShelfRecord>, from: String, place: Int, onPlace: (Int) -> Unit, onSong: (SongEntity) -> Unit) {
+private fun Records(vm: MainViewModel, list: List<ShelfRecord>, from: String, place: Int, onPlace: (Int) -> Unit, onLook: (SongEntity) -> Unit, onSong: (SongEntity) -> Unit) {
     val c = P.colors
     val scope = rememberCoroutineScope()
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -238,6 +240,8 @@ private fun Records(vm: MainViewModel, list: List<ShelfRecord>, from: String, pl
     val spins = isPlaying && nowId == song.id
     val ctrl = LocalPlayer.current
     val covered by remember { derivedStateOf { ctrl.progress.value > 0.001f } }
+    // Two seconds in front count as a look, unless the player is over it.
+    LaunchedEffect(song.id) { delay(2_000); if (!covered) onLook(song) }
     // Only the record that plays turns, at about 30 frames a second, not on a hot phone and not under the player (it would keep the glass over it busy).
     val clock = rememberSceneClock(spins && !covered && !still && !rememberHot(), 1f, pauseOnScroll = true, halfRate = true)
 

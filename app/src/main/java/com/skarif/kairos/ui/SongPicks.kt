@@ -12,12 +12,14 @@ import com.skarif.kairos.data.firstArtist
 import com.skarif.kairos.data.isVideoUpload
 import com.skarif.kairos.data.newArtistPool
 import com.skarif.kairos.data.normalize
-import com.skarif.kairos.data.pickSeeds
+import com.skarif.kairos.data.Loved
+import com.skarif.kairos.data.profile
 import com.skarif.kairos.data.rankPicks
 import com.skarif.kairos.data.similarSongs
 import com.skarif.kairos.data.songKey
 import com.skarif.kairos.data.splitArtists
 import com.skarif.kairos.data.together
+import com.skarif.kairos.data.trust
 import com.skarif.kairos.data.without
 import com.skarif.kairos.data.db.SongEntity
 import com.skarif.kairos.data.db.isOnline
@@ -38,10 +40,10 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.random.Random
 
-/** What the picks are made from. [mine]: songs in your playlists and likes. */
+/** What the picks are made from. [mine]: your likes, and the songs in your playlists and downloads. [likedArtists]: normalized. */
 class PickInput(
     val plays: List<Listen>, val byId: Map<Long, SongEntity>, val library: List<SongEntity>,
-    val liked: Set<Long>, val mine: Set<Long>, val taste: Taste, val blocked: Set<Long>,
+    val liked: Set<Long>, val mine: Set<Long>, val taste: Taste, val blocked: Set<Long>, val likedArtists: Set<String> = emptySet(),
 )
 
 /**
@@ -52,11 +54,8 @@ class SongPicks(
     private val scope: CoroutineScope,
     file: File,
     private val input: suspend () -> PickInput,
-    /** What goes with a song; empty without a connection. */
-    private val radio: suspend (SongEntity) -> List<SongEntity>,
+    private val mixes: Mixes,
     private val seen: (List<SongEntity>) -> Unit,
-    /** The song of a video, with its own cover and artist, or null when there is no sure one. */
-    private val song: suspend (SongEntity) -> SongEntity? = { null },
     private val newArtists: Boolean = false,
     /** Explore: what "Picked for you" shows, so nothing stands in both. */
     private val beside: () -> Picks = { Picks() },
@@ -108,23 +107,30 @@ class SongPicks(
         val turn = old.turn + 1
         val made = withContext(Dispatchers.Default) {
             val i = input()
-            val seeds = pickSeeds(i.plays, i.byId, i.liked, now, turn)
-                .ifEmpty { i.library.shuffled(Random(turn)).distinctBy { firstArtist(it) }.take(4) }
+            // Everything you ever played counts, not only the last days.
+            val you = profile(i.plays, i.byId, i.liked, i.mine - i.liked, i.likedArtists, now)
+            val loved = you.seeds(i.plays, now, turn).filter { it.song.id !in i.blocked }
+                .ifEmpty { i.library.shuffled(Random(turn)).distinctBy { firstArtist(it) }.take(4).map { Loved(it, 1.0) } }
             if (online) {
                 // The very first time nothing is on screen: what there is shows at once.
-                val soFar = { list: List<Pick> -> if (old.songs.isEmpty() && list.isNotEmpty()) _picks.update { p -> p.copy(at = now, songs = list.filter { x -> p.no.none { it.first == x.song.id } }) } }
-                val found = coroutineScope { seeds.map { s -> async { s to radio(s) } }.awaitAll() }.filter { it.second.isNotEmpty() }
+                val soFar = { list: List<Pick> -> if (old.songs.isEmpty() && list.isNotEmpty()) { seen(list.map { it.song }); _picks.update { p -> p.copy(at = now, songs = list.filter { x -> p.no.none { it.first == x.song.id } }) } } }
+                val lists = mixes.of(loved.map { it.song })
+                val led = loved.filter { lists[it.song.id]?.songs?.isNotEmpty() == true }.sortedByDescending { it.weight }
+                val found = led.map { l -> lists.getValue(l.song.id).let { l.song.copy(artist = it.by) to it.songs } }
+                val trust = trust(old.shown, i.plays, i.liked)
+                val top = led.firstOrNull()?.weight ?: 1.0
+                val weights = led.map { (it.weight / top).coerceAtLeast(0.2) * (trust[it.song.id] ?: 1.0) }
                 val known = i.byId.values.filter { !it.isOnline || it.id in i.mine || i.taste.plays.containsKey(it.id) }.mapTo(HashSet(), ::songKey)
                 val list = if (newArtists) {
                     val other = beside()
                     known += other.songs.map { songKey(it.song) }
                     val heard = (i.library.asSequence() + i.mine.asSequence().mapNotNull { i.byId[it] }).flatMap { splitArtists(it.artist) }.mapTo(HashSet(), ::normalize)
-                    asSongs(newArtistPool(found, known, i.taste, old.copy(no = old.no + other.no), heard), { soFar(it.together(found)) }) {
+                    asSongs(newArtistPool(found, known, i.taste, old.copy(no = old.no + other.no), heard, weights, now), { soFar(it.together(found)) }) {
                         songKey(it.song) !in known && it.song.id !in i.blocked && byNewArtist(it.song, i.taste, heard)
                     }
                 } else {
                     val keep = { p: Pick -> songKey(p.song) !in known && p.song.id !in i.blocked }
-                    val ranked = rankPicks(found, known, i.taste, old, MOST + 8)
+                    val ranked = rankPicks(found, known, i.taste, old, MOST + 8, weights, you.artists, now)
                     soFar(ranked.filter(keep).take(MOST).together(found)) // the songs take their places when found
                     asSongs(ranked, keep = keep)
                 }
@@ -133,13 +139,17 @@ class SongPicks(
                 if (newArtists || old.songs.isNotEmpty()) return@withContext null
             }
             val library = i.library.filter { it.id !in i.blocked }
+            val seeds = loved.take(6).map { it.song }
             val found = seeds.map { s -> s to similarSongs(listOf(s), library, i.taste, 24, Random(turn), seeds.mapTo(HashSet()) { it.id }) }
             false to choosePicks(found, seeds.mapTo(HashSet(), ::songKey), i.taste, old)
         } ?: return
         own = !made.first
         // "Not for me" may have been tapped meanwhile: keep its latest list.
-        val no = _picks.value.no
-        _picks.value = Picks(now, turn, made.second.filter { p -> no.none { it.first == p.song.id } }, no)
+        val latest = _picks.value
+        val fresh = Picks(now, turn, made.second.filter { p -> latest.no.none { it.first == p.song.id } }, latest.no, latest.shown)
+        // The phone's own songs are ones you know: nothing to learn from them here.
+        if (!own) seen(fresh.songs.map { it.song })
+        _picks.value = if (own) fresh else fresh.logged(latest)
         save()
     }
 
@@ -151,14 +161,25 @@ class SongPicks(
     private suspend fun asSongs(ranked: List<Pick>, soFar: (List<Pick>) -> Unit = {}, keep: (Pick) -> Boolean): List<Pick> {
         val out = LinkedHashMap<String, Pick>()
         val until = System.nanoTime() + LOOK_MS * 1_000_000
+        val found = HashMap<Long, SongEntity>()
+        val by = HashMap<String, Int>()
+        val spare = LinkedHashMap<String, Pick>()
         for (few in ranked.chunked(4)) {
             if (out.size >= MOST) break
             val now = if (System.nanoTime() > until) few else coroutineScope {
-                few.map { p -> async { if (p.song.isVideoUpload) song(p.song)?.let { p.copy(song = it) } ?: p else p } }.awaitAll()
+                few.map { p -> async { if (p.song.isVideoUpload) mixes.song(p.song)?.let { p.copy(song = it) } ?: p else p } }.awaitAll()
             }
-            for (p in now) if (keep(p)) out.putIfAbsent(songKey(p.song), p)
+            for ((video, p) in few.zip(now)) {
+                if (p.song.id != video.song.id) found[video.song.id] = p.song
+                // Uploads by one label may turn out to be all by one singer.
+                if (keep(p) && songKey(p.song) !in out && by.merge(normalize(firstArtist(p.song)), 1, Int::plus)!! <= MOST / 6) out[songKey(p.song)] = p
+                else if (keep(p)) spare.putIfAbsent(songKey(p.song), p)
+            }
             soFar(out.values.take(MOST))
         }
+        mixes.replace(found)
+        // Nobody else to show: the limit gives way.
+        for ((k, p) in spare) if (out.size < MOST) out.putIfAbsent(k, p)
         return out.values.take(MOST)
     }
 
@@ -174,6 +195,17 @@ class SongPicks(
             save()
         }
     }
+
+    /** [song] has stood in front of you for a moment: picks you keep passing over make room for others. */
+    fun looked(song: SongEntity) {
+        val was = _picks.value
+        if (own || was.looked(song, System.currentTimeMillis()) === was) return
+        _picks.update { it.looked(song, System.currentTimeMillis()) }
+        save()
+    }
+
+    /** Your listening history was deleted: what was learned from it goes too. "Not for me" stays. */
+    suspend fun forget() { load(); _picks.update { Picks(turn = it.turn, no = it.no) }; save() }
 
     private fun save() {
         // The phone's own songs are not kept (they have no online id), only what you turned down is.
