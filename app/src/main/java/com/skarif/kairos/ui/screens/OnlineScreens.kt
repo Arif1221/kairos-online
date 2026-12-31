@@ -437,10 +437,13 @@ internal fun CardShelf(
 // ---- Explore --------------------------------------------------------------------------------
 
 /** The parts of Home, its tabs. */
-private const val FOR_YOU = -1
-private const val YOURS = -2
-private const val NEW = -3
-private const val MOODS = -4
+internal const val FOR_YOU = -1
+internal const val YOURS = -2
+internal const val NEW = -3
+internal const val MOODS = -4
+
+/** Home's tabs. Only "Your music" waits for something to show: a tab that came and went with the connection looked lost. */
+internal fun homeParts(hasYours: Boolean) = listOfNotNull(FOR_YOU, YOURS.takeIf { hasYours }, NEW, MOODS)
 private val NEW_SHELVES = setOf("new", "charts", "lists")
 
 @Composable
@@ -524,7 +527,7 @@ fun ExploreScreen(
     var homePart by rememberSaveable { mutableIntStateOf(FOR_YOU) }
     val hasYours = downloads.isNotEmpty() || mixes.any { it.songs.isNotEmpty() }
     val hasNew = ready?.shelves.orEmpty().any { it.key in NEW_SHELVES }
-    val parts = remember(hasYours, hasNew) { listOfNotNull(FOR_YOU, YOURS.takeIf { hasYours }, NEW.takeIf { hasNew }, MOODS) }
+    val parts = remember(hasYours) { homeParts(hasYours) }
     // An open mood is a page under Moods, whatever was open before it.
     val homeTab = if (moodIndex >= 0) MOODS else homePart.takeIf { it in parts } ?: FOR_YOU
     fun closeMood() { if (moodIndex >= 0) o.selectMood(moodIndex) }
@@ -681,6 +684,13 @@ fun ExploreScreen(
             } else if (homeTab == YOURS) {
                 recent()
                 yours()
+            } else if (homeTab == NEW && !hasNew) {
+                // Nothing to show under New: on its way, or why not.
+                if (up && (state is ExploreState.Loading || ready?.refreshing == true)) items(3, key = { "new-sk$it" }) { SkeletonShelf() }
+                else item(key = "new-none") {
+                    if (up) Status("New releases and charts couldn't be loaded.", "Try again" to { o.loadExplore(force = true) })
+                    else Status("New releases and charts need a connection.")
+                }
             } else {
                 when (val st = state) {
                     ExploreState.Loading -> { recent(); if (!lime) yours(); items(3, key = { "sk$it" }) { SkeletonShelf() } }

@@ -1111,10 +1111,14 @@ class OnlineFeatures(
     /** Shows the saved Explore at once, and rebuilds it when it's old, missing, or [force]d. */
     /** When the shelves on Home were built (from the cache's time stamp, or a fresh load). */
     private var exploreAt = 0L
+    /** Refreshes in a row that didn't get every shelf, and when the last one was. */
+    private var exploreMisses = 0
+    private var exploreTried = 0L
 
     /**
      * Auto refresh: Home rebuilds itself, quietly in place, when its shelves are over an hour old or
-     * were made for another part of the day (the "afternoon mix" in the evening). Called when Home
+     * were made for another part of the day (the "afternoon mix" in the evening), and sooner when the
+     * last refresh didn't get every shelf (see [homeIsDue]). Called when Home
      * shows, when the app comes back, and every few minutes while Home is open. Nothing happens
      * offline, while a load is running, or when Home hasn't loaded at all yet (loadExplore does that).
      */
@@ -1122,7 +1126,7 @@ class OnlineFeatures(
         if (_explore.value !is ExploreState.Ready || exploreAt == 0L || !networkUp.value) return
         val now = System.currentTimeMillis()
         val period = { t: Long -> dayPart(java.time.Instant.ofEpochMilli(t).atZone(java.time.ZoneId.systemDefault()).hour) }
-        if (now - exploreAt > AUTO_REFRESH_MS || period(now) != period(exploreAt)) loadExplore(force = true)
+        if (homeIsDue(now, exploreAt, exploreMisses, exploreTried, period(now) != period(exploreAt))) loadExplore(force = true)
     }
 
     private fun dayPart(hour: Int) = when (hour) { in 5..11 -> 0; in 12..16 -> 1; in 17..21 -> 2; else -> 3 }
@@ -1140,11 +1144,16 @@ class OnlineFeatures(
                 return@launch
             }
             _explore.value = if (current != null) ExploreState.Ready(current, refreshing = true) else ExploreState.Loading
-            val shelves = buildExplore(source.name)
+            val (got, missing) = buildExplore(source.name)
+            exploreTried = System.currentTimeMillis()
+            exploreMisses = if (missing.isEmpty()) 0 else exploreMisses + 1
             when {
-                shelves.isNotEmpty() -> {
+                got.isNotEmpty() -> {
+                    // A shelf that couldn't be had stays as it was, and Home keeps its old time: not all of it is new.
+                    val shelves = keepShelves(current.orEmpty(), got, missing)
                     _explore.value = ExploreState.Ready(shelves, refreshing = false)
-                    exploreAt = System.currentTimeMillis()
+                    if (missing.isEmpty()) exploreAt = exploreTried
+                    else if (exploreAt == 0L) exploreAt = exploreTried - EXPLORE_TTL_MS
                     withContext(Dispatchers.IO) { writeExplore(shelves) }
                 }
                 current != null -> _explore.value = ExploreState.Ready(current, refreshing = false)
@@ -1153,8 +1162,8 @@ class OnlineFeatures(
         }
     }
 
-    /** Shelves built from what you listen to, fetched together; a shelf that fails is just left out. */
-    private suspend fun buildExplore(sourceName: String): List<Shelf> = coroutineScope {
+    /** Shelves built from what you listen to, fetched together, and the places (see [keepShelves]) of those that failed. */
+    private suspend fun buildExplore(sourceName: String): Pair<List<Shelf>, Set<String>> = coroutineScope {
         val songs = ct.db.songs().observeAll().first()
         val byId = songs.associateBy { it.id }
         val monthAgo = System.currentTimeMillis() - 30L * 24 * 3600_000
@@ -1210,10 +1219,12 @@ class OnlineFeatures(
             source.search("top 50 ${now.year}", OnlineKind.PLAYLISTS).items.take(12).takeIf { it.isNotEmpty() }
                 ?.let { Shelf("charts", "Charts", null, ShelfStyle.CARDS, it) }
         }
-        val shelves = (listOf(picks) + forArtist + listOf(artists, playlists, fresh, charts))
-            .awaitAll().filterNotNull()
+        val asked = listOf("picks" to picks) + forArtist.map { "more" to it } +
+            listOf("artists" to artists, "lists" to playlists, "new" to fresh, "charts" to charts)
+        val built = asked.map { (place, shelf) -> place to shelf.await() }
+        val shelves = built.mapNotNull { it.second }
         shelves.forEach { seenItems(it.items) }
-        shelves
+        shelves to built.filter { it.second == null }.mapTo(HashSet()) { it.first }
     }
 
     private val _mood = MutableStateFlow<Loadable<MoodPage>?>(null)
@@ -1256,7 +1267,7 @@ class OnlineFeatures(
                 .put("items", JSONArray().apply { sh.items.forEach { put(it.toJson()) } }))
         }
         val tmp = File(exploreFile.path + ".tmp")
-        tmp.writeText(JSONObject().put("at", System.currentTimeMillis()).put("v", 1).put("shelves", arr).toString())
+        tmp.writeText(JSONObject().put("at", exploreAt).put("misses", exploreMisses).put("tried", exploreTried).put("v", 1).put("shelves", arr).toString())
         tmp.renameTo(exploreFile)
     }
 
@@ -1265,6 +1276,7 @@ class OnlineFeatures(
         val o = JSONObject(exploreFile.readText())
         if (o.optInt("v") != 1) return null
         val arr = o.getJSONArray("shelves")
+        exploreMisses = o.optInt("misses"); exploreTried = o.optLong("tried")
         o.getLong("at") to (0 until arr.length()).map { i ->
             val sh = arr.getJSONObject(i)
             val items = sh.getJSONArray("items")
@@ -1436,7 +1448,7 @@ class OnlineFeatures(
         // Coming back online retries whatever failed.
         scope.launch {
             networkUp.drop(1).filter { it }.collect {
-                if (_explore.value is ExploreState.Failed) loadExplore(force = true)
+                if (_explore.value is ExploreState.Failed || exploreMisses > 0) loadExplore(force = true)
                 if (_results.value.error != null) retrySearch()
                 if (_mood.value is Loadable.Failed) retryMood()
             }
@@ -1446,7 +1458,6 @@ class OnlineFeatures(
     private companion object {
         const val EXPLORE_TTL_MS = 6 * 3600_000L
         /** How old Home's shelves may get before they rebuild on their own. */
-        const val AUTO_REFRESH_MS = 3600_000L
     }
 }
 

@@ -20,6 +20,7 @@
 - Online songs no longer stutter on good internet: YouTube slowed each song down to about the speed it plays, so there was never much in hand. Songs now come in short pieces, at full speed
 - Full-screen video: tap the corner button or turn the phone. Double-tap the sides to skip 10 seconds, hold for double speed, pinch to fill, swipe the left side for brightness, the right for volume and sideways to seek, with a lock, speed, quality and lyrics as subtitles
 - Playable songs are no longer skipped or stuck after about a minute: YouTube now stops serving some songs partway, and Kairos then gets a new address while the song keeps playing
+- New on Home no longer disappears, and neither do your artists or any other shelf: what can't be refreshed on a weak connection stays as it was and is tried again soon
 - Auto quality no longer takes fast Wi-Fi for a slow connection and plays songs at the lowest quality
 - Artist pages list all the songs YouTube Music has for an artist, best known first (up to about 150), not only the first 20
 - Clearing what is playing works at once: the player slides away, songs no longer come back, also not the next time you open Kairos, and Undo brings everything back
