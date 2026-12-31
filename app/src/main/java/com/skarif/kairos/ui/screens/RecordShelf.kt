@@ -190,7 +190,7 @@ internal fun RecordShelf(vm: MainViewModel, explore: List<Pair<String, List<Song
                     }
                 } else androidx.compose.runtime.key(on, madeAt) {
                     Records(
-                        vm, list, if (on == ShelfTab.LAST) "Recently played" else on.title,
+                        vm, list, if (on == ShelfTab.LAST) "Recently played" else on.title, radio = on == ShelfTab.PICKED,
                         place = places.of(on, madeAt), onPlace = { places.keep(on, madeAt, it) },
                         onLook = { if (on == ShelfTab.PICKED) vm.songPicks.looked(it) else if (on == ShelfTab.EXPLORE && exploring) vm.newArtists.looked(it) },
                     ) { onSong(it, on == ShelfTab.PICKED || on == ShelfTab.EXPLORE && exploring) }
@@ -201,7 +201,7 @@ internal fun RecordShelf(vm: MainViewModel, explore: List<Pair<String, List<Song
 }
 
 @Composable
-private fun Records(vm: MainViewModel, list: List<ShelfRecord>, from: String, place: Int, onPlace: (Int) -> Unit, onLook: (SongEntity) -> Unit, onSong: (SongEntity) -> Unit) {
+private fun Records(vm: MainViewModel, list: List<ShelfRecord>, from: String, radio: Boolean, place: Int, onPlace: (Int) -> Unit, onLook: (SongEntity) -> Unit, onSong: (SongEntity) -> Unit) {
     val c = P.colors
     val scope = rememberCoroutineScope()
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -246,7 +246,10 @@ private fun Records(vm: MainViewModel, list: List<ShelfRecord>, from: String, pl
     val clock = rememberSceneClock(spins && !covered && !still && !rememberHot(), 1f, pauseOnScroll = true, halfRate = true)
 
     fun play(i: Int) {
-        if (nowId == items[i].song.id) vm.toggle() else vm.play(items.drop(i).map { it.song }, 0, from)
+        // Picked for you: playing a pick starts that song's radio, not the rest of the shelf.
+        if (nowId == items[i].song.id) vm.toggle()
+        else if (radio) vm.startRadio(items[i].song)
+        else vm.play(items.drop(i).map { it.song }, 0, from)
     }
 
     val density = LocalDensity.current
