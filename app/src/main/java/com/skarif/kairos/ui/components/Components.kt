@@ -1417,24 +1417,14 @@ private val TITLE_GONE = 100.dp
 
 
 /**
- * Back to the top without travelling the whole page: from deep in a long list, animating through
- * every row composed hundreds of rows under the frosted bar and froze/jumped. Jump near the top
- * first, then animate the last stretch.
+ * Straight to the top, no travelling: animating through a long list composed hundreds of rows
+ * under the frosted bar and froze/jumped.
  */
-suspend fun LazyListState.scrollToTopFast() {
-    if (firstVisibleItemIndex > 24) scrollToItem(24)
-    animateScrollToItem(0)
-}
+suspend fun LazyListState.scrollToTopFast() { scrollToItem(0) }
 
-suspend fun LazyGridState.scrollToTopFast() {
-    if (firstVisibleItemIndex > 24) scrollToItem(24)
-    animateScrollToItem(0)
-}
+suspend fun LazyGridState.scrollToTopFast() { scrollToItem(0) }
 
-suspend fun ScrollState.scrollToTopFast() {
-    if (value > 2400) scrollTo(2400)
-    animateScrollTo(0, Motion.sheet())
-}
+suspend fun ScrollState.scrollToTopFast() { scrollTo(0) }
 
 /** [CompactTitleBar] for a page that scrolls in [scroll]: it comes and goes by itself, and a tap goes to the top. */
 @Composable

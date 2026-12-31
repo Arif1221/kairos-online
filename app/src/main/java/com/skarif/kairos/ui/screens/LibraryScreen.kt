@@ -447,7 +447,7 @@ fun LibraryScreen(
                         }
                         itemsIndexed(run.songs, key = { _, s -> s.id }, span = { _, _ -> GridItemSpan(maxLineSpan) }, contentType = { _, _ -> "song" }) { i, s ->
                             // Rows glide into place when the filter or sort changes, instead of jumping.
-                            OnTop { Box(Modifier.animateItem().staggerIn(run.start + i, offsetY = 10.dp, motion = motion).padding(start = panelEdge, end = if (strip) 36.dp else panelEdge).listPanel(i == 0, i == run.songs.lastIndex)) {
+                            OnTop { Box(Modifier.animateItem().staggerIn(run.start + i, offsetY = 10.dp, motion = motion).padding(end = if (strip) 28.dp else 0.dp).listPanel(i == 0, i == run.songs.lastIndex, inset = 0.dp)) {
                                 val toggle = { if (s.id in picked) picked.remove(s.id) else picked.add(s.id); if (picked.isEmpty()) selecting = false }
                                 SongRow(
                                     s, playing = s.id == nowSongId, vm, favourite = s.id in favs,
@@ -548,7 +548,7 @@ fun LibraryScreen(
                 FastScroller(
                     letters = letters.map { it.first },
                     onPick = { idx -> scope.launch { grid.scrollToItem(letters[idx].second, if (kairos) -letterAt else 0) } },
-                    modifier = Modifier.padding(end = 14.dp, top = 120.dp, bottom = if (kairos) 182.dp else 170.dp),
+                    modifier = Modifier.padding(end = 4.dp, top = 120.dp, bottom = if (kairos) 182.dp else 170.dp),
                 )
             }
         }
