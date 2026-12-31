@@ -583,7 +583,7 @@ fun ExploreScreen(
                 PageTop(
                     mixedHeadline(greeting.first to false, greeting.second to true), onMenu, { vm.zen.open() },
                     com.skarif.kairos.data.greetingLine(LocalDateTime.now()),
-                    Modifier.tuck(12.dp),
+                    Modifier.tuck(20.dp),
                     // Kairos' header has the flower on every page.
                     actions = { if (!kairos) PlainIcon(Ic.Zen, "Zen", { vm.zen.open() }) },
                 ) { tabs(Modifier) }

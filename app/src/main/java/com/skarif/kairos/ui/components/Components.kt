@@ -865,7 +865,7 @@ fun <T> WordTabs(options: List<T>, selected: T, label: (T) -> String, onSelect: 
                 Modifier
                     .clip(if (pill) CircleShape else RoundedCornerShape(12.dp))
                     .selectable(selected = on, role = Role.Tab) { view.tick(); onSelect(o) }
-                    .heightIn(min = if (pill) 52.dp else 48.dp)
+                    .heightIn(min = 48.dp)
                     .padding(start = if (i == 0 && !pill) 0.dp else side, end = if (i == options.lastIndex && !pill) 0.dp else side, bottom = if (pill) 0.dp else 4.dp)
                     // The word itself, so the mark is centred on it.
                     .onPlaced { boxes[i] = androidx.compose.ui.geometry.Rect(it.positionInParent(), it.size.toSize()) },
@@ -972,8 +972,9 @@ fun PageTop(
         }
         return
     }
-    Column(modifier.headerPanel(top = 6.dp, bottom = 14.dp, skyline = true)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Column(modifier.headerPanel(top = 0.dp, bottom = 8.dp, skyline = true)) {
+        // The buttons keep their 48 dp; the title moves up into the empty room under their icons.
+        Row(Modifier.fillMaxWidth().tuck(6.dp), verticalAlignment = Alignment.CenterVertically) {
             PlainIcon(Ic.Menu, "Menu", onMenu, Modifier.offset(x = (-13).dp), iconSize = 24.dp)
             Text("Kairos", Modifier.offset(x = (-7).dp), style = T.title.copy(fontSize = 21.sp, lineHeight = 25.sp, fontWeight = FontWeight.Medium), color = c.text, maxLines = 1)
             Spacer(Modifier.weight(1f))
@@ -981,8 +982,8 @@ fun PageTop(
         }
         val end = title.spanStyles.lastOrNull()?.item ?: androidx.compose.ui.text.SpanStyle()
         val stopped = remember(title) { title + androidx.compose.ui.text.AnnotatedString(".", end) }
-        DoodleTitle(stopped, Modifier.padding(top = 4.dp).semantics { heading() }, oneLine = true, grow = 1.1f)
-        Row(Modifier.padding(top = 6.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        DoodleTitle(stopped, Modifier.semantics { heading() }, oneLine = true, grow = 1.1f)
+        Row(Modifier.padding(top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             Box(Modifier.size(width = 40.dp, height = 4.dp).clip(CircleShape).background(c.fixed.accent))
             Text(line, style = T.label.copy(fontSize = 15.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -994,7 +995,7 @@ fun PageTop(
 val pageFoot: Dp @Composable get() = if (P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS) 208.dp else 196.dp
 
 /** Scrolled this far, Kairos' [PageTop] has only its tabs left: [MiniTop] takes over with them in the same place. */
-val MINI_AT = 93.dp
+val MINI_AT = 69.dp
 
 /** [PageTop] once the page has scrolled, in Kairos: its first line with the page's [title] beside the name, and the tabs. */
 @Composable

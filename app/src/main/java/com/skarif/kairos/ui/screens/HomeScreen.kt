@@ -153,7 +153,7 @@ fun HomeScreen(
             PageTop(
                 mixedHeadline(greeting.first to false, greeting.second to true), onMenu, { vm.zen.open() },
                 com.skarif.kairos.data.greetingLine(LocalDateTime.now()),
-                Modifier.tuck(4.dp),
+                Modifier.tuck(8.dp),
             ) {
                 if (songs.isNotEmpty()) WordTabs(listOf(0, 1, 2), tab, { listOf("For you", "Recent", "Mixes")[it] }, { tab = it })
             }

@@ -237,6 +237,8 @@ fun LibraryScreen(
     // away, so it never sits on top of them and the tabs are never on screen twice.
     val kairos = P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS
     val miniAt = with(androidx.compose.ui.platform.LocalDensity.current) { MINI_AT.roundToPx() }
+    // How far under the top a picked letter comes to rest.
+    val letterAt = with(androidx.compose.ui.platform.LocalDensity.current) { 93.dp.roundToPx() }
     val collapsed by remember(kairos) { derivedStateOf { if (kairos) grid.firstVisibleItemIndex > 0 || grid.firstVisibleItemScrollOffset > miniAt else grid.firstVisibleItemIndex >= HEADER_ITEMS } }
     val letterSorted = settings.songSort in setOf(SongSort.TITLE, SongSort.ARTIST, SongSort.ALBUM)
     // Songs sorted by title/artist/album are shown in runs under a letter header ("A", "B", ...).
@@ -544,7 +546,7 @@ fun LibraryScreen(
             ) {
                 FastScroller(
                     letters = letters.map { it.first },
-                    onPick = { idx -> scope.launch { grid.scrollToItem(letters[idx].second, if (kairos) -miniAt else 0) } },
+                    onPick = { idx -> scope.launch { grid.scrollToItem(letters[idx].second, if (kairos) -letterAt else 0) } },
                     modifier = Modifier.padding(end = 2.dp, top = 120.dp, bottom = if (kairos) 182.dp else 170.dp),
                 )
             }
