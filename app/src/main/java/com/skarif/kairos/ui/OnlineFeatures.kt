@@ -1192,7 +1192,7 @@ class OnlineFeatures(
 
         val picks = safe {
             // Mixes of what you play most (local songs are matched online first), woven together.
-            val seeds = (topSongs.take(3) + recentlyStreamed.value.take(1)).distinctBy { it.title.lowercase() }.take(3)
+            val seeds = (topSongs.take(2) + recentlyStreamed.value.take(1)).distinctBy { it.title.lowercase() }.take(2)
             val mixes = seeds.map { seed -> async { runCatchingCancellable { source.radio(seed) }.getOrDefault(emptyList()) } }.awaitAll()
             val woven = mixes.flatMap { it.withIndex() }.sortedBy { it.index }.map { it.value }
                 .distinctBy { SongMatch.titleKey(it.title) }.filter { m -> seeds.none { SongMatch.titleKey(it.title) == SongMatch.titleKey(m.title) } }
@@ -1210,13 +1210,13 @@ class OnlineFeatures(
             val liked = _likedArtists.value
             val names = topArtists.filter { n -> liked.none { it.name.equals(n, true) } }
                 .ifEmpty { if (liked.isEmpty()) listOf("Arijit Singh", "Taylor Swift", "Diljit Dosanjh", "The Weeknd") else emptyList() }
-            val found = names.map { n -> async { runCatchingCancellable { source.search(n, OnlineKind.ARTISTS).items.firstOrNull() }.getOrNull() } }.awaitAll()
+            val found = names.take(2).map { n -> async { runCatchingCancellable { source.search(n, OnlineKind.ARTISTS).items.firstOrNull() }.getOrNull() } }.awaitAll()
             (liked + found.filterNotNull()).distinctBy { it.key }.takeIf { it.size >= 2 }
                 ?.let { Shelf("artists", if (topArtists.isEmpty() && liked.isEmpty()) "Artists to try" else "Your artists", null, ShelfStyle.ARTISTS, it) }
         }
         val playlists = safe {
             // Playlists around each of your artists, not one generic hits list.
-            val qs = topArtists.take(3).map { "$it hits" }.ifEmpty { listOf("top hits ${now.year}") }
+            val qs = topArtists.take(2).map { "$it hits" }.ifEmpty { listOf("top hits ${now.year}") }
             val found = qs.map { q -> async { runCatchingCancellable { source.search(q, OnlineKind.PLAYLISTS).items }.getOrDefault(emptyList()) } }.awaitAll()
             found.flatMap { it.withIndex() }.sortedBy { it.index }.map { it.value }
                 .distinctBy { it.key }.take(12).takeIf { it.isNotEmpty() }
@@ -1224,7 +1224,7 @@ class OnlineFeatures(
         }
         val fresh = safe {
             // New from your artists first, the month's general new songs behind them.
-            val mine = topArtists.take(4).map { a ->
+            val mine = topArtists.take(2).map { a ->
                 async { runCatchingCancellable { tracks("$a new song ${now.year}", 8) }.getOrDefault(emptyList())
                     .filter { it.song.artist.contains(a, ignoreCase = true) } }
             }.awaitAll().flatMap { it.withIndex() }.sortedBy { it.index }.map { it.value }
@@ -1255,12 +1255,15 @@ class OnlineFeatures(
     private val _moodIndex = MutableStateFlow(-1)
     val moodIndex: StateFlow<Int> = _moodIndex.asStateFlow()
     private var moodJob: Job? = null
+    /** Mood pages already fetched this session: reopening one asks YouTube nothing. */
+    private val moodCache = HashMap<Int, MoodPage>()
 
     /** Tapping a chip opens its page; tapping it again goes back to the shelves. */
     fun selectMood(i: Int) {
         moodJob?.cancel()
         if (_moodIndex.value == i || i !in EXPLORE_MOODS.indices) { _moodIndex.value = -1; _mood.value = null; return }
         _moodIndex.value = i
+        moodCache[i]?.let { _mood.value = Loadable.Ready(it); return }
         val (label, words) = EXPLORE_MOODS[i]
         moodJob = scope.launch {
             _mood.value = Loadable.Loading
@@ -1273,7 +1276,7 @@ class OnlineFeatures(
                         .mapNotNull { byId[it.songId]?.artist?.substringBefore(",")?.substringBefore(" & ")?.trim() }
                         .filter { it.isNotBlank() && !it.startsWith("Unknown") }
                         .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
-                    val yours = (played + _likedArtists.value.map { it.name }).distinctBy { it.lowercase() }.take(4)
+                    val yours = (played + _likedArtists.value.map { it.name }).distinctBy { it.lowercase() }.take(2)
                     suspend fun tracks(q: String) = runCatchingCancellable { source.search(q, OnlineKind.SONGS).items }
                         .getOrDefault(emptyList()).filterIsInstance<OnlineItem.Track>().map { it.song }
                     val lists = async { runCatchingCancellable { source.search("$words playlist", OnlineKind.PLAYLISTS).items }.getOrDefault(emptyList()) }
@@ -1293,7 +1296,7 @@ class OnlineFeatures(
                         songs.distinctBy { SongMatch.titleKey(it.title) },
                     )
                     seen(page.songs)
-                    if (page.playlists.isEmpty() && page.songs.isEmpty()) Loadable.Failed("Couldn't load $label.") else Loadable.Ready(page)
+                    if (page.playlists.isEmpty() && page.songs.isEmpty()) Loadable.Failed("Couldn't load $label.") else { moodCache[i] = page; Loadable.Ready(page) }
                 }
             } catch (e: CancellationException) { throw e } catch (e: Exception) { Loadable.Failed(failMessage(e)) }
         }

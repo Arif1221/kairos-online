@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Kairos asks YouTube less: fewer searches behind Home, Moods and New, moods remembered for the session, Home refreshed every three hours instead of every hour, and a failed refresh waits half an hour before trying again instead of five minutes
+
 ## 0.9.4.31 — 2027-01-01
 
 - Happy New Year! Thank you for listening with Kairos, and sorry for so many updates in such a short time
