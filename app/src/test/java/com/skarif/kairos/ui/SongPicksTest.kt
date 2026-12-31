@@ -45,7 +45,7 @@ class SongPicksTest {
         Taste(if (plays) mapOf(seed.id to 1) else emptyMap(), emptySet(), if (plays) mapOf("anna" to 1L, "label" to 1L) else emptyMap()), emptySet(),
     )
 
-    private fun picks(mix: List<SongEntity>, songs: Map<String, SongEntity> = emptyMap(), newArtists: Boolean = false, plays: Boolean = true, beside: List<SongEntity> = emptyList()) =
+    private fun picks(mix: List<SongEntity>, songs: Map<String, SongEntity> = emptyMap(), newArtists: Boolean = false, plays: Boolean = true, beside: List<SongEntity> = emptyList(), file: File = this.file) =
         SongPicks(scope, file, { input(plays) }, Mixes(kept, { mix }, { v -> asked += v.fileName; songs[v.fileName] }), {}, newArtists, { Picks(songs = beside.map { Pick(it, "", "") }) })
 
     private fun SongPicks.made(online: Boolean = true) = runBlocking {
@@ -107,7 +107,8 @@ class SongPicksTest {
         val made = picks(listOf(song("6", "Eli")), newArtists = true)
         assertEquals(1, made.made().size)
         assertEquals(1, made.made(online = false).size)
-        assertTrue(picks(emptyList(), newArtists = true, plays = false).apply { file.delete() }.made().isEmpty())
+        // A file of its own: the list above may still be on its way to the first one, and would be read back.
+        assertTrue(picks(emptyList(), newArtists = true, plays = false, file = File(file.path + ".none")).made().isEmpty())
     }
 
     @Test fun `looking up stops once the list is full`() {
