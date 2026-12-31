@@ -3,6 +3,8 @@
 ## 0.9.4.31 — 2027-01-01
 
 - Happy New Year! Thank you for listening with Kairos, and sorry for so many updates in such a short time
+- A cleaner top: the greeting first, the menu at the right, no mountains behind it, and the header and the bottom panel take less of the song's colour, so the frame stays calm
+- The light theme's background is the dark theme's, clear and as it is, with the white cards and bars on it
 - Picked for you, at the top of Home: songs you don't have yet, as a row of records to flick through; tap the one in front to play it. Each one says which artist of yours it goes with. The record slides out of its sleeve and turns while it plays, a ruler shows whose songs led there, and "Not for me", when you hold it, means less of that artist. A record has the song's own cover and artist, not a still of its video and the label that uploaded it. It chooses by everything you ever played in Kairos, not only the last days: what you finish, repeat, like and keep counts for a song and its artist, what you skip against them. Songs that several of yours lead to come first, no artist fills the row, and a record you skip or keep passing over stays away for weeks. Tap the heading to switch to what you played last or to Explore; each keeps the record you left it at. It takes the place of the Home card and its setting; all the choosing happens on your phone
 - Explore, one tap from Picked for you: only artists you have never played, each with the artist of yours it goes with. Nothing in it is also in Picked for you, and it is looked up when you open it
 - Suggestions learn from how you listen: artists whose songs you finish come sooner, songs you skip or heard in the last days step back, and at least one in five is by someone new to you. Autoplay follows your last three songs instead of only the last one. All of it is worked out on your phone
@@ -12,7 +14,7 @@
 - Scenes under the lyrics: a gramophone that plays petals, whales over the clouds, a lantern stag, a windy meadow, a moonlit sea and more. Most are places in Zen too
 - My devices, in the menu: scan a code in Kairos on your Windows PC once, and this phone is its remote (queue, volume, any song you pick) and the music moves between the two at the same second. Over your own Wi-Fi, encrypted, no account. It needs a version of Kairos for Windows that has My devices
 - Listen together has a page of its own, with a code a friend beside you can scan. An invite is a link: tap it and Kairos opens
-- A new light theme: the page is the same picture as in the dark theme, only brighter, and everything on it (cards, headers, dock, mini player, menus and sheets) is clear frosted glass that the picture and its colours shine through
+- A new light theme: the page is the same picture as in the dark theme, and everything on it (cards, headers, dock, mini player, menus and sheets) is clear frosted glass that the picture and its colours shine through
 - Clear glass: header, cards and dock are see-through panels in the colour of the song, with light on their edges, brighter in both themes and without the dark specks
 - A shorter menu: only what the bar at the bottom and the player don't have already
 - Your own GIF behind the app, under the lyrics or in Zen
