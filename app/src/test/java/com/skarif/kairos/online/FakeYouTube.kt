@@ -46,7 +46,10 @@ internal class FakeYouTube : Interceptor {
         .put("playabilityStatus", if (notABot) JSONObject().put("status", "LOGIN_REQUIRED").put("reason", "Sign in to confirm you're not a bot") else JSONObject().put("status", "OK"))
         .put("videoDetails", JSONObject().put("videoId", id).put("title", "Song $id").put("author", "Someone").put("lengthSeconds", "200")
             .put("thumbnail", JSONObject().put("thumbnails", JSONArray())))
-        .put("streamingData", JSONObject()).toString()
+        .put("streamingData", JSONObject().put("adaptiveFormats", JSONArray().put(format(140, "audio/mp4; codecs=\"mp4a.40.2\"")).put(format(136, "video/mp4; codecs=\"avc1.4d401f\"")))).toString()
+
+    private fun format(itag: Int, type: String) = JSONObject().put("itag", itag).put("url", "https://rr1.googlevideo.com/videoplayback?itag=$itag&clen=1000")
+        .put("mimeType", type).put("bitrate", 128_000).put("averageBitrate", 128_000).put("audioSampleRate", "44100").put("contentLength", "1000").put("width", 1280).put("height", 720).put("fps", 25)
 
     private fun text(s: String) = JSONObject().put("runs", JSONArray().put(JSONObject().put("text", s)))
 
