@@ -351,7 +351,10 @@ private fun PicksShelf(vm: MainViewModel, shelf: Shelf, nowId: Long?, onSong: (S
     val columns = remember(songs) { songs.chunked(4) }
     val c = P.colors
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        ShelfHeader(shelf.title, onSeeAll) { CircleButton(Ic.Play, "Play ${shelf.title}", { onPlay(songs, 0) }, size = 40.dp, container = c.text, content = c.bg) }
+        // Kairos: no play button on Home's cards, a tap on a song plays the rest from there.
+        ShelfHeader(shelf.title, onSeeAll, extra = if (P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS) null else ({
+            CircleButton(Ic.Play, "Play ${shelf.title}", { onPlay(songs, 0) }, size = 40.dp, container = c.text, content = c.bg)
+        }))
         // A page of four songs per column, snapping one column at a time with the next one
         // peeking in, so it reads as "more this way" instead of a row cut in half.
         val colW = (LocalConfiguration.current.screenWidthDp - 64).coerceIn(260, 420).dp
@@ -706,7 +709,7 @@ fun ExploreScreen(
                                 when {
                                     // Kairos: each section shaped by what it holds (docs/mockups/home-sections.html).
                                     kairos && shelf.key.startsWith("more:") ->
-                                        ArtistPanel(vm, shelf, { actionsFor = it }, { onShelf(shelf.key) }, openShelfItem) { if (tracks.isNotEmpty()) play(tracks, 0, shelf.title) }
+                                        ArtistPanel(vm, shelf, { actionsFor = it }, { onShelf(shelf.key) }, openShelfItem)
                                     kairos && shelf.key == "artists" -> ArtistCircles(vm, shelf, { onShelf(shelf.key) }, openShelfItem)
                                     kairos && shelf.key == "new" -> PosterShelf(vm, shelf, { actionsFor = it }, { onShelf(shelf.key) }, openShelfItem)
                                     kairos && shelf.key == "charts" -> ChartPanel(vm, shelf, { actionsFor = it }, { onShelf(shelf.key) }, openShelfItem)

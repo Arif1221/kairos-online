@@ -43,7 +43,6 @@ import com.skarif.kairos.data.db.SongEntity
 import com.skarif.kairos.online.OnlineItem
 import com.skarif.kairos.ui.MainViewModel
 import com.skarif.kairos.ui.Shelf
-import com.skarif.kairos.ui.components.CircleButton
 import com.skarif.kairos.ui.components.Ic
 import com.skarif.kairos.ui.components.ShelfRow
 import com.skarif.kairos.ui.components.cardClick
@@ -114,16 +113,16 @@ internal fun BigShelf(vm: MainViewModel, title: String, songs: List<SongEntity>,
 @Composable
 private fun SmallCover(vm: MainViewModel, item: OnlineItem, size: Dp, corner: Dp, sub: String?, onLong: (() -> Unit)?, onClick: () -> Unit) {
     val c = P.colors
-    Column(Modifier.width(size).cardClick("Open ${item.title()}", onLongClick = onLong, onClick = onClick), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.width(size).cardClick((if (item is OnlineItem.Track) "Play " else "Open ") + item.title(), onLongClick = onLong, onClick = onClick), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         ItemArt(vm, item, size, corner = corner)
         Text(item.title(), style = T.rowTitle, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (!sub.isNullOrEmpty()) Text(sub, Modifier.offset(y = (-4).dp), style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
-/** More from an artist: one glass panel led by the artist and a play-all button. */
+/** More from an artist: one glass panel led by the artist; a tap on a song plays them from there. */
 @Composable
-internal fun ArtistPanel(vm: MainViewModel, shelf: Shelf, onSong: (SongEntity) -> Unit, onSeeAll: () -> Unit, onOpen: (OnlineItem) -> Unit, onPlayAll: () -> Unit) {
+internal fun ArtistPanel(vm: MainViewModel, shelf: Shelf, onSong: (SongEntity) -> Unit, onSeeAll: () -> Unit, onOpen: (OnlineItem) -> Unit) {
     val c = P.colors
     val artist = shelf.key.removePrefix("more:")
     val face = shelf.items.firstOrNull()
@@ -137,7 +136,6 @@ internal fun ArtistPanel(vm: MainViewModel, shelf: Shelf, onSong: (SongEntity) -
                 Text("More from", style = T.small, color = c.muted)
                 Text(artist, Modifier.semantics { heading() }, style = T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            CircleButton(Ic.Play, "Play $artist", onPlayAll, size = 40.dp, container = Color.White, content = Color(0xFF111111))
         }
         Spacer(Modifier.height(12.dp))
         ShelfRow(contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -187,7 +187,7 @@ fun HomeScreen(
                         Text("REDISCOVER", style = T.kicker, color = c.accent)
                         Text("${gem.title} · ${gem.artist}", style = T.rowTitle, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Box(Modifier.size(36.dp).clip(CircleShape).background(c.accent), contentAlignment = Alignment.Center) {
+                    if (whole) Box(Modifier.size(36.dp).clip(CircleShape).background(c.accent), contentAlignment = Alignment.Center) {
                         Icon(Ic.Play, null, Modifier.size(18.dp), tint = c.onAccent)
                     }
                 } }
@@ -226,7 +226,7 @@ fun HomeScreen(
                             Text(song.title, style = T.title.copy(fontSize = 18.sp), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(song.artist, style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                            ResumeButton(vm, onOpenNowPlaying)
+                            if (whole) ResumeButton(vm, onOpenNowPlaying)
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("${album.title}, song ${idx + 1} of ${album.songs.size}", style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
