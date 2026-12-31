@@ -680,17 +680,17 @@ internal fun richTint(hue: Color, top: Float): Color {
 }
 
 /** How full the glass's colour gets: fuller than this a red or a green one glows beside the page. */
-private const val GLASS_COLOUR = 0.55f
+internal const val GLASS_COLOUR = 0.55f
 
 /**
  * The dark theme's glass: a deep tone of [hue]. Grey laid over a coloured page takes its colour out and looks dirty; this has the
  * page's own. [light] is how bright it looks (all hues the same, so white words read as well on yellow as on blue). A grey hue stays grey.
  */
-internal fun deepGlass(hue: Color, light: Float): Color {
+internal fun deepGlass(hue: Color, light: Float, colour: Float = GLASS_COLOUR): Color {
     val most = maxOf(hue.red, hue.green, hue.blue)
     val range = most - minOf(hue.red, hue.green, hue.blue)
     if (range < 0.08f) return Color(light, light, light)
-    val full = minOf(range / most, GLASS_COLOUR)
+    val full = minOf(range / most, colour)
     fun tone(v: Float) = 1f - full * (most - v) / range
     // A dark yellow looks olive: it leans to gold.
     val gold = if (hue.red >= hue.green && hue.green > hue.blue) 1f - 0.12f * (hue.green - hue.blue) / range else 1f

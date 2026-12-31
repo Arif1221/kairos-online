@@ -111,13 +111,19 @@ internal const val BAR_GLASS = 0.56f
 private const val PANE_SHINE = 0.15f
 private const val BAR_SHINE = 0.08f
 
-/** The dark theme's cards and header. */
-internal fun cardGlass(hue: Color): Color = paleness(hue).let { p ->
-    deepGlass(hue, CARD_LIGHT + (CARD_LIGHT_FIRM - CARD_LIGHT) * p).copy(alpha = CARD_GLASS + (CARD_GLASS_FIRM - CARD_GLASS) * p)
+/** How much of the song's colour the header and the bottom panel take: about half a card's, so the frame stays calm. */
+internal const val PANEL_COLOUR = 0.28f
+
+/** The dark theme's cards. */
+internal fun cardGlass(hue: Color, colour: Float = GLASS_COLOUR): Color = paleness(hue).let { p ->
+    deepGlass(hue, CARD_LIGHT + (CARD_LIGHT_FIRM - CARD_LIGHT) * p, colour).copy(alpha = CARD_GLASS + (CARD_GLASS_FIRM - CARD_GLASS) * p)
 }
 
-/** The dark theme's dock and small title bar. */
-internal fun barGlass(hue: Color): Color = deepGlass(hue, BAR_LIGHT + (BAR_LIGHT_FIRM - BAR_LIGHT) * paleness(hue)).copy(alpha = BAR_GLASS)
+/** The dark theme's header: a card's glass with less of the song's colour in it. */
+internal fun headerGlass(hue: Color): Color = cardGlass(hue, PANEL_COLOUR)
+
+/** The dark theme's dock and small title bar, likewise calmer than a card. */
+internal fun barGlass(hue: Color): Color = deepGlass(hue, BAR_LIGHT + (BAR_LIGHT_FIRM - BAR_LIGHT) * paleness(hue), PANEL_COLOUR).copy(alpha = BAR_GLASS)
 
 /** Whether a card here is Kairos' clear glass, with light on its edge: over its moving pictures in the dark theme, everywhere on the light one's page. Not on a sheet. */
 @Composable

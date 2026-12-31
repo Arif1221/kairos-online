@@ -1532,7 +1532,7 @@ fun Modifier.headerPanel(pull: () -> Float = { 0f }, top: Dp = 14.dp, bottom: Dp
     .statusBarsPadding()
     .padding(start = 18.dp, end = 18.dp, top = top, bottom = bottom)
 
-/** Frosted white; in the dark theme the cards' glass, a deep tone of the song's colour: it lifts a dark page and calms a bright cover, so white words read on both. */
+/** Frosted white; in the dark theme the header's glass, a deep tone of the song's colour with less of it than a card: it lifts a dark page and calms a bright cover, so white words read on both. */
 @Composable
 private fun headerFill(): Color {
     val back = LocalBackdrop.current
@@ -1540,7 +1540,7 @@ private fun headerFill(): Color {
     return when {
         !P.nightPage && frostFill() != null -> Color.White.copy(alpha = 0.14f)
         !P.colors.dark -> topWhite()
-        clear -> cardGlass(pageHue())
+        clear -> headerGlass(pageHue())
         else -> P.colors.cardSoft
     }
 }
