@@ -14,10 +14,10 @@ private val PLACES = listOf("picks", "more", "artists", "lists", "new", "charts"
 internal fun keepShelves(old: List<Shelf>, got: List<Shelf>, missing: Set<String>): List<Shelf> =
     PLACES.flatMap { p -> got.filter { place(it.key) == p }.ifEmpty { if (p in missing) old.filter { place(it.key) == p } else emptyList() } }
 
-internal const val HOME_HOUR_MS = 3 * 3600_000L
+internal const val HOME_HOUR_MS = 3600_000L
 
-/** How long to wait after [misses] refreshes in a row that didn't get everything: half an hour, then twice as long each time. Retrying sooner only deepens a rate-limit. */
-internal fun retryAfter(misses: Int): Long = (30 * 60_000L shl (misses - 1).coerceIn(0, 3)).coerceAtMost(4 * 3600_000L)
+/** How long to wait after [misses] refreshes in a row that didn't get everything: ten minutes, then twice as long each time, an hour at most. */
+internal fun retryAfter(misses: Int): Long = (10 * 60_000L shl (misses - 1).coerceIn(0, 3)).coerceAtMost(HOME_HOUR_MS)
 
 /** Is it time to build Home again? [at]: when all of it was last built, [tried]: the last try, [newPart]: another part of the day began since. */
 internal fun homeIsDue(now: Long, at: Long, misses: Int, tried: Long, newPart: Boolean): Boolean =
