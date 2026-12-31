@@ -67,7 +67,7 @@ class RequestCountTest {
         most(6, "a song's music video") { assertNotNull(YouTubeMusic.videoFor(song("Movie"))) }
         most(2, "a song's lyrics on YouTube") { YouTubeMusic.lyricsFor("Words", "Anna", song("Words").fileName) }
         most(30, "ten songs in a row, video off") { for (i in 0 until 10) YouTubeMusic.song(song("Row$i").fileName) }
-        most(0, "the same searches again") { source.search("Tide Anna", OnlineKind.SONGS); source.search("Tide Anna", OnlineKind.PLAYLISTS) }
+        most(0, "the same searches again") { source.search("Tide Anna", OnlineKind.SONGS); source.search("Best Anna", OnlineKind.ARTISTS) }
         most(14, "Home, all shelves") { home() }
         most(10, "Picked for you, the first time") { picks((0 until 14).map { song("Seed$it", "Singer$it") }) }
         most(16, "a fresh install: Home, and picks from four songs on the phone") {
