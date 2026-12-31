@@ -661,7 +661,8 @@ internal fun SeekBarBody(
     // Synced: the scene is drawn in its own colours inside a layer whose filter turns them into the album's; the played
     // line and the knob use the same shift applied to the theme's colours directly.
     // Light mode lifts the whole scene towards a soft daytime version; dark mode keeps the night scenes as drawn.
-    val light = !P.colors.dark
+    // On the light theme's night page the bar stands on the dark picture, so it keeps the night scene too.
+    val light = !P.colors.dark && !P.nightPage
     val lift = if (light) LIGHT_LIFT else 0f
     val skyLift = if (light) LIGHT_SKY_LIFT else 0f
     val shift = remember(own, p.base, sync, light) {
@@ -755,8 +756,8 @@ fun SceneSeek(
     sync: SeekSync = SeekSync.OFF,
 ) {
     val c = P.colors
-    // The bar itself is white in the light theme; its times stand on the page.
-    val top = com.skarif.kairos.ui.theme.LocalTopLayer.current?.colors ?: c.fixed
+    // The bar stands on the page, not on a white card: in the light theme that page is the dark picture.
+    val top = c.fixed
     // Reactive: listen to the music only while this bar is moving, so nothing is analysed otherwise.
     val reactive = motion == SeekMotion.REACTIVE && playing
     DisposableEffect(reactive) {
@@ -830,11 +831,11 @@ fun SceneSeek(
                     )
                 },
         ) {
-            com.skarif.kairos.ui.theme.OnTop { SeekBarBody(
+            SeekBarBody(
                 style, palette, field, path, clock, motion.amp, bpm,
                 playK = { playK }, frac = { frac() }, lens = { lens }, compact = compact, knob = knob, knobScale = knobScale, edgeDp = edgeDp, reactive = reactive, sync = sync, modifier = if (compact) Modifier.align(Alignment.Center).fillMaxWidth().height(24.dp) else Modifier.align(Alignment.Center).fillMaxWidth().height(height),
                 sway = { sway.value }, timeText = ::bubble,
-            ) }
+            )
             // The Balloon is its own bubble.
             if (widthPx > 0 && scrub != null && style != SeekStyle.BALLOON) {
                 Text(
@@ -906,7 +907,8 @@ fun SeekPreview(
         BarsPreview(modifier.height(height), progress, animate, motion)
         return
     }
-    val palette = remember(c.accent, c.bg, c.card, c.dark) { scenePalette(c.fixed.accent, 0f, if (c.fixed.dark) c.fixed.card.copy(alpha = 1f) else c.fixed.bg, day = !c.fixed.dark) }
+    val night = P.nightPage
+    val palette = remember(c.accent, c.bg, c.card, c.dark, night) { scenePalette(c.fixed.accent, 0f, if (c.fixed.dark) c.fixed.card.copy(alpha = 1f) else c.fixed.bg, day = !c.fixed.dark && !night) }
     val field = remember(style) { SceneField(style.ordinal * 977L + 11L) }
     val path = remember { Path() }
     val clock = rememberSceneClock(animate, motion.speed)
