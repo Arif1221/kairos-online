@@ -239,7 +239,7 @@ fun ZenScreen(vm: MainViewModel) {
     LaunchedEffect(s.zenMood) { named = true; delay(REST_MS); named = false }
     // The panel is frosted glass over the scene, on phones that can (Android 12 on).
     val behind = rememberGraphicsLayer().takeIf { Build.VERSION.SDK_INT >= 31 }
-    // The way in: it goes dark, a lotus of light breathes in, and the place opens out of it. Then the clock, then the buttons.
+    // The way in: it goes dark, a ring of light breathes in, and the place opens out of it. Then the clock, then the buttons.
     val still = rememberReducedMotion()
     val enter = remember { Animatable(if (still) 1f else 0f) }
     LaunchedEffect(Unit) { enter.animateTo(1f, tween(ENTER_MS, easing = LinearEasing)) }
@@ -375,7 +375,7 @@ private class Iris(private val open: Float) : Shape {
     }
 }
 
-/** The light the place opens out of: the lotus and its rings, and the edge of the opening. */
+/** The light the place opens out of: the ring and its echoes, and the edge of the opening. */
 @Composable
 private fun ZenDoor(enter: Animatable<Float, *>) {
     fun part(from: Float, to: Float) = ((enter.value - from) / (to - from)).coerceIn(0f, 1f)

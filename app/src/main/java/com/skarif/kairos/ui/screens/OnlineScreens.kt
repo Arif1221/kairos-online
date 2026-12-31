@@ -2,6 +2,7 @@ package com.skarif.kairos.ui.screens
 
 import com.skarif.kairos.ui.components.PANEL_ROOM
 import com.skarif.kairos.ui.components.tuck
+import com.skarif.kairos.ui.components.scrollToTopFast
 import com.skarif.kairos.ui.components.PageTop
 import com.skarif.kairos.ui.components.MiniTop
 import com.skarif.kairos.ui.components.PlainIcon
@@ -504,7 +505,7 @@ fun ExploreScreen(
             o.refreshExploreIfStale()
         }
     }
-    LaunchedEffect(Unit) { vm.tabReselected.collect { if (it == "home") list.animateScrollToItem(0) } }
+    LaunchedEffect(Unit) { vm.tabReselected.collect { if (it == "home") list.scrollToTopFast() } }
 
     fun play(songs: List<SongEntity>, i: Int, from: String) { vm.play(songs, i, from); onOpenNowPlaying() }
     val openItem: (OnlineItem) -> Unit = { open(vm, it, onOpenNowPlaying, nav) }
@@ -742,14 +743,14 @@ fun ExploreScreen(
         } }
         if (kairos) MiniTop(
             greeting.second + ".", { pastTitle }, onMenu, { vm.zen.open() },
-            { scope.launch { list.animateScrollToItem(0) } },
+            { scope.launch { list.scrollToTopFast() } },
             // Another part starts at its top.
             tabs = { WordTabs(parts, homeTab, { partName(it) }, { closeMood(); homePart = it; scope.launch { list.scrollToItem(0) } }) },
         )
         else CompactTitleBar(
             "Home", { pastTitle },
             left = { BarButton(Ic.Menu, "Menu", onMenu) },
-        ) { scope.launch { list.animateScrollToItem(0) } }
+        ) { scope.launch { list.scrollToTopFast() } }
     }
     actionsFor?.let { s ->
         SongActionsDialog(vm, s, onOpenAlbum = {}, extra = if (picked) listOf(SheetAction("Not for me", Ic.Close) { vm.notForMe(s) }) else emptyList()) { actionsFor = null; picked = false }

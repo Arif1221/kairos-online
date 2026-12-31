@@ -167,13 +167,15 @@ fun Modifier.frosted(
     glass: Color? = null,
     /** What passes under it keeps less of its colour and light, see [CALM]. */
     calm: Boolean = false,
+    /** Light theme only: how much white, and how much of the song's colour, the frosted white takes. */
+    white: Float = TOP_WHITE, share: Float = TOP_HUE,
 ): Modifier {
     val shared = LocalSharedBlur.current
     if (shared != null && !P.colors.dark) {
         var at by remember { mutableStateOf(Offset.Zero) }
         val hue = P.colors.accent
         return this.onGloballyPositioned { if (active()) at = it.positionInRoot() }.depth(shape).clip(shape) // moving away it keeps its picture
-            .drawBehind { frostBar(shared, hue, at) }.then(if (edge) Modifier.border(0.75.dp, Color.White.copy(alpha = 0.55f), shape) else Modifier)
+            .drawBehind { frostBar(shared, hue, at, white, share) }.then(if (edge) Modifier.border(0.75.dp, Color.White.copy(alpha = 0.55f), shape) else Modifier)
     }
     val app = LocalAppLayer.current
     val real = app != null && Build.VERSION.SDK_INT >= 31

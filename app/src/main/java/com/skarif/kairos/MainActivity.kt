@@ -1131,13 +1131,15 @@ private fun LimeDock(route: String?, tabs: List<AppTab>, onTab: (String) -> Unit
 private fun PanelTabs(route: String?, tabs: List<AppTab>, onTab: (String) -> Unit, onNow: () -> Unit, modifier: Modifier, play: Boolean) {
     if (onNightPage()) { OnTop { PanelTabs(route, tabs, onTab, onNow, modifier, play) }; return }
     val c = P.colors
-    Row(modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = DOCK_PAD), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = DOCK_PAD), verticalAlignment = Alignment.CenterVertically) {
         @Composable
         fun tab(r: String, icon: ImageVector, open: ImageVector, label: String) {
             val on = route == r
             val tint by androidx.compose.animation.animateColorAsState(if (on) c.text else c.text.copy(alpha = 0.74f), label = "panelTab")
             Column(
-                Modifier.weight(1f).heightIn(min = PANEL_ROW - DOCK_PAD * 2).clip(com.skarif.kairos.ui.theme.Shapes.item)
+                Modifier.weight(1f).heightIn(min = PANEL_ROW - DOCK_PAD * 2 - 8.dp).clip(RoundedCornerShape(24.dp))
+                    .background(if (on) Color.White.copy(alpha = if (c.dark) 0.16f else 0.42f) else Color.Transparent)
+                    .then(if (on) Modifier.border(1.dp, com.skarif.kairos.ui.components.edgeLight(c.dark), RoundedCornerShape(24.dp)) else Modifier)
                     .selectable(selected = on, role = androidx.compose.ui.semantics.Role.Tab) { onTab(r) },
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
             ) {
@@ -1186,7 +1188,7 @@ private fun Dock(
         modifier
             // Mono: a flat paper pill on a very soft shadow, no glass.
             .then(if (mono) Modifier.shadow(8.dp, dockShape, ambientColor = Color.Black.copy(alpha = 0.10f), spotColor = Color.Black.copy(alpha = 0.12f)).clip(dockShape).background(dockBase) else Modifier
-            .frosted(dockShape, dockBase, blur = 22.dp, lift = -0.10f, active = frostOn))
+            .frosted(dockShape, dockBase, blur = 22.dp, lift = -0.10f, active = frostOn, white = com.skarif.kairos.ui.components.PANEL_WHITE, share = com.skarif.kairos.ui.components.PANEL_HUE))
             .padding(DOCK_PAD),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -67,8 +67,8 @@ object Ic {
     val Playlist by lazy { stroke("playlist", "M3 6h13M3 11h13M3 16h8M18 18a2 2 0 1 1-2-2 2 2 0 0 1 2 2zM18 18V8l3-1") }
     val Sun by lazy { stroke("sun", "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4") }
     val Moon by lazy { stroke("moon", "M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z") }
-    /** A lotus, as in the desktop app. */
-    val Zen by lazy { stroke("zen", "M12 19c-3-2-4-5-4-7.5 0-3 2-5.5 4-7.5 2 2 4 4.5 4 7.5 0 2.5-1 5.5-4 7.5zM12 19c-5 1-9-2-10-8 2.5 0 4.5 0.7 6 2M12 19c5 1 9-2 10-8-2.5 0-4.5 0.7-6 2") }
+    /** An enso: an open ring with a dot at its heart, like the ring of light Zen breathes with. */
+    val Zen by lazy { filled("zen", "M18.8 7.2A8 8 0 1 0 20 13.5", "M12 10.6a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8z") }
     val Queue by lazy { stroke("queue", "M3 6h13M3 12h13M3 18h8M17 15l5 3-5 3z") }
     val Check by lazy { stroke("check", "M20 6 9 17l-5-5") }
     val Pin by lazy { stroke("pin", "M12 17v5M9 3h6l-1 6 3 3v2H7v-2l3-3z") }

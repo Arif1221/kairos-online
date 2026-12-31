@@ -68,7 +68,7 @@ private val NOVELTIES = listOf(
         "Home opens with a row of records you don't have yet, and each says which song of yours it goes with. Kairos learns as you listen, here and in what plays next: finish a song and more like it comes, skip one and it steps back, and there's always someone new. All of it stays on your phone.",
         over = { Sleeves() },
     ),
-    Novelty(SceneId.GROVE, "Meet Zen", "The music rests and the world gets quiet: 22 places to look at, with real rain, birds, waves or a soft piano, and a ring of light to breathe with. It's the lotus on Home, and a widget for your home screen."),
+    Novelty(SceneId.GROVE, "Meet Zen", "The music rests and the world gets quiet: 22 places to look at, with real rain, birds, waves or a soft piano, and a ring of light to breathe with. It's the ring on Home, and a widget for your home screen."),
     Novelty(
         SceneId.LIQUID, "Your PC and your phone, one Kairos",
         "Scan a code in Kairos on your Windows PC and this phone is its remote. Tap either one and the music goes there, at the same second. It's My devices in the menu. And a Listen together invite is a link now: your friend taps it and Kairos opens.",

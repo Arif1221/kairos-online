@@ -1005,7 +1005,7 @@ fun PageTop(
 val pageFoot: Dp @Composable get() = if (P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS) 208.dp else 196.dp
 
 /** Scrolled this far, Kairos' [PageTop] has only its tabs left: [MiniTop] takes over with them in the same place. */
-val MINI_AT = 35.dp
+val MINI_AT = 88.dp
 
 /** [PageTop] once the page has scrolled, in Kairos: its first line with the page's [title], and the tabs. */
 @Composable
@@ -1014,13 +1014,13 @@ fun BoxScope.MiniTop(
     actions: @Composable RowScope.() -> Unit = {}, tabs: (@Composable () -> Unit)?,
 ) = CompactTitleBar(title, visible, onTop = onTop, content = {
     val c = P.colors
-    Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 10.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, Modifier.weight(1f), style = T.title.copy(fontSize = 21.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 0.dp, bottom = 4.dp)) {
+        Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, Modifier.weight(1f), style = T.title.copy(fontSize = 19.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(Modifier.offset(x = 13.dp)) {
                 actions()
-                PlainIcon(Ic.Zen, "Zen", onZen, iconSize = 26.dp)
-                PlainIcon(Ic.Menu, "Menu", onMenu, iconSize = 24.dp)
+                PlainIcon(Ic.Zen, "Zen", onZen, iconSize = 23.dp)
+                PlainIcon(Ic.Menu, "Menu", onMenu, iconSize = 21.dp)
             }
         }
         tabs?.invoke()
@@ -1356,15 +1356,26 @@ fun BoxScope.CompactTitleBar(
     val glass = LocalGlass.current
     val show = visible()
     if (glass != null) {
-        // Hand over to ScreenBackground, which draws the bar above the recorded page. Written only
-        // when something changed, so this never loops.
+        // Hand over to ScreenBackground, which draws the bar above the recorded page. The slots are
+        // stable wrappers reading the latest lambdas: a fresh lambda every recomposition used to
+        // rebuild the bar mid-scroll, which froze and jumped while scrolling to the top.
+        val latestContent by rememberUpdatedState(content)
+        val latestLeft by rememberUpdatedState(left)
+        val latestRight by rememberUpdatedState(right)
+        val latestOnTop by rememberUpdatedState(onTop)
+        val stableContent: @Composable () -> Unit = remember { { latestContent?.invoke() } }
+        val stableLeft: @Composable () -> Unit = remember { { latestLeft?.invoke() } }
+        val stableRight: @Composable () -> Unit = remember { { latestRight?.invoke() } }
         SideEffect {
             if (glass.title != title) glass.title = title
             if (glass.showBar != show) glass.showBar = show
-            if (glass.content !== content) glass.content = content
-            if (glass.left !== left) glass.left = left
-            if (glass.right !== right) glass.right = right
-            glass.onTop = onTop
+            val wantContent = if (content != null) stableContent else null
+            if (glass.content !== wantContent) glass.content = wantContent
+            val wantLeft = if (left != null) stableLeft else null
+            if (glass.left !== wantLeft) glass.left = wantLeft
+            val wantRight = if (right != null) stableRight else null
+            if (glass.right !== wantRight) glass.right = wantRight
+            glass.onTop = { latestOnTop() }
         }
         DisposableEffect(glass) { onDispose { glass.title = null; glass.showBar = false; glass.content = null; glass.left = null; glass.right = null } }
         return
@@ -1404,18 +1415,29 @@ fun BarButton(icon: ImageVector, label: String, onClick: () -> Unit) {
 /** Scrolled this far, a page's big title is reaching the status bar: the small title bar takes over. */
 private val TITLE_GONE = 100.dp
 
+
+/**
+ * Straight to the top, no travelling: animating through a long list composed hundreds of rows
+ * under the frosted bar and froze/jumped.
+ */
+suspend fun LazyListState.scrollToTopFast() { scrollToItem(0) }
+
+suspend fun LazyGridState.scrollToTopFast() { scrollToItem(0) }
+
+suspend fun ScrollState.scrollToTopFast() { scrollTo(0) }
+
 /** [CompactTitleBar] for a page that scrolls in [scroll]: it comes and goes by itself, and a tap goes to the top. */
 @Composable
 fun BoxScope.CompactTitleBar(title: String, scroll: ScrollState) =
-    ScrolledTitleBar(title, { scroll.value }) { scroll.animateScrollTo(0, Motion.sheet()) }
+    ScrolledTitleBar(title, { scroll.value }) { scroll.scrollToTopFast() }
 
 @Composable
 fun BoxScope.CompactTitleBar(title: String, list: LazyListState) =
-    ScrolledTitleBar(title, { if (list.firstVisibleItemIndex > 0) Int.MAX_VALUE else list.firstVisibleItemScrollOffset }) { list.animateScrollToItem(0) }
+    ScrolledTitleBar(title, { if (list.firstVisibleItemIndex > 0) Int.MAX_VALUE else list.firstVisibleItemScrollOffset }) { list.scrollToTopFast() }
 
 @Composable
 fun BoxScope.CompactTitleBar(title: String, grid: LazyGridState) =
-    ScrolledTitleBar(title, { if (grid.firstVisibleItemIndex > 0) Int.MAX_VALUE else grid.firstVisibleItemScrollOffset }) { grid.animateScrollToItem(0) }
+    ScrolledTitleBar(title, { if (grid.firstVisibleItemIndex > 0) Int.MAX_VALUE else grid.firstVisibleItemScrollOffset }) { grid.scrollToTopFast() }
 
 @Composable
 private fun BoxScope.ScrolledTitleBar(title: String, scrolled: () -> Int, toTop: suspend () -> Unit) {
@@ -1460,8 +1482,8 @@ fun BottomPanel(height: androidx.compose.ui.unit.Density.() -> Float, active: ()
                 val pane = m.measure(androidx.compose.ui.unit.Constraints.fixed(limits.maxWidth, height().roundToInt().coerceAtLeast(0)))
                 layout(pane.width, pane.height) { pane.place(0, 0) }
             }
-            .frosted(HangingShape, P.colors.panel, edge = false, active = active, glass = barTint(blur), calm = deepBars())
-            .then(if (clearBars()) edgedBar(HangingShape, top = true) else Modifier)
+            .padding(start = 10.dp, end = 10.dp, bottom = 8.dp)
+            .frosted(RoundedCornerShape(34.dp), P.colors.panel, edge = true, active = active, glass = barTint(blur), calm = deepBars(), white = PANEL_WHITE, share = PANEL_HUE)
             .pointerInput(Unit) {}, // what scrolls under it is not tapped through it
     )
 }
@@ -1486,13 +1508,13 @@ internal fun BoxScope.GlassTitleBar(glass: GlassState) {
     var ready by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { delay(700); ready = true }
     if (!ready && !glass.showBar) return
-    val shown = animateFloatAsState(if (glass.showBar) 1f else 0f, tween(if (glass.showBar) 180 else 140), label = "bar")
+    val shown = animateFloatAsState(if (glass.showBar) 1f else 0f, Motion.spatial(), label = "bar")
     val gone by remember { derivedStateOf { shown.value <= 0f } }
     Column(
         Modifier.align(Alignment.TopCenter)
             // Not placed while hidden: nothing to draw, to tap or to read out.
             .layout { m, limits -> m.measure(limits).let { layout(it.width, it.height) { if (!gone) it.place(0, 0) } } }
-            .graphicsLayer { alpha = shown.value }
+            .graphicsLayer { alpha = shown.value; translationY = -size.height * (1f - shown.value) * 0.6f }
             .fillMaxWidth()
             .clip(HeaderShape)
             .drawBehind {

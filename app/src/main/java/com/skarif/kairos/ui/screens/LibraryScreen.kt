@@ -1,6 +1,7 @@
 package com.skarif.kairos.ui.screens
 
 import com.skarif.kairos.ui.components.Tip
+import com.skarif.kairos.ui.components.scrollToTopFast
 import com.skarif.kairos.ui.components.TipPopup
 import androidx.compose.ui.focus.FocusRequester
 import com.skarif.kairos.ui.components.PlainIcon
@@ -315,7 +316,7 @@ fun LibraryScreen(
             Tip(Ic.Check, "Hold a song", "Queue it, or pick several at once"),
         ),
     )
-    OnTabReselected(vm, "library") { grid.animateScrollToItem(0) }
+    OnTabReselected(vm, "library") { grid.scrollToTopFast() }
 
     ScreenBackground {
         LazyVerticalGrid(
@@ -446,7 +447,7 @@ fun LibraryScreen(
                         }
                         itemsIndexed(run.songs, key = { _, s -> s.id }, span = { _, _ -> GridItemSpan(maxLineSpan) }, contentType = { _, _ -> "song" }) { i, s ->
                             // Rows glide into place when the filter or sort changes, instead of jumping.
-                            OnTop { Box(Modifier.animateItem().staggerIn(run.start + i, offsetY = 10.dp, motion = motion).padding(start = panelEdge, end = if (strip) 22.dp else panelEdge).listPanel(i == 0, i == run.songs.lastIndex)) {
+                            OnTop { Box(Modifier.animateItem().staggerIn(run.start + i, offsetY = 10.dp, motion = motion).listPanel(i == 0, i == run.songs.lastIndex).padding(end = if (strip) 28.dp else 0.dp)) {
                                 val toggle = { if (s.id in picked) picked.remove(s.id) else picked.add(s.id); if (picked.isEmpty()) selecting = false }
                                 SongRow(
                                     s, playing = s.id == nowSongId, vm, favourite = s.id in favs,
@@ -512,11 +513,11 @@ fun LibraryScreen(
         // Compact bar once the sections and tabs have scrolled away: count, sort, and back to top.
         // The same frosted bar as the other pages, with buttons in it.
         if (kairos) MiniTop(
-            "library.", { collapsed }, onMenu, { vm.zen.open() }, { scope.launch { grid.animateScrollToItem(0) } },
-            actions = { if (hasLocal) PlainIcon(Ic.Search, "Search ${tab.label.lowercase()}", { searchOpen = true; scope.launch { grid.animateScrollToItem(0) } }) },
+            "library.", { collapsed }, onMenu, { vm.zen.open() }, { scope.launch { grid.scrollToTopFast() } },
+            actions = { if (hasLocal) PlainIcon(Ic.Search, "Search ${tab.label.lowercase()}", { searchOpen = true; scope.launch { grid.scrollToTopFast() } }) },
             tabs = if (!hasLocal) null else ({ WordTabs(LibTab.entries, tab, { it.label }, { picking = it; scope.launch { grid.scrollToItem(0) } }) }),
         )
-        else CompactTitleBar("Library", { collapsed }, onTop = { scope.launch { grid.animateScrollToItem(0) } }, content = {
+        else CompactTitleBar("Library", { collapsed }, onTop = { scope.launch { grid.scrollToTopFast() } }, content = {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -527,7 +528,7 @@ fun LibraryScreen(
                     Text("${fmt.format(count)} $noun", style = T.small.copy(fontFeatureSettings = "tnum"), color = c.muted)
                 }
                 // What you reach for while scrolling a long list; tapping the bar goes back to the top.
-                PlainIcon(Ic.Search, "Search ${tab.label.lowercase()}", { searchOpen = true; scope.launch { grid.animateScrollToItem(0) } })
+                PlainIcon(Ic.Search, "Search ${tab.label.lowercase()}", { searchOpen = true; scope.launch { grid.scrollToTopFast() } })
                 if (tab == LibTab.SONGS && hasLocal) {
                     PlainIcon(Ic.Shuffle, "Shuffle songs", { vm.shuffleAll(shownSongs); onOpenNowPlaying() })
                     PlainIcon(Ic.Sort, "Sort songs", onSort)
@@ -547,7 +548,7 @@ fun LibraryScreen(
                 FastScroller(
                     letters = letters.map { it.first },
                     onPick = { idx -> scope.launch { grid.scrollToItem(letters[idx].second, if (kairos) -letterAt else 0) } },
-                    modifier = Modifier.padding(end = 2.dp, top = 120.dp, bottom = if (kairos) 182.dp else 170.dp),
+                    modifier = Modifier.padding(end = 4.dp, top = 120.dp, bottom = if (kairos) 182.dp else 170.dp),
                 )
             }
         }
@@ -596,7 +597,8 @@ private fun FastScroller(letters: List<Char>, onPick: (Int) -> Unit, modifier: M
             Modifier
                 .width(30.dp)
                 .clip(RoundedCornerShape(15.dp))
-                .background(if (active >= 0) c.card.copy(alpha = 0.9f) else Color.Transparent)
+                .background(if (active >= 0) c.card.copy(alpha = 0.9f) else if (c.dark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.38f))
+                .border(0.75.dp, Color.White.copy(alpha = if (c.dark) 0.14f else 0.55f), RoundedCornerShape(15.dp))
                 .onSizeChanged { heightPx = it.height.coerceAtLeast(1) }
                 .pointerInput(letters) {
                     detectVerticalDragGestures(

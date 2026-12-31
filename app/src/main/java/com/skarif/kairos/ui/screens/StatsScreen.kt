@@ -3,6 +3,7 @@ package com.skarif.kairos.ui.screens
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.Icon
 import com.skarif.kairos.ui.components.PickHeading
+import com.skarif.kairos.ui.components.scrollToTopFast
 import com.skarif.kairos.ui.components.WordTabs
 import com.skarif.kairos.ui.components.TabTop
 import com.skarif.kairos.ui.components.MiniTop
@@ -120,7 +121,7 @@ fun StatsScreen(
     val miniAt = with(androidx.compose.ui.platform.LocalDensity.current) { MINI_AT.roundToPx() }
     val shrunk by remember { derivedStateOf { scroll.value > miniAt } }
     val ranges: @Composable () -> Unit = { WordTabs(StatsRange.entries, range, { listOf("Week", "Month", "Year", "All time")[it.ordinal] }, vm::setStatsRange) }
-    OnTabReselected(vm, "stats") { scroll.animateScrollTo(0, Motion.sheet()) }
+    OnTabReselected(vm, "stats") { scroll.scrollToTopFast() }
 
     ScreenBackground {
         Column(
@@ -253,7 +254,7 @@ fun StatsScreen(
         }
         if (P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS) MiniTop(
             hoursText(st.totalMs) + " listened.", { shrunk }, onMenu, { vm.zen.open() },
-            { scope.launch { scroll.animateScrollTo(0, Motion.sheet()) } }, tabs = ranges,
+            { scope.launch { scroll.scrollToTopFast() } }, tabs = ranges,
         )
         else CompactTitleBar("Statistics", scroll)
     }
