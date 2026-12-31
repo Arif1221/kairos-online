@@ -1228,7 +1228,7 @@ class OnlineFeatures(
                 async { runCatchingCancellable { tracks("$a new song ${now.year}", 8) }.getOrDefault(emptyList())
                     .filter { it.song.artist.contains(a, ignoreCase = true) } }
             }.awaitAll().flatMap { it.withIndex() }.sortedBy { it.index }.map { it.value }
-            val rest = tracks("new songs $month ${now.year}", 15)
+            val rest = if (mine.size >= 10) emptyList() else tracks("new songs $month ${now.year}", 15)
             val woven = ArrayList<OnlineItem.Track>()
             var m = 0; var g = 0
             while (woven.size < 15 && (m < mine.size || g < rest.size)) {
