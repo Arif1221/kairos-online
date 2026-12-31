@@ -1243,7 +1243,7 @@ private fun StreamingCard(vm: MainViewModel, source: String) {
                     Text(if (r.ok) "✓" else "✕", style = T.title, color = if (r.ok) c.text else c.accent)
                     Column {
                         Text(r.name, style = T.body, color = c.text)
-                        Text(r.detail, style = T.small, color = c.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(r.detail, style = T.small, color = c.muted, maxLines = 6, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

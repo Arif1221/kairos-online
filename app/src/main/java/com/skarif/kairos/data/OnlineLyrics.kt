@@ -132,6 +132,8 @@ class OnlineLyrics(context: Context, userAgent: String) {
         var failed = 0
         for (id in o.providers) {
             val source = sources[id] ?: continue
+            // YouTube has only plain words and refuses who asks a lot: not worth it when there are some already.
+            if (id == LyricsProviderId.YOUTUBE_MUSIC && LyricsPick.score(best, o.wantSynced, o.wantWords) >= LyricsPick.score(PLAIN, o.wantSynced, o.wantWords)) continue
             val f = try {
                 source.find(q)
             } catch (e: Exception) {
@@ -172,6 +174,7 @@ class OnlineLyrics(context: Context, userAgent: String) {
 
     internal companion object {
         private const val TAG = "OnlineLyrics"
+        private val PLAIN = LyricsFound(null, "", "")
         const val REMOVED = "removed"
     }
 }

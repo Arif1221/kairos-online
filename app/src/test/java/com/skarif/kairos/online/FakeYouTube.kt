@@ -23,6 +23,9 @@ internal class FakeYouTube : Interceptor {
 
     fun open() { NewPipeDownloader.calls = OkHttpClient.Builder().addInterceptor(this).build() }
 
+    /** Sends a web page where an answer belongs, as a phone got on 1 January 2027. */
+    @Volatile var webPage = false
+
     override fun intercept(chain: Interceptor.Chain): Response {
         val r = chain.request()
         val what = r.url.encodedPath.removePrefix("/youtubei/v1/")
@@ -38,6 +41,8 @@ internal class FakeYouTube : Interceptor {
             "search" -> search(body)
             else -> JSONObject().put("pad", "x".repeat(60)).toString()
         }
+        if (webPage) return Response.Builder().request(r).protocol(Protocol.HTTP_1_1).code(403).message("")
+            .header("Content-Type", "text/html; charset=utf-8").body("<html></html>".toResponseBody("text/html".toMediaType())).build()
         return Response.Builder().request(r).protocol(Protocol.HTTP_1_1).code(if (tooMany) 429 else 200).message("")
             .header("Content-Type", "application/json").body(answer.toResponseBody("application/json".toMediaType())).build()
     }
@@ -57,6 +62,7 @@ internal class FakeYouTube : Interceptor {
         val seed = body.optString("videoId")
         val list = body.optString("playlistId")
         if (list.isEmpty()) return JSONObject().put("x", JSONObject().put("musicVideoType", "MUSIC_VIDEO_TYPE_OMV")).put("pad", "x".repeat(60)).toString()
+        if (list.startsWith("RDAMVM")) return musicRadio(seed)
         val songs = JSONArray()
         for (i in 0 until 25) {
             val id = videoId("$seed$i")
@@ -67,6 +73,22 @@ internal class FakeYouTube : Interceptor {
         }
         val playlist = JSONObject().put("title", "Mix").put("playlistId", list).put("contents", songs)
         return JSONObject().put("contents", JSONObject().put("twoColumnWatchNextResults", JSONObject().put("playlist", JSONObject().put("playlist", playlist)))).toString()
+    }
+
+    private fun musicRadio(seed: String): String {
+        val songs = JSONArray()
+        for (i in 0 until 25) {
+            val id = videoId("$seed$i")
+            val kind = JSONObject().put("watchEndpointMusicConfig", JSONObject().put("musicVideoType", "MUSIC_VIDEO_TYPE_ATV"))
+            val song = JSONObject().put("playlistPanelVideoRenderer", JSONObject().put("videoId", id).put("title", text("Tune$id"))
+                .put("longBylineText", JSONObject().put("runs", JSONArray(listOf("Label$id", " • ", "Album", " • ", "2026").map { JSONObject().put("text", it) })))
+                .put("lengthText", text("3:20")).put("thumbnail", thumbs("https://lh3.googleusercontent.com/$id=w60-h60-l90-rj"))
+                .put("navigationEndpoint", JSONObject().put("watchEndpoint", JSONObject().put("videoId", id).put("watchEndpointMusicSupportedConfigs", kind))))
+            songs.put(if (i % 2 == 0) song else JSONObject().put("playlistPanelVideoWrapperRenderer", JSONObject().put("primaryRenderer", song)))
+        }
+        fun wrap(o: JSONObject, vararg keys: String) = keys.reversed().fold(o) { inner, k -> JSONObject().put(k, inner) }
+        val tab = wrap(JSONObject().put("contents", songs), "tabRenderer", "content", "musicQueueRenderer", "content", "playlistPanelRenderer")
+        return wrap(JSONObject().put("tabs", JSONArray().put(tab)), "contents", "singleColumnMusicWatchNextResultsRenderer", "tabbedRenderer", "watchNextTabbedResultsRenderer").toString()
     }
 
     private fun thumbs(url: String) = JSONObject().put("thumbnails", JSONArray().put(JSONObject().put("url", url).put("width", 720).put("height", 720)))

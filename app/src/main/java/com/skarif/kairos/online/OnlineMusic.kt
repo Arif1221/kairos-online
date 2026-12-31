@@ -129,6 +129,9 @@ interface OnlineMusic {
      */
     suspend fun videoFor(song: SongEntity): String?
 
+    /** True when [videoFor] has its answer already, so it asks nobody. */
+    fun videoKnown(song: SongEntity): Boolean = false
+
     /** Where the player reads the picture quality setting from (set once by the playback service). */
     fun setVideoQualityProvider(provider: () -> VideoQuality)
 
