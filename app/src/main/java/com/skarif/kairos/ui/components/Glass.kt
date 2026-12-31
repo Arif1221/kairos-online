@@ -69,13 +69,23 @@ internal val lastEffect = WeakHashMap<GraphicsLayer, Any>()
 /** Blurring mixes colours towards grey, which made the glass look dusty: this gives them back, as real frosted glass keeps them. */
 private val VIVID = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(1.45f) })
 
-/** Sets a Clamp blur of [px] on this layer, skipping the write when it is unchanged (a new effect makes the layer re-validate). */
-internal fun GraphicsLayer.setBlur(px: Float) {
-    if (lastEffect[this] == px && renderEffect != null) return
+/** How much of its colour and of its light the page keeps under Kairos' dark bars (see [CALM]). */
+internal const val CALM_COLOUR = 0.5f
+internal const val CALM_LIGHT = 0.6f
+
+/** For the dark bars in the song's own colour: covers passing under them showed as orange and green stains, and a white one made the words hard to read. */
+private val CALM = android.graphics.ColorMatrixColorFilter(
+    android.graphics.ColorMatrix().apply { setSaturation(CALM_COLOUR); postConcat(android.graphics.ColorMatrix().apply { setScale(CALM_LIGHT, CALM_LIGHT, CALM_LIGHT, 1f) }) },
+)
+
+/** Sets a Clamp blur of [px] on this layer, skipping the write when it is unchanged (a new effect makes the layer re-validate). [calm]: with [CALM] in place of [VIVID]. */
+internal fun GraphicsLayer.setBlur(px: Float, calm: Boolean = false) {
+    val key: Any = if (calm) -px else px
+    if (lastEffect[this] == key && renderEffect != null) return
     renderEffect = if (Build.VERSION.SDK_INT >= 31 && px > 0f) android.graphics.RenderEffect.createColorFilterEffect(
-        VIVID, android.graphics.RenderEffect.createBlurEffect(px, px, android.graphics.Shader.TileMode.CLAMP),
+        if (calm) CALM else VIVID, android.graphics.RenderEffect.createBlurEffect(px, px, android.graphics.Shader.TileMode.CLAMP),
     ).asComposeRenderEffect() else BlurEffect(px, px, TileMode.Clamp)
-    lastEffect[this] = px
+    lastEffect[this] = key
 }
 
 /**
@@ -85,14 +95,14 @@ internal fun GraphicsLayer.setBlur(px: Float) {
 internal fun DrawScope.drawFrost(
     app: GraphicsLayer, frost: GraphicsLayer,
     srcLeft: Float, srcTop: Float, dstLeft: Float, dstTop: Float,
-    w: Float, h: Float, blurPx: Float,
+    w: Float, h: Float, blurPx: Float, calm: Boolean = false,
 ) {
     if (w < 1f || h < 1f) return
     // Blur a copy at 1/FROST_SCALE size and stretch it back. The blur hides the lower
     // resolution, and the GPU fills 1/16 of the pixels. This runs on every frame that anything under
     // the glass moves (scrolling, a page sliding in, the sidebar), and at full size it overran 120 Hz frames.
     val k = FROST_SCALE
-    frost.setBlur(blurPx / k)
+    frost.setBlur(blurPx / k, calm)
     frost.record(IntSize(ceil(w / k).toInt(), ceil(h / k).toInt())) {
         scale(1f / k, 1f / k, pivot = Offset.Zero) { translate(-srcLeft, -srcTop) { drawLayer(app) } }
     }
@@ -155,6 +165,8 @@ fun Modifier.frosted(
     active: () -> Boolean = { true },
     /** Instead of the tint worked out from [base]. */
     glass: Color? = null,
+    /** What passes under it keeps less of its colour and light, see [CALM]. */
+    calm: Boolean = false,
 ): Modifier {
     val shared = LocalSharedBlur.current
     if (shared != null && !P.colors.dark) {
@@ -176,7 +188,7 @@ fun Modifier.frosted(
         .clip(shape)
         .drawBehind {
             if (active()) {
-                drawFrost(app, frost, origin.x, origin.y, 0f, 0f, size.width, size.height, blur.toPx())
+                drawFrost(app, frost, origin.x, origin.y, 0f, 0f, size.width, size.height, blur.toPx(), calm)
                 drawRect(tint)
             } else drawRect(tint.copy(alpha = 0.95f))
         }

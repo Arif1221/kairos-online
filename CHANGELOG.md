@@ -13,6 +13,7 @@
 - My devices, in the menu: scan a code in Kairos on your Windows PC once, and this phone is its remote (queue, volume, any song you pick) and the music moves between the two at the same second. Over your own Wi-Fi, encrypted, no account. It needs a version of Kairos for Windows that has My devices
 - Listen together has a page of its own, with a code a friend beside you can scan. An invite is a link: tap it and Kairos opens
 - A new light theme: the page is the same picture as in the dark theme, only brighter, and everything on it (cards, headers, dock, mini player, menus and sheets) is clear frosted glass that the picture and its colours shine through
+- The dark theme's glass is cleaner: header, cards and dock take the colour of the song instead of grey, without the dark specks on the header or the stains of covers passing under the dock
 - A shorter menu: only what the bar at the bottom and the player don't have already
 - Your own GIF behind the app, under the lyrics or in Zen
 - The lyrics can have a background of their own. The picture button there changes only that, and the blurred album is what both start with. You choose how soft each one is

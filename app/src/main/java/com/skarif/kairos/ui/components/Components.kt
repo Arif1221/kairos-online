@@ -1453,10 +1453,15 @@ private fun BoxScope.ScrolledTitleBar(title: String, scrolled: () -> Int, toTop:
 /** The glass of the bars pages pass under: the small title bar, and Kairos' bottom panel. Without a real [blur] it needs to stay readable. */
 @Composable
 internal fun barTint(blur: Boolean): Color {
+    // Kairos in the dark: the big header's own glass, a little deeper and fuller since the page passes under it.
+    return if (blur && deepBars()) deepGlass(pageHue(), BAR_LIGHT).copy(alpha = BAR_GLASS) else frostTint(P.colors.panel, blur, lift = -0.10f)
+}
+
+/** Whether the bars are the song's deep glass: Kairos' own look in the dark, over any background but a plain one. What passes under them is calmed, see [CALM]. */
+@Composable
+internal fun deepBars(): Boolean {
     val back = LocalBackdrop.current
-    val kairosDark = blur && P.colors.dark && P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS && back.enabled && back.mode != com.skarif.kairos.data.BackgroundMode.SOLID
-    // Kairos in the dark: the big header's own frosted grey, a little fuller since the page passes under it.
-    return if (kairosDark) frostGrey().copy(alpha = 0.72f) else frostTint(P.colors.panel, blur, lift = -0.10f)
+    return P.colors.dark && P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS && back.enabled && back.mode != com.skarif.kairos.data.BackgroundMode.SOLID
 }
 
 /** Kairos' bottom panel: the header's glass and corners, hanging from the bottom edge. [height] is read while measuring. */
@@ -1470,7 +1475,7 @@ fun BottomPanel(height: androidx.compose.ui.unit.Density.() -> Float, active: ()
                 val pane = m.measure(androidx.compose.ui.unit.Constraints.fixed(limits.maxWidth, height().roundToInt().coerceAtLeast(0)))
                 layout(pane.width, pane.height) { pane.place(0, 0) }
             }
-            .frosted(RoundedCornerShape(topStart = Radius.item, topEnd = Radius.item), P.colors.panel, edge = false, active = active, glass = barTint(blur))
+            .frosted(RoundedCornerShape(topStart = Radius.item, topEnd = Radius.item), P.colors.panel, edge = false, active = active, glass = barTint(blur), calm = deepBars())
             .pointerInput(Unit) {}, // what scrolls under it is not tapped through it
     )
 }
@@ -1486,6 +1491,7 @@ internal fun BoxScope.GlassTitleBar(glass: GlassState) {
     }
     val blur = Build.VERSION.SDK_INT >= 31 && !rememberBatterySaver()
     val tint = barTint(blur)
+    val calm = deepBars()
     val shared = LocalSharedBlur.current.takeIf { !P.colors.dark }
     val light = com.skarif.kairos.ui.theme.LocalTopLayer.current?.glow
     // Built once the page has settled, and then only shown and hidden: building it in the middle of a scroll was a hitch.
@@ -1503,7 +1509,7 @@ internal fun BoxScope.GlassTitleBar(glass: GlassState) {
             .clip(HeaderShape)
             .drawBehind {
                 if (shared != null) { frostBar(shared, light?.value ?: Color.White); return@drawBehind }
-                if (blur) drawFrost(glass.source, glass.frost, 0f, 0f, 0f, 0f, size.width, size.height, 22.dp.toPx())
+                if (blur) drawFrost(glass.source, glass.frost, 0f, 0f, 0f, 0f, size.width, size.height, 22.dp.toPx(), calm)
                 drawRect(tint)
             }
             .clickable(onClickLabel = "Scroll to top", role = Role.Button) { glass.onTop() }
@@ -1532,17 +1538,14 @@ fun Modifier.headerPanel(pull: () -> Float = { 0f }, top: Dp = 14.dp, bottom: Dp
     .fillMaxWidth()
     // The cards' own clear glass.
     // (Nothing scrolls under this panel, only the soft backdrop, so no blur is needed, just a lower alpha.)
-    .stretchPanel(headerFill(), pull = pull, grain = P.nightPage)
+    // (The grain is dark specks, for white glass: on dark glass they looked like dirt.)
+    .stretchPanel(headerFill(), pull = pull, grain = P.nightPage && !P.colors.dark)
     .clip(HeaderShape)
     .then(if (skyline) Modifier.skyline() else Modifier)
     .statusBarsPadding()
     .padding(start = 18.dp, end = 18.dp, top = top, bottom = bottom)
 
-/** The dark theme's header glass: a mid-grey with a breath of the song's colour. */
-@Composable
-private fun frostGrey(): Color = androidx.compose.ui.graphics.lerp(Color(0xFF4A4A4E), P.colors.accent, 0.12f)
-
-/** Frosted white; in the dark theme a frosted mid-grey, which lifts a dark page and calms a bright cover, so white words read on both. */
+/** Frosted white; in the dark theme the cards' glass, a deep tone of the song's colour: it lifts a dark page and calms a bright cover, so white words read on both. */
 @Composable
 private fun headerFill(): Color {
     val back = LocalBackdrop.current
@@ -1550,7 +1553,7 @@ private fun headerFill(): Color {
     return when {
         !P.nightPage && frostFill() != null -> Color.White.copy(alpha = 0.14f)
         !P.colors.dark -> topWhite()
-        clear -> frostGrey().copy(alpha = 0.6f)
+        clear -> deepGlass(pageHue(), CARD_LIGHT).copy(alpha = CARD_GLASS)
         else -> P.colors.cardSoft
     }
 }
