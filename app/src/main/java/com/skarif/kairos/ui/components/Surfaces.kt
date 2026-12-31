@@ -219,12 +219,14 @@ internal fun wellFill(solid: Color): Color =
 /** One row of a list that lies on a single frosted panel over the scenes: its [first] and [last] rows round the corners. [gap]: what the list leaves between rows, filled too. */
 @Composable
 internal fun Modifier.listPanel(first: Boolean = true, last: Boolean = true, inset: Dp = 8.dp, gap: Dp = 0.dp): Modifier {
-    val fill = frostFill() ?: return this
+    // On the light theme's night page the panel takes the calmer white of the bottom panel, not a card's.
+    val fill = (if (!P.colors.dark && P.nightPage) topWhite(alpha = PANEL_WHITE) else frostFill()) ?: return this
+    val edge = Color.White.copy(alpha = if (P.colors.dark) 0.14f else 0.55f)
     val top = if (first) Radius.card else 0.dp
     val end = if (last) Radius.card else 0.dp
     return padding(horizontal = inset).drawWithCache {
         val panel = RoundedCornerShape(top, top, end, end).createOutline(Size(size.width, size.height + if (last) 0f else gap.toPx()), layoutDirection, this)
-        onDrawBehind { drawOutline(panel, fill) }
+        onDrawBehind { drawOutline(panel, fill); drawOutline(panel, edge, style = androidx.compose.ui.graphics.drawscope.Stroke(0.75.dp.toPx())) }
     }.padding(top = if (first) PANEL_ROOM else 0.dp, bottom = if (last) PANEL_ROOM else 0.dp)
 }
 

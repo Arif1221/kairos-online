@@ -446,7 +446,7 @@ fun LibraryScreen(
                         }
                         itemsIndexed(run.songs, key = { _, s -> s.id }, span = { _, _ -> GridItemSpan(maxLineSpan) }, contentType = { _, _ -> "song" }) { i, s ->
                             // Rows glide into place when the filter or sort changes, instead of jumping.
-                            OnTop { Box(Modifier.animateItem().staggerIn(run.start + i, offsetY = 10.dp, motion = motion).padding(start = panelEdge, end = if (strip) 22.dp else panelEdge).listPanel(i == 0, i == run.songs.lastIndex)) {
+                            OnTop { Box(Modifier.animateItem().staggerIn(run.start + i, offsetY = 10.dp, motion = motion).padding(start = panelEdge, end = if (strip) 36.dp else panelEdge).listPanel(i == 0, i == run.songs.lastIndex)) {
                                 val toggle = { if (s.id in picked) picked.remove(s.id) else picked.add(s.id); if (picked.isEmpty()) selecting = false }
                                 SongRow(
                                     s, playing = s.id == nowSongId, vm, favourite = s.id in favs,
@@ -547,7 +547,7 @@ fun LibraryScreen(
                 FastScroller(
                     letters = letters.map { it.first },
                     onPick = { idx -> scope.launch { grid.scrollToItem(letters[idx].second, if (kairos) -letterAt else 0) } },
-                    modifier = Modifier.padding(end = 2.dp, top = 120.dp, bottom = if (kairos) 182.dp else 170.dp),
+                    modifier = Modifier.padding(end = 14.dp, top = 120.dp, bottom = if (kairos) 182.dp else 170.dp),
                 )
             }
         }
@@ -596,7 +596,8 @@ private fun FastScroller(letters: List<Char>, onPick: (Int) -> Unit, modifier: M
             Modifier
                 .width(30.dp)
                 .clip(RoundedCornerShape(15.dp))
-                .background(if (active >= 0) c.card.copy(alpha = 0.9f) else Color.Transparent)
+                .background(if (active >= 0) c.card.copy(alpha = 0.9f) else if (c.dark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.38f))
+                .border(0.75.dp, Color.White.copy(alpha = if (c.dark) 0.14f else 0.55f), RoundedCornerShape(15.dp))
                 .onSizeChanged { heightPx = it.height.coerceAtLeast(1) }
                 .pointerInput(letters) {
                     detectVerticalDragGestures(
