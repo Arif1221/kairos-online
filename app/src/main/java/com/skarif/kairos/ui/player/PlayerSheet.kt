@@ -1009,6 +1009,7 @@ internal val PANEL_ROW = 70.dp
 private fun MiniContent(vm: MainViewModel, ctrl: PlayerController, songId: Long, title: String, artist: String, playing: Boolean, durationMs: Long) {
     if (onNightPage()) { OnTop { MiniContent(vm, ctrl, songId, title, artist, playing, durationMs) }; return }
     val c = P.colors
+    val dark = c.dark
     // Kairos: progress is a ring round the play button, not a line that looks like a seek bar.
     val ink = c.ink
     val ring = P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS
@@ -1071,8 +1072,8 @@ private fun MiniContent(vm: MainViewModel, ctrl: PlayerController, songId: Long,
                 if (ring && ctrl.progress.value < 0.25f) {
                     val inset = 12.dp.toPx(); val top = 4.dp.toPx()
                     val pill = androidx.compose.ui.geometry.RoundRect(inset, top, size.width - inset, size.height - top, androidx.compose.ui.geometry.CornerRadius(28.dp.toPx()))
-                    drawPath(androidx.compose.ui.graphics.Path().apply { addRoundRect(pill) }, if (c.dark) Color.White.copy(alpha = 0.07f) else Color.White.copy(alpha = 0.45f))
-                    drawPath(androidx.compose.ui.graphics.Path().apply { addRoundRect(pill) }, Color.White.copy(alpha = if (c.dark) 0.12f else 0.55f), style = Stroke(0.75.dp.toPx()))
+                    drawPath(androidx.compose.ui.graphics.Path().apply { addRoundRect(pill) }, if (dark) Color.White.copy(alpha = 0.07f) else Color.White.copy(alpha = 0.45f))
+                    drawPath(androidx.compose.ui.graphics.Path().apply { addRoundRect(pill) }, Color.White.copy(alpha = if (dark) 0.12f else 0.55f), style = Stroke(0.75.dp.toPx()))
                 }
                 // Invisible once the player is a quarter open: skip, and stop listening to the position meanwhile.
                 if (ring || ctrl.progress.value >= 0.25f || !miniSettings.look.miniProgress || durationMs <= 0) return@drawBehind
