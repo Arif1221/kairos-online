@@ -1259,8 +1259,12 @@ internal object YouTubeMusic : OnlineMusic {
             val id = uri.schemeSpecificPart
             if (refused != null) {
                 forgetAddress(id, refused.toString())
-                // Once for a song: it may be the address, or the visitor it was given to, who was remembered until a restart.
-                if (starts.refused(id) == 1) NewPipeDownloader.forgetVisitor()
+                // It may be the address, or something that was kept until a restart. Once each for a song: the visitor the
+                // address was given to, then the extractor's copy of YouTube's player, which works some addresses out.
+                when (starts.refused(id)) {
+                    1 -> NewPipeDownloader.forgetVisitor()
+                    2 -> org.schabi.newpipe.extractor.services.youtube.YoutubeJavaScriptPlayerManager.clearAllCaches()
+                }
             } else starts.asking(id)
             Uri.parse(address(id)).also { starts.opening(id) }
         }
