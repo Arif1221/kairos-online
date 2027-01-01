@@ -5,6 +5,7 @@ import com.skarif.kairos.data.PreviousLook
 import com.skarif.kairos.util.runCatchingCancellable
 import com.skarif.kairos.online.isStream
 import com.skarif.kairos.online.isRadio
+import com.skarif.kairos.online.waitNotice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
 import com.skarif.kairos.data.splitArtists
@@ -1601,7 +1602,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         ct.player.onSlowNetwork = { video ->
             val what = if (video) "video" else "song"
             if (!onlineUi.networkUp.value) notify("You're offline. The $what will carry on when you reconnect.", isError = true, durationMs = 10_000)
-            else notify("Slow connection: the $what is still loading…", durationMs = 10_000)
+            else {
+                val id = if (video) (videoState.value as? VideoState.Available)?.videoId else currentSong.value?.takeIf { it.isOnline && !it.isStream }?.fileName
+                notify(waitNotice(id?.let { activeOnline?.waitingFor(it) }, what), durationMs = 10_000)
+            }
             slowNoticeId = _notice.value?.id
         }
         ct.player.onNetworkRecovered = {

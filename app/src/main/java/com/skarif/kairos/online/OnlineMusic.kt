@@ -168,6 +168,9 @@ interface OnlineMusic {
      */
     fun forgetStream(uri: Uri)
 
+    /** What [videoId], which is being loaded to play, waits for now; null when it isn't being fetched. */
+    fun waitingFor(videoId: String): Waiting? = null
+
     /** True when the whole song is in the stream cache, so it plays without a connection. */
     fun isCached(context: Context, song: SongEntity): Boolean
 

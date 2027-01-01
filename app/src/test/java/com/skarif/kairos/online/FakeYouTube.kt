@@ -21,6 +21,8 @@ internal class FakeYouTube : Interceptor {
     /** Says "confirm you're not a bot" instead of giving a song's address. */
     @Volatile var notABot = false
 
+    /** So many of the next questions get no answer at all, until the asker gives up. */
+    val silent = java.util.concurrent.atomic.AtomicInteger()
     /** How many visitors it has made up; an address says which one it was given to. */
     val visits = java.util.concurrent.atomic.AtomicInteger()
     private val addresses = java.util.concurrent.atomic.AtomicInteger()
@@ -34,6 +36,10 @@ internal class FakeYouTube : Interceptor {
         val r = chain.request()
         val what = r.url.encodedPath.removePrefix("/youtubei/v1/")
         asked += what
+        if (silent.getAndUpdate { (it - 1).coerceAtLeast(0) } > 0) {
+            while (!chain.call().isCanceled()) Thread.sleep(5)
+            throw java.io.IOException("Canceled")
+        }
         val sent = okio.Buffer().also { r.body?.writeTo(it) }.readUtf8()
         val body = runCatching { JSONObject(sent) }.getOrDefault(JSONObject())
         val answer = when (what) {

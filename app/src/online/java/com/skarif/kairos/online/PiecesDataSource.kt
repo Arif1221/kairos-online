@@ -20,6 +20,8 @@ import androidx.media3.datasource.TransferListener
 @OptIn(UnstableApi::class)
 internal class PiecesDataSource(
     private val http: DataSource, private val piece: Long,
+    /** Called each time bytes begin to come for a uri. */
+    private val opened: (uri: Uri) -> Unit = {},
     private val address: (uri: Uri, refused: Uri?) -> Uri = { uri, _ -> uri },
 ) : DataSource {
     private var at = Uri.EMPTY
@@ -48,7 +50,7 @@ internal class PiecesDataSource(
         var tries = 0
         while (true) {
             try {
-                return http.open(part.withUri(at))
+                return http.open(part.withUri(at)).also { opened(part.uri) }
             } catch (e: HttpDataSource.InvalidResponseCodeException) {
                 if (e.responseCode !in REFUSED || tries++ == NEW_ADDRESSES) throw e
                 http.close()
