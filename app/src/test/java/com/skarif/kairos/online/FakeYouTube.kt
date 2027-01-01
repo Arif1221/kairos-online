@@ -21,6 +21,10 @@ internal class FakeYouTube : Interceptor {
     /** Says "confirm you're not a bot" instead of giving a song's address. */
     @Volatile var notABot = false
 
+    /** How many visitors it has made up; an address says which one it was given to. */
+    val visits = java.util.concurrent.atomic.AtomicInteger()
+    private val addresses = java.util.concurrent.atomic.AtomicInteger()
+
     fun open() { NewPipeDownloader.calls = OkHttpClient.Builder().addInterceptor(this).build() }
 
     /** Sends a web page where an answer belongs, as a phone got on 1 January 2027. */
@@ -33,10 +37,10 @@ internal class FakeYouTube : Interceptor {
         val sent = okio.Buffer().also { r.body?.writeTo(it) }.readUtf8()
         val body = runCatching { JSONObject(sent) }.getOrDefault(JSONObject())
         val answer = when (what) {
-            "visitor_id" -> """{"responseContext":{"visitorData":"visitor-visitor-visitor"}}"""
+            "visitor_id" -> """{"responseContext":{"visitorData":"visitor-${visits.incrementAndGet()}-visitor"}}"""
             "/sw.js_data" -> ")]}'" + """[[null,null,[[[${"null,".repeat(16)}"2.20261201.00.00"]]]]]"""
             "music/get_search_suggestions" -> JSONObject().put("pad", "x".repeat(600)).toString()
-            "player" -> player(body.optString("videoId"))
+            "player" -> player(body.optString("videoId"), body.optJSONObject("context")?.optJSONObject("client")?.optString("visitorData").orEmpty())
             "next" -> next(body)
             "search" -> search(body)
             else -> JSONObject().put("pad", "x".repeat(60)).toString()
@@ -47,13 +51,13 @@ internal class FakeYouTube : Interceptor {
             .header("Content-Type", "application/json").body(answer.toResponseBody("application/json".toMediaType())).build()
     }
 
-    private fun player(id: String) = JSONObject()
+    private fun player(id: String, visitor: String) = JSONObject()
         .put("playabilityStatus", if (notABot) JSONObject().put("status", "LOGIN_REQUIRED").put("reason", "Sign in to confirm you're not a bot") else JSONObject().put("status", "OK"))
         .put("videoDetails", JSONObject().put("videoId", id).put("title", "Song $id").put("author", "Someone").put("lengthSeconds", "200")
             .put("thumbnail", JSONObject().put("thumbnails", JSONArray())))
-        .put("streamingData", JSONObject().put("adaptiveFormats", JSONArray().put(format(140, "audio/mp4; codecs=\"mp4a.40.2\"")).put(format(136, "video/mp4; codecs=\"avc1.4d401f\"")))).toString()
+        .put("streamingData", JSONObject().put("adaptiveFormats", JSONArray().put(format(140, "audio/mp4; codecs=\"mp4a.40.2\"", visitor)).put(format(136, "video/mp4; codecs=\"avc1.4d401f\"", visitor)))).toString()
 
-    private fun format(itag: Int, type: String) = JSONObject().put("itag", itag).put("url", "https://rr1.googlevideo.com/videoplayback?itag=$itag&clen=1000")
+    private fun format(itag: Int, type: String, visitor: String) = JSONObject().put("itag", itag).put("url", "https://rr1.googlevideo.com/videoplayback?itag=$itag&clen=1000&visitor=$visitor&n=${addresses.incrementAndGet()}")
         .put("mimeType", type).put("bitrate", 128_000).put("averageBitrate", 128_000).put("audioSampleRate", "44100").put("contentLength", "1000").put("width", 1280).put("height", 720).put("fps", 25)
 
     private fun text(s: String) = JSONObject().put("runs", JSONArray().put(JSONObject().put("text", s)))

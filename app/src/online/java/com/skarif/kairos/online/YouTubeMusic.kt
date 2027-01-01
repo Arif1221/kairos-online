@@ -1218,6 +1218,8 @@ internal object YouTubeMusic : OnlineMusic {
     private val DL_CHUNK = 1L shl 21 // 2 MB
     private val DL_PARALLEL = 4
 
+    /** Where the sound itself comes from. Tests put a made-up one here. */
+    internal var sounds: DataSource.Factory? = null
     private val requests by lazy {
         DefaultHttpDataSource.Factory()
             .setUserAgent(NewPipeDownloader.USER_AGENT)
@@ -1228,7 +1230,7 @@ internal object YouTubeMusic : OnlineMusic {
 
     /** Reads what [address] gives for a video id. Our Uris become it only when bytes are actually fetched, so it is always fresh. */
     private fun http(address: (String) -> String) = DataSource.Factory {
-        PiecesDataSource(requests.createDataSource(), DL_CHUNK) { uri, refused ->
+        PiecesDataSource((sounds ?: requests).createDataSource(), DL_CHUNK) { uri, refused ->
             val id = uri.schemeSpecificPart
             if (refused != null) forgetAddress(id, refused.toString())
             Uri.parse(address(id))
