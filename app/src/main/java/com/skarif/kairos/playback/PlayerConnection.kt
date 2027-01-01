@@ -1,7 +1,9 @@
 package com.skarif.kairos.playback
 
 import android.content.ComponentName
+import com.skarif.kairos.online.NO_ANSWER
 import com.skarif.kairos.online.REFUSED_HERE
+import com.skarif.kairos.online.SOUND_REFUSED
 import com.skarif.kairos.online.isStream
 import android.content.Context
 import android.net.Uri
@@ -72,7 +74,7 @@ data class NowPlaying(
 /** Uri scheme of an online video; the streaming data source plays it with its picture. */
 const val VIDEO_SCHEME = "kairos-ytv"
 
-/** A streamed song or video that has been buffering this long gets a "slow connection" notice. */
+/** A streamed song or video that has been buffering this long gets a notice that says what it waits for. */
 private const val SLOW_AFTER_MS = 5_000L
 /** At most one such notice per this long, so a flaky network doesn't flood the screen. */
 private const val SLOW_COOLDOWN_MS = 30_000L
@@ -256,6 +258,8 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
             "No playable audio stream",
             "Offline mode is on",
             "No internet connection",
+            NO_ANSWER,
+            SOUND_REFUSED,
             "Connection timed out",
         )
         for (t in generateSequence<Throwable>(error) { it.cause }) {

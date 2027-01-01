@@ -158,7 +158,8 @@ class PlaybackService : MediaSessionService() {
                 val online = Flavor.online
                 online.setVideoQualityProvider { container.settings.settings.value.videoQuality }
                 val data = online.dataSourceFactory(this@PlaybackService, ::streamQuality)
-                val default = DefaultMediaSourceFactory(data)
+                val retries = com.skarif.kairos.online.SongRetries()
+                val default = DefaultMediaSourceFactory(data).setLoadErrorHandlingPolicy(retries)
                 // Video mode: the picture-only stream merged with the song's own audio.
                 setMediaSourceFactory(object : MediaSource.Factory by default {
                     override fun createMediaSource(mediaItem: MediaItem): MediaSource {
@@ -170,7 +171,7 @@ class PlaybackService : MediaSessionService() {
                             return default.createMediaSource(mediaItem)
                         }
                         return try {
-                            val progressive = ProgressiveMediaSource.Factory(data)
+                            val progressive = ProgressiveMediaSource.Factory(data).setLoadErrorHandlingPolicy(retries)
                             MergingMediaSource(
                                 // Pass the original mediaItem so MergingMediaSource preserves mediaId and mediaMetadata in the Timeline.
                                 progressive.createMediaSource(mediaItem),

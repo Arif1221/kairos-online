@@ -1,0 +1,3 @@
+• Fixed: songs could stay at 0:00 until Kairos was closed and opened again
+• A song that can't start gives up sooner and asks YouTube less often
+• The waiting note says what the song is waiting for

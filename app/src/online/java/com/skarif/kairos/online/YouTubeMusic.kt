@@ -96,9 +96,13 @@ internal object YouTubeMusic : OnlineMusic {
         youtubePace.keep = { prefs.edit().putString("pauses", it).apply() }
         runCatching {
             val cm = app.getSystemService(android.net.ConnectivityManager::class.java)
-            cm.getLinkProperties(cm.activeNetwork)?.let { youtubePace.onNetwork(networkId(it)) }
+            var last = cm.getLinkProperties(cm.activeNetwork)?.let(::networkId)?.also(youtubePace::onNetwork)
             cm.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
-                override fun onLinkPropertiesChanged(network: android.net.Network, link: android.net.LinkProperties) = youtubePace.onNetwork(networkId(link))
+                override fun onLinkPropertiesChanged(network: android.net.Network, link: android.net.LinkProperties) {
+                    val id = networkId(link)
+                    youtubePace.onNetwork(id)
+                    if (id != last) { last = id; NewPipeDownloader.newConnections(); NewPipeDownloader.forgetVisitor() }
+                }
             })
         }
     }
@@ -119,6 +123,13 @@ internal object YouTubeMusic : OnlineMusic {
     private val extracted = ConcurrentHashMap<String, Extracted>()
     private class Flight(val lane: Pace.Lane?) { val info = java.util.concurrent.CompletableFuture<StreamInfo>() }
     private val inFlightInfo = ConcurrentHashMap<String, Flight>()
+    /** All the requests for one song's address together, a second try included. */
+    internal var addressMs = 18_000L
+    /** Longer than any lookup takes once it has its turn. */
+    private const val FLIGHT_MS = 25_000L
+    private val starts = SongStarts()
+
+    override fun waitingFor(videoId: String): Waiting? = starts.waiting(videoId)
 
     /** Coalesces concurrent StreamInfo extractions for the same [videoId] into one network call. */
     private fun infoFor(videoId: String): StreamInfo {
@@ -133,7 +144,10 @@ internal object YouTubeMusic : OnlineMusic {
             val hurry = youtubePace.current == null
             if (hurry) flight.lane?.urgency = Urgency.NOW
             return try {
-                flight.info.get()
+                flight.info.get(FLIGHT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+            } catch (e: java.util.concurrent.TimeoutException) {
+                inFlightInfo.remove(videoId, flight) // never again a wait for that one
+                throw java.net.SocketTimeoutException(NO_ANSWER)
             } catch (e: CancellationException) {
                 infoFor(videoId) // whoever began it gave up
             } catch (e: java.util.concurrent.ExecutionException) {
@@ -142,7 +156,15 @@ internal object YouTubeMusic : OnlineMusic {
             }
         }
         return try {
-            val info = retry { StreamInfo.getInfo(ServiceList.YouTube, watchUrl(videoId)) }
+            val info = NewPipeDownloader.within(addressMs) { a ->
+                try {
+                    retry { StreamInfo.getInfo(ServiceList.YouTube, watchUrl(videoId)) }.also { if (a.late && it.audioStreams.isEmpty()) throw java.net.SocketTimeoutException(NO_ANSWER) }
+                } catch (e: Exception) {
+                    // The extractor may make something else of a request that got no answer.
+                    if (!a.late || isPermanentError(e) || generateSequence<Throwable>(e) { it.cause }.any { it is java.net.SocketTimeoutException }) throw e
+                    throw java.net.SocketTimeoutException(NO_ANSWER).initCause(e)
+                }
+            }
             extracted[videoId] = Extracted(info, System.currentTimeMillis())
             if (extracted.size > 40) extracted.entries.minByOrNull { it.value.at }?.let { extracted.remove(it.key) }
             inFlightInfo.remove(videoId, flight)
@@ -226,7 +248,7 @@ internal object YouTubeMusic : OnlineMusic {
                 is java.net.ConnectException ->
                     return IOException("No internet connection", e)
                 is java.net.SocketTimeoutException ->
-                    return IOException("Connection timed out", e)
+                    return NoAnswerException(e)
             }
             cur = cur.cause
         }
@@ -647,6 +669,9 @@ internal object YouTubeMusic : OnlineMusic {
             val url = streamUrl(sample, StreamQuality.LOW)
             val code = NewPipeDownloader.probe(url)
             if (code !in 200..299) error("HTTP $code — streams are blocked on this network")
+            // Some addresses give the start of a song and refuse the rest.
+            val late = lengthOf(url)?.let { NewPipeDownloader.probe(url, it * 3 / 4) } ?: code
+            if (late !in 200..299) error("HTTP $late after the start of the song — streams are cut off on this network")
             "plays (HTTP $code)"
         }
         out
@@ -1218,6 +1243,8 @@ internal object YouTubeMusic : OnlineMusic {
     private val DL_CHUNK = 1L shl 21 // 2 MB
     private val DL_PARALLEL = 4
 
+    /** Where the sound itself comes from. Tests put a made-up one here. */
+    internal var sounds: DataSource.Factory? = null
     private val requests by lazy {
         DefaultHttpDataSource.Factory()
             .setUserAgent(NewPipeDownloader.USER_AGENT)
@@ -1228,10 +1255,18 @@ internal object YouTubeMusic : OnlineMusic {
 
     /** Reads what [address] gives for a video id. Our Uris become it only when bytes are actually fetched, so it is always fresh. */
     private fun http(address: (String) -> String) = DataSource.Factory {
-        PiecesDataSource(requests.createDataSource(), DL_CHUNK) { uri, refused ->
+        PiecesDataSource((sounds ?: requests).createDataSource(), DL_CHUNK, opened = { starts.opened(it.schemeSpecificPart) }) { uri, refused ->
             val id = uri.schemeSpecificPart
-            if (refused != null) forgetAddress(id, refused.toString())
-            Uri.parse(address(id))
+            if (refused != null) {
+                forgetAddress(id, refused.toString())
+                // It may be the address, or something that was kept until a restart. Once each for a song: the visitor the
+                // address was given to, then the extractor's copy of YouTube's player, which works some addresses out.
+                when (starts.refused(id)) {
+                    1 -> NewPipeDownloader.forgetVisitor()
+                    2 -> org.schabi.newpipe.extractor.services.youtube.YoutubeJavaScriptPlayerManager.clearAllCaches()
+                }
+            } else starts.asking(id)
+            Uri.parse(address(id)).also { starts.opening(id) }
         }
     }
 

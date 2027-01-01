@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.4.35 — 2027-01-01
+
+- Fixed: every song could stay at 0:00 until Kairos was closed and opened again, while search still worked. Kairos kept using an ID from YouTube for an hour, even after YouTube refused songs to it. Now it asks for a new one and goes on by itself
+- A song that can't start asks YouTube far less often, and gives up sooner instead of waiting for minutes
+- "Slow connection" is gone: the note now says what the song is waiting for
+- Settings > Online check also tests a later part of a song, not only its start
+
 ## 0.9.4.34 — 2027-01-01
 
 - Picked for you and Explore are chosen on your phone, from songs YouTube already sent while you played, searched and browsed. They no longer ask YouTube for anything of their own

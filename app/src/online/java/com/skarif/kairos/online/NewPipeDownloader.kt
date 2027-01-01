@@ -20,7 +20,26 @@ internal object NewPipeDownloader : Downloader() {
         .retryOnConnectionFailure(true)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
+        // A connection that went dead says nothing at all: a song doesn't wait half a minute to find that out.
+        .addInterceptor { chain -> (if (allowance.get() == null) chain else chain.withReadTimeout(SILENT_MS, TimeUnit.MILLISECONDS)).proceed(chain.request()) }
         .build()
+
+    /** How long the requests of one piece of work may still take together, and whether one of them got no answer in time. */
+    internal class Allowance(@Volatile var left: Long) { @Volatile var late = false }
+    private val allowance = ThreadLocal<Allowance?>()
+    private const val SILENT_MS = 7_000
+    private const val ONE_REQUEST_MS = 10_000L
+
+    /** Runs [block] with [ms] for all its requests together; each gets ten seconds at most. Waiting for a turn doesn't count. */
+    internal fun <T> within(ms: Long, block: (Allowance) -> T): T {
+        allowance.get()?.let { return block(it) }
+        val a = Allowance(ms)
+        allowance.set(a)
+        try { return block(a) } finally { allowance.remove() }
+    }
+
+    /** The phone moved to another network: connections kept from the last one may never answer again. */
+    fun newConnections() { runCatching { client.connectionPool.evictAll() } }
 
     /** The one door to YouTube. Tests put a made-up YouTube behind it and count what goes through. */
     internal var calls: okhttp3.Call.Factory = client
@@ -46,10 +65,28 @@ internal object NewPipeDownloader : Downloader() {
     private val visitors = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Response>>()
     private const val VISITOR_MS = 3600_000L
 
+    /** Who YouTube says we are is asked again next time: songs' addresses are given to that visitor, and it was of no use any more. */
+    fun forgetVisitor() = visitors.clear()
+
     /** Sends [call] when it is its turn (see [Pace]). */
     private fun <T> ask(call: okhttp3.Call, read: (okhttp3.Response) -> T): T {
         val host = call.request().url.host
         val started = youtubePace.enter(host)
+        val allowed = allowance.get() ?: return answer(call, host, started, read)
+        if (allowed.left <= 0) { allowed.late = true; throw java.net.SocketTimeoutException(NO_ANSWER) }
+        call.timeout().timeout(minOf(allowed.left, ONE_REQUEST_MS), TimeUnit.MILLISECONDS)
+        val t = System.nanoTime()
+        try {
+            return answer(call, host, started, read)
+        } catch (e: java.io.InterruptedIOException) {
+            if (e !is java.net.SocketTimeoutException && !call.isCanceled()) throw e // the work itself was cancelled
+            allowed.late = true
+            newConnections() // the next try begins on a new connection, not on the one that went silent
+            throw java.net.SocketTimeoutException(NO_ANSWER).initCause(e)
+        } finally { allowed.left -= (System.nanoTime() - t) / 1_000_000 }
+    }
+
+    private fun <T> answer(call: okhttp3.Call, host: String, started: Long, read: (okhttp3.Response) -> T): T {
         val answer = try { call.execute() } catch (e: java.net.UnknownHostException) { youtubePace.lost(); throw e }
         answer.use { r ->
             // YouTube answers too many requests with a captcha page.
@@ -84,9 +121,9 @@ internal object NewPipeDownloader : Downloader() {
         }
     }
 
-    /** HTTP status of the first bytes of [url]; tells "blocked here" apart from "plays". */
-    fun probe(url: String): Int =
-        client.newCall(okhttp3.Request.Builder().url(url).header("User-Agent", USER_AGENT).header("Range", "bytes=0-1023").build())
+    /** HTTP status of a few bytes of [url], starting at [from]; tells "blocked here" apart from "plays". */
+    fun probe(url: String, from: Long = 0): Int =
+        client.newCall(okhttp3.Request.Builder().url(url).header("User-Agent", USER_AGENT).header("Range", "bytes=$from-${from + 1023}").build())
             .execute().use { it.code }
 
     /**
