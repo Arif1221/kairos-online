@@ -84,6 +84,7 @@ class StepTalkTest {
         val a = Device(); val b = Device()
         a.like(listOf(song(1))); b.like(listOf(song(1)))
         connect(a, b).let { (x, y) -> x.offer(); y.offer(); assertTrue(a.end() is StepNews.Same); assertTrue(b.end() is StepNews.Same) }
+        kotlinx.coroutines.delay(1000); for (d in listOf(a, b)) while (d.news.tryReceive().isSuccess) Unit // both had asked, so each may have said it twice
         a.like(listOf(song(2)))
         connect(a, b, takeB = { error("the disk is full") }).first.offer()
         assertEquals(StepNews.Failed(StepNews.Why.OTHER), a.end())
@@ -108,9 +109,9 @@ class StepTalkTest {
         (Remote::class.java.getDeclaredField("_pcs").apply { isAccessible = true }.get(remote) as MutableStateFlow<List<RemotePc>>).value = listOf(pc)
         remote.keepInStep(pc, true) // turned on before the PC is there
         remote.listen(true)
-        val socket = Socket()
+        var socket = Socket()
         val done = scope.launch(Dispatchers.IO) {
-            for (i in 0..50) if (runCatching { socket.connect(InetSocketAddress("127.0.0.1", 47654), 500) }.isSuccess) break else Thread.sleep(100)
+            for (i in 0..50) if (runCatching { socket = Socket(); socket.connect(InetSocketAddress("127.0.0.1", 47654), 500) }.isSuccess) break else Thread.sleep(100)
             val word = "pc-word"; var nonce = ""; var seq = 0
             val out = socket.getOutputStream(); val from = socket.getInputStream().bufferedReader()
             fun say(o: JSONObject) = synchronized(out) { out.write((pc.pair.seal(o.put("n", nonce).put("seq", ++seq).toString()) + "\n").toByteArray()) }
