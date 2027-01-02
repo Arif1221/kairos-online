@@ -3,11 +3,13 @@ package com.skarif.kairos.ui.screens
 import android.graphics.Bitmap
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.captureToImage
@@ -54,9 +56,12 @@ class NewPagesTest {
     @Suppress("UNCHECKED_CAST")
     private fun <T> set(owner: Any, field: String, v: T) { (owner.javaClass.getDeclaredField(field).apply { isAccessible = true }.get(owner) as MutableStateFlow<T>).value = v }
     private fun shot(name: String) {
+        Snapshot.sendApplyNotifications()
         compose.mainClock.advanceTimeBy(1500)
         val roots = compose.onAllNodes(isRoot())
-        val last = roots.fetchSemanticsNodes().size - 1 // a sheet is a window of its own, on top
+        val sizes = roots.fetchSemanticsNodes().map { it.size }
+        val last = sizes.indexOfLast { it.width > 0 && it.height > 0 } // a sheet is a window of its own, on top
+        check(last >= 0) { "$name drew nothing: $sizes" }
         val b = roots[last].captureToImage().asAndroidBitmap().let { Bitmap.createScaledBitmap(it, it.width / 2, it.height / 2, true) }
         File("build/looks").mkdirs()
         File("build/looks/$name.jpg").outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 82, it) }
@@ -81,7 +86,7 @@ class NewPagesTest {
         var look by mutableStateOf(Settings())
         var page by mutableStateOf<@Composable () -> Unit>({})
         compose.mainClock.autoAdvance = false
-        compose.setContent { key(look, page) { PlayerTheme(look, null) { page() } } }
+        compose.setContent { key(look, page) { PlayerTheme(look, null) { androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) { page() } } } }
         fun tap(what: String) = compose.onAllNodes((hasContentDescription(what, substring = true) or hasText(what, substring = true)) and hasClickAction())[0].performSemanticsAction(SemanticsActions.OnClick)
         val looks = mapOf("dark" to Settings(themeMode = ThemeMode.DARK), "light" to Settings(themeMode = ThemeMode.LIGHT), "midnight" to Settings().let { it.copy(look = it.look.copy(template = AppTemplate.MIDNIGHT)) })
         for ((n, l) in looks) {
