@@ -27,7 +27,7 @@ import java.util.UUID
  * This phone's side of [LibraryDoc]. What changed is found by comparing the library with the note made the last time, so nothing else
  * in the app has to know about it. [Remote] carries it over your Wi-Fi. Files of this phone stay here, in their place in a playlist.
  */
-class LibraryInStep(private val folder: File, private val db: PlayerDatabase, private val now: () -> Long = System::currentTimeMillis) {
+class LibraryInStep(private val folder: File, private val db: PlayerDatabase, private val liked: LikedOnline, private val now: () -> Long = System::currentTimeMillis) {
     /** What came with a library: how many [lists] and [likes] are new here, and what to send back when the PC doesn't have all of it yet. */
     class Taken(val lists: Int, val likes: Int, val sign: String, val answer: String?)
 
@@ -43,7 +43,7 @@ class LibraryInStep(private val folder: File, private val db: PlayerDatabase, pr
 
     /** A moment after the playlists or likes changed. */
     @OptIn(FlowPreview::class)
-    val changes: Flow<Unit> = combine(db.playlists().observeAll(), db.playlists().observeAllItems(), db.favorites().observeIds()) { _, _, _ -> }.drop(1).debounce(3_000)
+    val changes: Flow<Unit> = combine(db.playlists().observeAll(), db.playlists().observeAllItems(), db.favorites().observeIds(), liked.artists, liked.collections) { _, _, _, _, _ -> }.drop(1).debounce(3_000)
 
     private fun shared(s: SongEntity) = s.isOnline && !s.isStream && s.fileName.length == 11
 
@@ -64,7 +64,7 @@ class LibraryInStep(private val folder: File, private val db: PlayerDatabase, pr
             MyList(id, p.name, p.createdAt, tracks.filter(::shared))
         }
         val likes = db.favorites().all().sortedByDescending { it.addedAt }.mapNotNull { songs[it.songId]?.takeIf(::shared) }
-        return was.notice(likes, lists, now()).also { doc = it }
+        return was.notice(likes, lists, now(), liked.keeps()).also { doc = it }
     }
 
     private fun keep(d: LibraryDoc) {
@@ -119,7 +119,8 @@ class LibraryInStep(private val folder: File, private val db: PlayerDatabase, pr
     suspend fun take(text: String): Taken? = alone {
         val theirs = LibraryDoc.parse(text, now()) ?: return@alone null
         val (both, renamed) = LibraryDoc.merge(look(), theirs)
-        val (lists, likes) = apply(both, renamed)
+        val (lists, songs) = apply(both, renamed)
+        val likes = songs + liked.take(both.keeps())
         keep(both)
         val sign = both.sign()
         Taken(lists, likes, sign, if (sign == theirs.sign()) null else both.json())

@@ -288,24 +288,28 @@ private fun InStep(vm: MainViewModel, pcs: List<com.skarif.kairos.online.RemoteP
     val c = P.colors
     val remote = vm.remote
     val steps by remote.steps.collectAsStateWithLifecycle()
+    val doing by remote.stepNow.collectAsStateWithLifecycle()
     val gone by remote.library!!.deleted.collectAsStateWithLifecycle()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         pcs.forEach { pc ->
             val at = steps[pc.pair.room] ?: 0
             val here = view?.takeIf { it.pc.pair.room == pc.pair.room && !it.away }
-            val old = here != null && here.can.isNotEmpty() && "sync" !in here.can || here != null && here.at > 0 && here.can.isEmpty()
+            val old = here != null && here.can.isNotEmpty() && "step" !in here.can || here != null && here.at > 0 && here.can.isEmpty()
             Column(Modifier.fillMaxWidth().cardSurface().padding(horizontal = 18.dp, vertical = 6.dp)) {
                 ToggleRow(
-                    "Same playlists and likes as ${pc.name}", at > 0, { on -> if (!old || !on) remote.keepInStep(pc, on) },
+                    "Same playlists and favourites as ${pc.name}", at > 0, { on -> if (!old || !on) remote.keepInStep(pc, on) },
                     when {
                         old -> "Update Kairos on ${pc.name} for this"
                         at == 0L -> "The first time nothing is removed, only added. After that, a change on one shows on the other."
+                        doing[pc.pair.room] is com.skarif.kairos.online.StepNews.Failed -> "Comparing didn't work, and nothing was removed." + if (at > 1) " Last time it did: ${android.text.format.DateUtils.getRelativeTimeSpanString(at, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS)}" else ""
+                        doing[pc.pair.room] is com.skarif.kairos.online.StepNews.Busy -> "Comparing them now"
                         at == 1L -> if (here != null) "Comparing them now" else "As soon as ${pc.name} is here"
-                        System.currentTimeMillis() - at < 60_000 -> "In step, just now"
-                        else -> "In step, ${android.text.format.DateUtils.getRelativeTimeSpanString(at, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS)}"
+                        System.currentTimeMillis() - at < 60_000 -> "The same on both, just now"
+                        else -> "The same on both, ${android.text.format.DateUtils.getRelativeTimeSpanString(at, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS)}"
                     },
                 )
+                if (at > 0 && here != null && !old && doing[pc.pair.room] is com.skarif.kairos.online.StepNews.Failed) Pill("Try again", { remote.keepInStep(pc, true) }, Modifier.padding(bottom = 10.dp))
             }
         }
         if (steps.values.any { it > 0 } && gone.isNotEmpty()) Column(Modifier.fillMaxWidth().cardSurface().padding(start = 18.dp, top = 14.dp, bottom = 8.dp, end = 10.dp)) {

@@ -10,8 +10,11 @@ import org.json.JSONObject
  * src/lib/inStep.ts, and both are tested with instep.json: change them together. Songs go by their video id ([SongEntity.fileName]).
  */
 
-/** A song in a list (or among the likes), when that last changed, and whether the change was taking it out. */
-data class Mark(val song: SongEntity, val at: Long, val off: Boolean)
+/** An artist, album or online playlist you liked. [id]: what YouTube calls it, without what either app puts around it. */
+data class Kept(val kind: String, val id: String, val title: String, val sub: String? = null, val art: String? = null)
+/** A song in a list (or something you liked), when that last changed, and whether the change was taking it out. */
+data class Marked<T>(val song: T, val at: Long, val off: Boolean)
+typealias Mark = Marked<SongEntity>
 data class SharedList(
     val id: String, val name: String, val nameAt: Long, val made: Long, val gone: Long, val order: List<String>, val orderAt: Long, val songs: Map<String, Mark>,
 ) {
@@ -29,19 +32,22 @@ data class SharedList(
 /** A playlist as the library has it: only the songs that can play on both. */
 data class MyList(val id: String, val name: String, val made: Long, val songs: List<SongEntity>)
 
-data class LibraryDoc(val likes: Map<String, Mark> = emptyMap(), val lists: Map<String, SharedList> = emptyMap()) {
-    fun liked(): List<SongEntity> = likes.entries.filter { !it.value.off }.sortedWith(compareByDescending<Map.Entry<String, Mark>> { it.value.at }.thenBy { it.key }).map { it.value.song }
+data class LibraryDoc(val likes: Map<String, Mark> = emptyMap(), val lists: Map<String, SharedList> = emptyMap(), val kept: Map<String, Marked<Kept>> = emptyMap()) {
+    private fun <T> newest(m: Map<String, Marked<T>>): List<T> = m.entries.filter { !it.value.off }.sortedWith(compareByDescending<Map.Entry<String, Marked<T>>> { it.value.at }.thenBy { it.key }).map { it.value.song }
+    fun liked(): List<SongEntity> = newest(likes)
+    fun keeps(): List<Kept> = newest(kept)
 
     /** What this becomes with the library as it is now: everything that differs changed just now. The first time, all of it is old. */
-    fun notice(likes: List<SongEntity>, lists: List<MyList>, now: Long): LibraryDoc {
+    fun notice(likes: List<SongEntity>, lists: List<MyList>, now: Long, keeps: List<Kept> = keeps()): LibraryDoc {
         val first = this.likes.isEmpty() && this.lists.isEmpty()
-        fun marks(old: Map<String, Mark>, songs: List<SongEntity>, at: (Int) -> Long): Map<String, Mark> {
+        fun <T> marksOf(old: Map<String, Marked<T>>, songs: List<T>, id: (T) -> String, at: (Int) -> Long): Map<String, Marked<T>> {
             val out = LinkedHashMap(old)
-            val here = songs.mapTo(HashSet()) { it.fileName }
-            songs.forEachIndexed { i, s -> old[s.fileName].let { if (it == null || it.off) out[s.fileName] = Mark(s, at(i), false) } }
-            for ((id, m) in old) if (!m.off && id !in here) out[id] = m.copy(at = now, off = true)
+            val here = songs.mapTo(HashSet(), id)
+            songs.forEachIndexed { i, s -> old[id(s)].let { if (it == null || it.off) out[id(s)] = Marked(s, at(i), false) } }
+            for ((key, m) in old) if (!m.off && key !in here) out[key] = m.copy(at = now, off = true)
             return out
         }
+        fun marks(old: Map<String, Mark>, songs: List<SongEntity>, at: (Int) -> Long) = marksOf(old, songs, { it.fileName }, at)
         val next = LinkedHashMap(this.lists)
         val here = lists.mapTo(HashSet()) { it.id }
         for (l in this.lists.values) if (l.live && l.id !in here) next[l.id] = l.copy(gone = now)
@@ -53,24 +59,26 @@ data class LibraryDoc(val likes: Map<String, Mark> = emptyMap(), val lists: Map<
             else old.copy(name = l.name, nameAt = if (old.name != l.name) now else old.nameAt, songs = marks(old.songs, l.songs) { now })
             next[l.id] = if (it.tracks().map { s -> s.fileName } != order) it.copy(order = order, orderAt = now) else it
         }
-        return LibraryDoc(marks(this.likes, likes) { i -> if (first) (likes.size - i).toLong() else now }, next)
+        return LibraryDoc(marks(this.likes, likes) { i -> if (first) (likes.size - i).toLong() else now }, next, marksOf(kept, keeps, { it.id }) { i -> if (kept.isEmpty()) (keeps.size - i).toLong() else now })
     }
 
     /** Forgets what was taken out long ago. */
     fun prune(now: Long): LibraryDoc {
-        fun marks(m: Map<String, Mark>) = m.filterValues { !it.off || now - it.at < KEEP_MARKS }
-        return LibraryDoc(marks(likes), lists.mapValues { (_, l) -> l.copy(songs = if (l.live || now - l.gone < KEEP_DELETED) marks(l.songs) else emptyMap()) })
+        fun <T> marks(m: Map<String, Marked<T>>) = m.filterValues { !it.off || now - it.at < KEEP_MARKS }
+        return LibraryDoc(marks(likes), lists.mapValues { (_, l) -> l.copy(songs = if (l.live || now - l.gone < KEEP_DELETED) marks(l.songs) else emptyMap()) }, marks(kept))
     }
 
     /** The same text for the same library: what two sides compare to know that they are in step. */
     fun sign(): String {
-        fun marks(m: Map<String, Mark>) = m.map { (id, x) -> "$id:${x.at}:${if (x.off) 1 else 0}" }.sorted().joinToString(",")
-        return (listOf(marks(likes)) + lists.values.map { l -> listOf(l.id, l.name, l.nameAt, l.made, l.gone, l.orderAt, l.order.joinToString(","), marks(l.songs)).joinToString("|") }.sorted()).joinToString("\n")
+        fun marks(m: Map<String, Marked<*>>) = m.map { (id, x) -> "$id:${x.at}:${if (x.off) 1 else 0}" }.sorted().joinToString(",")
+        return (listOf(marks(likes), marks(kept)) + lists.values.map { l -> listOf(l.id, l.name, l.nameAt, l.made, l.gone, l.orderAt, l.order.joinToString(","), marks(l.songs)).joinToString("|") }.sorted()).joinToString("\n")
     }
 
     fun json(): String {
         fun marks(m: Map<String, Mark>) = JSONArray().apply { m.values.forEach { put(JSONArray().put(songJson(it.song)).put(it.at).put(if (it.off) 1 else 0)) } }
-        return JSONObject().put("v", 1).put("likes", marks(likes)).put("lists", JSONArray().apply {
+        return JSONObject().put("v", 1).put("likes", marks(likes)).put("kept", JSONArray().apply {
+            kept.values.forEach { m -> m.song.let { k -> put(JSONArray().put(JSONObject().put("k", k.kind).put("id", k.id).put("t", k.title).apply { k.sub?.let { put("s", it) }; k.art?.let { put("a", it) } }).put(m.at).put(if (m.off) 1 else 0)) } }
+        }).put("lists", JSONArray().apply {
             lists.values.forEach { l ->
                 put(JSONObject().put("id", l.id).put("name", l.name).put("nameAt", l.nameAt).put("made", l.made).put("gone", l.gone).put("order", JSONArray(l.order)).put("orderAt", l.orderAt).put("songs", marks(l.songs)))
             }
@@ -83,6 +91,8 @@ data class LibraryDoc(val likes: Map<String, Mark> = emptyMap(), val lists: Map<
         const val KEEP_DELETED = 30 * DAY
         private const val KEEP_MARKS = 180 * DAY
         private val VIDEO_ID = Regex("[A-Za-z0-9_-]{11}")
+        private val KINDS = setOf("artist", "album", "playlist")
+        private val KEPT_ID = Regex("[A-Za-z0-9_-]{2,80}")
         private val LIST_ID = Regex("[A-Za-z0-9_-]{1,64}")
 
         /** Null when it isn't a library. A time from the future (a clock that is wrong) counts as now, or it would win for years. */
@@ -97,6 +107,14 @@ data class LibraryDoc(val likes: Map<String, Mark> = emptyMap(), val lists: Map<
                     if (VIDEO_ID.matches(s.fileName)) put(s.fileName, Mark(s, time(m.optLong(1)), m.optInt(2) == 1))
                 }
             }
+            val kept = LinkedHashMap<String, Marked<Kept>>()
+            o.optJSONArray("kept")?.let { a ->
+                for (i in 0 until a.length()) runCatching {
+                    val m = a.getJSONArray(i); val k = m.getJSONObject(0)
+                    val it = Kept(k.getString("k"), k.getString("id"), k.getString("t").take(300), k.optString("s").take(300).ifEmpty { null }, k.optString("a").takeIf { u -> u.startsWith("https://") })
+                    if (it.kind in KINDS && KEPT_ID.matches(it.id)) kept[it.id] = Marked(it, time(m.optLong(1)), m.optInt(2) == 1)
+                }
+            }
             val lists = o.getJSONArray("lists")
             LibraryDoc(marks(o.getJSONArray("likes")), LinkedHashMap<String, SharedList>().apply {
                 for (i in 0 until minOf(lists.length(), 2000)) {
@@ -108,16 +126,16 @@ data class LibraryDoc(val likes: Map<String, Mark> = emptyMap(), val lists: Map<
                         (0 until order.length()).map { order.optString(it) }, time(l.optLong("orderAt")), marks(l.optJSONArray("songs")),
                     ))
                 }
-            })
+            }, kept)
         }.getOrNull()
 
-        private fun later(a: Mark?, b: Mark?): Mark = when {
+        private fun <T> later(a: Marked<T>?, b: Marked<T>?): Marked<T> = when {
             a == null -> b!!
             b == null -> a
             a.at != b.at -> if (a.at > b.at) a else b
             else -> if (a.off) b else a
         }
-        private fun both(a: Map<String, Mark>, b: Map<String, Mark>) = (a.keys + b.keys).associateWith { later(a[it], b[it]) }
+        private fun <T> both(a: Map<String, Marked<T>>, b: Map<String, Marked<T>>): Map<String, Marked<T>> = (a.keys + b.keys).associateWith { later(a[it], b[it]) }
         private fun both(a: SharedList, b: SharedList): SharedList {
             val name = if (a.nameAt != b.nameAt) a.nameAt > b.nameAt else a.name >= b.name
             val order = if (a.orderAt != b.orderAt) a.orderAt > b.orderAt else a.order.joinToString(",") >= b.order.joinToString(",")
@@ -144,7 +162,7 @@ data class LibraryDoc(val likes: Map<String, Mark> = emptyMap(), val lists: Map<
             fun named(d: LibraryDoc) = d.lists.values.map { it.copy(id = to[it.id] ?: it.id) }.associateBy { it.id }
             val x = named(a); val y = named(b)
             val lists = (x.keys + y.keys).associateWith { id -> val p = x[id]; val q = y[id]; if (p != null && q != null) both(p, q) else (p ?: q)!! }
-            return LibraryDoc(both(a.likes, b.likes), lists) to to.filter { (from, id) -> from != id && from in a.lists }
+            return LibraryDoc(both(a.likes, b.likes), lists, both(a.kept, b.kept)) to to.filter { (from, id) -> from != id && from in a.lists }
         }
     }
 }
@@ -168,7 +186,7 @@ data class Piece(val id: String, val i: Int, val of: Int, val d: String) {
         fun of(o: JSONObject): Piece? = if (o.has("d") && o.has("of")) Piece(o.getString("id").take(64), o.getInt("i"), o.getInt("of"), o.getString("d")) else null
     }
 }
-private const val PART = 150_000 // letters: sealed, the longest line a PC takes is half a megabyte
+private const val PART = 50_000 // letters: sealed, and in any alphabet, that stays well under the half a megabyte a PC takes
 fun inParts(text: String, id: String): List<Piece> = text.chunked(PART).ifEmpty { listOf("") }.let { l -> l.mapIndexed { i, d -> Piece(id, i, l.size, d) } }
 /** Puts [Piece]s together again: the whole text with the last one. */
 class Joiner {

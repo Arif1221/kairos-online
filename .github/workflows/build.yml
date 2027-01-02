@@ -35,7 +35,7 @@ jobs:
           KAIROS_KEY_PASSWORD: ${{ secrets.KAIROS_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew testOnlineDebugUnitTest --tests "*NewPagesTest" -i
+          ./gradlew testOnlineDebugUnitTest --tests "*NewPagesTest" --tests "*InStep*" --tests "*RemoteTest" --tests "*StepTalkTest" -i
       - uses: actions/upload-artifact@v4
         with:
           name: kairos-music-apk

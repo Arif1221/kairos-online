@@ -26,7 +26,8 @@ class LibraryInStepTest {
     private inner class Device(name: String) {
         val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), PlayerDatabase::class.java).allowMainThreadQueries().build().also { open += it }
         val dir = folder.newFolder(name)
-        var lib = LibraryInStep(dir, db) { ++time }
+        val liked = LikedOnline(RuntimeEnvironment.getApplication(), "liked $name ${System.nanoTime()}")
+        var lib = LibraryInStep(dir, db, liked) { ++time }
         suspend fun lists() = db.playlists().allLists().associate { it.name to db.playlists().songIds(it.id) }
         suspend fun likes() = db.favorites().observeIds().first()
     }
@@ -52,7 +53,7 @@ class LibraryInStepTest {
         assertEquals(setOf(song(1).id, song(3).id, file.id), a.likes().toSet())
         assertEquals(setOf(song(1).id, song(3).id), b.likes().toSet())
         // Changed on both, and one of them was closed in between.
-        b.lib = LibraryInStep(b.dir, b.db) { ++time }
+        b.lib = LibraryInStep(b.dir, b.db, b.liked) { ++time }
         val theirs = b.db.playlists().allLists().single().id
         b.db.playlists().replaceSongs(theirs, listOf(song(2).id, song(3).id, song(1).id)); b.db.favorites().remove(song(1).id)
         a.db.playlists().rename(mix, "Night mix")
