@@ -216,6 +216,9 @@ private const val HUE_KEEP_DEG = 30f
 private const val HUE_DROP_DEG = 75f
 private const val HUE_FLOOR = 0.35f
 
+/** How much livelier a scene moves behind the app than it does as a picture to watch. */
+private const val BEHIND_PACE = 1.35f
+
 /** Seconds for the drift to reach (about 63% of) full speed on play, and to coast to a stop on pause or scroll. */
 private const val SPEED_UP_S = 0.45f
 private const val SPEED_DOWN_S = 0.60f
@@ -224,7 +227,7 @@ private const val SPEED_DOWN_S = 0.60f
  * Share of full speed the drift keeps while nothing is playing, and while a list is scrolling (the lower of the two applies).
  * Before, both were 0: the page froze on pause and on every scroll, so Home and Library looked dead. 0f brings the old behaviour back.
  */
-private const val IDLE_SPEED = 0.12f
+private const val IDLE_SPEED = 0.16f
 private const val SCROLL_SPEED = 0.30f
 
 /** Reactive glow: quick to rise with a beat, slow to fall, and how much a full beat adds to the glow's strength. */
@@ -609,7 +612,7 @@ internal fun PaintScene(
                 beat = due
                 val page = pages[n++ % 2]
                 withContext(com.skarif.kairos.ui.scenes.Painting) {
-                    run.advance(dt, playing, 1f, idle)
+                    run.advance(dt, playing, BEHIND_PACE, idle)
                     run.draw(Canvas(page), w.toFloat(), h.toFloat())
                     softNow[0] += (soft - softNow[0]).coerceIn(-1, 1)
                     @Suppress("NAME_SHADOWING") val soft = softNow[0]
@@ -961,7 +964,7 @@ private fun DrawScope.drawFrostedGradient(t: CoverTints, alpha: Float, time: Flo
  * Aurora: two glowing orbs circling each other like a pair of stars, seen a little from above (so
  * the orbit is an ellipse and the nearer orb is bigger and brighter), with their light reflected
  * from beneath: wide soft pools of each orb's colour along the bottom of the screen that follow
- * them as they go round. One turn takes 36 s at full speed; the beat makes them swell slightly.
+ * them as they go round. One turn takes 27 s at full speed; the beat makes them swell slightly.
  */
 private fun DrawScope.drawOrbit(t: CoverTints, alpha: Float, time: Float, dark: Boolean, glow: Float, pulse: Float) {
     if (alpha <= 0f) return
@@ -970,9 +973,9 @@ private fun DrawScope.drawOrbit(t: CoverTints, alpha: Float, time: Float, dark: 
     val h = size.height
     val strength = (if (dark) 0.9f else 0.65f) * (0.5f + 0.5f * glow) * alpha * (1f + PULSE_GAIN * pulse)
     val centre = Offset(w * 0.5f, h * 0.42f)
-    val orbitX = w * 0.30f
+    val orbitX = w * 0.33f
     val orbitY = h * 0.07f
-    val angle = time * tau / 36f
+    val angle = time * tau / 27f
     // In the dark theme light adds up (like light in space); in the light theme it's a gentle wash.
     val blend = if (dark) BlendMode.Plus else BlendMode.SrcOver
     val core = minOf(w, h) * 0.34f
