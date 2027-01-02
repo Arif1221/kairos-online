@@ -445,7 +445,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
         fun openTab(r: String) {
             val i = pagesNow.indexOf(r)
             if (i < 0) { nav.push(r); return }
-            openScope.launch { if (nav.currentDestination?.route == "tabs") glide.go(i) else { pager.scrollToPage(i); nav.popBackStack("tabs", false) } }
+            openScope.launch { if (nav.currentDestination?.route == "tabs") glide.go(i) else { pager.requestScrollToPage(i); nav.popBackStack("tabs", false) } }
         }
         LaunchedEffect(route) { PerfLog.state("screen", route) }
         // The keyboard belongs to the field on the page it was opened on: changing page or pulling up
