@@ -211,53 +211,55 @@ private data class Row2(val at: Int, val song: SongEntity?, val title: String, v
 
 /** Both queues, the PC's and this phone's: drag to move, swipe to take out. */
 @Composable
-private fun QueueSheet(vm: MainViewModel, v: RemoteView, onSearch: () -> Unit, onSavePhoneQueue: () -> Unit, onDismiss: () -> Unit) {
+private fun QueueSheet(vm: MainViewModel, v: RemoteView, onSearch: () -> Unit, onSavePhoneQueue: () -> Unit, onDismiss: () -> Unit) =
+    KairosSheet(onDismiss) { close -> BothQueues(vm, v, onSearch, onSavePhoneQueue, close) }
+
+@Composable
+internal fun BothQueues(vm: MainViewModel, v: RemoteView, onSearch: () -> Unit, onSavePhoneQueue: () -> Unit, close: () -> Unit) {
     val remote = vm.remote
     val now by vm.now.collectAsStateWithLifecycle()
     var tab by remember { mutableIntStateOf(0) }
-    KairosSheet(onDismiss) { close ->
-        val c = P.colors
-        val pc = tab == 0
-        val playing = if (pc) v.song else now.songId?.let(vm::anySong)
-        val rows = if (pc) v.next.mapIndexed { i, s -> Row2(maxOf(v.index + 1, v.from) + i, s, s.title, s.artist, s.durationMs) }
-        else now.queue.drop(now.queuePosition + 1).take(300).mapIndexed { i, e -> vm.anySong(e.songId).let { s -> Row2(now.queuePosition + 1 + i, s, s?.title ?: e.title, s?.artist ?: e.artist, s?.durationMs ?: 0) } }
-        val edits = if (pc) v.edits else !now.shuffle
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.94f).navigationBarsPadding().padding(horizontal = 18.dp)) {
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Queue", Modifier.weight(1f), style = T.h1, color = c.text)
-                CircleButton(Ic.Close, "Close", close, size = 48.dp)
-            }
-            Segmented(listOf(v.pc.name.take(18), "This phone"), tab, { tab = it }, Modifier.fillMaxWidth())
-            if (playing != null) Row(
-                Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.text.copy(alpha = 0.12f)).padding(10.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                SongArt(vm, playing, 52.dp, corner = 12.dp)
-                Names(playing.title, playing.artist, Modifier.weight(1f))
-                if (pc && v.durMs > 0) { val at by rememberPcPosition(v); Text("${formatTime((v.durMs - at).coerceAtLeast(0))} left", style = T.num, color = c.muted) }
-            }
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Up next", Modifier.weight(1f), style = T.title, color = c.text)
-                if (rows.isNotEmpty() && (edits || !pc)) Text("Clear", Modifier.clip(RoundedCornerShape(14.dp)).clickable { if (pc) remote.clearNext() else vm.clearUpcoming() }.padding(horizontal = 14.dp, vertical = 14.dp), style = T.label, color = c.muted)
-            }
-            if (rows.isEmpty()) Text("Nothing comes after this song.", Modifier.padding(vertical = 18.dp), style = T.body, color = c.muted)
-            androidx.compose.runtime.key(tab) {
-                QueueRows(
-                    vm, rows, drag = edits, Modifier.weight(1f),
-                    onPlay = { if (pc) remote.playQueueItem(it.at) else now.queue.getOrNull(it.at)?.let { e -> vm.playQueueItem(e.index) } },
-                    onDrop = if (pc && !v.edits) null else ({ if (pc) remote.removeFromQueue(it.at) else now.queue.getOrNull(it.at)?.let { e -> vm.removeQueueItem(e.index) } }),
-                    onMove = { from, to -> if (pc) remote.moveInQueue(from, to) else { val a = now.queue.getOrNull(from); val b = now.queue.getOrNull(to); if (a != null && b != null) vm.moveQueueItem(a.index, b.index) } },
-                )
-            }
-            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Pill("Add songs", { close(); if (pc) remote.pickHere(); onSearch(); vm.notify("Swipe a song to the right to play it next") }, icon = Ic.Plus)
-                Pill("Save as playlist", { if (pc) remote.saveQueue() else { close(); onSavePhoneQueue() } }, icon = Ic.Library)
-            }
-            Text(
-                if (pc && "queue" !in v.can) "Update Kairos on ${v.pc.name} to change its queue from here." else if (pc) "Changes show on ${v.pc.name} at once. Files that are on one device only stay there." else "${v.pc.name} can change this queue too.",
-                Modifier.padding(vertical = 12.dp), style = T.small, color = c.muted,
+    val c = P.colors
+    val pc = tab == 0
+    val playing = if (pc) v.song else now.songId?.let(vm::anySong)
+    val rows = if (pc) v.next.mapIndexed { i, s -> Row2(maxOf(v.index + 1, v.from) + i, s, s.title, s.artist, s.durationMs) }
+    else now.queue.drop(now.queuePosition + 1).take(300).mapIndexed { i, e -> vm.anySong(e.songId).let { s -> Row2(now.queuePosition + 1 + i, s, s?.title ?: e.title, s?.artist ?: e.artist, s?.durationMs ?: 0) } }
+    val edits = if (pc) v.edits else !now.shuffle
+    Column(Modifier.fillMaxWidth().fillMaxHeight(0.94f).navigationBarsPadding().padding(horizontal = 18.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Queue", Modifier.weight(1f), style = T.h1, color = c.text)
+            CircleButton(Ic.Close, "Close", close, size = 48.dp)
+        }
+        Segmented(listOf(v.pc.name.take(18), "This phone"), tab, { tab = it }, Modifier.fillMaxWidth())
+        if (playing != null) Row(
+            Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.text.copy(alpha = 0.12f)).padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            SongArt(vm, playing, 52.dp, corner = 12.dp)
+            Names(playing.title, playing.artist, Modifier.weight(1f))
+            if (pc && v.durMs > 0) { val at by rememberPcPosition(v); Text("${formatTime((v.durMs - at).coerceAtLeast(0))} left", style = T.num, color = c.muted) }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Up next", Modifier.weight(1f), style = T.title, color = c.text)
+            if (rows.isNotEmpty() && (edits || !pc)) Text("Clear", Modifier.clip(RoundedCornerShape(14.dp)).clickable { if (pc) remote.clearNext() else vm.clearUpcoming() }.padding(horizontal = 14.dp, vertical = 14.dp), style = T.label, color = c.muted)
+        }
+        if (rows.isEmpty()) Text("Nothing comes after this song.", Modifier.padding(vertical = 18.dp), style = T.body, color = c.muted)
+        androidx.compose.runtime.key(tab) {
+            QueueRows(
+                vm, rows, drag = edits, Modifier.weight(1f),
+                onPlay = { if (pc) remote.playQueueItem(it.at) else now.queue.getOrNull(it.at)?.let { e -> vm.playQueueItem(e.index) } },
+                onDrop = if (pc && !v.edits) null else ({ if (pc) remote.removeFromQueue(it.at) else now.queue.getOrNull(it.at)?.let { e -> vm.removeQueueItem(e.index) } }),
+                onMove = { from, to -> if (pc) remote.moveInQueue(from, to) else { val a = now.queue.getOrNull(from); val b = now.queue.getOrNull(to); if (a != null && b != null) vm.moveQueueItem(a.index, b.index) } },
             )
         }
+        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Pill("Add songs", { close(); if (pc) remote.pickHere(); onSearch(); vm.notify("Swipe a song to the right to play it next") }, icon = Ic.Plus)
+            Pill("Save as playlist", { if (pc) remote.saveQueue() else { close(); onSavePhoneQueue() } }, icon = Ic.Library)
+        }
+        Text(
+            if (pc && "queue" !in v.can) "Update Kairos on ${v.pc.name} to change its queue from here." else if (pc) "Changes show on ${v.pc.name} at once. Files that are on one device only stay there." else "${v.pc.name} can change this queue too.",
+            Modifier.padding(vertical = 12.dp), style = T.small, color = c.muted,
+        )
     }
 }
 
