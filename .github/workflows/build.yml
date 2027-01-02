@@ -40,12 +40,6 @@ jobs:
         with:
           name: kairos-music-apk
           path: app/build/outputs/apk/online/release/*.apk
-      # Only on this test branch: the new pages' pictures and the signature, in the log.
-      - name: Looks
-        if: always()
-        run: |
-          $(ls -d $ANDROID_HOME/build-tools/* | tail -1)/apksigner verify --print-certs app/build/outputs/apk/online/release/*.apk | grep SHA-256 || true
-          for f in app/build/looks/*.jpg; do echo "LOOK $(basename $f) $(base64 -w0 $f)"; done
       # A push to main whose versionName has no release yet publishes v<version>-online,
       # only when signed with the real key.
       - name: Publish Kairos Music release
