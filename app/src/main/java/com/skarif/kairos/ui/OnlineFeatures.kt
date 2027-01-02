@@ -73,6 +73,7 @@ import com.skarif.kairos.online.REFUSED_HERE
 import com.skarif.kairos.online.RefusedException
 import com.skarif.kairos.online.RestingException
 import com.skarif.kairos.online.Urgency
+import com.skarif.kairos.online.LikedOnline
 import com.skarif.kairos.online.SavedAnswers
 import com.skarif.kairos.online.connection
 import com.skarif.kairos.online.steady
@@ -692,10 +693,9 @@ class OnlineFeatures(
         (0 until arr.length()).mapNotNull { itemFromJson(arr.getJSONObject(it)) }
     }.getOrDefault(emptyList())
 
-    private val _likedArtists = MutableStateFlow(loadLikes("artists").filterIsInstance<OnlineItem.Artist>())
-    val likedArtists: StateFlow<List<OnlineItem.Artist>> = _likedArtists.asStateFlow()
-    private val _likedCollections = MutableStateFlow(loadLikes("collections").filterIsInstance<OnlineItem.Collection>())
-    val likedCollections: StateFlow<List<OnlineItem.Collection>> = _likedCollections.asStateFlow()
+    private val likedOnline = ct.likedOnline
+    val likedArtists: StateFlow<List<OnlineItem.Artist>> = likedOnline.artists
+    val likedCollections: StateFlow<List<OnlineItem.Collection>> = likedOnline.collections
 
     /** What you opened from Search (songs, artists, albums, playlists), newest first, for "Recently searched". */
     private val _recentSearched = MutableStateFlow(loadLikes("recent_searched"))
@@ -713,8 +713,8 @@ class OnlineFeatures(
 
     /** Liked artists, albums and playlists, for a backup. */
     fun likesJson(): JSONObject = JSONObject()
-        .put("artists", JSONArray().apply { _likedArtists.value.forEach { put(it.toJson()) } })
-        .put("collections", JSONArray().apply { _likedCollections.value.forEach { put(it.toJson()) } })
+        .put("artists", JSONArray().apply { likedArtists.value.forEach { put(it.toJson()) } })
+        .put("collections", JSONArray().apply { likedCollections.value.forEach { put(it.toJson()) } })
 
     /** Downloaded songs (and whether their video is too), for a backup. */
     fun downloadsForBackup(): Map<Long, Boolean> = downloadedIds.value.associateWith { it in downloadedVideoIds.value }
@@ -732,28 +732,24 @@ class OnlineFeatures(
     /** Adds a backup's likes after the ones already here; nothing is removed. */
     fun mergeLikes(o: JSONObject) {
         fun items(key: String) = o.optJSONArray(key)?.let { a -> (0 until a.length()).mapNotNull { itemFromJson(a.getJSONObject(it)) } }.orEmpty()
-        _likedArtists.update { mine -> (mine + items("artists").filterIsInstance<OnlineItem.Artist>()).distinctBy { it.name.lowercase() } }
-        _likedCollections.update { mine -> (mine + items("collections").filterIsInstance<OnlineItem.Collection>()).distinctBy { it.id } }
-        saveLikes("artists", _likedArtists.value)
-        saveLikes("collections", _likedCollections.value)
+        likedOnline.setArtists((likedArtists.value + items("artists").filterIsInstance<OnlineItem.Artist>()).distinctBy { it.name.lowercase() })
+        likedOnline.setCollections((likedCollections.value + items("collections").filterIsInstance<OnlineItem.Collection>()).distinctBy { LikedOnline.keyOf(it.id) ?: it.id })
     }
 
-    fun isLiked(id: String) = _likedArtists.value.any { it.id == id } || _likedCollections.value.any { it.id == id }
+    fun isLiked(id: String) = likedArtists.value.any { LikedOnline.same(it.id, id) } || likedCollections.value.any { LikedOnline.same(it.id, id) }
 
     /** Likes or unlikes an artist (by channel id; artists found by name are matched by name too). */
     fun toggleLike(artist: OnlineItem.Artist) {
-        val had = _likedArtists.value.any { it.id == artist.id || it.name.equals(artist.name, true) }
-        _likedArtists.value = if (had) _likedArtists.value.filterNot { it.id == artist.id || it.name.equals(artist.name, true) }
-        else listOf(artist) + _likedArtists.value
-        saveLikes("artists", _likedArtists.value)
+        fun isIt(a: OnlineItem.Artist) = LikedOnline.same(a.id, artist.id) || a.name.equals(artist.name, true)
+        val had = likedArtists.value.any(::isIt)
+        likedOnline.setArtists(if (had) likedArtists.value.filterNot(::isIt) else listOf(artist) + likedArtists.value)
         notify(if (had) "Removed ${artist.name} from your artists" else "Added ${artist.name} to your artists")
     }
 
     fun toggleLike(collection: OnlineItem.Collection) {
-        val had = _likedCollections.value.any { it.id == collection.id }
-        _likedCollections.value = if (had) _likedCollections.value.filterNot { it.id == collection.id }
-        else listOf(collection) + _likedCollections.value
-        saveLikes("collections", _likedCollections.value)
+        fun isIt(c: OnlineItem.Collection) = LikedOnline.same(c.id, collection.id)
+        val had = likedCollections.value.any(::isIt)
+        likedOnline.setCollections(if (had) likedCollections.value.filterNot(::isIt) else listOf(collection) + likedCollections.value)
         notify(if (had) "Removed ${collection.title} from your albums" else "Added ${collection.title} to your albums")
     }
 

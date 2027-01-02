@@ -26,6 +26,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -77,7 +79,7 @@ data class RemoteView(
  * libraries the same. The two apps are updated apart. Up to 0.9.4.35 and 0.16 each hung up on a word it didn't know, so neither says a
  * new one until the other has listed it in "can"; and what it doesn't know, it now passes over. Extra fields were always passed over.
  */
-val CAN = listOf("queue", "steer", "list", "sync")
+val CAN = listOf("queue", "steer", "list", "step") // "sync" was a test version that could wait forever for an answer
 
 /** What a paired PC may say, checked: null for another line's word, an old number or a wrong shape. */
 sealed interface RemoteWord {
@@ -91,8 +93,8 @@ sealed interface RemoteWord {
     /** The PC steers this phone: the same orders as the phone gives a PC. */
     class Steer(val what: String, val o: JSONObject) : RemoteWord
     data class ListPiece(val piece: Piece) : RemoteWord
-    /** A piece of the PC's library; null: it stopped keeping the two the same. */
-    data class SyncPiece(val piece: Piece?) : RemoteWord
+    /** Of the talk that makes the two libraries the same; null: the PC stopped doing that. */
+    data class Step(val word: StepWord?) : RemoteWord
     /** From a newer version. */
     data object Unknown : RemoteWord
 
@@ -118,7 +120,7 @@ sealed interface RemoteWord {
                 "pong" -> Pong
                 "do" -> Steer(o.getString("do"), o)
                 "list" -> ListPiece(Piece.of(o) ?: return null)
-                "sync" -> if (o.optBoolean("off")) SyncPiece(null) else SyncPiece(Piece.of(o) ?: return null)
+                "sync" -> if (o.optBoolean("off")) Step(null) else StepWord.of(o)?.let(::Step) ?: Unknown
                 "" -> return null
                 else -> Unknown
             }
@@ -182,9 +184,9 @@ class Remote(private val app: Context, private val player: PlayerConnection, pri
 
     private class Link(val pc: RemotePc, val socket: Socket) {
         val out = Channel<JSONObject>(Channel.UNLIMITED)
-        val list = Joiner(); val sync = Joiner()
-        /** [LibraryDoc.sign] of the library both had last. */
-        var sign = ""
+        val list = Joiner()
+        var talk: StepTalk? = null
+        val turn = Mutex()
         var can: Set<String> = emptySet()
     }
     @Volatile private var link: Link? = null
@@ -337,8 +339,10 @@ class Remote(private val app: Context, private val player: PlayerConnection, pri
         } finally {
             writer.cancel(); pings.cancel(); me.out.close()
             scope.launch(Dispatchers.Main) {
+                me.talk?.close()
                 if (link !== me) return@launch
                 link = null
+                if (_stepNow.value[pc.pair.room] is StepNews.Busy) _stepNow.value -= pc.pair.room // it starts again when the PC is back
                 _view.value = _view.value?.copy(playing = false, posMs = _view.value!!.positionAt(SystemClock.elapsedRealtime()), away = true)
                 // Mostly it is back in a few seconds, as when this phone slept. Only time with the app open counts.
                 missing?.cancel()
@@ -375,7 +379,7 @@ class Remote(private val app: Context, private val player: PlayerConnection, pri
         val pc = l.pc
         when (w) {
             is RemoteWord.State -> _view.value = v.copy(song = w.song, playing = w.playing, posMs = w.posMs, durMs = w.durMs, volume = w.volume, index = w.index, at = SystemClock.elapsedRealtime(), shuffle = w.shuffle, repeat = w.repeat, liked = w.liked, can = w.can).also {
-                if (l.can.isEmpty() && w.can.isNotEmpty()) { l.can = w.can; sendQueue(); if (inStep(pc)) offerLibrary(l) }
+                if (l.can.isEmpty() && w.can.isNotEmpty()) { l.can = w.can; sendQueue(); if (inStep(pc)) offerLibrary(l, again = true) }
             }
             is RemoteWord.Queue -> _view.value = v.copy(queue = w.songs, from = w.from)
             is RemoteWord.Take -> {
@@ -389,14 +393,10 @@ class Remote(private val app: Context, private val player: PlayerConnection, pri
             RemoteWord.Pong, RemoteWord.Unknown -> Unit
             is RemoteWord.Steer -> obey(w)
             is RemoteWord.ListPiece -> l.list.add(w.piece)?.let { gotList(pc, it) }
-            is RemoteWord.SyncPiece -> if (w.piece == null) setStep(pc, 0) else l.sync.add(w.piece)?.let { text ->
-                val got = library?.take(text) ?: return
-                l.sign = got.sign
-                val first = (_steps.value[pc.pair.room] ?: 0) <= 1
-                setStep(pc, System.currentTimeMillis())
-                got.answer?.let { sendLong("sync", it) }
-                val came = listOfNotNull(countOf(got.lists, "playlist").takeIf { got.lists > 0 }, countOf(got.likes, "like").takeIf { got.likes > 0 }).joinToString(" and ")
-                if (first) _notices.tryEmit(if (came.isEmpty()) "Playlists and likes are the same as on ${pc.name} now" else "$came came from ${pc.name}")
+            is RemoteWord.Step -> if (w.word == null) setStep(pc, 0) else {
+                val t = talkOn(l)
+                // Not waited for: it takes a while with a big library, and the line goes on meanwhile. One at a time, in order.
+                scope.launch(Dispatchers.Main) { l.turn.withLock { t.heard(w.word) } }
             }
         }
     }
@@ -405,7 +405,7 @@ class Remote(private val app: Context, private val player: PlayerConnection, pri
 
     /** Set by the app's container. */
     var library: LibraryInStep? = null
-        set(value) { field = value; value?.let { lib -> scope.launch(Dispatchers.Main) { lib.changes.collect { link?.takeIf { l -> "sync" in l.can && inStep(l.pc) }?.let { offerLibrary(it) } } } } }
+        set(value) { field = value; value?.let { lib -> scope.launch(Dispatchers.Main) { lib.changes.collect { link?.takeIf { l -> "step" in l.can && inStep(l.pc) }?.let { offerLibrary(it) } } } } }
     private val _steps = MutableStateFlow(_pcs.value.associate { it.pair.room to prefs.getLong("step ${it.pair.room}", 0) })
     /** When the playlists and likes of each PC (by room) and this phone were last the same; 1: turned on, not met yet; 0 or none: off. */
     val steps: StateFlow<Map<String, Long>> = _steps.asStateFlow()
@@ -414,20 +414,29 @@ class Remote(private val app: Context, private val player: PlayerConnection, pri
         _steps.value += pc.pair.room to at
         prefs.edit().putLong("step ${pc.pair.room}", at).apply()
     }
+    private val _stepNow = MutableStateFlow<Map<String, StepNews>>(emptyMap())
+    /** How that goes now, by room, while it goes on or when it failed. */
+    val stepNow: StateFlow<Map<String, StepNews>> = _stepNow.asStateFlow()
+
+    /** Turns it on or off. On again: compares them once more. */
     fun keepInStep(pc: RemotePc, on: Boolean) {
-        setStep(pc, if (on) 1 else 0)
-        val l = link?.takeIf { it.pc.pair.room == pc.pair.room && "sync" in it.can } ?: return
-        l.sign = ""
-        if (on) offerLibrary(l) else send(order("sync").put("off", true))
+        if (!on || !inStep(pc)) setStep(pc, if (on) 1 else 0)
+        _stepNow.value -= pc.pair.room
+        val l = link?.takeIf { it.pc.pair.room == pc.pair.room && "step" in it.can } ?: return
+        if (on) offerLibrary(l, again = true) else send(order("sync").put("off", true))
     }
+    private fun talkOn(l: Link): StepTalk = l.talk ?: StepTalk(
+        scope, { library!!.text() }, { library!!.take(it) }, { w -> check(l.out.trySend(w.into(order("sync"))).isSuccess) { "the line is gone" } },
+    ) { n -> if (link === l) stepNews(l.pc, n) }.also { l.talk = it }
     /** Sends this phone's library, unless the PC has the same one already. */
-    private fun offerLibrary(l: Link) {
-        scope.launch(Dispatchers.Main) {
-            val (text, sign) = library?.text() ?: return@launch
-            if (sign == l.sign || link !== l) return@launch
-            l.sign = sign
-            sendLong("sync", text)
-        }
+    private fun offerLibrary(l: Link, again: Boolean = false) { if (library != null) { val t = talkOn(l); scope.launch(Dispatchers.Main) { l.turn.withLock { if (link === l) t.offer(again) } } } }
+    private fun stepNews(pc: RemotePc, n: StepNews) {
+        if (n !is StepNews.Same) { _stepNow.value += pc.pair.room to n; return }
+        _stepNow.value -= pc.pair.room
+        val first = (_steps.value[pc.pair.room] ?: 0) <= 1
+        setStep(pc, System.currentTimeMillis())
+        val came = listOfNotNull(countOf(n.lists, "playlist").takeIf { n.lists > 0 }, countOf(n.likes, "favourite").takeIf { n.likes > 0 }).joinToString(" and ")
+        if (first) _notices.tryEmit(if (came.isEmpty()) "Playlists and favourites are the same as on ${pc.name} now" else "$came came from ${pc.name}")
     }
     private fun sendLong(what: String, text: String) { val id = UUID.randomUUID().toString(); inParts(text, id).forEach { send(it.into(order(what))) } }
 

@@ -90,7 +90,8 @@ class AppContainer(app: Application) {
     /** Listen together: mirrors a host's player through the ntfy.sh relay, only while a session is on. */
     val together = ListenTogether(player, db, NtfyRelay(userAgent), scope)
     /** This phone as a remote for Kairos on your PC, over your own Wi-Fi. */
-    val remote = com.skarif.kairos.online.Remote(app, player, scope).also { it.library = com.skarif.kairos.online.LibraryInStep(app.filesDir, db) }
+    val likedOnline = com.skarif.kairos.online.LikedOnline(app)
+    val remote = com.skarif.kairos.online.Remote(app, player, scope).also { it.library = com.skarif.kairos.online.LibraryInStep(app.filesDir, db, likedOnline) }
 
     init {
         Flavor.online.setOfflineProvider(::offline)

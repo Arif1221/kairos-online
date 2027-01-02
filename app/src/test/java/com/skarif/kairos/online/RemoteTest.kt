@@ -51,7 +51,10 @@ class RemoteTest {
         assertEquals(emptySet<String>(), old.can)
         val new = word(""""is":"state","song":null,"playing":false,"pos":0,"dur":0,"vol":1,"index":0,"shuf":true,"rep":"one","liked":true,"can":["queue","sync"]""") as RemoteWord.State
         assertEquals(listOf(true, "one", true, setOf("queue", "sync")), listOf(new.shuffle, new.repeat, new.liked, new.can))
-        assertEquals(RemoteWord.SyncPiece(null), word(""""is":"sync","off":true"""))
+        assertEquals(RemoteWord.Step(null), word(""""is":"sync","off":true"""))
+        assertEquals(RemoteWord.Step(StepWord.Same("x")), word(""""is":"sync","same":"x""""))
+        assertEquals(RemoteWord.Step(StepWord.Sorry), word(""""is":"sync","sorry":true"""))
+        assertEquals(RemoteWord.Unknown, word(""""is":"sync","later":1"""))
         assertEquals(RemoteWord.ListPiece(Piece("a", 0, 1, "{}")), word(""""is":"list","id":"a","i":0,"of":1,"d":"{}""""))
         assertEquals("next", (word(""""is":"do","do":"next"""") as RemoteWord.Steer).what)
     }

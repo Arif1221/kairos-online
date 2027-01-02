@@ -1107,7 +1107,7 @@ fun CollectionScreen(
         val songsHere = r?.songs ?: menuArtist?.songs.orEmpty()
         val saved = songsHere.filter { it.id in doneIds }
         val artistId = if ((onlineId ?: "_") == "_") "_:${menuArtist?.name}" else onlineId!!
-        val isLiked = if (r != null) likedCols.any { it.id == remoteId }
+        val isLiked = if (r != null) likedCols.any { com.skarif.kairos.online.LikedOnline.same(it.id, remoteId) }
             else likedArtists.any { it.id == artistId || it.name.equals(menuArtist?.name, true) }
         val kind = if (r == null) "artists" else if (r.isAlbum) "albums" else "playlists"
         var downloadSheet by remember { mutableStateOf(false) }
@@ -1253,7 +1253,7 @@ fun CollectionScreen(
                     vm, visibleSongs, colTitle, settings.smartShuffle, onOpenNowPlaying,
                     downloadable = remoteData?.songs ?: artist?.songs ?: onlineShown,
                     liked = when {
-                        remoteData != null -> likedCols.any { it.id == remoteId }
+                        remoteData != null -> likedCols.any { com.skarif.kairos.online.LikedOnline.same(it.id, remoteId) }
                         artist != null -> likedArtists.any { it.id == artistId || it.name.equals(artist.name, true) }
                         else -> null
                     },
