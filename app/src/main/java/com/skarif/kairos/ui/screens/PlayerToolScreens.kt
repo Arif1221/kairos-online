@@ -1,6 +1,11 @@
 package com.skarif.kairos.ui.screens
 
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.widthIn
@@ -1087,7 +1092,7 @@ private fun CrossfadeCard(vm: MainViewModel, seconds: Int, enabled: Boolean) {
     val whole = Math.round(at)
     val hue = com.skarif.kairos.ui.components.pageHue()
     val one by animateColorAsState(hue, tween(400), label = "fadeOut")
-    val two by animateColorAsState(rememberCoverHue(vm, next) ?: hue.turned(150f), tween(400), label = "fadeIn")
+    val two by animateColorAsState(rememberCoverHue(vm, next) ?: hue.turned(200f), tween(400), label = "fadeIn")
     val lap by animateFloatAsState(at / 12f, spring(stiffness = 700f), label = "overlap")
     Card(Modifier.graphicsLayer { alpha = if (enabled) 1f else 0.38f }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1117,12 +1122,34 @@ private fun CrossfadeCard(vm: MainViewModel, seconds: Int, enabled: Boolean) {
                 SongArt(vm, next, 34.dp, corner = 8.dp)
             }
         }
-        KairosSlider(
-            value = at, onValueChange = { if (enabled) drag.at = it }, valueRange = 0f..12f, onValueChangeFinished = drag::end,
-            colors = androidx.compose.material3.SliderDefaults.colors(thumbColor = c.text, activeTrackColor = c.text, inactiveTrackColor = c.text.copy(alpha = 0.2f)),
-            modifier = Modifier.semantics { contentDescription = "Crossfade" },
-        )
+        FadeBar(at / 12f, if (whole == 0) "Off" else "$whole seconds", enabled, { drag.at = it * 12f }, drag::end)
         Text("The next song starts while this one fades. Albums that run on are left alone.", style = T.small, color = c.muted)
+    }
+}
+
+/** A thin white bar with a round handle, 0 to 1. A tap jumps there, a finger drags it, and the page doesn't scroll meanwhile. */
+@Composable
+private fun FadeBar(at: Float, said: String, enabled: Boolean, move: (Float) -> Unit, done: () -> Unit) {
+    val ink = P.colors.text
+    val go by rememberUpdatedState(move); val end by rememberUpdatedState(done)
+    Canvas(
+        Modifier.fillMaxWidth().height(40.dp)
+            .pointerInput(enabled) { if (enabled) detectTapGestures { go((it.x / size.width).coerceIn(0f, 1f)); end() } }
+            .pointerInput(enabled) {
+                if (enabled) detectHorizontalDragGestures(onDragEnd = { end() }, onDragCancel = { end() }) { change, _ -> change.consume(); go((change.position.x / size.width).coerceIn(0f, 1f)) }
+            }
+            .semantics {
+                contentDescription = "Crossfade"
+                stateDescription = said
+                progressBarRangeInfo = androidx.compose.ui.semantics.ProgressBarRangeInfo(at, 0f..1f, 11)
+                if (enabled) setProgress { v -> go(v.coerceIn(0f, 1f)); end(); true }
+            },
+    ) {
+        val h = 5.dp.toPx(); val r = 8.5.dp.toPx(); val y = size.height / 2
+        val x = r + (size.width - 2 * r) * at
+        drawRoundRect(ink.copy(alpha = 0.2f), Offset(0f, y - h / 2), Size(size.width, h), CornerRadius(h / 2))
+        drawRoundRect(ink, Offset(0f, y - h / 2), Size(x, h), CornerRadius(h / 2))
+        drawCircle(ink, r, Offset(x, y))
     }
 }
 
