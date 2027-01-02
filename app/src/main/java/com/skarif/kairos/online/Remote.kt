@@ -176,6 +176,9 @@ class Remote(private val app: Context, private val player: PlayerConnection, pri
     /** The ViewModel's too: the heart of a song here. */
     @Volatile var isLiked: (Long) -> Boolean = { false }
     @Volatile var like: (SongEntity, Boolean) -> Unit = { _, _ -> }
+    /** Before the PC plays, pauses or seeks here; false: not now. And its Next and Previous. */
+    @Volatile var mayAct: () -> Boolean = { true }
+    @Volatile var skip: (Boolean) -> Unit = { if (it) player.next() else player.previous() }
 
     private class Link(val pc: RemotePc, val socket: Socket) {
         val out = Channel<JSONObject>(Channel.UNLIMITED)
@@ -231,10 +234,10 @@ class Remote(private val app: Context, private val player: PlayerConnection, pri
         fun entry(i: Int) = now.queue.getOrNull(i)
         fun isStill(i: Int) = entry(i)?.let { e -> lookup(e.songId)?.let(::sharedId) ?: "" } == w.o.optString("id")
         when (w.what) {
-            "play" -> if (w.o.optBoolean("on") != player.livePlayWhenReady()) player.toggle()
-            "next" -> player.next()
-            "prev" -> player.previous()
-            "seek" -> player.seekTo(w.o.optLong("pos"))
+            "play" -> if (w.o.optBoolean("on") != player.livePlayWhenReady() && mayAct()) player.toggle()
+            "next" -> skip(true)
+            "prev" -> skip(false)
+            "seek" -> if (mayAct()) player.seekTo(w.o.optLong("pos"))
             "at" -> entry(w.o.optInt("index", -1))?.let { player.playQueueItem(it.index) }
             "volume" -> { audio.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(w.o.optDouble("to", 0.0).coerceIn(0.0, 1.0) * loudest()).toInt(), 0); sendMine() }
             "move" -> { val from = w.o.optInt("from", -1); val to = entry(w.o.optInt("to", -1)); if (to != null && isStill(from)) player.moveQueueItem(entry(from)!!.index, to.index) else sendQueue() }
@@ -473,6 +476,15 @@ class Remote(private val app: Context, private val player: PlayerConnection, pri
         _view.value = v.copy(queue = v.queue.filterIndexed { k, _ -> k != i - v.from }, index = if (i < v.index) v.index - 1 else v.index)
     }
     fun clearNext() { val v = _view.value ?: return; if (send(order("clear"))) _view.value = v.copy(queue = v.queue.take((v.index - v.from + 1).coerceAtLeast(0))) }
+    /** Songs picked in the app go to the PC from now on. What plays here isn't moved. */
+    fun pickHere() { if (_view.value != null) _onPc.value = true }
+    /** The PC's queue as a playlist on this phone. */
+    fun saveQueue() {
+        val v = _view.value ?: return
+        val songs = v.queue.filter { it.fileName.isNotEmpty() }.distinctBy { it.id }
+        if (songs.isEmpty()) { _notices.tryEmit("Files on ${v.pc.name} can't be in a playlist here"); return }
+        scope.launch { library?.add("Queue from ${v.pc.name}", songs); _notices.tryEmit("Saved as Queue from ${v.pc.name}") }
+    }
     fun setShuffle(on: Boolean) { if (send(order("shuffle").put("on", on))) _view.value = _view.value?.copy(shuffle = on) }
     fun setRepeat(to: String) { if (send(order("repeat").put("to", to))) _view.value = _view.value?.copy(repeat = to) }
     fun setLiked(on: Boolean) {

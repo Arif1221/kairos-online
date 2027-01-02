@@ -80,8 +80,15 @@ data class Snapshot(
     val listeners: Int = 0,
     /** Playing the music video rather than the audio track: they often differ in intro and length. */
     val video: Boolean = false,
+    /** From the host: who is here. Empty from versions without profiles. */
+    val people: List<Persona> = emptyList(),
 ) {
-    fun json(): String = JSONObject().apply {
+    /** With as many of the [people] as there is room for. */
+    fun json(): String {
+        for (n in people.size downTo 1) text(people.take(n)).let { if (it.toByteArray().size <= ROOM) return it }
+        return text(emptyList())
+    }
+    private fun text(people: List<Persona>): String = JSONObject().apply {
         put("v", 1); put("seq", seq); put("at", at); put("playing", playing); put("pos", pos)
         // Radio and podcast streams have no shared timeline: guests treat them like the host's own files.
         put("song", song?.takeIf { it.isOnline && !it.isStream }?.let(::songJson) ?: JSONObject.NULL)
@@ -91,9 +98,11 @@ data class Snapshot(
         if (!guestsControl) put("ctl", false)
         if (video) put("vid", true)
         if (listeners > 0) put("n", listeners)
+        if (people.isNotEmpty()) put("room", org.json.JSONArray(people.map { it.json() }))
     }.toString()
 
     companion object {
+        private const val ROOM = 2800 // bytes that still fit in the relay's 4 KB once sealed
         fun parse(json: String): Snapshot? = runCatching {
             val o = JSONObject(json)
             if (o.getInt("v") != 1) return null
@@ -107,6 +116,7 @@ data class Snapshot(
                 guestsControl = o.optBoolean("ctl", true),
                 video = o.optBoolean("vid"),
                 listeners = o.optInt("n"),
+                people = Persona.parse(o.optJSONArray("room")),
             )
         }.getOrNull()
     }
@@ -134,15 +144,15 @@ data class TogetherSkip(val seq: Long, val from: String, val forward: Boolean) {
 }
 
 /** A guest saying it's here (on joining, then every few minutes) or gone (on leaving), so the host can count. */
-data class TogetherPresence(val seq: Long, val from: String, val here: Boolean) {
+data class TogetherPresence(val seq: Long, val from: String, val here: Boolean, val who: Persona? = null) {
     fun json(): String = JSONObject().put("v", 1).put("seq", seq).put("from", from)
-        .put("presence", if (here) "here" else "gone").toString()
+        .put("presence", if (here) "here" else "gone").apply { who?.let { put("who", it.json()) } }.toString()
 
     companion object {
         fun parse(json: String): TogetherPresence? = runCatching {
             val o = JSONObject(json)
             if (o.getInt("v") != 1) return null
-            TogetherPresence(o.getLong("seq"), o.getString("from"), o.getString("presence") == "here")
+            TogetherPresence(o.getLong("seq"), o.getString("from"), o.getString("presence") == "here", Persona.parse(o.optJSONObject("who")))
         }.getOrNull()
     }
 }

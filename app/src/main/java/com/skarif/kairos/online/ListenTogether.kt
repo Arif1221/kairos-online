@@ -57,6 +57,19 @@ class ListenTogether(
     private val _listeners = MutableStateFlow(0)
     val listeners: StateFlow<Int> = _listeners.asStateFlow()
 
+    private val _people = MutableStateFlow<List<Persona>>(emptyList())
+    /** Everyone here, the host first, when the host's Kairos says so. */
+    val people: StateFlow<List<Persona>> = _people.asStateFlow()
+    /** This phone's own id among [people]. */
+    val myId: String get() = me
+    /** Who you are, from Settings. */
+    @Volatile var persona: () -> Persona = { Persona("", "", Picture.RECORD, 0) }
+    private fun self() = persona().copy(id = me, on = "android", host = hosting)
+    private fun nameOf(id: String) = _people.value.firstOrNull { it.id == id }?.name?.ifEmpty { null } ?: "A friend"
+    private var tellName: () -> Unit = {}
+    /** You changed your name, picture or colour. */
+    fun personaChanged() = tellName()
+
     /** Finds a song by id; the screen sets this to also see online songs not saved yet. */
     @Volatile var lookup: (Long) -> SongEntity? = { null }
 
@@ -115,6 +128,7 @@ class ListenTogether(
         _listeners.value = 0
         if (!host) _guestsControl.value = true
         me = java.util.UUID.randomUUID().toString().take(8)
+        _people.value = if (host) listOf(self()) else emptyList()
         job = scope.launch(Dispatchers.Main) { run(inv) }
     }
 
@@ -134,7 +148,9 @@ class ListenTogether(
             scope.launch { relay.publish(inv.topic, inv.seal(bye.json())) }
         }
         sendNow = {}
+        tellName = {}
         _listeners.value = 0
+        _people.value = emptyList()
         invite = null
         _mode.value = Mode.Off
     }
@@ -200,6 +216,8 @@ class ListenTogether(
         var settled = Status.CONNECTING // the status to go back to when a reconnect brings nothing new
         val skipsDone = HashSet<Pair<String, Long>>()
         val seen = HashMap<String, Long>() // host: friends' last check-in
+        val known = HashMap<String, Persona>()
+        fun gather() { val t = System.currentTimeMillis(); _people.value = listOf(self()) + seen.filterValues { countListeners(mapOf("" to it), t) == 1 }.keys.map { known[it] ?: Persona(it, "", Picture.LETTER, 6) } }
         var appliedOtherSinceSend = false
 
         // --- Sending what this phone's listener did ---
@@ -241,6 +259,7 @@ class ListenTogether(
             }
         }
         sendNow = { if (hosting) { actedAt = System.currentTimeMillis(); schedule() } }
+        if (hosting) tellName = { gather(); sendNow() }
         // playWhenReady, not isPlaying: buffering still means "playing".
         launch { player.state.map { Triple(it.songId, it.playWhenReady, it.videoActive) }.distinctUntilChanged().collect { schedule() } }
         launch { player.seeks.collect { schedule() } }
@@ -260,14 +279,21 @@ class ListenTogether(
                 ) sendNow()
                 if (tick % 60_000 != 0L) continue
                 val n = countListeners(seen, System.currentTimeMillis())
-                if (n < _listeners.value) { _listeners.value = n; _notices.tryEmit("A friend left") }
+                if (n < _listeners.value) {
+                    _listeners.value = n
+                    val were = _people.value
+                    gather()
+                    _notices.tryEmit("${were.firstOrNull { w -> _people.value.none { it.id == w.id } }?.name?.ifEmpty { null } ?: "A friend"} left")
+                }
                 if (player.livePlayWhenReady() && System.currentTimeMillis() - lastSentAt >= HEARTBEAT_MS) schedule()
             }
         } else launch {
             // Check in, so the host can count who's here.
+            val again = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+            tellName = { again.trySend(Unit) }
             while (isActive) {
-                if (!limited) relay.publish(inv.topic, inv.seal(TogetherPresence(++clock, me, here = true).json()))
-                delay(PRESENCE_EVERY_MS)
+                if (!limited) relay.publish(inv.topic, inv.seal(TogetherPresence(++clock, me, here = true, who = self()).json()))
+                if (withTimeoutOrNull(PRESENCE_EVERY_MS) { again.receive() } != null) delay(1_000)
             }
         }
         if (!hosting) launch {
@@ -302,14 +328,18 @@ class ListenTogether(
                 clock = maxOf(clock, p.seq)
                 if (!hosting || p.from == me) return
                 val wasHere = countListeners(seen, System.currentTimeMillis()) > 0 && p.from in seen
+                val who = nameOf(p.from)
                 if (p.here) seen[p.from] = System.currentTimeMillis() else seen.remove(p.from)
+                val was = known[p.from]
+                p.who?.let { known[p.from] = it.copy(id = p.from, host = false) }
+                gather()
                 val n = countListeners(seen, System.currentTimeMillis())
                 if (n != _listeners.value) {
-                    if (p.here && !wasHere) _notices.tryEmit("A friend joined")
-                    if (!p.here && n < _listeners.value) _notices.tryEmit("A friend left")
+                    if (p.here && !wasHere) _notices.tryEmit("${nameOf(p.from)} joined")
+                    if (!p.here && n < _listeners.value) _notices.tryEmit("$who left")
                     _listeners.value = n
                     sendNow() // the newcomer (and everyone's count) gets the current state now
-                }
+                } else if (was != null && was != known[p.from]) sendNow() // a new name or picture
                 return
             }
             TogetherSkip.parse(text)?.let { k ->
@@ -318,7 +348,7 @@ class ListenTogether(
                 if (hosting && k.from != me && _guestsControl.value && skipsDone.add(k.from to k.seq)) {
                     actedAt = System.currentTimeMillis() // the new song is the host's to send, quiet or not
                     if (k.forward) player.next() else player.previous()
-                    _notices.tryEmit(if (k.forward) "A friend skipped" else "A friend went back")
+                    _notices.tryEmit("${nameOf(k.from)} ${if (k.forward) "skipped" else "went back"}")
                 }
                 return
             }
@@ -334,7 +364,7 @@ class ListenTogether(
             lastSeq = s.seq; lastFrom = s.from
             if (s.host) {
                 hostSongId = s.song?.id
-                if (!hosting) { _guestsControl.value = s.guestsControl; _listeners.value = s.listeners }
+                if (!hosting) { _guestsControl.value = s.guestsControl; _listeners.value = s.listeners; _people.value = s.people }
             } else if (hostSongId == null) hostSongId = s.song?.id // joined after a friend's tap: it names the host's song
             if (s.from == me) {
                 // Our own message came back as the newest. If we applied someone else's in the meantime (a tie that
@@ -380,6 +410,7 @@ class ListenTogether(
             ++clock, trueNow(), player.livePlayWhenReady(), player.livePositionMs(), song, from = me, host = hosting,
             video = player.state.value.videoActive,
             guestsControl = if (hosting) _guestsControl.value else true, listeners = if (hosting) _listeners.value else 0,
+            people = if (hosting) _people.value else emptyList(),
         )
     }
 
@@ -391,8 +422,8 @@ class ListenTogether(
         matchVideo(s)
         when (val step = guestStep(s, s.song.id, player.livePositionMs(), player.livePlayWhenReady(), trueNow())) {
             is GuestStep.Seek -> { quiet(); player.seekTo(step.posMs); matchPlay(step.play) }
-            GuestStep.Play -> { quiet(); player.toggle(); _notices.tryEmit("A friend pressed play") }
-            GuestStep.Pause -> { quiet(); player.pause(); _notices.tryEmit("A friend paused") }
+            GuestStep.Play -> { quiet(); player.toggle(); _notices.tryEmit("${nameOf(s.from)} pressed play") }
+            GuestStep.Pause -> { quiet(); player.pause(); _notices.tryEmit("${nameOf(s.from)} paused") }
             else -> Unit
         }
     }
@@ -433,11 +464,11 @@ class ListenTogether(
             is GuestStep.Seek -> { quiet(); player.seekTo(step.posMs); matchPlay(step.play) }
             GuestStep.Play -> if (!player.livePlayWhenReady()) {
                 quiet(); player.toggle()
-                if (m.status == Status.LIVE) _notices.tryEmit("A friend pressed play")
+                if (m.status == Status.LIVE) _notices.tryEmit("${nameOf(s.from)} pressed play")
             }
             GuestStep.Pause -> {
                 quiet(); player.pause()
-                if (m.status == Status.LIVE) _notices.tryEmit("A friend paused")
+                if (m.status == Status.LIVE) _notices.tryEmit("${nameOf(s.from)} paused")
             }
             GuestStep.None -> Unit
         }

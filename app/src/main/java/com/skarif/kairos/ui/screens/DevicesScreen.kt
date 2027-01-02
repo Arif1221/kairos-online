@@ -2,7 +2,6 @@ package com.skarif.kairos.ui.screens
 
 import android.content.pm.PackageManager
 import android.os.Build
-import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.LinearEasing
@@ -23,7 +22,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,7 +29,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -41,7 +38,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -88,13 +84,13 @@ import com.skarif.kairos.ui.components.KairosDialog
 import com.skarif.kairos.ui.components.PageHeader
 import com.skarif.kairos.ui.components.Pill
 import com.skarif.kairos.ui.components.ScreenBackground
-import com.skarif.kairos.ui.components.SectionTitle
+import com.skarif.kairos.ui.components.ToggleRow
 import com.skarif.kairos.ui.components.cardSurface
-import com.skarif.kairos.ui.components.formatTime
 import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.T
 import com.skarif.kairos.ui.theme.mixedHeadline
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Android 17 asks before an app may talk to other devices on the Wi-Fi. */
 private const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
@@ -108,7 +104,7 @@ internal fun rememberScan(prompt: String, onCode: (String) -> Unit): () -> Unit 
 
 /** My devices: this phone and your PC, drawn. A tap on one moves the music there; under them, the remote for the PC. */
 @Composable
-fun DevicesScreen(vm: MainViewModel, onBack: () -> Unit) {
+fun DevicesScreen(vm: MainViewModel, onBack: () -> Unit, onPlayer: () -> Unit = {}) {
     val c = P.colors
     val remote = vm.remote
     val context = LocalContext.current
@@ -158,7 +154,7 @@ fun DevicesScreen(vm: MainViewModel, onBack: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Device(
-                        pc?.name ?: "Your PC", when { v == null && pairing != null -> "Waiting for it"; v == null && pc != null -> "Looking for it"; v == null -> "Add it"; v.playing -> v.song?.title ?: "Playing"; onPc -> "Songs play here"; else -> "Play here" },
+                        pc?.name ?: "Your PC", when { v == null && pairing != null -> "Waiting for it"; v == null && pc != null -> "Looking for it"; v == null -> "Add it"; v.away -> "Reconnecting"; v.playing -> v.song?.title ?: "Playing"; onPc -> "Songs play here"; else -> "Play here" },
                         big = true, on = v != null && onPc, there = v != null, playing = v?.playing == true, Modifier.weight(1.35f),
                         art = v?.song?.let { s -> { SongArt(vm, s, 132.dp, corner = 0.dp) } },
                     ) { if (v != null) remote.use(true) else if (pairing == null) allowed(scan) }
@@ -169,7 +165,7 @@ fun DevicesScreen(vm: MainViewModel, onBack: () -> Unit) {
                     ) { if (v != null) remote.use(false) }
                 }
             }
-            view?.let { v -> item(key = "now") { Now(vm, v) } }
+            view?.let { v -> item(key = "now") { Now(vm, v, onPlayer) } }
             if (view == null) item(key = "how") {
                 Text(
                     when {
@@ -180,14 +176,7 @@ fun DevicesScreen(vm: MainViewModel, onBack: () -> Unit) {
                     Modifier.padding(horizontal = 24.dp), style = T.body, color = c.muted,
                 )
             }
-            view?.let { v ->
-                val played = v.index - v.from + 1
-                val next = v.queue.drop(played)
-                if (next.isNotEmpty()) item(key = "queue") { SectionTitle("Up next") }
-                itemsIndexed(next, key = { i, _ -> v.from + played + i }) { i, s ->
-                    SongRow(s, playing = false, vm = vm, swipe = false) { remote.playQueueItem(v.from + played + i) }
-                }
-            }
+            if (pcs.isNotEmpty() && remote.library != null) item(key = "step") { InStep(vm, pcs, view) }
             item(key = "pcs") {
                 Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     pcs.forEach { pc ->
@@ -275,49 +264,65 @@ internal fun Modifier.dashed(color: Color, corner: Dp) = drawBehind {
     )
 }
 
-/** What the PC plays, and its controls. */
+/** What the PC plays, in short: opens its player. */
 @Composable
-private fun Now(vm: MainViewModel, v: RemoteView) {
+private fun Now(vm: MainViewModel, v: RemoteView, onOpen: () -> Unit) {
+    val c = P.colors
+    val s = v.song
+    Row(
+        Modifier.padding(horizontal = 18.dp).fillMaxWidth().cardSurface().clickable(onClickLabel = "Open the player of ${v.pc.name}", onClick = onOpen).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        if (s != null) SongArt(vm, s, 56.dp, corner = 14.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(s?.title ?: "Nothing plays on ${v.pc.name}", style = T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (v.away) "Reconnecting" else if (s == null) "Pick a song anywhere in the app" else "Player and queue of ${v.pc.name}", style = T.small, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (s != null) CircleButton(if (v.playing) Ic.Pause else Ic.Play, if (v.playing) "Pause" else "Play", { vm.remote.setPlaying(!v.playing) }, size = 48.dp, container = c.accent, content = c.onAccent, solid = true)
+    }
+}
+
+/** Playlists and likes, kept the same on both or not; and the playlists that were deleted on either. */
+@Composable
+private fun InStep(vm: MainViewModel, pcs: List<com.skarif.kairos.online.RemotePc>, view: RemoteView?) {
     val c = P.colors
     val remote = vm.remote
-    var at by remember { mutableLongStateOf(v.positionAt(SystemClock.elapsedRealtime())) }
-    LaunchedEffect(v) { while (true) { at = v.positionAt(SystemClock.elapsedRealtime()); delay(500) } }
-    Column(Modifier.padding(horizontal = 18.dp).fillMaxWidth().cardSurface().padding(horizontal = 20.dp, vertical = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        val s = v.song
-        if (s == null) Text("Nothing plays on ${v.pc.name}. Pick a song anywhere in the app.", Modifier.padding(bottom = 14.dp), style = T.body, color = c.muted, textAlign = TextAlign.Center)
-        else {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                SongArt(vm, s, 84.dp, corner = 18.dp, large = true)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(s.title, style = T.h2, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(s.artist, style = T.body, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            if (v.durMs > 0) {
-                Spacer(Modifier.height(10.dp))
-                SlimBar(at.toFloat() / v.durMs, "Place in the song", c.accent, whileMoving = false) { remote.seekTo((it * v.durMs).toLong()) }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(formatTime(at), style = T.num, color = c.muted)
-                    Text(formatTime(v.durMs), style = T.num, color = c.muted)
-                }
-            }
-            Row(Modifier.padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                CircleButton(Ic.Prev, "Previous", { remote.previous() }, size = 56.dp)
-                CircleButton(if (v.playing) Ic.Pause else Ic.Play, if (v.playing) "Pause" else "Play", { remote.setPlaying(!v.playing) }, size = 76.dp, container = c.accent, content = c.onAccent, iconSize = 30.dp, solid = true)
-                CircleButton(Ic.Next, "Next", { remote.next() }, size = 56.dp)
+    val steps by remote.steps.collectAsStateWithLifecycle()
+    val gone by remote.library!!.deleted.collectAsStateWithLifecycle()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        pcs.forEach { pc ->
+            val at = steps[pc.pair.room] ?: 0
+            val here = view?.takeIf { it.pc.pair.room == pc.pair.room && !it.away }
+            val old = here != null && here.can.isNotEmpty() && "sync" !in here.can || here != null && here.at > 0 && here.can.isEmpty()
+            Column(Modifier.fillMaxWidth().cardSurface().padding(horizontal = 18.dp, vertical = 6.dp)) {
+                ToggleRow(
+                    "Same playlists and likes as ${pc.name}", at > 0, { on -> if (!old || !on) remote.keepInStep(pc, on) },
+                    when {
+                        old -> "Update Kairos on ${pc.name} for this"
+                        at == 0L -> "The first time nothing is removed, only added. After that, a change on one shows on the other."
+                        at == 1L -> if (here != null) "Comparing them now" else "As soon as ${pc.name} is here"
+                        System.currentTimeMillis() - at < 60_000 -> "In step, just now"
+                        else -> "In step, ${android.text.format.DateUtils.getRelativeTimeSpanString(at, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS)}"
+                    },
+                )
             }
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(Ic.VolumeLow, null, Modifier.size(20.dp), tint = c.muted)
-            SlimBar(v.volume, "Volume of ${v.pc.name}", c.text, whileMoving = true, Modifier.weight(1f)) { remote.setVolume(it) }
-            Icon(Ic.VolumeHigh, null, Modifier.size(20.dp), tint = c.muted)
+        if (steps.values.any { it > 0 } && gone.isNotEmpty()) Column(Modifier.fillMaxWidth().cardSurface().padding(start = 18.dp, top = 14.dp, bottom = 8.dp, end = 10.dp)) {
+            Text("Deleted playlists", style = T.title, color = c.text)
+            gone.take(5).forEach { l ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(l.name, Modifier.weight(1f), style = T.body, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    TextButton(onClick = { scope.launch { remote.library?.restore(l.id); vm.notify("${l.name} is back") } }) { Text("Restore", style = T.label, color = c.text) }
+                }
+            }
         }
     }
 }
 
 /** A thin bar to drag. It stays under the finger, and for a moment after, while the PC's answer is on its way. */
 @Composable
-private fun SlimBar(value: Float, label: String, color: Color, whileMoving: Boolean, modifier: Modifier = Modifier, onSet: (Float) -> Unit) {
+internal fun SlimBar(value: Float, label: String, color: Color, whileMoving: Boolean, modifier: Modifier = Modifier, onSet: (Float) -> Unit) {
     val c = P.colors
     var mine by remember { mutableStateOf<Float?>(null) }
     var held by remember { mutableStateOf(false) }
@@ -378,7 +383,7 @@ fun OnPcBar(vm: MainViewModel, modifier: Modifier, onOpen: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Icon(Ic.Devices, null, Modifier.size(18.dp), tint = c.inkFg)
-        Text("${v.pc.name} · ${v.song?.title ?: "Pick a song"}", Modifier.weight(1f, fill = false), style = T.label, color = c.inkFg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(if (v.away) "Reconnecting to ${v.pc.name}" else "${v.pc.name} · ${v.song?.title ?: "Pick a song"}", Modifier.weight(1f, fill = false), style = T.label, color = c.inkFg, maxLines = 1, overflow = TextOverflow.Ellipsis)
         CircleButton(if (v.playing) Ic.Pause else Ic.Play, if (v.playing) "Pause on ${v.pc.name}" else "Play on ${v.pc.name}", { vm.remote.setPlaying(!v.playing) }, size = 44.dp, container = c.inkFg.copy(alpha = 0.12f), content = c.inkFg, solid = true)
     }
 }

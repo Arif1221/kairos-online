@@ -985,6 +985,10 @@ fun CollectionActionsSheet(
                 SheetAction("Rename", Ic.Edit, keepOpen = true) { renaming = true },
                 SheetAction("Sort by", Ic.Sort, submenu = PlaylistSort.entries.map { o -> SheetAction(o.label) { vm.sortPlaylist(pid, o) } }),
                 SheetAction("Duplicate playlist", Ic.PlaylistAdd) { vm.duplicatePlaylist(pid) },
+            ) + listOfNotNull(
+                // A PC that is here and doesn't get every playlist anyway.
+                vm.remote.view.value?.takeIf { "list" in it.can && !it.away && (vm.remote.steps.value[it.pc.pair.room] ?: 0) == 0L && songs.isNotEmpty() }
+                    ?.let { v -> SheetAction("Send to ${v.pc.name}", Ic.Devices) { vm.remote.sendList(col.title, songs) } },
             ) + (if (songs.map { it.id }.distinct().size < songs.size) listOf(
                 SheetAction("Remove duplicate songs", Ic.Trash) { vm.removePlaylistDuplicates(pid) },
             ) else emptyList()) + listOf(

@@ -384,6 +384,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
         // Never over first-run setup: the update prompt waits until onboarding is finished.
         val news = settings.onboarded && settings.look.news < com.skarif.kairos.data.NEWS
         if (vm.onlineName != null && settings.onboarded && !news) UpdateDialog(vm)
+        if (vm.onlineName != null && settings.onboarded && !news && !zen.on) CountNotice(vm, settings)
         if (news && !zen.on) {
             var ready by remember { mutableStateOf(false) }
             LaunchedEffect(Unit) { delay(1_800); ready = true } // after the opening
@@ -412,7 +413,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
         val openPlayer: () -> Unit = {
             openScope.launch {
                 // The song went to the PC, so what opens is its remote, not this phone's player.
-                if (vm.remote.onPc.value && vm.remote.view.value != null) { nav.push("devices"); return@launch }
+                if (vm.remote.onPc.value && vm.remote.view.value != null) { nav.push("laptop"); return@launch }
                 // Wait briefly for a song that's just been started; with none, don't open. Opening
                 // with no song once left the player "open" but not on screen, and the app behind it
                 // stops drawing while the player covers it: a black screen.
@@ -716,8 +717,14 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                     val p = com.skarif.kairos.online.Podcast(arg("feed"), arg("title"), arg("author"), arg("art").ifBlank { null })
                     com.skarif.kairos.ui.screens.PodcastScreen(vm, p, onBack = { nav.back() }, onOpenNowPlaying = openPlayer)
                 }
-                screen("together?invite={invite}") { e -> com.skarif.kairos.ui.screens.TogetherScreen(vm, e.arguments?.getString("invite").orEmpty(), onBack = { nav.back() }) }
-                screen("devices") { com.skarif.kairos.ui.screens.DevicesScreen(vm, onBack = { nav.back() }) }
+                screen("together?invite={invite}") { e -> com.skarif.kairos.ui.screens.TogetherScreen(vm, e.arguments?.getString("invite").orEmpty(), onBack = { nav.back() }, onProfile = { nav.push("profile") }) }
+                screen("profile") { com.skarif.kairos.ui.screens.ProfileScreen(vm, onBack = { nav.back() }) }
+                screen("devices") { com.skarif.kairos.ui.screens.DevicesScreen(vm, onBack = { nav.back() }, onPlayer = { nav.push("laptop") }) }
+                screen("laptop") {
+                    com.skarif.kairos.ui.screens.LaptopScreen(
+                        vm, onBack = { nav.back() }, onSearch = { nav.push("search") }, onDevices = { nav.back(); nav.push("devices") }, onSavePhoneQueue = { nav.push("newplaylist?fromQueue=true") },
+                    )
+                }
                 screen("radio") { com.skarif.kairos.ui.screens.RadioScreen(vm, onBack = { nav.back() }, onOpenNowPlaying = openPlayer) }
                 screen("online/collection/{id}") { e ->
                     val id = Uri.decode(e.arguments?.getString("id") ?: "")
@@ -889,11 +896,11 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
 
             // A paired PC finds this phone while the app is on screen.
             androidx.lifecycle.compose.LifecycleStartEffect(Unit) { vm.remote.listen(true); vm.onlineUi.cameBack(); onStopOrDispose { vm.remote.listen(false) } }
-            if (!playerUp && route != "devices") com.skarif.kairos.ui.screens.OnPcBar(
+            if (!playerUp && route != "devices" && route != "laptop") com.skarif.kairos.ui.screens.OnPcBar(
                 vm,
                 Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 24.dp)
                     .padding(bottom = when { hasSong && route in TABS -> 150.dp + taller * 2; hasSong -> 96.dp + taller; route in TABS -> 76.dp + taller; else -> 24.dp }),
-            ) { nav.push("devices") }
+            ) { nav.push("laptop") }
 
             com.skarif.kairos.ui.player.VideoFullHost(vm, player)
 
@@ -1245,4 +1252,25 @@ private fun Dock(
         if (AppTab.STATS in tabs) tab("stats", Ic.Stats, "Statistics")
         if (AppTab.SEARCH in tabs) tab("search", Ic.Search, "Search")
     }
+}
+
+/** Says once that days are counted, before the first one is; then counts one a day while the app is open. Never in Offline mode. */
+@Composable
+private fun CountNotice(vm: MainViewModel, settings: com.skarif.kairos.data.Settings) {
+    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val up by vm.onlineUi.networkUp.collectAsStateWithLifecycle()
+    LaunchedEffect(settings.dailyCount, settings.offlineMode, up) { if (settings.dailyCount == 1 && !settings.offlineMode && up) com.skarif.kairos.online.DailyCount.count(app) }
+    if (settings.dailyCount != 0 || settings.offlineMode) return
+    var late by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(4_000); late = true } // not in the face of someone who came to press play
+    if (!late) return
+    val c = com.skarif.kairos.ui.theme.P.colors
+    fun say(n: Int) = vm.updateSettings { it.copy(dailyCount = n) }
+    com.skarif.kairos.ui.components.KairosDialog(
+        onDismissRequest = { say(1) }, containerColor = c.sheet,
+        title = { androidx.compose.material3.Text("Counting who listens", style = com.skarif.kairos.ui.theme.T.h2, color = c.text) },
+        text = { androidx.compose.material3.Text("Once a day Kairos opens a tiny page on its own site, so its maker can see how many people use it. No name, no ID, nothing about your music. You can turn it off now, or later in Settings > Online.", style = com.skarif.kairos.ui.theme.T.body, color = c.muted) },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { say(1) }) { androidx.compose.material3.Text("OK", color = c.text) } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { say(2) }) { androidx.compose.material3.Text("Turn off", color = c.muted) } },
+    )
 }

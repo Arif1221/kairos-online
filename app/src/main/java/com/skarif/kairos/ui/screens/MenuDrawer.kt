@@ -184,6 +184,7 @@ private fun Menu(vm: MainViewModel, current: String?, onClose: () -> Unit, onNav
         DrawerItem("Queue", "queue", Ic.Queue, queueShown.takeIf { it > 0 }?.toString()),
         if (sleepOn) DrawerItem("Sleep timer", "sleep", Ic.Clock, "On", live = true) else null,
         vm.onlineName?.let { DrawerItem("Listen together", "together", Ic.Together, if (togetherOn) "On" else null, live = togetherOn) },
+        vm.onlineName?.let { DrawerItem("Your profile", "profile", Ic.Person, settings.myName.takeIf { it.isNotEmpty() }) },
         DrawerItem("My devices", "devices", Ic.Devices, vm.remote.view.collectAsStateWithLifecycle().value?.pc?.name),
     )
 

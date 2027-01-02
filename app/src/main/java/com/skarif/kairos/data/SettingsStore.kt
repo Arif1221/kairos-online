@@ -301,6 +301,12 @@ data class Settings(
     /** Soft fade at the end of a song and the start of the next, in seconds; 0 is off. See [com.skarif.kairos.playback.SongFade]. */
     val songFadeSeconds: Int = 0,
     /** Sleep timer: last minutes picked, last song count (0 = the timer counts minutes), and the fade toggle. */
+    /** You in Listen together: a name, a built-in picture (online.Picture) and a colour (its number in online.Persona). */
+    val myName: String = "",
+    /** Counted once a day on Kairos's site (see online.DailyCount): 0 until you have been told, 1 yes, 2 no. */
+    val dailyCount: Int = 0,
+    val myPicture: String = "RECORD",
+    val myColour: Int = 0,
     val sleepMinutes: Int = 30,
     val sleepSongs: Int = 0,
     val sleepFade: Boolean = true,
@@ -462,6 +468,10 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         val streamCacheMb = intPreferencesKey("stream_cache_mb")
         val skipSilence = booleanPreferencesKey("skip_silence")
         val songFade = intPreferencesKey("song_fade_seconds")
+        val myName = stringPreferencesKey("my_name")
+        val dailyCount = intPreferencesKey("daily_count")
+        val myPicture = stringPreferencesKey("my_picture")
+        val myColour = intPreferencesKey("my_colour")
         val sleepMinutes = intPreferencesKey("sleep_minutes")
         val sleepSongs = intPreferencesKey("sleep_songs")
         val sleepFade = booleanPreferencesKey("sleep_fade")
@@ -724,6 +734,10 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             streamCacheMb = p[K.streamCacheMb] ?: d.streamCacheMb,
             skipSilence = p[K.skipSilence] ?: d.skipSilence,
             songFadeSeconds = SongFade.clampSeconds(p[K.songFade] ?: d.songFadeSeconds),
+            myName = p[K.myName] ?: d.myName,
+            dailyCount = (p[K.dailyCount] ?: d.dailyCount).coerceIn(0, 2),
+            myPicture = p[K.myPicture] ?: d.myPicture,
+            myColour = (p[K.myColour] ?: d.myColour).coerceIn(0, 6),
             sleepMinutes = (p[K.sleepMinutes] ?: d.sleepMinutes).coerceIn(5, 180),
             sleepSongs = (p[K.sleepSongs] ?: d.sleepSongs).coerceIn(0, 20),
             sleepFade = p[K.sleepFade] ?: d.sleepFade,
@@ -825,6 +839,10 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         p[K.streamCacheMb] = s.streamCacheMb
         p[K.skipSilence] = s.skipSilence
         p[K.songFade] = s.songFadeSeconds
+        p[K.myName] = s.myName
+        p[K.dailyCount] = s.dailyCount
+        p[K.myPicture] = s.myPicture
+        p[K.myColour] = s.myColour
         p[K.sleepMinutes] = s.sleepMinutes
         p[K.sleepSongs] = s.sleepSongs
         p[K.sleepFade] = s.sleepFade

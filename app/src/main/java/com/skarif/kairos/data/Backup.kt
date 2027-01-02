@@ -188,6 +188,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
             .put("look", s.look.toJson()).put("defaultsRound", DEFAULTS_ROUND)
             .put("collectionSource", s.collectionSource)
             .put("excludedFolders", JSONArray(s.excludedFolders.toList()))
+            .put("dailyCount", s.dailyCount).put("myName", s.myName).put("myPicture", s.myPicture).put("myColour", s.myColour)
             .put("sleepMinutes", s.sleepMinutes).put("sleepSongs", s.sleepSongs).put("sleepFade", s.sleepFade)
             // The ListenBrainz token is a password: it never goes in a file you might share.
             .put("scrobble", s.scrobble)
@@ -498,6 +499,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
                     collectionSource = p.optInt("collectionSource", n.collectionSource),
                     excludedFolders = p.optJSONArray("excludedFolders")
                         ?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }.toSet() } ?: n.excludedFolders,
+                    dailyCount = p.optInt("dailyCount", n.dailyCount).coerceIn(0, 2), myName = p.optString("myName", n.myName).take(40), myPicture = p.optString("myPicture", n.myPicture), myColour = p.optInt("myColour", n.myColour).coerceIn(0, 6),
                     sleepMinutes = p.optInt("sleepMinutes", n.sleepMinutes).coerceIn(1, 600),
                     sleepSongs = p.optInt("sleepSongs", n.sleepSongs).coerceIn(0, 100),
                     sleepFade = p.optBoolean("sleepFade", n.sleepFade),

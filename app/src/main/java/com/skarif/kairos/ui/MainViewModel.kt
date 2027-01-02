@@ -1625,6 +1625,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         ct.remote.lookup = ::anySong
         ct.remote.keep = { list -> list.filter { it.id !in songById.value }.let { if (it.isNotEmpty()) ct.db.songs().upsertAll(it) } }
         viewModelScope.launch { ct.remote.notices.collect { notify(it) } }
+        ct.together.persona = { settings.value.let { s -> com.skarif.kairos.online.Persona("", s.myName, com.skarif.kairos.online.Picture.entries.firstOrNull { it.name == s.myPicture } ?: com.skarif.kairos.online.Picture.RECORD, s.myColour) } }
+        viewModelScope.launch { settings.map { Triple(it.myName, it.myPicture, it.myColour) }.distinctUntilChanged().drop(1).collect { ct.together.personaChanged() } }
+        // In a room, what the PC does here counts as your own tap.
+        ct.remote.mayAct = { if (ct.together.blocked()) false else { ct.together.userAct(); true } }
+        ct.remote.skip = { forward -> if (forward) next() else previous() }
         ct.remote.isLiked = { it in favorites.value }
         ct.remote.like = { song, on -> if ((song.id in favorites.value) != on) toggleFavorite(song.id) }
         viewModelScope.launch { favorites.collect { ct.remote.heartChanged() } }
@@ -2022,6 +2027,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // Listen together (the session itself lives in the app container).
     val together = ct.together.mode
     val togetherListeners = ct.together.listeners
+    val togetherPeople = ct.together.people
+    val togetherMe: String get() = ct.together.myId
     val togetherGuestsControl = ct.together.guestsControl
     fun setTogetherGuestsControl(on: Boolean) = ct.together.setGuestsControl(on)
     /** Starts hosting and returns the invite text to share. */

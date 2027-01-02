@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,12 +48,14 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.skarif.kairos.data.db.SongEntity
 import com.skarif.kairos.online.ListenTogether
+import com.skarif.kairos.online.Persona
 import com.skarif.kairos.ui.MainViewModel
 import com.skarif.kairos.ui.components.Ic
 import com.skarif.kairos.ui.components.KairosDialog
 import com.skarif.kairos.ui.components.PageHeader
 import com.skarif.kairos.ui.components.Pill
 import com.skarif.kairos.ui.components.ScreenBackground
+import com.skarif.kairos.ui.components.SectionTitle
 import com.skarif.kairos.ui.components.Segmented
 import com.skarif.kairos.ui.components.cardSurface
 import com.skarif.kairos.ui.theme.P
@@ -62,13 +66,18 @@ private fun friends(n: Int) = if (n == 1) "1 friend" else "$n friends"
 
 /** Listen together: your record with the friends around it, a room to start, share or leave. [invite]: a friend's, opened from outside. */
 @Composable
-fun TogetherScreen(vm: MainViewModel, invite: String, onBack: () -> Unit) {
+fun TogetherScreen(vm: MainViewModel, invite: String, onBack: () -> Unit, onProfile: () -> Unit = {}) {
     val c = P.colors
     val context = LocalContext.current
     val mode by vm.together.collectAsStateWithLifecycle()
     val listeners by vm.togetherListeners.collectAsStateWithLifecycle()
     val control by vm.togetherGuestsControl.collectAsStateWithLifecycle()
     val song by vm.currentSong.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    // Who is here, by name, when the host's Kairos says so. You are always one of them.
+    val people by vm.togetherPeople.collectAsStateWithLifecycle()
+    val me = vm.togetherMe
+    val named = people.size > 1 && people.any { it.id == me }
     val playing by vm.isPlaying.collectAsStateWithLifecycle()
     var text by rememberSaveable { mutableStateOf("") }
     var wrong by remember { mutableStateOf(false) }
@@ -94,7 +103,8 @@ fun TogetherScreen(vm: MainViewModel, invite: String, onBack: () -> Unit) {
             item(key = "head") { PageHeader(mixedHeadline("Listen " to false, "together" to true), onBack, name = "Together") }
             item(key = "stage") {
                 val m = mode
-                val (title, says) = when (m) {
+                val live = m is ListenTogether.Mode.Hosting || (m as? ListenTogether.Mode.Following)?.status == ListenTogether.Status.LIVE
+                val (title, says) = if (named && live) Persona.together(people, me) to (song?.let { "All on the same second of ${it.title}" } ?: "All on the same second") else when (m) {
                     ListenTogether.Mode.Off -> "One song, everywhere" to "Friends hear what you play, at the same moment"
                     is ListenTogether.Mode.Hosting -> if (listeners > 0) "${friends(listeners)} listening" to "They hear the same second of it" else "Your room is open" to "Waiting for the first friend"
                     is ListenTogether.Mode.Following -> (m.title ?: "Listening together") to when (m.status) {
@@ -107,13 +117,51 @@ fun TogetherScreen(vm: MainViewModel, invite: String, onBack: () -> Unit) {
                     }
                 }
                 Column(Modifier.padding(horizontal = 18.dp).fillMaxWidth().cardSurface().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (named) {
+                        val others = people.filter { it.id != me }
+                        Box(contentAlignment = Alignment.BottomCenter) {
+                            Row(Modifier.padding(top = 8.dp, bottom = 26.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                NamedSeat(others.getOrNull(0))
+                                Record(vm, song, turning = playing, Modifier.zIndex(1f))
+                                NamedSeat(others.getOrNull(1), more = if (others.size > 2) others.size - 1 else 0)
+                            }
+                            people.firstOrNull { it.id == me }?.let { Face(it, 56.dp, Modifier.zIndex(2f), ring = true) }
+                        }
+                    } else Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Seat(m is ListenTogether.Mode.Following, null, Modifier.offset(x = 6.dp))
                         Record(vm, song, turning = playing, Modifier.zIndex(1f))
                         Seat(m is ListenTogether.Mode.Following || listeners > 0, listeners.takeIf { it > 1 }, Modifier.offset(x = (-6).dp))
                     }
                     Text(title, Modifier.padding(top = 14.dp), style = T.h2, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(says, Modifier.padding(top = 4.dp), style = T.body, color = c.muted, textAlign = TextAlign.Center)
+                }
+            }
+            if (named) item(key = "people") {
+                SectionTitle("In the room")
+                Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 12.dp).fillMaxWidth().cardSurface().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    people.forEach { p ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Face(p, 44.dp)
+                            Column(Modifier.weight(1f)) {
+                                Text(if (p.id == me) "You" else p.name.ifEmpty { "A friend" }, style = T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                val on = when (p.on) { "android" -> "On Android"; "windows" -> "On Windows"; else -> "On an older Kairos" }
+                                Text(if (p.host) "Host" else on, style = T.small, color = c.muted)
+                            }
+                        }
+                    }
+                }
+            }
+            item(key = "me") {
+                Row(
+                    Modifier.padding(horizontal = 18.dp).fillMaxWidth().cardSurface().clickable(onClickLabel = "Your profile", onClick = onProfile).padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Face(settings.myName, settings.picture, settings.myColour, 44.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(settings.myName.ifEmpty { "Add your name" }, style = T.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (settings.myName.isEmpty()) "Friends see “A friend” until you do" else "How friends see you", style = T.small, color = c.muted)
+                    }
+                    Icon(Ic.Chevron, null, Modifier.size(20.dp), tint = c.muted)
                 }
             }
             item(key = "do") {
@@ -154,6 +202,16 @@ fun TogetherScreen(vm: MainViewModel, invite: String, onBack: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** A friend beside the record, with their name; how many [more] there are; or a free place. */
+@Composable
+private fun NamedSeat(who: Persona?, more: Int = 0) {
+    val c = P.colors
+    Column(Modifier.width(82.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (more > 0) Seat(true, more, Modifier) else if (who != null) Face(who, 60.dp, ring = true) else Seat(false, null, Modifier)
+        if (more == 0 && who != null) Text(who.name.ifEmpty { "A friend" }, style = T.smallStrong, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

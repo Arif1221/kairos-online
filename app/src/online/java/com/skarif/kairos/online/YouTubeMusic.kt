@@ -454,11 +454,10 @@ internal object YouTubeMusic : OnlineMusic {
         init
         val yt = ServiceList.YouTube
         coroutineScope {
-            // The channel page and the search fallback start together: whichever is useful is ready
-            // sooner, and nothing waits more than ~12 s. (Before, each step waited in turn, up to
-            // minutes on a slow network, and the page sat on "loading".)
-            val byName = async { runCatching { search(name, OnlineKind.SONGS).items }.getOrDefault(emptyList()) }
-            val listsByName = async { runCatching { search(name, OnlineKind.PLAYLISTS).items }.getOrDefault(emptyList()) }
+            // The searches only start when the channel's own page comes back without songs or albums: most don't, and
+            // each was a request or two for nothing. No step waits more than about 12 s.
+            val byName = async(start = kotlinx.coroutines.CoroutineStart.LAZY) { runCatching { search(name, OnlineKind.SONGS).items }.getOrDefault(emptyList()) }
+            val listsByName = async(start = kotlinx.coroutines.CoroutineStart.LAZY) { runCatching { search(name, OnlineKind.PLAYLISTS).items }.getOrDefault(emptyList()) }
             val all = async { if ("/channel/" in id) within(12_000) { allSongs(id.substringAfter("/channel/").substringBefore('/')) }.orEmpty() else emptyList() }
             val info = if (id.isBlank()) null else within(12_000) { ChannelInfo.getInfo(yt, id) }
             val tabs = info?.tabs.orEmpty()

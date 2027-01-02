@@ -1233,6 +1233,10 @@ private fun StreamingCard(vm: MainViewModel, source: String) {
             "Data saver on mobile data", s.dataSaverOnMobile, { v -> vm.updateSettings { it.copy(dataSaverOnMobile = v) } },
             "Uses ${com.skarif.kairos.data.StreamQuality.LOW.label} quality when you're not on Wi-Fi",
         )
+        ToggleRow(
+            "Count me once a day", s.dailyCount != 2, { v -> vm.updateSettings { it.copy(dailyCount = if (v) 1 else 2) } },
+            "Opens a tiny page on Kairos's own site once a day, so its maker sees how many people use it. Nothing about you goes along",
+        )
         Text("Online check", Modifier.settingAnchor("Online check"), style = T.title, color = c.text)
         Text("Tries search, radio and playback once, to see what works on your network.", style = T.small, color = c.muted)
         when (val st = checks) {

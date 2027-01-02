@@ -73,6 +73,7 @@ import com.skarif.kairos.online.REFUSED_HERE
 import com.skarif.kairos.online.RefusedException
 import com.skarif.kairos.online.RestingException
 import com.skarif.kairos.online.Urgency
+import com.skarif.kairos.online.SavedAnswers
 import com.skarif.kairos.online.connection
 import com.skarif.kairos.online.steady
 import com.skarif.kairos.online.youtubePace
@@ -176,7 +177,17 @@ class OnlineFeatures(
     online: OnlineMusic = Flavor.online,
 ) {
     /** What browsing shows: the online source with the user's content settings (hide explicit, ...) applied. */
-    private val source: OnlineMusic = FilteredOnlineMusic(online, sent) { ct.settings.settings.value.contentPrefs }
+    private val source: OnlineMusic = FilteredOnlineMusic(SavedAnswers(online, java.io.File(app.cacheDir, "answers"), onOld = ::saidOld), sent) { ct.settings.settings.value.contentPrefs }
+
+    private var oldSaidAt = 0L
+    /** Once in a while: a page full of saved answers is one thing to say. */
+    private fun saidOld(at: Long) {
+        val t = System.currentTimeMillis()
+        if (t - oldSaidAt < 5 * 60_000L) return
+        oldSaidAt = t
+        val days = (t - at) / (24 * 3600_000L)
+        notify("${if (youtubePace.resting) "$REFUSED_HERE, so this was saved" else "No answer from ${Flavor.online.name}, so this was saved"} ${when (days) { 0L -> "today"; 1L -> "yesterday"; else -> "$days days ago" }}")
+    }
 
     /** True while the phone has a working connection and Offline mode is off. */
     val networkUp: StateFlow<Boolean> = combine(networkFlow(::letBack).steady(2_000), offline) { net, off -> net && !off }

@@ -111,6 +111,7 @@ object SettingsIndex {
         e("Download quality", ONLINE, "download bitrate kbps high normal data saver offline save"),
         e("Download video quality", ONLINE, "download music video picture 360p 480p 720p 1080p resolution offline save mp4"),
         e("Open links in Kairos", ONLINE, "share youtube spotify apple music deezer url default app", row = "Open links in Kairos"),
+        e("Count me once a day", ONLINE, "analytics statistics users privacy tracking visits"),
         e("Download on Wi-Fi only", ONLINE, "wifi mobile data metered cellular offline save"),
         e("Downloads", ONLINE, "offline save m4a storage cache delete", row = "Downloads"),
         e("Lyrics in the mini player", PLAYER, "mini bar current line artist"),
