@@ -4,10 +4,12 @@
 
 - My devices has a full player for your PC: its record, controls, volume, and both queues, which you can reorder. The PC can do the same with your phone
 - Same playlists and favourites (songs, artists and albums) on your phone and PC, if you turn it on in My devices. Or send one playlist. A playlist deleted elsewhere can be taken back
+- Swipe sideways to go through the parts of Home and Library, and on to the next page. The marks on the tabs and the dock glide along with your finger
+- Crossfade, up to 12 s: the next song really starts while this one fades. Songs of one album are left alone
 - Your profile: a name, a picture and a colour that friends see in Listen together
 - Searches, albums and artists you opened before come back from your phone, also after closing Kairos. Fewer questions to YouTube, and something to show when it refuses your network
 - No more "You're offline" for a moment after coming back to Kairos. The PC also reconnects sooner
-- Brighter backgrounds, and smoother glass over the top of pages
+- Brighter backgrounds that move a little more, and smoother glass over the top of pages
 - A daily count, so Kairos's maker sees how many people use it. No ID, nothing about your music, and you can turn it off
 
 ## 0.9.4.35 — 2027-01-01
