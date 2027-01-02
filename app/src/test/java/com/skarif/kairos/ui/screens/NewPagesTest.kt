@@ -96,7 +96,7 @@ class NewPagesTest {
             page = { LaptopScreen(vm, {}, {}, {}, {}) }
             shot("laptop-$n")
             assertTrue(compose.onAllNodesWithText("Paper Boats").fetchSemanticsNodes().isNotEmpty())
-            tap("Up next on"); compose.mainClock.advanceTimeBy(1500)
+            tap("Up next on"); Snapshot.sendApplyNotifications(); compose.mainClock.advanceTimeBy(1500)
             assertTrue("the queue opened", compose.onAllNodesWithText("Save as playlist").fetchSemanticsNodes().isNotEmpty())
             // The sheet's window can't be photographed here, what is on it can.
             page = { androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(P.colors.sheet.copy(alpha = 1f))) { BothQueues(vm, vm.remote.view.value!!, {}, {}, {}) } }
