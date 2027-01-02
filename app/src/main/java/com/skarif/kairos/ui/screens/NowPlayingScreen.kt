@@ -1,6 +1,7 @@
 package com.skarif.kairos.ui.screens
 
 import com.skarif.kairos.ui.theme.Radius
+import com.skarif.kairos.ui.components.coverGlass
 import com.skarif.kairos.ui.components.cardSurface
 import com.skarif.kairos.ui.components.Tip
 import com.skarif.kairos.ui.components.TipPopup
