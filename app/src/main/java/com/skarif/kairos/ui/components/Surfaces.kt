@@ -254,7 +254,7 @@ fun Modifier.cardSurface(radius: Dp = Radius.card, color: Color = P.colors.cardS
     val sheen = Color.White.copy(alpha = if (dark) 0.035f else 0.10f)
     val rim = Color.White.copy(alpha = if (dark) 0.11f else 0.7f)
     // Clear glass: its own light and edge.
-    if (frost != null && clearPane()) return lifted.clip(shape).then(if (dark) Modifier.background(shine(color)) else Modifier.pane(color)).clearEdge(shape, dark)
+    if (frost != null && clearPane()) return lifted.clip(shape).softBehind().then(if (dark) Modifier.background(shine(color.overSoft())) else Modifier.pane(color)).clearEdge(shape, dark)
     // Fill and sheen in one go: each see-through layer over a whole card costs the graphics chip as much as the card itself.
     return lifted.clip(shape).then(sheen.compositeOver(color).let { if (frost != null) Modifier.pane(it, color) else Modifier.background(Brush.verticalGradient(listOf(it, color))) })
         .border(P.colors.hairlineWidth, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(rim, edge)), shape)

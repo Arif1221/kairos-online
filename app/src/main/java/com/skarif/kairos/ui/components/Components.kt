@@ -108,6 +108,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -1547,9 +1548,8 @@ val HeaderShape get() = RoundedCornerShape(bottomStart = Radius.item, bottomEnd 
 @Composable
 fun Modifier.headerPanel(pull: () -> Float = { 0f }, top: Dp = 14.dp, bottom: Dp = 18.dp): Modifier = this
     .fillMaxWidth()
-    // The cards' own clear glass.
-    // (Nothing scrolls under this panel, only the soft backdrop, so no blur is needed, just a lower alpha.)
-    .stretchPanel(headerFill(), pull = pull, clear = if (clearBars()) P.colors.dark else null)
+    // The cards' own clear glass. Nothing scrolls under this panel, only the page's background, so it shows that one's blur, as they do.
+    .stretchPanel(if (clearBars() && P.colors.dark) headerFill().overSoft() else headerFill(), pull = pull, clear = if (clearBars()) P.colors.dark else null, soft = LocalSoftPage.current.takeIf { clearBars() })
     .clip(HeaderShape)
     .statusBarsPadding()
     .padding(start = 18.dp, end = 18.dp, top = top, bottom = bottom)
@@ -1567,16 +1567,22 @@ private fun headerFill(): Color {
     }
 }
 
+@Composable
 fun Modifier.stretchPanel(
     color: Color,
     shape: Shape = HeaderShape,
     pull: () -> Float,
     /** Kairos' clear glass, dark (true) or light: light falls on it and its lower edge is bright. */
     clear: Boolean? = null,
-): Modifier = drawBehind {
+    /** The page's blurred background, to lie on. */
+    soft: androidx.compose.ui.graphics.layer.GraphicsLayer? = null,
+): Modifier {
+    val at = remember { mutableStateOf(Offset.Zero) }
+    return (if (soft != null) whereItIs(at) else this).drawBehind {
     val p = pull().coerceAtLeast(0f)
     val outline = shape.createOutline(Size(size.width, size.height + p), layoutDirection, this)
     translate(top = -p) {
+        if (soft != null) clipPath(Path().apply { addOutline(outline) }) { drawSoftPage(soft, at.value - Offset(0f, p)) }
         when (clear) {
             true -> drawOutline(outline, shine(color))
             false -> drawOutline(outline, paneBrush(Size(size.width, size.height + p), color))
@@ -1584,6 +1590,7 @@ fun Modifier.stretchPanel(
         }
     }
     if (clear != null) barEdge(shape, clear, height = size.height + p)
+    }
 }
 
 /**

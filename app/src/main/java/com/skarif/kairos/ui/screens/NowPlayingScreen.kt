@@ -145,6 +145,8 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -429,7 +431,14 @@ fun NowPlayingPane(
                 },
             )
         } else {
-        Box(Modifier.fillMaxWidth().height(coverBottom + 16.dp)) {
+        // Buttons on the cover are frosted glass of the cover itself; over a video or a spinning record, plain dark glass.
+        val onCover = !card && !mono && settings.look.frostedGlass
+        val softCover = com.skarif.kairos.ui.components.rememberSoftCover(if (onCover) rememberCoverNow(vm, s) else null)
+        var heroAt by remember { mutableStateOf(Offset.Zero) }
+        val heroSize = with(LocalDensity.current) { androidx.compose.ui.geometry.Size(screenCfg.screenWidthDp.dp.toPx(), coverBottom.toPx()) }
+        @Composable fun Modifier.onHero() = if (!onCover) this else coverGlass(softCover.takeIf { (!wantsVideo || videoFellBack) && !ctrl.vinyl }, heroSize) { heroAt }
+        val disc = if (onCover) Color.Transparent else barContainer
+        Box(Modifier.fillMaxWidth().height(coverBottom + 16.dp).onGloballyPositioned { heroAt = it.positionInRoot() }) {
             Box(Modifier.fillMaxWidth().height(coverBottom).then(if (card || mono || stage) Modifier else Modifier.clip(RoundedCornerShape(bottomStart = 46.dp, bottomEnd = 46.dp)))) {
                 Box(
                     // Card: only the card itself takes the cover's gestures.
@@ -513,7 +522,7 @@ fun NowPlayingPane(
                     Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 6.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CircleButton(Ic.Down, "Close player", { ctrl.collapse() }, size = 48.dp, container = barContainer, content = barContent, iconSize = 22.dp)
+                    CircleButton(Ic.Down, "Close player", { ctrl.collapse() }, Modifier.onHero(), size = 48.dp, container = disc, content = barContent, iconSize = 22.dp)
                     // As wide as the second button on the right, so the middle stays in the middle.
                     if (vm.onlineName != null) Spacer(Modifier.size(48.dp))
                     if (showToggle) {
@@ -527,7 +536,7 @@ fun NowPlayingPane(
                                     vm.setVideo(video)
                                 },
                                 onUnavailable = { st -> videoHelp = st },
-                                words = barContent, paper = barContainer,
+                                words = barContent, modifier = if (onCover) Modifier.onHero() else Modifier.background(barContainer, CircleShape),
                             )
                         }
                     } else {
@@ -541,10 +550,10 @@ fun NowPlayingPane(
                         }
                     }
                     // Listen together, in plain sight: lit while a session is on.
-                    if (vm.onlineName != null) TogetherButton(vm, openTogether, Modifier, size = 48.dp, iconSize = 22.dp, container = barContainer, content = barContent)
+                    if (vm.onlineName != null) TogetherButton(vm, openTogether, Modifier.onHero(), size = 48.dp, iconSize = 22.dp, container = disc, content = barContent)
                     if (!card) Spacer(Modifier.width(6.dp)) // the buttons have discs
-                    if (stage) CircleButton(Ic.Share, "Share", { shareSong(ctx, s) }, size = 48.dp, container = barContainer, content = barContent, iconSize = 22.dp)
-                    else CircleButton(Ic.More, "More options", { menu = true }, size = 48.dp, container = barContainer, content = barContent, iconSize = 22.dp)
+                    if (stage) CircleButton(Ic.Share, "Share", { shareSong(ctx, s) }, Modifier.onHero(), size = 48.dp, container = disc, content = barContent, iconSize = 22.dp)
+                    else CircleButton(Ic.More, "More options", { menu = true }, Modifier.onHero(), size = 48.dp, container = disc, content = barContent, iconSize = 22.dp)
                 }
                 }
                 // Video is on but this song has none (or the lookup failed): the cover keeps the artwork,
@@ -823,7 +832,7 @@ private fun RowScope.DockItem(
 @Composable
 private fun ModeToggle(
     state: VideoState, video: Boolean, onSelect: (Boolean) -> Unit, onUnavailable: (VideoState) -> Unit,
-    words: Color = P.colors.text, paper: Color = Color.Transparent,
+    words: Color = P.colors.text, modifier: Modifier = Modifier,
 ) {
     val ready = state is VideoState.Available
     val haptics = LocalHapticFeedback.current
@@ -844,7 +853,7 @@ private fun ModeToggle(
         contentAlignment = Alignment.Center,
     ) { Text(label, style = T.bodyLarge.copy(fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold), color = words.copy(alpha = alpha), maxLines = 1, softWrap = false) }
     Row(
-        Modifier.background(paper, CircleShape).drawBehind {
+        modifier.drawBehind {
             if (centres[1] > 0f) drawCircle(words, 2.5.dp.toPx(), Offset(centres[0] + (centres[1] - centres[0]) * at, size.height - 7.dp.toPx()))
         },
     ) {

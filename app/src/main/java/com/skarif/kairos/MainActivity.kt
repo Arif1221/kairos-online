@@ -527,6 +527,9 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
         // The light theme's white bars lie on the page's own blur instead.
         val pageBlur = rememberGraphicsLayer()
         val sharedBlur = pageBlur.takeIf { com.skarif.kairos.ui.theme.LocalTopLayer.current != null }
+        // What the cards and headers lie on: the page's background, blurred once for all of them.
+        val softLayer = rememberGraphicsLayer()
+        val softPage = softLayer.takeIf { !saver && com.skarif.kairos.ui.components.wantsSoftPage(settings) }
         val appBlur = Build.VERSION.SDK_INT >= 31 && settings.look.frostedGlass && !saver && sharedBlur == null && (playerShown || route in TABS)
         val onlineNav = remember(nav) {
                 OnlineNav(
@@ -551,6 +554,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
             LocalSeekStyling provides SeekStyling(settings.look.edgeStyle, settings.look.outlineStyle),
             LocalAppLayer provides (if (appBlur) appLayer else null),
             com.skarif.kairos.ui.components.LocalSharedBlur provides sharedBlur,
+            com.skarif.kairos.ui.components.LocalSoftPage provides softPage,
             // Mini player: 12 dp above the nav bar, 76 dp tall, plus a little air above it.
             LocalBottomClearance provides ((if (hasSong) 96.dp + taller else 0.dp) + if (onPcBar) 60.dp else 0.dp),
             // One long-press menu for every album, artist, genre, playlist and mix tile.
@@ -612,6 +616,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
             Modifier.fillMaxSize().nestedScroll(backdrop.scrollWatch).nestedScroll(slimWatch).drawBehind { if (sinking) drawRect(Color.Black) },
         ) {
             if (sharedBlur != null) com.skarif.kairos.ui.components.SharedBlur(sharedBlur)
+            if (softPage != null) com.skarif.kairos.ui.components.SoftPage(softPage)
             NavHost(
                 nav, startDestination = start,
                 // iOS sheet depth: as the player (or a sheet) comes up, the app behind sinks back,
