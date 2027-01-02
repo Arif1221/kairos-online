@@ -47,10 +47,10 @@ class StepTalk(
     private var came: StepNews.Same? = null // since the last time they were the same
     private var timer: Job? = null
 
-    private fun wait() { timer?.cancel(); timer = scope.launch { delay(patienceMs); fail(StepNews.Why.SILENT) } }
+    private fun waitLong() { timer?.cancel(); timer = scope.launch { delay(patienceMs); fail(StepNews.Why.SILENT) } }
     private fun fail(why: StepNews.Why) { timer?.cancel(); sign = ""; tell(StepNews.Failed(why)) }
     private fun done() { timer?.cancel(); tell(came ?: StepNews.Same(0, 0)); came = null }
-    private fun sendAll(t: String) { wait(); inParts(t, UUID.randomUUID().toString()).forEach { send(StepWord.Part(it)) } }
+    private fun sendAll(t: String) { waitLong(); inParts(t, UUID.randomUUID().toString()).forEach { send(StepWord.Part(it)) } }
 
     /** Sends this library, unless the other has the same one already. */
     suspend fun offer(again: Boolean = false) = guarded {
@@ -66,7 +66,7 @@ class StepTalk(
             StepWord.Sorry -> fail(StepNews.Why.OTHER)
             is StepWord.Same -> if (w.sign == sign) done() // else it changed here meanwhile: the answer to that is still to come
             is StepWord.Part -> {
-                wait()
+                waitLong()
                 if (w.piece.i == 0) tell(StepNews.Busy)
                 val t = join.add(w.piece) ?: return
                 if (!guarded {

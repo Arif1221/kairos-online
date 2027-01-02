@@ -65,8 +65,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.navigation.NavBackStackEntry
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -433,7 +433,20 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
         }
 
         val entry by nav.currentBackStackEntryAsState()
-        val route = entry?.destination?.route
+        val navRoute = entry?.destination?.route
+        // The dock's pages lie side by side in one place of the stack; a page taken off the dock is pushed like any other.
+        val pages = settings.look.dockTabs.map { it.route }
+        val pagesNow by androidx.compose.runtime.rememberUpdatedState(pages)
+        val pager = androidx.compose.foundation.pager.rememberPagerState(pages.indexOf(start).coerceAtLeast(0)) { pagesNow.size }
+        val glide = com.skarif.kairos.ui.components.rememberPageGlide(pager)
+        // Settled: what hangs on the page (keyboard, menu, bars) changes once the swipe is over, never in the middle of it.
+        val route = if (navRoute == "tabs") pages.getOrElse(pager.settledPage) { "home" } else navRoute
+        val dockAt: () -> Float = remember(navRoute, glide) { { if (navRoute == "tabs") glide.at else Float.NaN } }
+        fun openTab(r: String) {
+            val i = pagesNow.indexOf(r)
+            if (i < 0) { nav.push(r); return }
+            openScope.launch { if (nav.currentDestination?.route == "tabs") glide.go(i) else { pager.scrollToPage(i); nav.popBackStack("tabs", false) } }
+        }
         LaunchedEffect(route) { PerfLog.state("screen", route) }
         // The keyboard belongs to the field on the page it was opened on: changing page or pulling up
         // the player puts it away (it used to stay up over the next page or the player).
@@ -540,7 +553,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                         vm.onlineUi.setKind(kind)
                         vm.setQuery(q)
                         player.collapse()
-                        nav.tab("search")
+                        openTab("search")
                     },
                     collection = { id -> player.collapse(); nav.push("online/collection/${Uri.encode(id)}") },
                     artist = { id, name -> player.collapse(); nav.push("online/artist/${Uri.encode(id)}?name=${Uri.encode(name)}") },
@@ -620,7 +633,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
             if (sharedBlur != null) com.skarif.kairos.ui.components.SharedBlur(sharedBlur)
             if (softPage != null) com.skarif.kairos.ui.components.SoftPage(softPage)
             NavHost(
-                nav, startDestination = start,
+                nav, startDestination = if (start == "onboarding") start else "tabs",
                 // iOS sheet depth: as the player (or a sheet) comes up, the app behind sinks back,
                 // rounds its corners and darkens. Darkening is drawn as a scrim, not alpha: alpha
                 // on a full-screen layer forces an extra full-screen pass every frame. Once the
@@ -661,38 +674,51 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
             ) {
                 screen("onboarding") {
                     OnboardingScreen(vm) {
-                        nav.navigate("home") { popUpTo("onboarding") { inclusive = true } }
+                        nav.navigate("tabs") { popUpTo("onboarding") { inclusive = true } }
                     }
                 }
-                screen("home") {
-                    // Two Homes on purpose: the usual Home (ExploreScreen) is built from
-                    // streamed shelves and moods, Offline mode's Home (HomeScreen) from the local
-                    // mixes, continue-listening and rediscover. Their section orders differ
-                    // because the content sources differ; one Home would need a merged feed.
-                    if (vm.onlineName != null) ExploreScreen(
-                        vm, onMenu = openMenu, onOpenNowPlaying = openPlayer, onDownloads = { nav.push("downloads") },
-                        onOpenCollection = ::openCollection,
-                        onShelf = { k -> nav.push("online/shelf/" + Uri.encode(k)) },
-                    ) else HomeScreen(
-                        vm, onMenu = openMenu, onOpenCollection = ::openCollection,
-                        onOpenNowPlaying = openPlayer, onPlaylists = { nav.push("playlists") },
-                        onLibrary = { nav.tab("library") },
-                    )
+                // One page of the dock.
+                val tab: @Composable (String) -> Unit = { r ->
+                    when (r) {
+                        "home" -> {
+                            // Two Homes on purpose: the usual Home (ExploreScreen) is built from
+                            // streamed shelves and moods, Offline mode's Home (HomeScreen) from the local
+                            // mixes, continue-listening and rediscover. Their section orders differ
+                            // because the content sources differ; one Home would need a merged feed.
+                            if (vm.onlineName != null) ExploreScreen(
+                                vm, onMenu = openMenu, onOpenNowPlaying = openPlayer, onDownloads = { nav.push("downloads") },
+                                onOpenCollection = ::openCollection,
+                                onShelf = { k -> nav.push("online/shelf/" + Uri.encode(k)) },
+                            ) else HomeScreen(
+                                vm, onMenu = openMenu, onOpenCollection = ::openCollection,
+                                onOpenNowPlaying = openPlayer, onPlaylists = { nav.push("playlists") },
+                                onLibrary = { openTab("library") },
+                            )
+                        }
+                        "library" -> {
+                            LibraryScreen(
+                                vm, onOpenNowPlaying = openPlayer, onSettings = { nav.push("settings") }, onMenu = openMenu,
+                                onFolders = { nav.push("folders") }, onSort = { tool = Tool.SORT }, onOpenAlbum = ::openAlbum, onOpenCollection = ::openCollection,
+                                onPlaylists = { nav.push("playlists") }, onDownloads = { nav.push("downloads") }, onRadio = { nav.push("radio") }, onPodcasts = { nav.push("podcasts") },
+                                onOpenArtists = { nav.push("artists") }, onOpenAlbums = { nav.push("albums") },
+                            )
+                        }
+                        "stats" -> { StatsScreen(vm, onMenu = openMenu, onOpenCollection = ::openCollection, onOpenNowPlaying = openPlayer) }
+                        "search" -> {
+                            SearchScreen(vm, onMenu = openMenu, onOpenCollection = ::openCollection, onOpenNowPlaying = openPlayer)
+                        }
+                    }
                 }
-                screen("library") {
-                    LibraryScreen(
-                        vm, onOpenNowPlaying = openPlayer, onSettings = { nav.push("settings") }, onMenu = openMenu,
-                        onFolders = { nav.push("folders") }, onSort = { tool = Tool.SORT }, onOpenAlbum = ::openAlbum, onOpenCollection = ::openCollection,
-                        onPlaylists = { nav.push("playlists") }, onDownloads = { nav.push("downloads") }, onRadio = { nav.push("radio") }, onPodcasts = { nav.push("podcasts") },
-                        onOpenArtists = { nav.push("artists") }, onOpenAlbums = { nav.push("albums") },
-                    )
+                screen("tabs") {
+                    // Back from another page of the dock goes to the first one before it leaves the app.
+                    val first = pagesNow.indexOf(settings.look.startTab.route).coerceAtLeast(0)
+                    androidx.activity.compose.BackHandler(pager.settledPage != first) { openScope.launch { glide.go(first) } }
+                    com.skarif.kairos.ui.components.TabPager(pager, pagesNow) { tab(it) }
                 }
+                // Taken off the dock, and opened from the menu or from a page.
+                for (t in TABS - "home") screen(t) { tab(t) }
                 screen("artists") { ArtistsScreen(vm, onBack = { nav.back() }, onOpenCollection = ::openCollection, onOpenNowPlaying = openPlayer) }
                 screen("albums") { AlbumsScreen(vm, onBack = { nav.back() }, onOpenCollection = ::openCollection) }
-                screen("stats") { StatsScreen(vm, onMenu = openMenu, onOpenCollection = ::openCollection, onOpenNowPlaying = openPlayer) }
-                screen("search") {
-                    SearchScreen(vm, onMenu = openMenu, onOpenCollection = ::openCollection, onOpenNowPlaying = openPlayer)
-                }
                 screen("online/shelf/{key}") { e ->
                     ShelfScreen(vm, Uri.decode(e.arguments?.getString("key") ?: ""), onBack = { nav.back() }, onOpenNowPlaying = openPlayer)
                 }
@@ -849,7 +875,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                         return@Column
                     }
                     if (hasSong) Spacer(Modifier.height(62.dp)) // room for the mini player
-                    Dock(route = route, tabs = settings.look.dockTabs, onTab = { if (it == route) vm.reselectTab(it) else nav.tab(it) }, onNow = dockPlay, frostOn = { player.progress.value < 0.01f },
+                    Dock(at = dockAt, tabs = settings.look.dockTabs, onTab = { if (it == route) vm.reselectTab(it) else openTab(it) }, onNow = dockPlay, frostOn = { player.progress.value < 0.01f },
                         orb = if (settings.look.template == com.skarif.kairos.data.AppTemplate.MIDNIGHT && hasSong) ({ SongArt(vm, song, 52.dp, corner = 26.dp) }) else null)
                 }
             }
@@ -881,7 +907,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                 exit = slideOutVertically(Motion.spatial()) { it } + fadeOut(Motion.fadeOut()),
             ) {
                 PanelTabs(
-                    route = route, tabs = settings.look.dockTabs, onTab = { if (it == route) { slimDock.value = false; vm.reselectTab(it) } else nav.tab(it) }, onNow = dockPlay,
+                    at = dockAt, tabs = settings.look.dockTabs, onTab = { if (it == route) { slimDock.value = false; vm.reselectTab(it) } else openTab(it) }, onNow = dockPlay,
                     modifier = Modifier
                         // Gone early in the opening and while scrolling: not there to tap or to read out.
                         .layout { m, limits -> m.measure(limits).let { layout(it.width, it.height) { if (player.progress.value < 0.25f && slim.value < 0.5f) it.place(0, 0) } } }
@@ -924,7 +950,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                         "zen" -> vm.zen.open()
                         "sleep" -> tool = Tool.SLEEP
                         "together" -> nav.push("together?invite=")
-                        in TABS -> nav.tab(r)
+                        in TABS -> openTab(r)
                         "newplaylist" -> nav.push("newplaylist?fromQueue=false")
                         else -> nav.push(r)
                     }
@@ -1046,13 +1072,6 @@ private fun NavHostController.back() {
     popBackStack()
 }
 
-/** Tab-style navigation: one copy of each tab, the start page (Home unless the user chose another) at the bottom of the stack. */
-private fun NavHostController.tab(route: String) = navigate(route) {
-    popUpTo(graph.findStartDestination().id) { saveState = true }
-    launchSingleTop = true
-    restoreState = true
-}
-
 /** Every template's dock is this tall, so the mini player above it always sits in the same place. */
 private val DOCK_ITEM = 54.dp
 private val DOCK_PAD = 5.dp
@@ -1074,25 +1093,27 @@ private fun dockGap(): androidx.compose.ui.unit.Dp {
  * on, grey when not), and the white play button in the middle.
  */
 @Composable
-private fun StageDock(route: String?, tabs: List<AppTab>, onTab: (String) -> Unit, onNow: () -> Unit, modifier: Modifier, frostOn: () -> Boolean) {
+private fun StageDock(at: () -> Float, tabs: List<AppTab>, onTab: (String) -> Unit, onNow: () -> Unit, modifier: Modifier, frostOn: () -> Boolean) {
     val c = P.colors
     val shape = RoundedCornerShape(22.dp)
+    val marks = remember { com.skarif.kairos.ui.components.Marks() }
+    val keys = tabs.map { it.route }
+    val open by remember(at, keys) { derivedStateOf { at().let { if (it.isNaN()) null else keys.getOrNull(Math.round(it)) } } }
     Row(
         // Frosted, like every other template's dock: the page blurs under it.
         modifier.fillMaxWidth().padding(horizontal = 12.dp)
             .frosted(shape, if (c.dark) Color(0xFF1C1C1E) else Color(0xFFF7F6F3), blur = 22.dp, lift = -0.10f, active = frostOn)
-            .padding(horizontal = 6.dp, vertical = DOCK_PAD),
+            .padding(horizontal = 6.dp, vertical = DOCK_PAD)
+            .drawBehind { marks.at(keys, at())?.let { drawRoundRect(c.fixed.text.copy(alpha = 0.09f), it.topLeft, it.size, androidx.compose.ui.geometry.CornerRadius(16.dp.toPx())) } },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         @Composable
         fun tab(r: String, icon: ImageVector, label: String) {
-            val on = route == r
+            val on = open == r
             // The open page: full white on a clear glass pill; the others step well back, so it reads at a glance.
             val tint by androidx.compose.animation.animateColorAsState(if (on) c.text else c.text.copy(alpha = 0.62f), label = "stageTab")
-            val pill by androidx.compose.animation.animateColorAsState(if (on) c.text.copy(alpha = 0.09f) else Color.Transparent, label = "stageTabBg")
             Column(
-                Modifier.weight(1f).heightIn(min = DOCK_ITEM).clip(RoundedCornerShape(16.dp))
-                    .background(pill)
+                Modifier.weight(1f).then(marks.of(r)).heightIn(min = DOCK_ITEM).clip(RoundedCornerShape(16.dp))
                     .selectable(selected = on, role = androidx.compose.ui.semantics.Role.Tab) { onTab(r) },
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
             ) {
@@ -1114,19 +1135,24 @@ private fun StageDock(route: String?, tabs: List<AppTab>, onTab: (String) -> Uni
  * Lime's dock: one wide charcoal glass pill with five plain icons, the open page's on a lime disc.
  */
 @Composable
-private fun LimeDock(route: String?, tabs: List<AppTab>, onTab: (String) -> Unit, onNow: () -> Unit, modifier: Modifier, frostOn: () -> Boolean) {
+private fun LimeDock(at: () -> Float, tabs: List<AppTab>, onTab: (String) -> Unit, onNow: () -> Unit, modifier: Modifier, frostOn: () -> Boolean) {
     val c = P.colors
     val shape = RoundedCornerShape(50)
+    val marks = remember { com.skarif.kairos.ui.components.Marks() }
+    val keys = tabs.map { it.route }
+    val open by remember(at, keys) { derivedStateOf { at().let { if (it.isNaN()) null else keys.getOrNull(Math.round(it)) } } }
     Row(
         modifier.fillMaxWidth().padding(horizontal = 16.dp)
             .frosted(shape, Color(0xFF3B3944), blur = 22.dp, lift = 0.04f, active = frostOn)
-            .padding(DOCK_PAD),
+            .padding(DOCK_PAD)
+            .drawBehind { marks.at(keys, at())?.let { drawCircle(c.fixed.accent, it.minDimension / 2f, it.center) } },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         @Composable
         fun tab(r: String, icon: ImageVector, label: String) {
-            val on = route == r
-            CircleButton(icon, label, { onTab(r) }, Modifier.semantics { selected = on }, size = DOCK_ITEM, container = if (on) c.accent else Color.Transparent, content = if (on) c.onAccent else c.text, iconSize = 24.dp)
+            val on = open == r
+            val tint by androidx.compose.animation.animateColorAsState(if (on) c.onAccent else c.text, label = "limeTab")
+            CircleButton(icon, label, { onTab(r) }, marks.of(r).semantics { selected = on }, size = DOCK_ITEM, container = Color.Transparent, content = tint, iconSize = 24.dp)
         }
         tab("home", Ic.Home, "Home")
         if (AppTab.LIBRARY in tabs) tab("library", Ic.Library, "Library")
@@ -1141,18 +1167,29 @@ private fun LimeDock(route: String?, tabs: List<AppTab>, onTab: (String) -> Unit
  * No shape behind them. [play]: a play button in the middle, while there is no mini player to show one.
  */
 @Composable
-private fun PanelTabs(route: String?, tabs: List<AppTab>, onTab: (String) -> Unit, onNow: () -> Unit, modifier: Modifier, play: Boolean) {
-    if (onNightPage()) { OnTop { PanelTabs(route, tabs, onTab, onNow, modifier, play) }; return }
+private fun PanelTabs(at: () -> Float, tabs: List<AppTab>, onTab: (String) -> Unit, onNow: () -> Unit, modifier: Modifier, play: Boolean) {
+    if (onNightPage()) { OnTop { PanelTabs(at, tabs, onTab, onNow, modifier, play) }; return }
     val c = P.colors
-    Row(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = DOCK_PAD), verticalAlignment = Alignment.CenterVertically) {
+    val marks = remember { com.skarif.kairos.ui.components.Marks() }
+    val keys = tabs.map { it.route }
+    val open by remember(at, keys) { derivedStateOf { at().let { if (it.isNaN()) null else keys.getOrNull(Math.round(it)) } } }
+    Row(
+        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = DOCK_PAD).drawBehind {
+            val box = marks.at(keys, at()) ?: return@drawBehind
+            val round = androidx.compose.ui.geometry.CornerRadius(24.dp.toPx())
+            val line = 1.dp.toPx()
+            withTransform({ translate(box.left, box.top) }) {
+                drawRoundRect(Color.White.copy(alpha = if (c.dark) 0.16f else 0.42f), size = box.size, cornerRadius = round)
+                drawRoundRect(com.skarif.kairos.ui.components.edgeLight(c.dark, Offset(box.width, box.height)), Offset(line / 2, line / 2), Size(box.width - line, box.height - line), round, style = androidx.compose.ui.graphics.drawscope.Stroke(line))
+            }
+        },
+        verticalAlignment = Alignment.CenterVertically) {
         @Composable
         fun tab(r: String, icon: ImageVector, open: ImageVector, label: String) {
-            val on = route == r
+            val on = open == r
             val tint by androidx.compose.animation.animateColorAsState(if (on) c.text else c.text.copy(alpha = 0.74f), label = "panelTab")
             Column(
-                Modifier.weight(1f).heightIn(min = PANEL_ROW - DOCK_PAD * 2 - 8.dp).clip(RoundedCornerShape(24.dp))
-                    .background(if (on) Color.White.copy(alpha = if (c.dark) 0.16f else 0.42f) else Color.Transparent)
-                    .then(if (on) Modifier.border(1.dp, com.skarif.kairos.ui.components.edgeLight(c.dark), RoundedCornerShape(24.dp)) else Modifier)
+                Modifier.weight(1f).then(marks.of(r)).heightIn(min = PANEL_ROW - DOCK_PAD * 2 - 8.dp).clip(RoundedCornerShape(24.dp))
                     .selectable(selected = on, role = androidx.compose.ui.semantics.Role.Tab) { onTab(r) },
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
             ) {
@@ -1176,16 +1213,16 @@ private fun PanelTabs(route: String?, tabs: List<AppTab>, onTab: (String) -> Uni
 /** Design reference: the frosted circle dock with the coloured centre button. */
 @Composable
 private fun Dock(
-    route: String?, tabs: List<AppTab>, onTab: (String) -> Unit, onNow: () -> Unit, modifier: Modifier = Modifier,
+    at: () -> Float, tabs: List<AppTab>, onTab: (String) -> Unit, onNow: () -> Unit, modifier: Modifier = Modifier,
     frostOn: () -> Boolean = { true },
     /** Midnight: the playing song's cover as a glowing orb in the middle, instead of the play button. */
     orb: (@Composable () -> Unit)? = null,
 ) {
-    if (onNightPage()) { OnTop { Dock(route, tabs, onTab, onNow, modifier, frostOn, orb) }; return }
+    if (onNightPage()) { OnTop { Dock(at, tabs, onTab, onNow, modifier, frostOn, orb) }; return }
     val c = P.colors
     val template = P.style.template
-    if (template == com.skarif.kairos.data.AppTemplate.STAGE) { StageDock(route, tabs, onTab, onNow, modifier, frostOn); return }
-    if (template == com.skarif.kairos.data.AppTemplate.LIME) { LimeDock(route, tabs, onTab, onNow, modifier, frostOn); return }
+    if (template == com.skarif.kairos.data.AppTemplate.STAGE) { StageDock(at, tabs, onTab, onNow, modifier, frostOn); return }
+    if (template == com.skarif.kairos.data.AppTemplate.LIME) { LimeDock(at, tabs, onTab, onNow, modifier, frostOn); return }
     // Each template's own dock: Kairos' grey frosted pill, Midnight's dark
     // glass.
     val dockBase = when (template) {
@@ -1197,38 +1234,37 @@ private fun Dock(
     }
     val mono = template == com.skarif.kairos.data.AppTemplate.MONO
     val dockShape = RoundedCornerShape(40.dp)
+    val marks = remember { com.skarif.kairos.ui.components.Marks() }
+    val keys = tabs.map { it.route }
+    val open by remember(at, keys) { derivedStateOf { at().let { if (it.isNaN()) null else keys.getOrNull(Math.round(it)) } } }
     Row(
         modifier
             // Mono: a flat paper pill on a very soft shadow, no glass.
             .then(if (mono) Modifier.shadow(8.dp, dockShape, ambientColor = Color.Black.copy(alpha = 0.10f), spotColor = Color.Black.copy(alpha = 0.12f)).clip(dockShape).background(dockBase) else Modifier
             .frosted(dockShape, dockBase, blur = 22.dp, lift = -0.10f, active = frostOn, white = com.skarif.kairos.ui.components.PANEL_WHITE, share = com.skarif.kairos.ui.components.PANEL_HUE))
-            .padding(DOCK_PAD),
+            .padding(DOCK_PAD)
+            // Only the open page has a disc, a little smaller than the touch area; the others are bare icons.
+            .drawBehind {
+                val box = marks.at(keys, at()) ?: return@drawBehind
+                // Midnight: a point of the album colour under the open page's icon.
+                if (template == com.skarif.kairos.data.AppTemplate.MIDNIGHT) drawCircle(c.fixed.accent, 2.5.dp.toPx(), Offset(box.center.x, box.bottom - 5.dp.toPx()))
+                // Mono: a grey disc, not a second black one beside the play button.
+                else drawCircle(if (mono) c.ink.copy(alpha = 0.12f) else c.ink, 23.dp.toPx(), box.center)
+            },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         @Composable
         fun tab(r: String, icon: ImageVector, label: String) {
-            val on = route == r
-            // Only the open page has a disc, a little smaller than the touch area; the others are bare icons.
-            val disc by androidx.compose.animation.animateColorAsState(
-                when {
-                    !on || template == com.skarif.kairos.data.AppTemplate.MIDNIGHT -> Color.Transparent
-                    mono -> c.ink.copy(alpha = 0.12f) // a grey disc, not a second black one beside the play button
-                    else -> c.ink
-                }, label = "dockDisc",
-            )
+            val on = open == r
             CircleButton(
                 icon, label, { onTab(r) },
-                Modifier.semantics { selected = on }.drawBehind {
-                    drawCircle(disc, 23.dp.toPx())
-                    // Midnight: a point of the album colour under the open page's icon.
-                    if (on && template == com.skarif.kairos.data.AppTemplate.MIDNIGHT) drawCircle(c.fixed.accent, 2.5.dp.toPx(), androidx.compose.ui.geometry.Offset(size.width / 2f, size.height - 5.dp.toPx()))
-                },
+                marks.of(r).semantics { selected = on },
                 size = DOCK_ITEM, container = Color.Transparent, iconSize = 22.dp,
-                content = when (template) {
+                content = androidx.compose.animation.animateColorAsState(when (template) {
                     com.skarif.kairos.data.AppTemplate.MIDNIGHT -> if (on) Color.White else Color.White.copy(alpha = 0.55f)
                     com.skarif.kairos.data.AppTemplate.MONO -> if (on) c.text else c.muted
                     else -> if (on) c.inkFg else if (!c.dark) Color(0xFF151515) else c.text
-                },
+                }, label = "dockIcon").value,
             )
         }
         // Home is always shown; the others can be turned off in Settings > Appearance > Navigation.
