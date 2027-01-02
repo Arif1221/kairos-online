@@ -317,7 +317,7 @@ private enum class Tool { SOUND, SLEEP, EQ, MOODS, BACKGROUND, SORT }
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
+internal fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     // Settings > About > Privacy: hide the app in the recents view and block screenshots.
     val hostWindow = run {
