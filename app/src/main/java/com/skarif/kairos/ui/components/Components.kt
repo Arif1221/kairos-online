@@ -1568,7 +1568,7 @@ val HeaderShape get() = RoundedCornerShape(bottomStart = Radius.item, bottomEnd 
 fun Modifier.headerPanel(pull: () -> Float = { 0f }, top: Dp = 14.dp, bottom: Dp = 18.dp): Modifier = this
     .fillMaxWidth()
     // The cards' own clear glass. Nothing scrolls under this panel, only the page's background, so it shows that one's blur, as they do.
-    .stretchPanel(if (clearBars() && P.colors.dark) headerFill().overSoft() else headerFill(), pull = pull, clear = if (clearBars()) P.colors.dark else null, soft = LocalSoftPage.current.takeIf { clearBars() })
+    .stretchPanel(if (clearBars() && P.colors.dark) headerFill().overSoft() else headerFill(), pull = pull, clear = if (clearBars()) P.colors.dark else null, soft = LocalSoftPage.current.takeIf { clearBars() }, edge = if (P.colors.fixed.pure && !clearBars()) P.colors.line else null)
     .clip(HeaderShape)
     .statusBarsPadding()
     .padding(start = 18.dp, end = 18.dp, top = top, bottom = bottom)
@@ -1597,6 +1597,8 @@ fun Modifier.stretchPanel(
     clear: Boolean? = null,
     /** The page's blurred background, to lie on. */
     soft: androidx.compose.ui.graphics.layer.GraphicsLayer? = null,
+    /** A plain thin edge, where there is no glass. */
+    edge: Color? = null,
 ): Modifier {
     val at = remember { mutableStateOf(Offset.Zero) }
     return (if (soft != null) whereItIs(at) else this).drawBehind {
@@ -1609,6 +1611,7 @@ fun Modifier.stretchPanel(
             false -> drawOutline(outline, paneBrush(Size(size.width, size.height + p), color))
             null -> drawOutline(outline, color)
         }
+        if (edge != null) drawOutline(outline, edge, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
     }
     if (clear != null) barEdge(shape, clear, height = size.height + p)
     }
