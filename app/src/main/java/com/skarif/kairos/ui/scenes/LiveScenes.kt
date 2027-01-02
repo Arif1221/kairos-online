@@ -29,7 +29,7 @@ private val PLAIN = ink(8, 50, 0, 20, 50, 0, 36, 55, 0, 54, 60, 0, 70, 60, 0, 90
 private fun silk(colours: List<Triple<Float, Float, Float>>, pace: Float = 1f) = LiveScene(colours, wide = 0.6f, pace = pace)
 /** A picture, <name>0.webp, that slides along its own folds as <name>1.webp says. Dyed in satin's colours. */
 private fun moving(slide: Float, sway: Float, hue: Float, shine: Float, rush: Boolean = false) = LiveScene(
-    SATIN, move = "#define SLIDE $slide\n#define SWAY $sway\n#define HUE $hue\n#define SHINE $shine\n" + if (rush) "#define RUSH\n" else "",
+    SATIN, move = "#define SLIDE ${slide * 1.15f}\n#define SWAY ${sway * 1.35f}\n#define HUE $hue\n#define SHINE $shine\n" + if (rush) "#define RUSH\n" else "",
 )
 private val SATIN = ink(5, 58, -20, 15, 60, -12, 32, 62, 0, 50, 66, 10, 66, 66, 22, 93, 44, 14, 40, 60, -44)
 
