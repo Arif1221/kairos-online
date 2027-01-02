@@ -1173,19 +1173,20 @@ private fun PanelTabs(at: () -> Float, tabs: List<AppTab>, onTab: (String) -> Un
     val marks = remember { com.skarif.kairos.ui.components.Marks() }
     val keys = tabs.map { it.route }
     val open by remember(at, keys) { derivedStateOf { at().let { if (it.isNaN()) null else keys.getOrNull(Math.round(it)) } } }
+    val dark = c.dark
     Row(
         modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = DOCK_PAD).drawBehind {
             val box = marks.at(keys, at()) ?: return@drawBehind
             val round = androidx.compose.ui.geometry.CornerRadius(24.dp.toPx())
             val line = 1.dp.toPx()
             withTransform({ translate(box.left, box.top) }) {
-                drawRoundRect(Color.White.copy(alpha = if (c.dark) 0.16f else 0.42f), size = box.size, cornerRadius = round)
-                drawRoundRect(com.skarif.kairos.ui.components.edgeLight(c.dark, Offset(box.width, box.height)), Offset(line / 2, line / 2), Size(box.width - line, box.height - line), round, style = androidx.compose.ui.graphics.drawscope.Stroke(line))
+                drawRoundRect(Color.White.copy(alpha = if (dark) 0.16f else 0.42f), size = box.size, cornerRadius = round)
+                drawRoundRect(com.skarif.kairos.ui.components.edgeLight(dark, Offset(box.width, box.height)), Offset(line / 2, line / 2), Size(box.width - line, box.height - line), round, style = androidx.compose.ui.graphics.drawscope.Stroke(line))
             }
         },
         verticalAlignment = Alignment.CenterVertically) {
         @Composable
-        fun tab(r: String, icon: ImageVector, open: ImageVector, label: String) {
+        fun tab(r: String, icon: ImageVector, filled: ImageVector, label: String) {
             val on = open == r
             val tint by androidx.compose.animation.animateColorAsState(if (on) c.text else c.text.copy(alpha = 0.74f), label = "panelTab")
             Column(
@@ -1193,7 +1194,7 @@ private fun PanelTabs(at: () -> Float, tabs: List<AppTab>, onTab: (String) -> Un
                     .selectable(selected = on, role = androidx.compose.ui.semantics.Role.Tab) { onTab(r) },
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
             ) {
-                Icon(if (on) open else icon, null, tint = tint, modifier = Modifier.size(26.dp))
+                Icon(if (on) filled else icon, null, tint = tint, modifier = Modifier.size(26.dp))
                 Text(
                     label, color = tint, maxLines = 1,
                     style = T.small.copy(fontSize = 12.sp, lineHeight = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight(if (on) 700 else 500)),
@@ -1234,6 +1235,7 @@ private fun Dock(
     }
     val mono = template == com.skarif.kairos.data.AppTemplate.MONO
     val dockShape = RoundedCornerShape(40.dp)
+    val disc = if (mono) c.ink.copy(alpha = 0.12f) else c.ink
     val marks = remember { com.skarif.kairos.ui.components.Marks() }
     val keys = tabs.map { it.route }
     val open by remember(at, keys) { derivedStateOf { at().let { if (it.isNaN()) null else keys.getOrNull(Math.round(it)) } } }
@@ -1249,7 +1251,7 @@ private fun Dock(
                 // Midnight: a point of the album colour under the open page's icon.
                 if (template == com.skarif.kairos.data.AppTemplate.MIDNIGHT) drawCircle(c.fixed.accent, 2.5.dp.toPx(), Offset(box.center.x, box.bottom - 5.dp.toPx()))
                 // Mono: a grey disc, not a second black one beside the play button.
-                else drawCircle(if (mono) c.ink.copy(alpha = 0.12f) else c.ink, 23.dp.toPx(), box.center)
+                else drawCircle(disc, 23.dp.toPx(), box.center)
             },
         verticalAlignment = Alignment.CenterVertically,
     ) {
