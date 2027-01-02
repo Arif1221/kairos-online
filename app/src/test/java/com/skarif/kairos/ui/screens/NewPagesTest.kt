@@ -60,11 +60,14 @@ class NewPagesTest {
         compose.mainClock.advanceTimeBy(1500)
         val roots = compose.onAllNodes(isRoot())
         val sizes = roots.fetchSemanticsNodes().map { it.size }
-        val last = sizes.indexOfLast { it.width > 0 && it.height > 0 } // a sheet is a window of its own, on top
-        check(last >= 0) { "$name drew nothing: $sizes" }
-        val b = roots[last].captureToImage().asAndroidBitmap().let { Bitmap.createScaledBitmap(it, it.width / 2, it.height / 2, true) }
+        check(sizes.any { it.width > 0 && it.height > 0 }) { "$name drew nothing: $sizes" }
         File("build/looks").mkdirs()
-        File("build/looks/$name.jpg").outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 82, it) }
+        // A sheet is a window of its own.
+        sizes.forEachIndexed { i, z ->
+            if (z.width <= 0 || z.height <= 0) return@forEachIndexed
+            val b = roots[i].captureToImage().asAndroidBitmap().let { Bitmap.createScaledBitmap(it, it.width / 2, it.height / 2, true) }
+            File("build/looks/$name${if (i == 0) "" else "-$i"}.jpg").outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 82, it) }
+        }
     }
 
     @Test fun theNewPagesDraw() {
@@ -95,6 +98,7 @@ class NewPagesTest {
             shot("laptop-$n")
             assertTrue(compose.onAllNodesWithText("Paper Boats").fetchSemanticsNodes().isNotEmpty())
             tap("Up next on"); shot("queue-$n")
+            assertTrue("the queue opened", compose.onAllNodesWithText("Save as playlist").fetchSemanticsNodes().isNotEmpty())
             page = { DevicesScreen(vm, {}) }; shot("devices-$n")
             page = { ProfileScreen(vm, {}) }; shot("profile-$n")
             page = { TogetherScreen(vm, "", {}) }; shot("room-$n")
