@@ -8,6 +8,7 @@ import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.math.tanh
 
 /** One biquad with its own state per channel; coefficients from [KairosDsp.coeffs]. */
