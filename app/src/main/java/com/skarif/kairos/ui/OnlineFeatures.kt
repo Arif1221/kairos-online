@@ -8,7 +8,6 @@ import com.skarif.kairos.online.RadioStations
 import com.skarif.kairos.online.RadioLanguage
 import android.app.Application
 import android.net.ConnectivityManager
-import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
 import com.skarif.kairos.AppContainer
@@ -38,13 +37,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.debounce
@@ -76,6 +73,8 @@ import com.skarif.kairos.online.REFUSED_HERE
 import com.skarif.kairos.online.RefusedException
 import com.skarif.kairos.online.RestingException
 import com.skarif.kairos.online.Urgency
+import com.skarif.kairos.online.connection
+import com.skarif.kairos.online.steady
 import com.skarif.kairos.online.youtubePace
 import com.skarif.kairos.online.DeezerImport
 import com.skarif.kairos.online.FilteredOnlineMusic
@@ -180,7 +179,7 @@ class OnlineFeatures(
     private val source: OnlineMusic = FilteredOnlineMusic(online, sent) { ct.settings.settings.value.contentPrefs }
 
     /** True while the phone has a working connection and Offline mode is off. */
-    val networkUp: StateFlow<Boolean> = combine(networkFlow(), offline) { net, off -> net && !off }
+    val networkUp: StateFlow<Boolean> = combine(networkFlow(::letBack).steady(2_000), offline) { net, off -> net && !off }
         .stateIn(scope, SharingStarted.Eagerly, true)
 
     /** True on Wi-Fi or any other network that isn't metered. */
@@ -188,20 +187,26 @@ class OnlineFeatures(
         .stateIn(scope, SharingStarted.Eagerly, false)
 
     private fun networkFlow(
+        onLetBack: () -> Unit = {},
         check: (NetworkCapabilities) -> Boolean = {
             it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         },
-    ) = callbackFlow {
-        val cm = app.getSystemService(ConnectivityManager::class.java)
-        fun up() = cm.getNetworkCapabilities(cm.activeNetwork)?.let(check) == true
-        trySend(up())
-        val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) { trySend(up()) }
-            override fun onLost(network: Network) { trySend(up()) }
-        }
-        cm.registerDefaultNetworkCallback(callback)
-        awaitClose { cm.unregisterNetworkCallback(callback) }
-    }.distinctUntilChanged()
+    ) = app.getSystemService(ConnectivityManager::class.java).connection(check, onLetBack)
+
+    /** The app is on screen again: nothing waits any longer because the phone had kept it off the network. */
+    fun cameBack() = youtubePace.found()
+
+    /** The phone lets Kairos use the network again. What was tried meanwhile couldn't work; Home isn't asked for over and over. */
+    private fun letBack() {
+        cameBack()
+        scope.launch { if (networkUp.value && (_explore.value !is ExploreState.Ready || System.currentTimeMillis() - exploreTried > 10 * 60_000L)) retryFailed() }
+    }
+
+    private fun retryFailed() {
+        if (_explore.value is ExploreState.Failed || exploreMisses > 0) loadExplore(force = true, asked = false)
+        if (_results.value.error != null) retrySearch()
+        if (_mood.value is Loadable.Failed) retryMood()
+    }
 
     private fun offlineMessage() = "You're offline. ${source.name} needs a connection."
 
@@ -1464,11 +1469,7 @@ class OnlineFeatures(
         }
         // Coming back online retries whatever failed.
         scope.launch {
-            networkUp.drop(1).filter { it }.collect {
-                if (_explore.value is ExploreState.Failed || exploreMisses > 0) loadExplore(force = true, asked = false)
-                if (_results.value.error != null) retrySearch()
-                if (_mood.value is Loadable.Failed) retryMood()
-            }
+            networkUp.drop(1).filter { it }.collect { retryFailed() }
         }
     }
 

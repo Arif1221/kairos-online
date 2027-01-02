@@ -883,7 +883,7 @@ private fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
             }
 
             // A paired PC finds this phone while the app is on screen.
-            androidx.lifecycle.compose.LifecycleStartEffect(Unit) { vm.remote.listen(true); onStopOrDispose { vm.remote.listen(false) } }
+            androidx.lifecycle.compose.LifecycleStartEffect(Unit) { vm.remote.listen(true); vm.onlineUi.cameBack(); onStopOrDispose { vm.remote.listen(false) } }
             if (!playerUp && route != "devices") com.skarif.kairos.ui.screens.OnPcBar(
                 vm,
                 Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 24.dp)

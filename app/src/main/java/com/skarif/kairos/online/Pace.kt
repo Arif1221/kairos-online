@@ -144,6 +144,9 @@ class Pace(internal var now: () -> Long = System::currentTimeMillis, internal va
     /** The source couldn't be found at all. */
     @Synchronized fun lost() { lostUntil = now() + LOST_MS }
 
+    /** There is a way to it again: what waited for that goes on. A refusal stands. */
+    @Synchronized fun found() { lostUntil = 0 }
+
     /** The request that began at [started] was answered: once the pause is over, the next refusal counts as a first one again. */
     @Synchronized fun answered(started: Long) {
         if (started < joinedAt) return
