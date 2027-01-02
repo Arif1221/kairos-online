@@ -89,7 +89,7 @@ class NewPagesTest {
             page = { LaptopScreen(vm, {}, {}, {}, {}) }
             shot("laptop-$n")
             assertTrue(compose.onAllNodesWithText("Paper Boats").fetchSemanticsNodes().isNotEmpty())
-            tap("Queue"); shot("queue-$n")
+            tap("Up next on"); shot("queue-$n")
             page = { DevicesScreen(vm, {}) }; shot("devices-$n")
             page = { ProfileScreen(vm, {}) }; shot("profile-$n")
             page = { TogetherScreen(vm, "", {}) }; shot("room-$n")
