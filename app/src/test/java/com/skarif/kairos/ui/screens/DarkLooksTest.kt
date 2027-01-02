@@ -94,6 +94,8 @@ class DarkLooksTest {
             panel.value = true; wait(2000); shot("sound-panel")
             compose.onAllNodes(hasText("Softer vocals"))[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); wait(500)
             assertTrue("vocals are softer", runBlocking { app.container.settings.settings.first() }.softVocals)
+            // Other tests in this process start from what Kairos comes with.
+            runBlocking { app.container.settings.update { com.skarif.kairos.data.Settings() } }
         } finally { ProxySelector.setDefault(before); watch.interrupt() }
     }
 }
