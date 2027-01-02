@@ -190,14 +190,18 @@ fun LibraryScreen(
     val sortKeys by vm.sortKeys.collectAsStateWithLifecycle()
     val stage = P.style.template == com.skarif.kairos.data.AppTemplate.STAGE
     val lime = P.style.template == com.skarif.kairos.data.AppTemplate.LIME
-    var picking by rememberSaveable { mutableStateOf(LibTab.SONGS) }
     // Lime's chips open the albums' and artists' own pages.
-    val tab = if (lime) LibTab.SONGS else picking
+    val several by androidx.compose.runtime.rememberUpdatedState(!lime && songs.isNotEmpty())
+    val pager = androidx.compose.foundation.pager.rememberPagerState { if (several) LibTab.entries.size else 1 }
+    val glide = com.skarif.kairos.ui.components.rememberPageGlide(pager)
+    // The part you are in; while you swipe, the one you came from.
+    val tab = LibTab.entries[pager.settledPage.coerceIn(0, LibTab.entries.lastIndex)]
     var limeMenu by remember { mutableStateOf(false) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var actionsFor by remember { mutableStateOf<SongEntity?>(null) }
     var creating by remember { mutableStateOf(false) }
-    val grid = rememberLazyGridState()
+    val grids = LibTab.entries.map { rememberLazyGridState() }
+    val grid = grids[tab.ordinal]
     val scope = rememberCoroutineScope()
     val fmt = remember { NumberFormat.getIntegerInstance() }
 
@@ -224,7 +228,8 @@ fun LibraryScreen(
     val albums = remember(allAlbums, h) { h?.let { x -> allAlbums.filter { it.id in x.albums } } ?: allAlbums }
     val artists = remember(allArtists, h) { h?.let { x -> allArtists.filter { it.name in x.artists } } ?: allArtists }
     val genres = remember(allGenres, h) { h?.let { x -> allGenres.filter { it.name in x.genres } } ?: allGenres }
-    val count = when (tab) { LibTab.SONGS -> shownSongs.size; LibTab.ALBUMS -> albums.size; LibTab.ARTISTS -> artists.size; LibTab.GENRES -> genres.size }
+    fun countOf(t: LibTab) = when (t) { LibTab.SONGS -> shownSongs.size; LibTab.ALBUMS -> albums.size; LibTab.ARTISTS -> artists.size; LibTab.GENRES -> genres.size }
+    val count = countOf(tab)
     // Singular at one, so the header never says "1 songs".
     val noun = when (tab) {
         LibTab.SONGS -> if (count == 1) "song" else "songs"
@@ -240,7 +245,7 @@ fun LibraryScreen(
     val miniAt = with(androidx.compose.ui.platform.LocalDensity.current) { MINI_AT.roundToPx() }
     // How far under the top a picked letter comes to rest.
     val letterAt = with(androidx.compose.ui.platform.LocalDensity.current) { 93.dp.roundToPx() }
-    val collapsed by remember(kairos) { derivedStateOf { if (kairos) grid.firstVisibleItemIndex > 0 || grid.firstVisibleItemScrollOffset > miniAt else grid.firstVisibleItemIndex >= HEADER_ITEMS } }
+    val collapsed by remember(kairos) { derivedStateOf { grids[pager.currentPage.coerceIn(0, grids.lastIndex)].let { if (kairos) it.firstVisibleItemIndex > 0 || it.firstVisibleItemScrollOffset > miniAt else it.firstVisibleItemIndex >= HEADER_ITEMS } } }
     val letterSorted = settings.songSort in setOf(SongSort.TITLE, SongSort.ARTIST, SongSort.ALBUM)
     // Songs sorted by title/artist/album are shown in runs under a letter header ("A", "B", ...).
     val runs = remember(shownSongs, settings.songSort, settings.ignoreArticles, filter, sortKeys) {
@@ -316,13 +321,22 @@ fun LibraryScreen(
             Tip(Ic.Check, "Hold a song", "Queue it, or pick several at once"),
         ),
     )
-    OnTabReselected(vm, "library") { grid.scrollToTopFast() }
+    OnTabReselected(vm, "library") { grids[pager.currentPage].scrollToTopFast() }
 
+    val words: @Composable () -> Unit = { WordTabs(LibTab.entries, tab, { it.label }, { scope.launch { glide.go(it.ordinal) } }, at = { glide.at }) }
     ScreenBackground {
-        LazyVerticalGrid(
+        val head = remember { com.skarif.kairos.ui.components.HeadRoom() }
+        val scrolls = remember { grids.map { g -> com.skarif.kairos.ui.components.PartScroll(g, { if (g.firstVisibleItemIndex > 0) com.skarif.kairos.ui.components.PartScroll.PAST else g.firstVisibleItemScrollOffset }) { g.requestScrollToItem(0, it) } } }
+        com.skarif.kairos.ui.components.PartsPager(
+            glide, scrolls, LibTab.entries, head, miniAt, Modifier.fillMaxSize(),
+            header = if (lime) null else ({
+                TabTop("Library", mixedHeadline("Your " to false, "library" to true), onMenu, { vm.zen.open() }, "Everything you keep, in one place.",
+                    actions = { PlainIcon(Ic.Plus, "New playlist", { creating = true }) }) { if (hasLocal) words() }
+            }),
+        ) { at -> val open = tab; val tab = LibTab.entries[at]; val count = countOf(tab); LazyVerticalGrid(
             GridCells.Fixed(cols),
             Modifier.fillMaxSize(),
-            state = grid,
+            state = grids[at],
             contentPadding = PaddingValues(bottom = com.skarif.kairos.ui.components.pageFoot),
             // Build rows a screen ahead while idle (pausable composition spreads it over frames).
             cacheWindow = LazyLayoutCacheWindow(ahead = 480.dp, behind = 160.dp),
@@ -344,12 +358,7 @@ fun LibraryScreen(
                     }
                     LimeLibraryChips(vm, onOpenCollection, onPlaylists, onDownloads, onOpenAlbums, onOpenArtists, onRadio, onPodcasts)
                 }
-            } else item(span = { GridItemSpan(maxLineSpan) }, key = "header") {
-                TabTop("Library", mixedHeadline("Your " to false, "library" to true), onMenu, { vm.zen.open() }, "Everything you keep, in one place.",
-                    actions = { PlainIcon(Ic.Plus, "New playlist", { creating = true }) }) {
-                    if (hasLocal) WordTabs(LibTab.entries, tab, { it.label }, { picking = it })
-                }
-            }
+            } else item(span = { GridItemSpan(maxLineSpan) }, key = "header") { head.Space() }
             item(span = { GridItemSpan(maxLineSpan) }, key = "actions") {
                 // A grid item lays its children out in a Box: without this Column the tiles and the
                 // Shuffle row were drawn on top of each other.
@@ -374,7 +383,7 @@ fun LibraryScreen(
                     }
                     if (searching) {
                         val focus = remember { FocusRequester() }
-                        LaunchedEffect(Unit) { if (filter.isEmpty()) runCatching { focus.requestFocus() } }
+                        LaunchedEffect(Unit) { if (filter.isEmpty() && tab == open) runCatching { focus.requestFocus() } }
                         SearchField(filter, { filter = it }, "Search your library", Modifier.padding(horizontal = 18.dp, vertical = 6.dp), height = 48.dp, focusRequester = focus)
                     }
                 }
@@ -508,14 +517,14 @@ fun LibraryScreen(
                     }
                 }
             }
-        }
+        } }
 
         // Compact bar once the sections and tabs have scrolled away: count, sort, and back to top.
         // The same frosted bar as the other pages, with buttons in it.
         if (kairos) MiniTop(
             "library.", { collapsed }, onMenu, { vm.zen.open() }, { scope.launch { grid.scrollToTopFast() } },
             actions = { if (hasLocal) PlainIcon(Ic.Search, "Search ${tab.label.lowercase()}", { searchOpen = true; scope.launch { grid.scrollToTopFast() } }) },
-            tabs = if (!hasLocal) null else ({ WordTabs(LibTab.entries, tab, { it.label }, { picking = it; scope.launch { grid.scrollToItem(0) } }) }),
+            tabs = if (!hasLocal) null else words,
         )
         else CompactTitleBar("Library", { collapsed }, onTop = { scope.launch { grid.scrollToTopFast() } }, content = {
             Row(
@@ -538,8 +547,8 @@ fun LibraryScreen(
 
         // The A-Z strip appears once the tile sections and the Songs / Albums tabs have scrolled away, so it
         // never sits on top of them (it used to cover the header count and the tab bar).
-        val listInView by remember { derivedStateOf { grid.firstVisibleItemIndex >= HEADER_ITEMS } }
-        if (tab == LibTab.SONGS && strip) {
+        val listInView by remember { derivedStateOf { pager.currentPage == 0 && !pager.isScrollInProgress && grids[0].firstVisibleItemIndex >= HEADER_ITEMS } }
+        if (strip) {
             AnimatedVisibility(
                 listInView,
                 modifier = Modifier.align(Alignment.CenterEnd),
@@ -547,7 +556,7 @@ fun LibraryScreen(
             ) {
                 FastScroller(
                     letters = letters.map { it.first },
-                    onPick = { idx -> scope.launch { grid.scrollToItem(letters[idx].second, if (kairos) -letterAt else 0) } },
+                    onPick = { idx -> scope.launch { grids[0].scrollToItem(letters[idx].second, if (kairos) -letterAt else 0) } },
                     modifier = Modifier.padding(end = 4.dp, top = 120.dp, bottom = if (kairos) 182.dp else 170.dp),
                 )
             }

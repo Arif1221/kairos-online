@@ -51,6 +51,8 @@ suspend fun PointerInputScope.detectSidewaysFirst(
     onDrag: (dx: Float) -> Unit,
     onEnd: (velocityX: Float) -> Unit,
     onCancel: () -> Unit = {},
+    /** Asked once, with the way it goes: no leaves the swipe to the page around it. */
+    wanted: (dx: Float) -> Boolean = { true },
 ) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -71,6 +73,7 @@ suspend fun PointerInputScope.detectSidewaysFirst(
                 total += d
                 if (total.getDistance() < slop) continue
                 if (abs(total.x) <= abs(total.y)) return@awaitEachGesture // up/down: the list's
+                if (!wanted(total.x)) return@awaitEachGesture
                 mine = true
                 onStart()
                 // Start from where the finger is now, less the slop, so nothing jumps.
@@ -94,6 +97,8 @@ fun Modifier.sidewaysFirst(state: ScrollableState, fling: FlingBehavior): Modifi
             onStart = { scope.launch { state.stopScroll() } },
             onDrag = { dx -> state.dispatchRawDelta(-dx) },
             onEnd = { v -> scope.launch { state.scroll { with(currentFling) { performFling(-v) } } } },
+            // At its end already: the swipe turns the page instead.
+            wanted = { dx -> if (dx < 0) state.canScrollForward else state.canScrollBackward },
         )
     }
 }

@@ -829,16 +829,21 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
  * from edge to edge; scrolls sideways where the words don't fit.
  */
 @Composable
-fun <T> WordTabs(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
+fun <T> WordTabs(
+    options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier,
+    /** Where the parts are pages to swipe: between which two of them you are. The mark goes along with the finger, and [selected] doesn't count. */
+    at: (() -> Float)? = null,
+) {
     val c = P.colors
     val view = LocalView.current
     val boxes = remember { mutableStateMapOf<Int, androidx.compose.ui.geometry.Rect>() }
-    val index = options.indexOf(selected)
+    val near by remember(at, options) { derivedStateOf { at?.invoke()?.roundToInt()?.coerceIn(0, options.lastIndex) ?: -1 } }
+    val index = if (at != null) near else options.indexOf(selected)
     val target = boxes[index]
     val from = remember { Animatable(Float.NaN) }
     val to = remember { Animatable(Float.NaN) }
     LaunchedEffect(target) {
-        if (target == null) return@LaunchedEffect
+        if (target == null || at != null) return@LaunchedEffect
         val move = spring<Float>(dampingRatio = 0.8f, stiffness = 480f)
         if (from.value.isNaN()) { from.snapTo(target.left); to.snapTo(target.right) }
         else { launch { from.animateTo(target.left, move) }; to.animateTo(target.right, move) }
@@ -853,15 +858,22 @@ fun <T> WordTabs(options: List<T>, selected: T, label: (T) -> String, onSelect: 
         // The full width stays its least width inside the scroll, so short rows spread out.
         modifier.fillMaxWidth()
             .horizontalScroll(rememberScrollState()).selectableGroup().drawBehind {
-                if (target == null || from.value.isNaN()) return@drawBehind
+                val (from, to) = if (at != null) {
+                    val now = at().coerceIn(0f, options.lastIndex.toFloat())
+                    val a = boxes[now.toInt()] ?: return@drawBehind
+                    val b = boxes[now.toInt() + 1] ?: a
+                    val k = now - now.toInt()
+                    a.left + (b.left - a.left) * k to a.right + (b.right - a.right) * k
+                } else from.value to to.value
+                if (target == null || from.isNaN()) return@drawBehind
                 if (pill) {
                     val inset = 4.dp.toPx()
-                    val left = from.value - side.toPx()
+                    val left = from - side.toPx()
                     val h = size.height - inset * 2
-                    val wide = Size(to.value + side.toPx() - left, h)
+                    val wide = Size(to + side.toPx() - left, h)
                     drawRoundRect(glass, Offset(left, inset), wide, CornerRadius(h / 2f))
                     if (clear) translate(left, inset) { drawRoundRect(edgeLight(dark, Offset(wide.width, h)), size = wide, cornerRadius = CornerRadius(h / 2f), alpha = 0.8f, style = Stroke(1.dp.toPx())) }
-                } else drawCircle(c.fixed.text, 2.5.dp.toPx(), Offset((from.value + to.value) / 2f, target.bottom - 4.dp.toPx())) // not the accent: it is the wallpaper's own colour
+                } else drawCircle(c.fixed.text, 2.5.dp.toPx(), Offset((from + to) / 2f, target.bottom - 4.dp.toPx())) // not the accent: it is the wallpaper's own colour
             },
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {

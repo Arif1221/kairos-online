@@ -125,6 +125,7 @@ import androidx.compose.animation.core.tween as animTween
 import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.T
 import com.skarif.kairos.ui.theme.mixedHeadline
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope
@@ -481,11 +482,20 @@ fun ExploreScreen(
     var picked by remember { mutableStateOf(false) }
     // The next shelves are built in idle moments, not in the middle of a scroll, where one cost a few frames.
     @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-    val list = rememberLazyListState(cacheWindow = androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow(ahead = 700.dp, behind = 300.dp))
+    val window = androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow(ahead = 700.dp, behind = 300.dp)
+    // One for each part: they lie side by side.
+    @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+    val lists = mapOf(FOR_YOU to rememberLazyListState(cacheWindow = window), YOURS to rememberLazyListState(cacheWindow = window), NEW to rememberLazyListState(cacheWindow = window), MOODS to rememberLazyListState(cacheWindow = window))
+    val hasYours = downloads.isNotEmpty() || mixes.any { it.songs.isNotEmpty() }
+    val parts = remember(hasYours) { homeParts(hasYours) }
+    val partsNow by androidx.compose.runtime.rememberUpdatedState(parts)
+    val pager = androidx.compose.foundation.pager.rememberPagerState(if (moodIndex >= 0) parts.indexOf(MOODS) else 0) { partsNow.size }
+    val glide = com.skarif.kairos.ui.components.rememberPageGlide(pager)
+    fun listNow() = lists.getValue(partsNow.getOrElse(pager.currentPage) { FOR_YOU })
     val scope = rememberCoroutineScope()
     val kairos = P.style.template == com.skarif.kairos.data.AppTemplate.KAIROS
     val miniAt = with(LocalDensity.current) { com.skarif.kairos.ui.components.MINI_AT.roundToPx() }
-    val pastTitle by remember(kairos) { derivedStateOf { list.firstVisibleItemIndex > 0 || kairos && list.firstVisibleItemScrollOffset > miniAt } }
+    val pastTitle by remember(kairos) { derivedStateOf { listNow().let { it.firstVisibleItemIndex > 0 || kairos && it.firstVisibleItemScrollOffset > miniAt } } }
 
     TipPopup(
         vm, "home2", "Getting around",
@@ -505,7 +515,7 @@ fun ExploreScreen(
             o.refreshExploreIfStale()
         }
     }
-    LaunchedEffect(Unit) { vm.tabReselected.collect { if (it == "home") list.scrollToTopFast() } }
+    LaunchedEffect(Unit) { vm.tabReselected.collect { if (it == "home") listNow().scrollToTopFast() } }
 
     fun play(songs: List<SongEntity>, i: Int, from: String) { vm.play(songs, i, from); onOpenNowPlaying() }
     val openItem: (OnlineItem) -> Unit = { open(vm, it, onOpenNowPlaying, nav) }
@@ -528,16 +538,14 @@ fun ExploreScreen(
     } else null
     val artistShelf = if (stage) ready?.shelves?.firstOrNull { it.style == ShelfStyle.ARTISTS && it.items.isNotEmpty() } else null
     // Home in parts behind its tabs, instead of every shelf in one long page.
-    var homePart by rememberSaveable { mutableIntStateOf(FOR_YOU) }
-    val hasYours = downloads.isNotEmpty() || mixes.any { it.songs.isNotEmpty() }
     val hasNew = ready?.shelves.orEmpty().any { it.key in NEW_SHELVES }
-    val parts = remember(hasYours) { homeParts(hasYours) }
-    // An open mood is a page under Moods, whatever was open before it.
-    val homeTab = if (moodIndex >= 0) MOODS else homePart.takeIf { it in parts } ?: FOR_YOU
-    fun closeMood() { if (moodIndex >= 0) o.selectMood(moodIndex) }
+    fun closeMood() { o.moodIndex.value.let { if (it >= 0) o.selectMood(it) } }
+    // An open mood is a page under Moods: swiped away from, it closes.
+    LaunchedEffect(pager) { androidx.compose.runtime.snapshotFlow { pager.settledPage }.drop(1).collect { if (partsNow.getOrNull(it) != MOODS) closeMood() } }
+    fun openPart(part: Int) { closeMood(); scope.launch { glide.go(partsNow.indexOf(part).coerceAtLeast(0)) } }
     androidx.activity.compose.BackHandler(moodIndex >= 0) { closeMood() }
     val tabs: @Composable (Modifier) -> Unit = { m ->
-        WordTabs(parts, homeTab, { partName(it) }, { closeMood(); homePart = it }, m)
+        WordTabs(parts, FOR_YOU, { partName(it) }, ::openPart, m, at = { glide.at })
     }
     // Pulled down by hand; the refreshes Home makes on its own stay silent.
     var pulled by remember { mutableStateOf(false) }
@@ -550,9 +558,23 @@ fun ExploreScreen(
         if (moodIndex >= 0) o.retryMood() else { o.loadExplore(force = true); vm.refreshPicks(force = true); if (vm.newArtists.picks.value.songs.isNotEmpty()) vm.refreshNewArtists(force = true) }
     }
     ScreenBackground {
-        PullToRefresh(pulled, ::refresh) { LazyColumn(
+        val head = remember { com.skarif.kairos.ui.components.HeadRoom() }
+        val scrolls = remember(parts) { parts.map { lists.getValue(it) }.map { l -> com.skarif.kairos.ui.components.PartScroll(l, { if (l.firstVisibleItemIndex > 0) com.skarif.kairos.ui.components.PartScroll.PAST else l.firstVisibleItemScrollOffset }) { l.requestScrollToItem(0, it) } } }
+        PullToRefresh(pulled, ::refresh) { com.skarif.kairos.ui.components.PartsPager(
+            glide, scrolls, parts, head, miniAt, Modifier.fillMaxSize(),
+            // Stage's and Lime's tops hold cards of their own part, so those go along with it.
+            header = if (stage || lime) null else ({
+                PageTop(
+                    mixedHeadline(greeting.first to false, greeting.second to true), onMenu, { vm.zen.open() },
+                    com.skarif.kairos.data.greetingLine(LocalDateTime.now()),
+                    Modifier.tuck(20.dp),
+                    // Kairos' header has the flower on every page.
+                    actions = { if (!kairos) PlainIcon(Ic.Zen, "Zen", { vm.zen.open() }) },
+                ) { tabs(Modifier) }
+            }),
+        ) { at -> val homeTab = parts.getOrElse(at) { FOR_YOU }; LazyColumn(
             Modifier.fillMaxSize(),
-            state = list,
+            state = lists.getValue(homeTab),
             contentPadding = PaddingValues(bottom = com.skarif.kairos.ui.components.pageFoot),
             // Kairos gives each section more air, so the shaped sections don't crowd each other.
             verticalArrangement = Arrangement.spacedBy(if (kairos) 34.dp else 24.dp),
@@ -586,15 +608,7 @@ fun ExploreScreen(
                     },
                     onSeeAll = { trendShelf?.let { onShelf(it.key) } },
                 ) { tabs(Modifier.padding(horizontal = 18.dp)) }
-            } else item(key = "header") {
-                PageTop(
-                    mixedHeadline(greeting.first to false, greeting.second to true), onMenu, { vm.zen.open() },
-                    com.skarif.kairos.data.greetingLine(LocalDateTime.now()),
-                    Modifier.tuck(20.dp),
-                    // Kairos' header has the flower on every page.
-                    actions = { if (!kairos) PlainIcon(Ic.Zen, "Zen", { vm.zen.open() }) },
-                ) { tabs(Modifier) }
-            }
+            } else item(key = "header") { head.Space() }
             if (!stage && !lime && homeTab == FOR_YOU) item(key = "hero") {
                 val explore = remember(ready?.shelves) {
                     ready?.shelves.orEmpty().sortedByDescending { it.key in NEW_SHELVES }
@@ -657,8 +671,8 @@ fun ExploreScreen(
                 }
             }
             if (homeTab == MOODS && moodIndex < 0) item(key = "moods") { MoodTiles { o.selectMood(it) } }
-            else if (moodIndex >= 0) {
-                item(key = "mood-top") {
+            else if (homeTab == MOODS) {
+                if (moodIndex >= 0) item(key = "mood-top") {
                     Row(Modifier.tuck(if (kairos) 24.dp else 14.dp).padding(horizontal = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                         PlainIcon(Ic.Back, "All moods", { closeMood() })
                         Text(EXPLORE_MOODS[moodIndex].first, Modifier.semantics { heading() }, style = T.h2, color = c.text)
@@ -740,17 +754,16 @@ fun ExploreScreen(
                     }
                 }
             }
-        } }
+        } } }
         if (kairos) MiniTop(
             greeting.second + ".", { pastTitle }, onMenu, { vm.zen.open() },
-            { scope.launch { list.scrollToTopFast() } },
-            // Another part starts at its top.
-            tabs = { WordTabs(parts, homeTab, { partName(it) }, { closeMood(); homePart = it; scope.launch { list.scrollToItem(0) } }) },
+            { scope.launch { listNow().scrollToTopFast() } },
+            tabs = { tabs(Modifier) },
         )
         else CompactTitleBar(
             "Home", { pastTitle },
             left = { BarButton(Ic.Menu, "Menu", onMenu) },
-        ) { scope.launch { list.scrollToTopFast() } }
+        ) { scope.launch { listNow().scrollToTopFast() } }
     }
     actionsFor?.let { s ->
         SongActionsDialog(vm, s, onOpenAlbum = {}, extra = if (picked) listOf(SheetAction("Not for me", Ic.Close) { vm.notForMe(s) }) else emptyList()) { actionsFor = null; picked = false }
