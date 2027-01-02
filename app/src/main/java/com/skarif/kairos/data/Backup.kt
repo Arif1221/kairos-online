@@ -176,7 +176,7 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
             .put("streamQuality", s.streamQuality.name).put("autoStreamQuality", s.autoStreamQuality).put("downloadQuality", s.downloadQuality.name).put("downloadVideoQuality", s.downloadVideoQuality.name).put("dataSaverOnMobile", s.dataSaverOnMobile)
             .put("downloadMode", s.downloadMode.name).put("rememberDownloadChoice", s.rememberDownloadChoice).put("downloadWifiOnly", s.downloadWifiOnly)
             .put("streamCacheMb", s.streamCacheMb)
-            .put("skipSilence", s.skipSilence).put("songFadeSeconds", s.songFadeSeconds)
+            .put("skipSilence", s.skipSilence).put("softVocals", s.softVocals).put("evenLoudness", s.evenLoudness).put("songFadeSeconds", s.songFadeSeconds)
             .put("pauseOnMute", s.pauseOnMute).put("resumeOnReconnect", s.resumeOnReconnect)
             .put("glow", s.backgroundGlow.toDouble()).put("videoQuality", s.videoQuality.name)
             .put("videoSubtitles", s.videoSubtitles).put("videoAutoHide", s.videoAutoHide).put("miniLyrics", s.miniLyrics)
@@ -472,6 +472,8 @@ class Backup(private val db: PlayerDatabase, private val settings: SettingsStore
                     downloadWifiOnly = p.optBoolean("downloadWifiOnly", n.downloadWifiOnly),
                     streamCacheMb = p.optInt("streamCacheMb", n.streamCacheMb).coerceIn(256, 10240),
                     skipSilence = p.optBoolean("skipSilence", n.skipSilence),
+                    softVocals = p.optBoolean("softVocals", n.softVocals),
+                    evenLoudness = p.optBoolean("evenLoudness", n.evenLoudness),
                     songFadeSeconds = SongFade.clampSeconds(p.optInt("songFadeSeconds", n.songFadeSeconds)),
                     pauseOnMute = p.optBoolean("pauseOnMute", n.pauseOnMute),
                     resumeOnReconnect = p.optBoolean("resumeOnReconnect", n.resumeOnReconnect),

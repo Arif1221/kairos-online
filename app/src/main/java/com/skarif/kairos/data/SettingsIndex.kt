@@ -10,6 +10,8 @@ data class SettingEntry(val title: String, val page: String, val pageLabel: Stri
 }
 
 object SettingsIndex {
+    /** The row in Settings that opens the player's Sound panel. */
+    const val SOUND_ROW = "Crossfade and skip silence"
     private const val TEMPLATES = "templates"
     private const val APPEARANCE = "appearance"
     private const val GENERAL = "general"
@@ -87,8 +89,11 @@ object SettingsIndex {
         e("Keep screen on", AUDIO, "awake sleep display lyrics playing always never"),
         e("Autoplay", AUDIO, "similar songs queue ends radio"),
         e("Smart Shuffle", AUDIO, "suggestions random"),
-        e("Skip silence", AUDIO, "gaps quiet trim"),
-        e("Crossfade", AUDIO, "song fade transition seconds overlap", row = "Crossfade"),
+        e("Skip silence", AUDIO, "gaps quiet trim sound panel", row = SOUND_ROW),
+        e("Crossfade", AUDIO, "song fade transition seconds overlap sound panel", row = SOUND_ROW),
+        e("Softer vocals", AUDIO, "karaoke sing along voice singer instrumental sound panel", row = SOUND_ROW),
+        e("Even loudness", AUDIO, "normalize normalise volume level quiet loud sound panel", row = SOUND_ROW),
+        e("Key", AUDIO, "pitch transpose semitone higher lower sound panel", row = SOUND_ROW),
         e("Pause when muted", AUDIO, "volume zero"),
         e("Resume when headphones reconnect", AUDIO, "bluetooth car device"),
         e("Scrobbling", ABOUT, "listenbrainz token listens"),

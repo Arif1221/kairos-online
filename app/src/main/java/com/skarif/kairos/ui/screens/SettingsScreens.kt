@@ -274,7 +274,7 @@ private val SEEK_GROUPS = listOf(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit, onEqualizer: () -> Unit, onReplayOnboarding: () -> Unit) {
+fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit, onEqualizer: () -> Unit, onReplayOnboarding: () -> Unit, onSound: () -> Unit = {}) {
     val c = P.colors
     val s by vm.settings.collectAsStateWithLifecycle()
     val art by vm.artwork.collectAsStateWithLifecycle()
@@ -372,7 +372,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
                 HubGroup("Listening") {
                     HubRow(Ic.Wave, "Player", "${s.seekStyle.label} seekbar, buttons, mini player") { page = "player" }
                     HubRow(Ic.Lyrics, "Lyrics", "Size, sources, translation") { page = "lyrics" }
-                    HubRow(Ic.Speed, "Audio and playback", "Output, fades, autoplay, shuffle") { page = "audio" }
+                    HubRow(Ic.Speed, "Audio and playback", "Output, autoplay, shuffle, devices") { page = "audio" }
                     HubRow(Ic.Sliders, "Equalizer", "Bands, presets, bass and reverb", onClick = onEqualizer)
                 }
                 HubGroup("Your music") {
@@ -962,21 +962,8 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
 
             if (tab == 2) Card(Modifier) {
                 SectionHeading("Transitions and devices")
-                val bitPerfect = s.outputMode == OutputMode.BIT_PERFECT
-                val fadeChoices = listOf(0, 2, 4, 6, 8, 10, 12)
-                ChoiceRow(
-                    "Crossfade", fadeChoices, fadeChoices.firstOrNull { it >= s.songFadeSeconds } ?: fadeChoices.last(),
-                    { if (it == 0) "Off" else "$it s" },
-                ) { sec -> vm.updateSettings { it.copy(songFadeSeconds = sec) } }
-                Text(
-                    if (bitPerfect) "Not available in Bit-perfect, which never changes the sound."
-                    else "The next song starts while this one fades. Songs of the same album, and videos, are left alone.",
-                    style = T.small, color = c.muted,
-                )
-                ToggleRow(
-                    "Skip silence", s.skipSilence, { v -> vm.updateSettings { it.copy(skipSilence = v) } },
-                    if (bitPerfect) "Off in Bit-perfect" else "Cuts the quiet stretches inside songs. Synced lyrics can run a little ahead after a cut",
-                )
+                // They live in the player's Sound panel, next to the song they change.
+                Box(Modifier.settingAnchor(SettingsIndex.SOUND_ROW)) { HubRow(Ic.Sliders, SettingsIndex.SOUND_ROW, "In the Sound panel, with vocals, loudness and key", onSound) }
                 ToggleRow(
                     "Pause when muted", s.pauseOnMute, { v -> vm.updateSettings { it.copy(pauseOnMute = v) } },
                     "Turning the volume all the way down pauses; turning it up plays again, but only if the mute paused it",

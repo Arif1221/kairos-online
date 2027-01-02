@@ -233,6 +233,96 @@ internal class Stereo(private val rate: Int) {
 }
 
 /**
+ * Turns the singer down. A voice is nearly always mixed to the middle, the same on both sides, so what the sides share between
+ * [LOW] and [HIGH] is lowered. Bass and kick below it, the air of the cymbals above it, and everything spread to the sides stay.
+ */
+internal class SofterVocals(rate: Int) {
+    private val low = KairosDsp.coeffs(KairosDsp.LOW_PASS, LOW, 0.0, rate)
+    private val high = KairosDsp.coeffs(KairosDsp.HIGH_PASS, minOf(HIGH, 0.4 * rate), 0.0, rate)
+    private var l1 = 0.0; private var l2 = 0.0; private var h1 = 0.0; private var h2 = 0.0
+    private var amount = 0.0; private var target = 0.0
+    private val glide = 1 - exp(-1.0 / (0.05 * rate))
+
+    val idle get() = amount == 0.0 && target == 0.0
+
+    fun set(on: Boolean) { target = if (on) MOST else 0.0 }
+
+    fun reset() { l1 = 0.0; l2 = 0.0; h1 = 0.0; h2 = 0.0 }
+
+    fun process(x: FloatArray, from: Int, n: Int) {
+        if (idle) return
+        for (s in 0 until n) {
+            amount += (target - amount) * glide
+            if (abs(amount - target) < 1e-5) amount = target
+            val at = (from + s) * 2
+            val m = (x[at] + x[at + 1]) / 2.0
+            val lo = low[0] * m + l1; l1 = low[1] * m - low[3] * lo + l2; l2 = low[2] * m - low[4] * lo
+            val hi = high[0] * m + h1; h1 = high[1] * m - high[3] * hi + h2; h2 = high[2] * m - high[4] * hi
+            val d = (amount * (lo + hi - m)).toFloat()
+            x[at] += d; x[at + 1] += d
+        }
+        if (abs(l1) < 1e-25) l1 = 0.0; if (abs(l2) < 1e-25) l2 = 0.0
+        if (abs(h1) < 1e-25) h1 = 0.0; if (abs(h2) < 1e-25) h2 = 0.0
+        if (idle) reset()
+    }
+
+    private companion object { const val LOW = 180.0; const val HIGH = 7000.0; const val MOST = 0.88 }
+}
+
+/**
+ * Brings every song to about the same loudness while it plays: it listens over several seconds and turns the whole song up or down
+ * slowly, so a quiet verse stays quieter than its chorus. Silence and fade-outs are not listened to. The limiter catches the peaks.
+ */
+internal class EvenLoudness(private val rate: Int, private val channels: Int) {
+    private var on = false
+    private var gain = 1.0; private var target = 1.0
+    private var sum = 0.0; private var count = 0
+    /** The song's mean square so far, and how many pieces it is made of. */
+    private var level = 0.0; private var heard = 0
+    private val piece = (PIECE * rate).toInt().coerceAtLeast(1)
+    private val glide = 1 - exp(-1.0 / (1.2 * rate))
+
+    val idle get() = !on && gain == 1.0
+
+    fun set(v: Boolean) { if (v && !on) { heard = 0; level = 0.0; sum = 0.0; count = 0 }; on = v; if (!v) target = 1.0 }
+
+    /** Another song, or another place in it: the gain stays as it is, and it listens anew. */
+    fun reset() { sum = 0.0; count = 0; heard = 0; level = 0.0 }
+
+    fun process(x: FloatArray, from: Int, n: Int) {
+        if (idle) return
+        for (s in 0 until n) {
+            val at = (from + s) * channels
+            var e = 0.0
+            for (k in 0 until channels) { val v = x[at + k].toDouble(); e += v * v }
+            sum += e / channels
+            if (++count == piece) { listened(sum / count); sum = 0.0; count = 0 }
+            gain += (target - gain) * glide
+            if (abs(gain - target) < 1e-4) gain = target
+            val g = gain.toFloat()
+            for (k in 0 until channels) x[at + k] *= g
+        }
+    }
+
+    private fun listened(power: Double) {
+        if (!on || power < GATE) return
+        heard++
+        // The first seconds count at once. Then it follows slowly, and sooner when a louder song begins.
+        val k = maxOf(1.0 / heard, PIECE / if (power > level) 4.0 else 12.0)
+        level += (power - level) * k
+        target = sqrt(TARGET / level).coerceIn(LEAST, MOST)
+    }
+
+    private companion object {
+        const val PIECE = 0.1
+        const val GATE = 1e-5 // -50 dB
+        const val TARGET = 0.0224 // -16.5 dB
+        const val LEAST = 0.25 // -12 dB
+        const val MOST = 2.0 // +6 dB
+    }
+}
+
+/**
  * The song through something else, see [SongTone].
  * Lofi: no deep bass or bright highs, a warm soft clip, and a pitch that sways a little.
  * Old radio: one small speaker, so there is no left or right. Next room: only what a wall lets through, ringing in the room it is heard in.

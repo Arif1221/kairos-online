@@ -1,6 +1,12 @@
 package com.skarif.kairos.ui.screens
 
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.heading
 import com.skarif.kairos.ui.components.PlainIcon
@@ -955,12 +961,13 @@ private fun MiniEqCurve(gains: List<Float>, color: Color, guide: Color, modifier
     }
 }
 
-/** Everything about how it sounds, one tap from the player: volume, speed, and the ways into the equalizer and the sleep timer. */
+/**
+ * Everything about how it sounds, one tap from the player: volume, the crossfade, softer vocals, even loudness, silence and key,
+ * and the ways into the equalizer, the speed and the sleep timer.
+ */
 @Composable
 fun SoundSheet(vm: MainViewModel, onEqualizer: () -> Unit, onSleep: () -> Unit, onBack: () -> Unit) {
     val c = P.colors
-    val s by vm.settings.collectAsStateWithLifecycle()
-    val sleep by vm.sleep.collectAsStateWithLifecycle()
     KairosSheet(onBack) { close ->
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 24.dp),
@@ -970,26 +977,170 @@ fun SoundSheet(vm: MainViewModel, onEqualizer: () -> Unit, onSleep: () -> Unit, 
                 Text("Sound", Modifier.weight(1f).semantics { heading() }, style = T.h1.copy(fontSize = 32.sp), color = c.text)
                 PlainIcon(Ic.Close, "Close", close)
             }
-            com.skarif.kairos.ui.components.VolumeSlider()
-            HubRow(Ic.Sliders, "Equalizer", if (s.eqEnabled) "On" else "Off", onEqualizer)
-            HubRow(
-                Ic.Clock, "Sleep timer",
-                when {
-                    !sleep.active -> "Off"
-                    sleep.endOfSong -> "At the end of this song"
-                    sleep.bySongs -> "After ${sleep.songsLeft} songs"
-                    else -> "At ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(sleep.endsAt))}"
-                }, onSleep,
-            )
-            val now by vm.now.collectAsStateWithLifecycle()
-            var speeds by remember { mutableStateOf(false) }
-            // One group, so a closed fold leaves no gap at the end.
-            Column {
-                HubRow(Ic.Speed, "Speed", if (now.speed == 1f) "Normal" else speedLabel(now.speed), speeds) { speeds = !speeds }
-                androidx.compose.animation.AnimatedVisibility(speeds) { Box(Modifier.padding(top = 10.dp)) { SpeedChoice(vm) } }
+            SoundPanel(vm, onEqualizer, onSleep)
+        }
+    }
+}
+
+/** What [SoundSheet] holds. */
+@Composable
+internal fun SoundPanel(vm: MainViewModel, onEqualizer: () -> Unit, onSleep: () -> Unit) {
+    val c = P.colors
+    val s by vm.settings.collectAsStateWithLifecycle()
+    val now by vm.now.collectAsStateWithLifecycle()
+    val sleep by vm.sleep.collectAsStateWithLifecycle()
+    // Bit-perfect never changes the sound, so nothing here can.
+    val pure = s.outputMode == OutputMode.BIT_PERFECT
+    com.skarif.kairos.ui.components.VolumeSlider()
+    if (pure) Text("Bit-perfect is on and never changes the sound, so crossfade, vocals, loudness, silence and key rest.", style = T.small, color = c.muted)
+    CrossfadeCard(vm, s.songFadeSeconds, !pure)
+    Card(Modifier) {
+        Column {
+            SoundSwitch(Ic.Lyrics, "Softer vocals", "Turns the singer down, so you can sing", s.softVocals, !pure) { v -> vm.updateSettings { it.copy(softVocals = v) } }
+            SoundLine()
+            SoundSwitch(Ic.VolumeHigh, "Even loudness", "Quiet and loud songs sound alike", s.evenLoudness, !pure) { v -> vm.updateSettings { it.copy(evenLoudness = v) } }
+            SoundLine()
+            SoundSwitch(Ic.Next, "Skip silence", "Cuts the quiet gaps in and after songs", s.skipSilence, !pure) { v -> vm.updateSettings { it.copy(skipSilence = v) } }
+            SoundLine()
+            SoundRow(Ic.Music, "Key", null, Modifier.graphicsLayer { alpha = if (pure) 0.38f else 1f }) {
+                KeyStep(Ic.Minus, "Lower key", !pure && now.key > -com.skarif.kairos.playback.KEY_MOST) { vm.setKey(now.key - 1) }
+                Text(
+                    keyLabel(now.key), Modifier.widthIn(min = 72.dp).clip(Shapes.small).clickable(enabled = now.key != 0, onClickLabel = "Back to the original key") { vm.setKey(0) }.padding(vertical = 8.dp),
+                    style = T.label, color = if (now.key == 0) c.muted else c.accent, textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1,
+                )
+                KeyStep(Ic.Plus, "Raise key", !pure && now.key < com.skarif.kairos.playback.KEY_MOST) { vm.setKey(now.key + 1) }
             }
         }
     }
+    Card(Modifier) {
+        Column {
+            val plain = @Composable { text: String -> Text(text, style = T.label, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            SoundRow(Ic.Sliders, "Equalizer", null, Modifier.clickable(role = Role.Button, onClick = onEqualizer)) { plain(if (s.eqEnabled) "On" else "Off") }
+            SoundLine()
+            var speeds by remember { mutableStateOf(false) }
+            SoundRow(Ic.Speed, "Speed", null, Modifier.clickable(role = Role.Button) { speeds = !speeds }) { plain(if (now.speed == 1f) "Normal" else speedLabel(now.speed)) }
+            AnimatedVisibility(speeds) { Box(Modifier.padding(bottom = 14.dp)) { SpeedChoice(vm) } }
+            SoundLine()
+            SoundRow(Ic.Clock, "Sleep timer", null, Modifier.clickable(role = Role.Button, onClick = onSleep)) {
+                plain(
+                    when {
+                        !sleep.active -> "Off"
+                        sleep.endOfSong -> "After this song"
+                        sleep.bySongs -> "After ${sleep.songsLeft} songs"
+                        else -> DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(sleep.endsAt))
+                    },
+                )
+            }
+        }
+    }
+}
+
+internal fun keyLabel(steps: Int): String = when { steps == 0 -> "Original"; steps > 0 -> "+$steps"; else -> "\u2212${-steps}" }
+
+@Composable
+private fun SoundLine() = Box(Modifier.padding(start = 38.dp).fillMaxWidth().height(1.dp).background(P.colors.line.copy(alpha = P.colors.line.alpha * 0.7f)))
+
+@Composable
+private fun SoundRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, about: String?, modifier: Modifier = Modifier, end: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+    val c = P.colors
+    Row(modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = c.text, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = T.title, color = c.text, maxLines = 1)
+            if (about != null) Text(about, style = T.small, color = c.muted)
+        }
+        Spacer(Modifier.width(10.dp))
+        end()
+    }
+}
+
+@Composable
+private fun SoundSwitch(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, about: String, on: Boolean, enabled: Boolean, set: (Boolean) -> Unit) = SoundRow(
+    icon, title, about,
+    Modifier.graphicsLayer { alpha = if (enabled) 1f else 0.38f }.toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = set),
+) { com.skarif.kairos.ui.components.KairosSwitch(on) }
+
+@Composable
+private fun KeyStep(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
+    val c = P.colors
+    Box(
+        Modifier.size(44.dp).clip(CircleShape).clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(32.dp).clip(CircleShape).background(c.text.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = c.text.copy(alpha = if (enabled) 1f else 0.4f), modifier = Modifier.size(17.dp))
+        }
+    }
+}
+
+/** How long two songs overlap: the picture shows one going down while the next comes up, in their covers' colours. */
+@Composable
+private fun CrossfadeCard(vm: MainViewModel, seconds: Int, enabled: Boolean) {
+    val c = P.colors
+    val now by vm.now.collectAsStateWithLifecycle()
+    val cur by vm.currentSong.collectAsStateWithLifecycle()
+    val byId by vm.songMap.collectAsStateWithLifecycle()
+    val next = now.queue.getOrNull(now.queuePosition + 1)?.let { byId[it.songId] }
+    val drag = rememberDrag { v -> vm.updateSettings { it.copy(songFadeSeconds = Math.round(v)) } }
+    val at = drag.at ?: seconds.toFloat()
+    val whole = Math.round(at)
+    val hue = com.skarif.kairos.ui.components.pageHue()
+    val one by animateColorAsState(hue, tween(400), label = "fadeOut")
+    val two by animateColorAsState(rememberCoverHue(vm, next) ?: hue.turned(150f), tween(400), label = "fadeIn")
+    val lap by animateFloatAsState(at / 12f, spring(stiffness = 700f), label = "overlap")
+    Card(Modifier.graphicsLayer { alpha = if (enabled) 1f else 0.38f }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Crossfade", Modifier.weight(1f), style = T.title.copy(fontSize = 18.sp), color = c.text)
+            Text(if (whole == 0) "Off" else "$whole s", style = T.title, color = if (whole == 0) c.muted else c.accent)
+        }
+        Box(Modifier.fillMaxWidth().height(84.dp).clip(RoundedCornerShape(18.dp)).background(Color.Black.copy(alpha = if (c.dark) 0.24f else 0.06f))) {
+            val edge = (if (c.dark) Color.White else c.text).copy(alpha = 0.75f)
+            Canvas(Modifier.fillMaxSize()) {
+                val mid = size.width / 2; val o = size.width * (0.012f + 0.26f * lap)
+                val top = 16.dp.toPx(); val h = size.height; val bend = o * 0.13f; val far = o * 0.65f
+                fun side(left: Boolean) = androidx.compose.ui.graphics.Path().apply {
+                    val k = if (left) 1f else -1f
+                    val from = if (left) 0f else size.width
+                    moveTo(from, h); lineTo(from, top); lineTo(mid - k * o, top)
+                    cubicTo(mid - k * bend, top, mid + k * far, h - top, mid + k * o, h); close()
+                }
+                for ((p, col) in listOf(side(true) to one, side(false) to two)) {
+                    drawPath(p, col.copy(alpha = 0.55f))
+                    drawPath(p, edge, style = androidx.compose.ui.graphics.drawscope.Stroke(1.6.dp.toPx()))
+                }
+            }
+            Row(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                SongArt(vm, cur, 34.dp, corner = 8.dp)
+                Text("This song", Modifier.padding(start = 8.dp).weight(1f), style = T.small, color = c.text, maxLines = 1)
+                Text("Next song", Modifier.padding(end = 8.dp), style = T.small, color = c.text, maxLines = 1)
+                SongArt(vm, next, 34.dp, corner = 8.dp)
+            }
+        }
+        KairosSlider(
+            value = at, onValueChange = { if (enabled) drag.at = it }, valueRange = 0f..12f, onValueChangeFinished = drag::end,
+            colors = androidx.compose.material3.SliderDefaults.colors(thumbColor = c.text, activeTrackColor = c.text, inactiveTrackColor = c.text.copy(alpha = 0.2f)),
+            modifier = Modifier.semantics { contentDescription = "Crossfade" },
+        )
+        Text("The next song starts while this one fades. Albums that run on are left alone.", style = T.small, color = c.muted)
+    }
+}
+
+/** The colour a song's cover glows in, or null until it is known. */
+@Composable
+private fun rememberCoverHue(vm: MainViewModel, song: SongEntity?): Color? = androidx.compose.runtime.produceState<Color?>(null, song?.id) {
+    value = song?.let { vm.art(it, 160) }?.let { b ->
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            runCatching { com.skarif.kairos.ui.components.coverTints(android.graphics.Bitmap.createScaledBitmap(b, 32, 32, true).asImageBitmap()).a }.getOrNull()
+        }
+    }
+}.value
+
+private fun Color.turned(by: Float): Color {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(toArgb(), hsv)
+    hsv[0] = (hsv[0] + by) % 360
+    return Color(android.graphics.Color.HSVToColor(hsv))
 }
 
 @Composable

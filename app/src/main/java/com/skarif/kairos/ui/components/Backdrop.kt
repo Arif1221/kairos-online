@@ -268,6 +268,9 @@ internal fun shadeOf(from: Float, most: Float): ColorFilter {
 /** How strongly the cover colours show behind the pages (1 = the old, stronger look). */
 private const val COLOUR_STRENGTH = 0.85f
 
+/** How much darker the dark theme's page is than its picture. */
+internal const val DARK_DIM = 0.14f
+
 /** Wake this much before a step is due, so the frame that carries it isn't missed. */
 private const val FRAME_SLACK_MS = 8L
 
@@ -873,6 +876,8 @@ fun Modifier.backdrop(alpha: () -> Float = { 1f }): Modifier {
                 // Settings > Background > Veil above 100%: a plain wash of the theme colour on top, so the
                 // slider's upper half visibly calms every look (the built-in veils above are light by design).
                 if (state.veil > 1f) drawRect(c.fixed.bg, alpha = (a * 0.55f * (state.veil - 1f)).coerceIn(0f, 1f))
+                // The dark theme's page is a little darker than its picture. The light theme shows that picture as it is.
+                if (c.fixed.dark && !day) drawRect(Color.Black, alpha = a * DARK_DIM)
             }
             // The dot pattern is for the plain looks; over a picture or the ribbons it flattened every
             // look into the same dotted wash.

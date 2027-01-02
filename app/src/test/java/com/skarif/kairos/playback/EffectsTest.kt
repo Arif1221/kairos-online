@@ -91,4 +91,32 @@ class EffectsTest {
         val lag = KairosDsp(rate, 2).latency * 2
         for (i in 0 until x.size - lag) assertEquals(x[i], y[i + lag], 0f)
     }
+
+    @Test fun softerVocalsTurnsTheMiddleDownAndKeepsBassAirAndSides() {
+        val p = DspParams(vocals = true)
+        fun centre(hz: Double) = levelAt(run(p, tone(hz, 0.3, 0.3)), 0, hz) - 20 * log10(0.3)
+        assertTrue("a voice at 1 kHz: ${centre(1000.0)}", centre(1000.0) < -12)
+        assertTrue("bass at 60 Hz: ${centre(60.0)}", centre(60.0) > -2.5)
+        assertTrue("air at 14 kHz: ${centre(14000.0)}", centre(14000.0) > -2.5)
+        assertEquals("what is only on the sides stays", 20 * log10(0.3), levelAt(run(p, tone(1000.0, 0.3, -0.3)), 0, 1000.0), 0.1)
+    }
+
+    @Test fun evenLoudnessBringsQuietAndLoudSongsTogetherAndRestsWhenOff() {
+        KairosDsp.params = DspParams(even = true)
+        /** The level after eight seconds of a steady song at [amp]. */
+        fun after(amp: Double): Double { val d = KairosDsp(rate, 2); var x = FloatArray(0); repeat(8) { x = tone(1000.0, amp, amp); d.process(x, rate) }; return levelAt(x, 0, 1000.0) }
+        val quiet = after(0.12); val loud = after(0.8)
+        assertTrue("they were 16 dB apart, now $quiet and $loud", loud - quiet < 1.5)
+        // Near silence is not pumped up.
+        assertEquals(20 * log10(0.001), after(0.001), 0.3)
+        KairosDsp.params = DspParams()
+        val x = tone(1000.0, 0.3, 0.3); val was = x.copyOf()
+        val d = KairosDsp(rate, 2); assertTrue(d.idle); d.process(x, rate)
+        assertEquals(20 * log10(0.3), levelAt(x, 0, 1000.0), 0.01); assertEquals(was.size, x.size)
+    }
+
+    @Test fun theKeyGoesByHalfSteps() {
+        for (n in -KEY_MOST..KEY_MOST) assertEquals(n, keyOf(pitchOf(n)))
+        assertEquals(1f, pitchOf(0), 0f)
+    }
 }

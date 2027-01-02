@@ -298,6 +298,10 @@ data class Settings(
     val streamCacheMb: Int = 1024,
     /** Cut the silent stretches inside songs (long fades, gaps between live tracks). Off in Bit-perfect, which must not touch the audio. */
     val skipSilence: Boolean = false,
+    /** The singer turned down, to sing along. */
+    val softVocals: Boolean = false,
+    /** Quiet and loud songs brought to about the same loudness, as they play. */
+    val evenLoudness: Boolean = false,
     /** Soft fade at the end of a song and the start of the next, in seconds; 0 is off. See [com.skarif.kairos.playback.SongFade]. */
     val songFadeSeconds: Int = 0,
     /** Sleep timer: last minutes picked, last song count (0 = the timer counts minutes), and the fade toggle. */
@@ -467,6 +471,8 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         val downloadWifiOnly = booleanPreferencesKey("download_wifi_only")
         val streamCacheMb = intPreferencesKey("stream_cache_mb")
         val skipSilence = booleanPreferencesKey("skip_silence")
+        val softVocals = booleanPreferencesKey("soft_vocals")
+        val evenLoudness = booleanPreferencesKey("even_loudness")
         val songFade = intPreferencesKey("song_fade_seconds")
         val myName = stringPreferencesKey("my_name")
         val dailyCount = intPreferencesKey("daily_count")
@@ -733,6 +739,8 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             downloadWifiOnly = p[K.downloadWifiOnly] ?: d.downloadWifiOnly,
             streamCacheMb = p[K.streamCacheMb] ?: d.streamCacheMb,
             skipSilence = p[K.skipSilence] ?: d.skipSilence,
+            softVocals = p[K.softVocals] ?: d.softVocals,
+            evenLoudness = p[K.evenLoudness] ?: d.evenLoudness,
             songFadeSeconds = SongFade.clampSeconds(p[K.songFade] ?: d.songFadeSeconds),
             myName = p[K.myName] ?: d.myName,
             dailyCount = (p[K.dailyCount] ?: d.dailyCount).coerceIn(0, 2),
@@ -838,6 +846,8 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         p[K.downloadWifiOnly] = s.downloadWifiOnly
         p[K.streamCacheMb] = s.streamCacheMb
         p[K.skipSilence] = s.skipSilence
+        p[K.softVocals] = s.softVocals
+        p[K.evenLoudness] = s.evenLoudness
         p[K.songFade] = s.songFadeSeconds
         p[K.myName] = s.myName
         p[K.dailyCount] = s.dailyCount

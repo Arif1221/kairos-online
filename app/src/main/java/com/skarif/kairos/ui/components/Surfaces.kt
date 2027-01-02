@@ -252,7 +252,7 @@ fun Modifier.cardSurface(radius: Dp = Radius.card, color: Color = P.colors.cardS
     // Kairos: lit from above, a faint sheen in the fill and a brighter top edge fading into the hairline.
     val dark = P.colors.dark
     val sheen = Color.White.copy(alpha = if (dark) 0.035f else 0.10f)
-    val rim = Color.White.copy(alpha = if (dark) 0.11f else 0.7f)
+    val rim = if (P.colors.fixed.pure) edge else Color.White.copy(alpha = if (dark) 0.11f else 0.7f)
     // Clear glass: its own light and edge.
     if (frost != null && clearPane()) return lifted.clip(shape).softBehind().then(if (dark) Modifier.background(shine(color.overSoft())) else Modifier.pane(color)).clearEdge(shape, dark)
     // Fill and sheen in one go: each see-through layer over a whole card costs the graphics chip as much as the card itself.

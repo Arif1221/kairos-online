@@ -84,19 +84,21 @@ data class PlayerColors(
     val dots: Color,
     val paint: State<Paint>,
     val dark: Boolean,
+    /** Kairos' pure black, for AMOLED screens: cards stand out by their fill and edge, not by light from behind. */
+    val pure: Boolean = false,
 ) {
     val accent: Color get() = paint.value.accent
     val onAccent: Color get() = paint.value.onAccent
     /** Width of every outline: very thin in the dark theme, where a 1 dp line reads as a bright box. */
-    val hairlineWidth: Dp get() = if (dark) 0.5.dp else 1.dp
+    val hairlineWidth: Dp get() = if (dark && !pure) 0.5.dp else 1.dp
     /** A soft wash of the accent, used for backgrounds and icon circles. */
     val tint: Color get() = lerp(card, accent, 0.2f)
     /** The one hairline for cards, tiles, rows and panels. */
-    val hairline: Color get() = line.copy(alpha = if (dark) 0.45f else 0.30f)
+    val hairline: Color get() = line.copy(alpha = if (pure) line.alpha else if (dark) 0.45f else 0.30f)
     /** A lighter hairline for small controls (round buttons, pills, fields) so they don't look boxed in. */
     val hairlineSoft: Color get() = line.copy(alpha = if (dark) 0.30f else 0.20f)
     /** Cards that sit on the page: a touch see-through, so the cover's colour glows at the edges. */
-    val cardSoft: Color get() = card.copy(alpha = if (dark) 0.85f else 0.92f)
+    val cardSoft: Color get() = card.copy(alpha = if (pure) 1f else if (dark) 0.85f else 0.92f)
 }
 
 val LocalPlayerColors = staticCompositionLocalOf<PlayerColors> { error("PlayerTheme missing") }
@@ -585,11 +587,11 @@ fun PlayerTheme(settings: Settings, album: AlbumColors?, content: @Composable ()
         // AMOLED: true black everywhere, surfaces only a step above it, so the whole screen goes
         // dark (before, only the page background changed and every card and button stayed grey).
         PlayerColors(
-            bg = Color.Black, card = Color(0xFF0E0E0F), text = Color(0xFFF4F4F0), muted = Color(0xC7F4F4F0),
+            bg = Color.Black, card = Color(0xFF18181A), text = Color(0xFFF4F4F0), muted = Color(0xE6F4F4F0),
             ink = Color(0xFFF4F4F0), inkFg = Color.Black, veil = Color(0xE6000000),
-            line = Color(0x24FFFFFF), sheet = Color.Black,
-            panel = Color(0xF2000000), chip = Color(0xFF19191A), mini = Color(0xF70E0E0F), dots = Color(0x0FFFFFFF),
-            paint = paint, dark = true,
+            line = Color(0x47FFFFFF), sheet = Color.Black,
+            panel = Color(0xF2000000), chip = Color(0xFF2C2C2F), mini = Color(0xF718181A), dots = Color(0x0FFFFFFF),
+            paint = paint, dark = true, pure = true,
         )
     } else if (dark) {
         // Neutral greys with the same slight warmth as the light theme's off-white, instead of flat #2A2A2A, which looked

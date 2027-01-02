@@ -43,6 +43,11 @@ import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 
+/** How far the key goes either way, in half steps. */
+const val KEY_MOST = 6
+internal fun pitchOf(steps: Int): Float = Math.pow(2.0, steps / 12.0).toFloat()
+internal fun keyOf(pitch: Float): Int = Math.round(12 * Math.log(pitch.toDouble()) / Math.log(2.0)).toInt()
+
 data class NowPlaying(
     val songId: Long? = null,
     val isPlaying: Boolean = false,
@@ -62,6 +67,8 @@ data class NowPlaying(
     val usbConnected: Boolean = false,
     val outputNeedsRestart: Boolean = false,
     val speed: Float = 1f,
+    /** Half steps the song is played higher or lower. */
+    val key: Int = 0,
     /** "25 of 2071" for the screens: the whole intended queue, even while it is still being added. */
     val shownPosition: Int = 0,
     val shownSize: Int = 0,
@@ -569,6 +576,11 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
     }
     fun setRepeat(mode: Int) { controller?.repeatMode = mode }
     fun setSpeed(v: Float) = controller?.setPlaybackSpeed(v.coerceIn(0.25f, 3f))
+    /** Plays [steps] half steps higher (or lower), at the same speed. Like the speed, until the player is closed. */
+    fun setKey(steps: Int) {
+        val c = controller ?: return
+        c.playbackParameters = androidx.media3.common.PlaybackParameters(c.playbackParameters.speed, pitchOf(steps.coerceIn(-KEY_MOST, KEY_MOST)))
+    }
     val volume: Float get() = controller?.volume ?: 1f
 
     /** Adds songs at the end of the queue (autoplay). */
@@ -635,6 +647,7 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
             usbConnected = extras.getBoolean(PlaybackService.EXTRA_USB),
             outputNeedsRestart = extras.getBoolean(PlaybackService.EXTRA_NEEDS_RESTART),
             speed = c.playbackParameters.speed,
+            key = keyOf(c.playbackParameters.pitch),
             shownPosition = if (_filling.value) fillStart - fillInsertedBefore + order.indexOf(c.currentMediaItemIndex).coerceAtLeast(0)
             else order.indexOf(c.currentMediaItemIndex).coerceAtLeast(0),
             shownSize = if (_filling.value) fillTotal else c.mediaItemCount,

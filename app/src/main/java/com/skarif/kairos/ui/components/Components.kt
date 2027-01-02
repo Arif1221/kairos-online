@@ -756,15 +756,22 @@ fun ToggleRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit, subt
             Text(title, style = T.title, color = c.text)
             if (subtitle != null) Text(subtitle, style = T.small, color = c.muted)
         }
-        Switch(
-            checked = checked,
-            onCheckedChange = null,
-            colors = SwitchDefaults.colors(
-                checkedTrackColor = c.accent, checkedThumbColor = Color.White, checkedBorderColor = Color.Transparent,
-                uncheckedTrackColor = wellFill(c.chip), uncheckedThumbColor = c.muted, uncheckedBorderColor = c.line,
-            ),
-        )
+        KairosSwitch(checked)
     }
+}
+
+/** The switch of a row; the row is what is pressed. */
+@Composable
+internal fun KairosSwitch(checked: Boolean) {
+    val c = P.colors
+    Switch(
+        checked = checked,
+        onCheckedChange = null,
+        colors = SwitchDefaults.colors(
+            checkedTrackColor = c.accent, checkedThumbColor = Color.White, checkedBorderColor = Color.Transparent,
+            uncheckedTrackColor = wellFill(c.chip), uncheckedThumbColor = c.muted, uncheckedBorderColor = c.line,
+        ),
+    )
 }
 
 @Composable
@@ -1575,6 +1582,8 @@ private fun headerFill(): Color {
         !P.nightPage && frostFill() != null -> Color.White.copy(alpha = 0.14f)
         !P.colors.dark -> topWhite()
         clear -> headerGlass(pageHue())
+        // Pure black: the header all but melts into the page, and the cards stand out from it.
+        P.colors.fixed.pure -> Color(0xFF060607)
         else -> P.colors.cardSoft
     }
 }
