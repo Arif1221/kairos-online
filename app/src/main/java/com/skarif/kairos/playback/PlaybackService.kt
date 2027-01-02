@@ -104,7 +104,7 @@ class PlaybackService : MediaSessionService() {
     private val saveLock = Mutex()
     private var tickJob: Job? = null
 
-    // Device behaviours (see DeviceBehaviours.kt) and the soft fade between songs (see SongFade).
+    // Device behaviours (see DeviceBehaviours.kt) and the crossfade (see CrossfadeSink).
     private val audio by lazy { getSystemService(AudioManager::class.java) }
     private val muteState = PauseOnMute()
     private val route = RouteResume()
@@ -114,8 +114,6 @@ class PlaybackService : MediaSessionService() {
     private var ownChangeUntil = 0L
     private var fadeJob: Job? = null
     private var fadeMsApplied = -1L
-    private var fadeInThisSong = false
-    private var lastAlbum: String? = null
     /** For the current play: whether its listen and its "now playing" have already been sent. */
     private var scrobbled = false
     private var nowPlayingSent = false
@@ -128,10 +126,11 @@ class PlaybackService : MediaSessionService() {
         // instead of dropping to audio) and asynchronous codec queueing, which keeps frames flowing when
         // the playback thread is busy (fewer dropped video frames).
         // The audio sink is wrapped: Kairos's own EQ and reverb (DspAudioSink), then the tap the Reactive seek bar
-        // and the visualizer listen to (TapAudioSink), so they see the music as it is played.
+        // and the visualizer listen to (TapAudioSink), so they see the music as it is played. Between them songs
+        // overlap (CrossfadeSink).
         val renderers = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink? =
-                super.buildAudioSink(context, enableFloatOutput, enableAudioOutputPlaybackParams)?.let { DspAudioSink(TapAudioSink(it)) }
+                super.buildAudioSink(context, enableFloatOutput, enableAudioOutputPlaybackParams)?.let { DspAudioSink(CrossfadeSink(TapAudioSink(it))) }
         }
             .setEnableAudioFloatOutput(builtWithFloat)
             .setEnableDecoderFallback(true)
@@ -246,7 +245,7 @@ class PlaybackService : MediaSessionService() {
         runCatching { contentResolver.unregisterContentObserver(volumeObserver) }
         runCatching { audio.unregisterAudioDeviceCallback(deviceCallback) }
         runCatching { unregisterReceiver(screenReceiver) }
-        OutputGain.transition.value = 1f
+        Crossfade.seamUs = 0L
         OutputGain.replay.value = 1f
         scope.cancel()
         session?.run {
@@ -469,12 +468,6 @@ class PlaybackService : MediaSessionService() {
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED &&
                 mediaItem != null && mediaItem.mediaId == currentSongId.toString()
             ) return
-            // Soft fade: only a song that follows on by itself fades in, and not inside one album.
-            val album = mediaItem?.mediaMetadata?.albumTitle?.toString()
-            fadeInThisSong = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && fadeMs() > 0 &&
-                session?.player?.repeatMode != Player.REPEAT_MODE_ONE && !SongFade.sameAlbum(lastAlbum, album)
-            lastAlbum = album
-            OutputGain.transition.value = if (fadeInThisSong) 0f else 1f
             updateWidget()
             recordListening()
             currentSongId = mediaItem?.mediaId?.toLongOrNull()
@@ -631,39 +624,33 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    // ---- Soft fade between songs ----
+    // ---- Crossfade ----
 
     private fun fadeMs(): Long {
         val s = container.settings.settings.value
         return if (s.outputMode == OutputMode.BIT_PERFECT) 0L else SongFade.clampSeconds(s.songFadeSeconds) * 1000L
     }
 
-    /** Starts or stops the loop that follows the song's position, depending on the setting and on playing. */
+    /** While a song plays, keeps what comes after it in view: the queue, the album and the repeat mode can change at any time. */
     private fun syncFade() {
         val p = session?.player ?: return
         fadeJob?.cancel()
         fadeMsApplied = fadeMs()
-        if (fadeMsApplied <= 0L) { OutputGain.transition.value = 1f; return }
-        if (!p.isPlaying) return
+        if (fadeMsApplied <= 0L) { Crossfade.seamUs = 0L; return }
         fadeJob = scope.launch {
             while (true) {
-                val g = currentFadeGain(p)
-                OutputGain.transition.value = g
-                // Often while a fade is running, rarely otherwise.
-                delay(if (g < 1f) 50 else 250)
+                Crossfade.seamUs = seamMs(p) * 1000L
+                if (!p.isPlaying) break
+                delay(250)
             }
         }
     }
 
-    private fun currentFadeGain(p: Player): Float {
-        val ms = fadeMs()
-        if (ms <= 0L || p.repeatMode == Player.REPEAT_MODE_ONE) return 1f
-        val here = p.currentMediaItem?.mediaMetadata?.albumTitle?.toString()
-        val next = if (p.hasNextMediaItem()) p.getMediaItemAt(p.nextMediaItemIndex).mediaMetadata.albumTitle?.toString() else null
-        // The last song of a queue ends as it is; so does the end of an album.
-        val fadeOut = p.hasNextMediaItem() && !SongFade.sameAlbum(here, next)
-        val duration = p.duration.takeIf { it != C.TIME_UNSET } ?: -1L
-        return SongFade.gain(p.currentPosition, duration, ms, fadeInThisSong, fadeOut)
+    private fun seamMs(p: Player): Long {
+        if (p.repeatMode == Player.REPEAT_MODE_ONE || !p.hasNextMediaItem()) return 0L // the last song of a queue ends as it is
+        if (p.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)) return 0L // its picture would end before its sound
+        val next = p.getMediaItemAt(p.nextMediaItemIndex).mediaMetadata
+        return SongFade.seam(fadeMs(), p.duration, next.durationMs ?: 0L, SongFade.sameAlbum(p.currentMediaItem?.mediaMetadata?.albumTitle?.toString(), next.albumTitle?.toString()))
     }
 
     // ---- ListenBrainz ----
