@@ -40,6 +40,12 @@ jobs:
         with:
           name: kairos-music-apk
           path: app/build/outputs/apk/online/release/*.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: looks
+          path: app/build/looks
+          if-no-files-found: ignore
       # A push to main whose versionName has no release yet publishes v<version>-online,
       # only when signed with the real key.
       - name: Publish Kairos Music release
