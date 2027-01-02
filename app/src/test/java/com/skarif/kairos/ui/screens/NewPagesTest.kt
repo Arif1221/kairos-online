@@ -62,12 +62,12 @@ class NewPagesTest {
         val sizes = roots.fetchSemanticsNodes().map { it.size }
         check(sizes.any { it.width > 0 && it.height > 0 }) { "$name drew nothing: $sizes" }
         File("build/looks").mkdirs()
-        // A sheet is a window of its own.
-        sizes.forEachIndexed { i, z ->
-            if (z.width <= 0 || z.height <= 0) return@forEachIndexed
-            val b = roots[i].captureToImage().asAndroidBitmap().let { Bitmap.createScaledBitmap(it, it.width / 2, it.height / 2, true) }
-            File("build/looks/$name${if (i == 0) "" else "-$i"}.jpg").outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 82, it) }
-        }
+        // A sheet is a window of its own, which the picture above leaves out.
+        val sheet = org.robolectric.shadows.ShadowDialog.getLatestDialog()?.takeIf { it.isShowing }?.window?.decorView
+        val whole = if (sheet != null && sheet.width > 0) Bitmap.createBitmap(sheet.width, sheet.height, Bitmap.Config.ARGB_8888).also { sheet.draw(android.graphics.Canvas(it)) }
+        else roots[0].captureToImage().asAndroidBitmap()
+        val b = Bitmap.createScaledBitmap(whole, whole.width / 2, whole.height / 2, true)
+        File("build/looks/$name.jpg").outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 82, it) }
     }
 
     @Test fun theNewPagesDraw() {
