@@ -34,6 +34,8 @@ class StuckUntilRestartTest {
     @Before fun ready() {
         youtubePace.onNetwork("test ${System.nanoTime()}")
         yt.open()
+        // Another test's made-up YouTube also began with visitor 1: kept from there, the new one would have the refused one's name.
+        NewPipeDownloader.forgetVisitor()
         YouTubeMusic.sounds = DataSource.Factory {
             val real = ByteArrayDataSource(ByteArray(1000))
             object : DataSource by real {

@@ -567,6 +567,7 @@ class PlayerConnection(private val context: Context, private val appScope: Corou
             else -> Player.REPEAT_MODE_OFF
         }
     }
+    fun setRepeat(mode: Int) { controller?.repeatMode = mode }
     fun setSpeed(v: Float) = controller?.setPlaybackSpeed(v.coerceIn(0.25f, 3f))
     val volume: Float get() = controller?.volume ?: 1f
 

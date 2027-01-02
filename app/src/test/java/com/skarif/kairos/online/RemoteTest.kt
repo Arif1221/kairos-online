@@ -42,4 +42,17 @@ class RemoteTest {
         assertEquals(5000, v.positionAt(60_000))
         assertEquals(1000, v.copy(playing = false).positionAt(600))
     }
+
+    @Test fun oldAndNewVersionsGetAlong() {
+        fun word(s: String) = RemoteWord.parse("""{"n":"w","seq":2,$s}""", "w", 1)?.second
+        assertEquals(RemoteWord.Unknown, word(""""is":"fly"""")) // from a newer one: passed over, not a reason to hang up
+        assertNull(word(""""was":"fly""""))
+        val old = word(""""is":"state","song":null,"playing":false,"pos":0,"dur":0,"vol":1,"index":0""") as RemoteWord.State
+        assertEquals(emptySet<String>(), old.can)
+        val new = word(""""is":"state","song":null,"playing":false,"pos":0,"dur":0,"vol":1,"index":0,"shuf":true,"rep":"one","liked":true,"can":["queue","sync"]""") as RemoteWord.State
+        assertEquals(listOf(true, "one", true, setOf("queue", "sync")), listOf(new.shuffle, new.repeat, new.liked, new.can))
+        assertEquals(RemoteWord.SyncPiece(null), word(""""is":"sync","off":true"""))
+        assertEquals(RemoteWord.ListPiece(Piece("a", 0, 1, "{}")), word(""""is":"list","id":"a","i":0,"of":1,"d":"{}""""))
+        assertEquals("next", (word(""""is":"do","do":"next"""") as RemoteWord.Steer).what)
+    }
 }

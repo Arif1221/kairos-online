@@ -1625,6 +1625,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         ct.remote.lookup = ::anySong
         ct.remote.keep = { list -> list.filter { it.id !in songById.value }.let { if (it.isNotEmpty()) ct.db.songs().upsertAll(it) } }
         viewModelScope.launch { ct.remote.notices.collect { notify(it) } }
+        ct.remote.isLiked = { it in favorites.value }
+        ct.remote.like = { song, on -> if ((song.id in favorites.value) != on) toggleFavorite(song.id) }
+        viewModelScope.launch { favorites.collect { ct.remote.heartChanged() } }
         // Keeps what plays in step with what was asked. Prepare a short video range while audio
         // continues, then swap. A failed prefetch is non-fatal: normal streaming remains the fallback.
         viewModelScope.launch {

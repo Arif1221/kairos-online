@@ -1,6 +1,7 @@
 package com.skarif.kairos.online
 
 import android.content.Context
+import android.media.AudioManager
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.SystemClock
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
@@ -58,19 +60,41 @@ data class RemoteView(
     val volume: Float = 1f, val index: Int = 0, val at: Long = 0,
     /** The songs around the current one; the first is number [from] in the PC's queue. */
     val queue: List<SongEntity> = emptyList(), val from: Int = 0,
+    val shuffle: Boolean = false, val repeat: String = "off", val liked: Boolean = false,
+    /** What this PC's Kairos understands beyond the first version, see [CAN]. */
+    val can: Set<String> = emptySet(),
+    /** The line dropped a moment ago: what is shown is the last that was heard, while the two find each other again. */
+    val away: Boolean = false,
 ) {
+    /** Its queue can be changed from here. */
+    val edits: Boolean get() = "queue" in can && !away
+    val next: List<SongEntity> get() = queue.drop((index - from + 1).coerceAtLeast(0))
     fun positionAt(now: Long) = (if (playing) posMs + (now - at) else posMs).coerceIn(0, maxOf(durMs, posMs))
 }
 
+/**
+ * What this version understands beyond the first one: editing the queue, being steered by the PC, playlists as a whole, and keeping the
+ * libraries the same. The two apps are updated apart. Up to 0.9.4.35 and 0.16 each hung up on a word it didn't know, so neither says a
+ * new one until the other has listed it in "can"; and what it doesn't know, it now passes over. Extra fields were always passed over.
+ */
+val CAN = listOf("queue", "steer", "list", "sync")
+
 /** What a paired PC may say, checked: null for another line's word, an old number or a wrong shape. */
 sealed interface RemoteWord {
-    data class State(val song: SongEntity?, val playing: Boolean, val posMs: Long, val durMs: Long, val volume: Float, val index: Int) : RemoteWord
+    data class State(val song: SongEntity?, val playing: Boolean, val posMs: Long, val durMs: Long, val volume: Float, val index: Int, val shuffle: Boolean = false, val repeat: String = "off", val liked: Boolean = false, val can: Set<String> = emptySet()) : RemoteWord
     data class Queue(val songs: List<SongEntity>, val from: Int) : RemoteWord
     /** The PC's music, to go on here. */
     data class Take(val songs: List<SongEntity>, val index: Int, val posMs: Long, val playing: Boolean) : RemoteWord
     /** The PC asks for this phone's music. */
     data object Give : RemoteWord
     data object Pong : RemoteWord
+    /** The PC steers this phone: the same orders as the phone gives a PC. */
+    class Steer(val what: String, val o: JSONObject) : RemoteWord
+    data class ListPiece(val piece: Piece) : RemoteWord
+    /** A piece of the PC's library; null: it stopped keeping the two the same. */
+    data class SyncPiece(val piece: Piece?) : RemoteWord
+    /** From a newer version. */
+    data object Unknown : RemoteWord
 
     companion object {
         fun parse(json: String, word: String, after: Long): Pair<Long, RemoteWord>? = runCatching {
@@ -81,6 +105,8 @@ sealed interface RemoteWord {
                 "state" -> State(
                     o.optJSONObject("song")?.let(::songOf), o.getBoolean("playing"), o.getLong("pos"), o.optLong("dur"),
                     o.getDouble("vol").toFloat().coerceIn(0f, 1f), o.getInt("index"),
+                    o.optBoolean("shuf"), o.optString("rep").takeIf { it in REPEATS } ?: "off", o.optBoolean("liked"),
+                    o.optJSONArray("can")?.let { a -> (0 until minOf(a.length(), 32)).mapTo(HashSet()) { a.optString(it) } } ?: emptySet(),
                 )
                 "queue" -> Queue(songsOf(o.getJSONArray("songs")), o.getInt("from"))
                 "take" -> {
@@ -90,7 +116,11 @@ sealed interface RemoteWord {
                 }
                 "give" -> Give
                 "pong" -> Pong
-                else -> return null
+                "do" -> Steer(o.getString("do"), o)
+                "list" -> ListPiece(Piece.of(o) ?: return null)
+                "sync" -> if (o.optBoolean("off")) SyncPiece(null) else SyncPiece(Piece.of(o) ?: return null)
+                "" -> return null
+                else -> Unknown
             }
         }.getOrNull()
 
@@ -100,6 +130,8 @@ sealed interface RemoteWord {
 }
 
 private const val MOST_SONGS = 500
+private val REPEATS = listOf("off", "all", "one") // the player's own numbers for them are 0, 2 and 1
+fun repeatName(mode: Int): String = when (mode) { 1 -> "one"; 2 -> "all"; else -> "off" }
 
 /** The part of [list] that can play on a PC, around [index], and where [index]'s song is in it; null when that one is a file or a station. */
 fun songsForPc(list: List<SongEntity>, index: Int): Pair<List<SongEntity>, Int>? {
@@ -141,7 +173,17 @@ class Remote(private val app: Context, private val player: PlayerConnection, pri
     @Volatile var lookup: (Long) -> SongEntity? = { null }
     @Volatile var keep: suspend (List<SongEntity>) -> Unit = {}
 
-    private class Link(val pc: RemotePc, val socket: Socket) { val out = Channel<JSONObject>(Channel.UNLIMITED) }
+    /** The ViewModel's too: the heart of a song here. */
+    @Volatile var isLiked: (Long) -> Boolean = { false }
+    @Volatile var like: (SongEntity, Boolean) -> Unit = { _, _ -> }
+
+    private class Link(val pc: RemotePc, val socket: Socket) {
+        val out = Channel<JSONObject>(Channel.UNLIMITED)
+        val list = Joiner(); val sync = Joiner()
+        /** [LibraryDoc.sign] of the library both had last. */
+        var sign = ""
+        var can: Set<String> = emptySet()
+    }
     @Volatile private var link: Link? = null
     private var ears: Job? = null
     private var wanted = false
@@ -155,13 +197,56 @@ class Remote(private val app: Context, private val player: PlayerConnection, pri
 
     init {
         // The PC shows what plays on this phone.
-        scope.launch(Dispatchers.Main) { player.state.map { it.songId to it.playWhenReady }.distinctUntilChanged().collect { sendMine() } }
+        scope.launch(Dispatchers.Main) { player.state.map { it.copy(queue = emptyList(), output = null, streamTitle = null) }.distinctUntilChanged().collectLatest { delay(60); sendMine() } }
+        scope.launch(Dispatchers.Main) { player.seeks.collect { sendMine() } }
+        scope.launch(Dispatchers.Main) { player.state.map { it.queue }.distinctUntilChanged { a, b -> a === b }.collectLatest { delay(300); sendQueue() } }
     }
+
+    private val audio = app.getSystemService(AudioManager::class.java)
+    private fun loudest() = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
     private fun sendMine() {
+        if (link == null) return
         val now = player.state.value
         val song = now.songId?.let { lookup(it) }
-        send(order("mine").put("title", song?.title ?: "").put("art", song?.artUrl ?: "").put("on", now.playWhenReady))
+        send(
+            order("mine").put("title", song?.title ?: "").put("art", song?.artUrl ?: "").put("on", now.playWhenReady)
+                .put("artist", song?.artist ?: "").put("id", song?.let(::sharedId) ?: "").put("pos", player.livePositionMs()).put("dur", now.durationMs)
+                .put("vol", audio.getStreamVolume(AudioManager.STREAM_MUSIC).toDouble() / loudest()).put("index", now.queuePosition)
+                .put("shuf", now.shuffle).put("rep", repeatName(now.repeatMode)).put("liked", song != null && isLiked(song.id)),
+        )
     }
+    /** Files of this phone have no id elsewhere. */
+    private fun sharedId(s: SongEntity) = if (s.isOnline && !s.isStream) s.fileName else ""
+    private fun sendQueue() {
+        if (link?.can?.contains("steer") != true) return
+        val now = player.state.value
+        val from = (now.queuePosition - 50).coerceAtLeast(0)
+        val rows = now.queue.drop(from).take(MOST_SONGS).map { e -> lookup(e.songId)?.let { songJson(it).put("id", sharedId(it)) } ?: JSONObject().put("id", "").put("t", e.title).put("a", e.artist) }
+        send(order("queue").put("from", from).put("songs", JSONArray(rows)))
+    }
+
+    /** The PC steers what plays here. It named the song it meant: if the queue moved on meanwhile, nothing happens. */
+    private fun obey(w: RemoteWord.Steer) {
+        val now = player.state.value
+        fun entry(i: Int) = now.queue.getOrNull(i)
+        fun isStill(i: Int) = entry(i)?.let { e -> lookup(e.songId)?.let(::sharedId) ?: "" } == w.o.optString("id")
+        when (w.what) {
+            "play" -> if (w.o.optBoolean("on") != player.livePlayWhenReady()) player.toggle()
+            "next" -> player.next()
+            "prev" -> player.previous()
+            "seek" -> player.seekTo(w.o.optLong("pos"))
+            "at" -> entry(w.o.optInt("index", -1))?.let { player.playQueueItem(it.index) }
+            "volume" -> { audio.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(w.o.optDouble("to", 0.0).coerceIn(0.0, 1.0) * loudest()).toInt(), 0); sendMine() }
+            "move" -> { val from = w.o.optInt("from", -1); val to = entry(w.o.optInt("to", -1)); if (to != null && isStill(from)) player.moveQueueItem(entry(from)!!.index, to.index) else sendQueue() }
+            "drop" -> { val i = w.o.optInt("index", -1); if (isStill(i) && i != now.queuePosition) player.removeQueueItem(entry(i)!!.index) else sendQueue() }
+            "clear" -> player.clearUpcoming()
+            "shuffle" -> if (w.o.optBoolean("on") != now.shuffle) player.toggleShuffle()
+            "repeat" -> w.o.optString("to").let { to -> if (to in REPEATS) player.setRepeat(REPEATS.indexOf(to).let { n -> if (n == 0) 0 else 3 - n }) }
+            "like" -> now.songId?.let { lookup(it) }?.takeIf { sharedId(it) == w.o.optString("id") }?.let { like(it, w.o.optBoolean("on")) }
+        }
+    }
+    /** The heart of the song that plays here was tapped. */
+    fun heartChanged() = sendMine()
 
     /** The PC or this phone was picked: songs you tap play there from now on, and music that is playing goes along. */
     fun use(pc: Boolean) {
@@ -225,24 +310,41 @@ class Remote(private val app: Context, private val player: PlayerConnection, pri
             runCatching { for (o in me.out) s.getOutputStream().write("${pc.pair.room} ${pc.pair.seal(o.put("n", theirs).put("seq", ++seq).toString())}\n".toByteArray()) }
             runCatching { s.close() }
         }
-        val pings = scope.launch { while (isActive) { delay(10_000); me.out.trySend(order("ping")) } }
+        val pings = scope.launch(Dispatchers.Main) {
+            var vol = -1; var n = 0
+            while (isActive) {
+                delay(2_000)
+                val v = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+                // Where it is now, too: a song that waited for the network is behind what the PC thinks.
+                if (link === me && (v != vol || n % 5 == 4 && player.livePlayWhenReady())) { vol = v; sendMine() }
+                if (++n % 5 == 0) me.out.trySend(order("ping"))
+            }
+        }
         try {
-            me.out.trySend(order("hello").put("nonce", mine).put("name", phoneName()))
+            me.out.trySend(order("hello").put("nonce", mine).put("name", phoneName()).put("can", JSONArray(CAN)))
             var seen = 0L
             while (true) {
                 val (seq, said) = RemoteWord.parse(pc.pair.open(readLine(from) ?: break) ?: break, mine, seen) ?: break
                 seen = seq
                 withContext(Dispatchers.Main) {
                     if (link !== me) begin(me)
-                    hear(pc, said)
+                    hear(me, said)
                 }
             }
         } finally {
             writer.cancel(); pings.cancel(); me.out.close()
             scope.launch(Dispatchers.Main) {
                 if (link !== me) return@launch
-                link = null; _view.value = null
-                if (_onPc.value) _notices.tryEmit("Lost ${pc.name}. Songs you pick play on this phone until it's back")
+                link = null
+                _view.value = _view.value?.copy(playing = false, posMs = _view.value!!.positionAt(SystemClock.elapsedRealtime()), away = true)
+                // Mostly it is back in a few seconds, as when this phone slept. Only time with the app open counts.
+                missing?.cancel()
+                missing = scope.launch(Dispatchers.Main) {
+                    var left = MISSING_S
+                    while (left > 0) { delay(1_000); if (wanted) left-- }
+                    _view.value = null
+                    if (_onPc.value) _notices.tryEmit("Lost ${pc.name}. Songs you pick play on this phone until it's back")
+                }
             }
         }
     }
@@ -252,7 +354,8 @@ class Remote(private val app: Context, private val player: PlayerConnection, pri
         val old = link
         link = l
         runCatching { old?.socket?.close() }
-        _view.value = RemoteView(l.pc)
+        missing?.cancel()
+        _view.value = _view.value?.takeIf { it.pc.pair.room == l.pc.pair.room }?.copy(away = false) ?: RemoteView(l.pc)
         sendMine()
         if (_pairing.value?.pair?.room == l.pc.pair.room) {
             _pairing.value = null
@@ -262,10 +365,15 @@ class Remote(private val app: Context, private val player: PlayerConnection, pri
         }
     }
 
-    private suspend fun hear(pc: RemotePc, w: RemoteWord) {
+    private var missing: Job? = null
+
+    private suspend fun hear(l: Link, w: RemoteWord) {
         val v = _view.value ?: return
+        val pc = l.pc
         when (w) {
-            is RemoteWord.State -> _view.value = v.copy(song = w.song, playing = w.playing, posMs = w.posMs, durMs = w.durMs, volume = w.volume, index = w.index, at = SystemClock.elapsedRealtime())
+            is RemoteWord.State -> _view.value = v.copy(song = w.song, playing = w.playing, posMs = w.posMs, durMs = w.durMs, volume = w.volume, index = w.index, at = SystemClock.elapsedRealtime(), shuffle = w.shuffle, repeat = w.repeat, liked = w.liked, can = w.can).also {
+                if (l.can.isEmpty() && w.can.isNotEmpty()) { l.can = w.can; sendQueue(); if (inStep(pc)) offerLibrary(l) }
+            }
             is RemoteWord.Queue -> _view.value = v.copy(queue = w.songs, from = w.from)
             is RemoteWord.Take -> {
                 keep(w.songs)
@@ -275,9 +383,69 @@ class Remote(private val app: Context, private val player: PlayerConnection, pri
                 _notices.tryEmit("The music came over from ${pc.name}")
             }
             RemoteWord.Give -> if (!moveToPc()) _notices.tryEmit("Nothing here can move to ${pc.name}: files on this phone stay on it")
-            RemoteWord.Pong -> Unit
+            RemoteWord.Pong, RemoteWord.Unknown -> Unit
+            is RemoteWord.Steer -> obey(w)
+            is RemoteWord.ListPiece -> l.list.add(w.piece)?.let { gotList(pc, it) }
+            is RemoteWord.SyncPiece -> if (w.piece == null) setStep(pc, 0) else l.sync.add(w.piece)?.let { text ->
+                val got = library?.take(text) ?: return
+                l.sign = got.sign
+                val first = (_steps.value[pc.pair.room] ?: 0) <= 1
+                setStep(pc, System.currentTimeMillis())
+                got.answer?.let { sendLong("sync", it) }
+                val came = listOfNotNull(countOf(got.lists, "playlist").takeIf { got.lists > 0 }, countOf(got.likes, "like").takeIf { got.likes > 0 }).joinToString(" and ")
+                if (first) _notices.tryEmit(if (came.isEmpty()) "Playlists and likes are the same as on ${pc.name} now" else "$came came from ${pc.name}")
+            }
         }
     }
+
+    // ---- playlists: one sent over, or all of them kept the same ----
+
+    /** Set by the app's container. */
+    var library: LibraryInStep? = null
+        set(value) { field = value; value?.let { lib -> scope.launch(Dispatchers.Main) { lib.changes.collect { link?.takeIf { l -> "sync" in l.can && inStep(l.pc) }?.let { offerLibrary(it) } } } } }
+    private val _steps = MutableStateFlow(_pcs.value.associate { it.pair.room to prefs.getLong("step ${it.pair.room}", 0) })
+    /** When the playlists and likes of each PC (by room) and this phone were last the same; 1: turned on, not met yet; 0 or none: off. */
+    val steps: StateFlow<Map<String, Long>> = _steps.asStateFlow()
+    private fun inStep(pc: RemotePc) = (_steps.value[pc.pair.room] ?: 0) > 0
+    private fun setStep(pc: RemotePc, at: Long) {
+        _steps.value += pc.pair.room to at
+        prefs.edit().putLong("step ${pc.pair.room}", at).apply()
+    }
+    fun keepInStep(pc: RemotePc, on: Boolean) {
+        setStep(pc, if (on) 1 else 0)
+        val l = link?.takeIf { it.pc.pair.room == pc.pair.room && "sync" in it.can } ?: return
+        l.sign = ""
+        if (on) offerLibrary(l) else send(order("sync").put("off", true))
+    }
+    /** Sends this phone's library, unless the PC has the same one already. */
+    private fun offerLibrary(l: Link) {
+        scope.launch(Dispatchers.Main) {
+            val (text, sign) = library?.text() ?: return@launch
+            if (sign == l.sign || link !== l) return@launch
+            l.sign = sign
+            sendLong("sync", text)
+        }
+    }
+    private fun sendLong(what: String, text: String) { val id = UUID.randomUUID().toString(); inParts(text, id).forEach { send(it.into(order(what))) } }
+
+    /** Gives the PC a playlist, as a new one there. */
+    fun sendList(name: String, songs: List<SongEntity>) {
+        val pc = link?.pc ?: return
+        val ok = songs.filter { it.isOnline && !it.isStream }
+        if (ok.isEmpty()) { _notices.tryEmit("Files on this phone can't go to ${pc.name}"); return }
+        sendLong("list", JSONObject().put("name", name).put("songs", jsonOf(ok)).toString())
+        _notices.tryEmit("Sent $name to ${pc.name}" + if (ok.size < songs.size) ", without ${countOf(songs.size - ok.size, "file")} of this phone" else "")
+    }
+    private suspend fun gotList(pc: RemotePc, text: String) {
+        val o = runCatching { JSONObject(text) }.getOrNull() ?: return
+        val name = o.optString("name").take(200).ifBlank { return }
+        val a = o.optJSONArray("songs") ?: return
+        val songs = (0 until a.length()).mapNotNull { i -> runCatching { songOf(a.getJSONObject(i)) }.getOrNull()?.takeIf { it.fileName.matches(Regex("[A-Za-z0-9_-]{11}")) } }.distinctBy { it.id }
+        if (songs.isEmpty()) return
+        library?.add(name, songs)
+        _notices.tryEmit("$name came from ${pc.name}: ${countOf(songs.size, "song")}")
+    }
+    private fun countOf(n: Int, what: String) = "$n $what${if (n == 1) "" else "s"}"
 
     private fun order(what: String) = JSONObject().put("do", what)
     private fun send(o: JSONObject): Boolean = link?.out?.trySend(o)?.isSuccess == true
@@ -289,8 +457,33 @@ class Remote(private val app: Context, private val player: PlayerConnection, pri
     fun setVolume(to: Float) { if (send(order("volume").put("to", to.toDouble()))) _view.value = _view.value?.copy(volume = to) }
     fun playQueueItem(index: Int) { send(order("at").put("index", index)) }
 
+    // The queue on the PC, changed from here. It shows at once; the PC's own list follows and is the one that counts.
+    private fun idAt(v: RemoteView, i: Int) = v.queue.getOrNull(i - v.from)?.fileName
+    fun moveInQueue(from: Int, to: Int) {
+        val v = _view.value ?: return
+        val id = idAt(v, from) ?: return
+        if (from == to || idAt(v, to) == null || !send(order("move").put("from", from).put("to", to).put("id", id))) return
+        val index = when { v.index == from -> to; from < v.index && to >= v.index -> v.index - 1; from > v.index && to <= v.index -> v.index + 1; else -> v.index }
+        _view.value = v.copy(queue = v.queue.toMutableList().apply { add(to - v.from, removeAt(from - v.from)) }, index = index)
+    }
+    fun removeFromQueue(i: Int) {
+        val v = _view.value ?: return
+        val id = idAt(v, i) ?: return
+        if (i == v.index || !send(order("drop").put("index", i).put("id", id))) return
+        _view.value = v.copy(queue = v.queue.filterIndexed { k, _ -> k != i - v.from }, index = if (i < v.index) v.index - 1 else v.index)
+    }
+    fun clearNext() { val v = _view.value ?: return; if (send(order("clear"))) _view.value = v.copy(queue = v.queue.take((v.index - v.from + 1).coerceAtLeast(0))) }
+    fun setShuffle(on: Boolean) { if (send(order("shuffle").put("on", on))) _view.value = _view.value?.copy(shuffle = on) }
+    fun setRepeat(to: String) { if (send(order("repeat").put("to", to))) _view.value = _view.value?.copy(repeat = to) }
+    fun setLiked(on: Boolean) {
+        val v = _view.value ?: return
+        val id = v.song?.fileName?.takeIf { it.isNotEmpty() } ?: return
+        if (send(order("like").put("id", id).put("on", on))) _view.value = v.copy(liked = on)
+    }
+
     /** What the app's lists ask before they play here. True: the PC has it, or said why not. */
     fun play(list: List<SongEntity>, index: Int): Boolean {
+        if (coming()) return true
         val pc = target() ?: return false
         val (songs, at) = songsForPc(list, index) ?: return true.also { _notices.tryEmit("That's a file on this phone, so it can't play on ${pc.name}") }
         if (send(order("songs").put("songs", jsonOf(songs)).put("index", at))) _notices.tryEmit("Playing on ${pc.name}")
@@ -298,6 +491,7 @@ class Remote(private val app: Context, private val player: PlayerConnection, pri
     }
 
     fun playNext(list: List<SongEntity>): Boolean {
+        if (coming()) return true
         val pc = target() ?: return false
         val songs = list.filter { it.isOnline && !it.isStream }.take(MOST_SONGS)
         if (songs.isNotEmpty() && send(order("add").put("songs", jsonOf(songs)))) _notices.tryEmit("Next on ${pc.name}")
@@ -305,6 +499,12 @@ class Remote(private val app: Context, private val player: PlayerConnection, pri
         return true
     }
 
+    /** Songs go to a PC whose line dropped a moment ago: says so, rather than startling you with sound from the phone. */
+    private fun coming(): Boolean {
+        val v = _view.value?.takeIf { it.away && _onPc.value } ?: return false
+        _notices.tryEmit("Reconnecting to ${v.pc.name}. Try again in a moment")
+        return true
+    }
     private fun target() = link?.pc?.takeIf { _onPc.value }
 
     /** Sends what plays here to the PC, at the same second. */
@@ -324,7 +524,8 @@ class Remote(private val app: Context, private val player: PlayerConnection, pri
         val pos = v.positionAt(SystemClock.elapsedRealtime())
         val playing = v.playing
         setPlaying(false)
-        scope.launch(Dispatchers.Main) { hear(v.pc, RemoteWord.Take(songs, at, pos, playing)) }
+        val l = link ?: return
+        scope.launch(Dispatchers.Main) { hear(l, RemoteWord.Take(songs, at, pos, playing)) }
     }
 
     /** Waits for the PC whose code this is. False when it isn't a code. */
@@ -354,6 +555,7 @@ class Remote(private val app: Context, private val player: PlayerConnection, pri
     private companion object {
         const val PORT = 47654
         const val LONGEST = 1_000_000
+        const val MISSING_S = 20
 
         /** A line, or null at the end of the call, or when it is too long to be one of ours. */
         fun readLine(from: Reader): String? {
