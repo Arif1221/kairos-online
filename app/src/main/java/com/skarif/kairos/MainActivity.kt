@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -1259,7 +1260,11 @@ private fun Dock(
 private fun CountNotice(vm: MainViewModel, settings: com.skarif.kairos.data.Settings) {
     val app = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val up by vm.onlineUi.networkUp.collectAsStateWithLifecycle()
-    LaunchedEffect(settings.dailyCount, settings.offlineMode, up) { if (settings.dailyCount == 1 && !settings.offlineMode && up) com.skarif.kairos.online.DailyCount.count(app) }
+    val life = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    // Each time you come back to it, as a player can stay open for days.
+    LaunchedEffect(settings.dailyCount, settings.offlineMode, up) {
+        if (settings.dailyCount == 1 && !settings.offlineMode && up) life.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { com.skarif.kairos.online.DailyCount.count(app) }
+    }
     if (settings.dailyCount != 0 || settings.offlineMode) return
     var late by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(4_000); late = true } // not in the face of someone who came to press play
