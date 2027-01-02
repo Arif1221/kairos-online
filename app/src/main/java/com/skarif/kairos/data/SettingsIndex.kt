@@ -88,7 +88,7 @@ object SettingsIndex {
         e("Autoplay", AUDIO, "similar songs queue ends radio"),
         e("Smart Shuffle", AUDIO, "suggestions random"),
         e("Skip silence", AUDIO, "gaps quiet trim"),
-        e("Song fade", AUDIO, "crossfade transition seconds", row = "Fade between songs"),
+        e("Crossfade", AUDIO, "song fade transition seconds overlap", row = "Crossfade"),
         e("Pause when muted", AUDIO, "volume zero"),
         e("Resume when headphones reconnect", AUDIO, "bluetooth car device"),
         e("Scrobbling", ABOUT, "listenbrainz token listens"),
