@@ -34,6 +34,10 @@ data class DspParams(
     val balance: Int = 0,
     /** An index into [SongTone]; 0 is the song as it is. */
     val tone: Int = 0,
+    /** The singer turned down ([SofterVocals]). */
+    val vocals: Boolean = false,
+    /** Songs brought to about the same loudness ([EvenLoudness]). */
+    val even: Boolean = false,
     /** Bit-perfect: the audio must not be touched. */
     val bypass: Boolean = false,
 )
@@ -46,6 +50,7 @@ data class DspParams(
  *   together ([graphicGains]) and what is played matches the drawn curve at every band.
  * - Tone: true low and high shelves for bass and treble.
  * - Headroom: what the curve boosts comes off the input ([headroom]), so a loud song still fits and the limiter rests.
+ * - Before it, softer vocals and even loudness (Effects.kt), which work on the song as it was recorded.
  * - Then the effects (Effects.kt): bass enhancer, loudness compressor, tone, stereo width, crossfeed.
  * - Room reverb ([Reverb]), balance, then a look-ahead limiter ([Limiter]) that catches the peaks a boost pushes up.
  * Filters run in double precision and every change glides over ~20 ms, so dragging the curve never clicks.
@@ -66,6 +71,8 @@ class KairosDsp(val rate: Int, val channels: Int) {
     private val shaper = ToneShaper(rate, channels)
     private val stereo = if (channels == 2) Stereo(rate) else null
     private val crossfeed = if (channels == 2) Crossfeed(rate) else null
+    private val vocals = if (channels == 2) SofterVocals(rate) else null
+    private val even = EvenLoudness(rate, channels)
     private val limiter = Limiter(rate, channels)
     /** Frames the audio comes out late (the limiter's look-ahead). Always the same, so nothing jumps when settings change. */
     val latency get() = limiter.latency
@@ -75,12 +82,14 @@ class KairosDsp(val rate: Int, val channels: Int) {
 
     /** True when the engine changes nothing, so the audio can go through as it is. */
     val idle get() = curGain == 1.0 && tgtGain == 1.0 && (0 until nf).all { curDb[it] == 0.0 && tgtDb[it] == 0.0 } && reverb?.idle != false &&
-        enhancer.idle && compressor.idle && shaper.idle && stereo?.idle != false && crossfeed?.idle != false
+        enhancer.idle && compressor.idle && shaper.idle && stereo?.idle != false && crossfeed?.idle != false &&
+        vocals?.idle != false && even.idle
 
     fun reset() {
         z1.forEach { it.fill(0.0) }; z2.forEach { it.fill(0.0) }
         reverb?.clear()
         enhancer.reset(); compressor.reset(); shaper.reset(); stereo?.reset(); crossfeed?.reset()
+        vocals?.reset(); even.reset()
         limiter.reset()
     }
 
@@ -97,6 +106,8 @@ class KairosDsp(val rate: Int, val channels: Int) {
             val n = min(BLOCK, frames - f)
             if (!idle) {
                 changed = true
+                vocals?.process(x, f, n)
+                even.process(x, f, n)
                 val g0 = curGain
                 glideStep()
                 eq(x, f, n, g0, curGain)
@@ -127,6 +138,8 @@ class KairosDsp(val rate: Int, val channels: Int) {
         compressor.set(if (p.bypass) 0 else p.loudness)
         shaper.set(if (p.bypass) 0 else p.tone)
         crossfeed?.set(if (p.bypass) 0 else p.crossfeed)
+        vocals?.set(p.vocals && !p.bypass)
+        even.set(p.even && !p.bypass)
         if (p.bypass) stereo?.set(10, 0) else stereo?.set(p.width, p.balance)
     }
 

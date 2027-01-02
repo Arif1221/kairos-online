@@ -784,7 +784,7 @@ internal fun PlayerRoot(start: String, vm: MainViewModel = viewModel()) {
                 }
                 screen("settings") {
                     SettingsScreen(
-                        vm, onBack = { nav.back() }, onFolders = { nav.push("folders") }, onEqualizer = { tool = Tool.EQ },
+                        vm, onBack = { nav.back() }, onFolders = { nav.push("folders") }, onEqualizer = { tool = Tool.EQ }, onSound = { tool = Tool.SOUND },
                         // Settings leaves the stack, so finishing the replay lands on Home, not back here.
                         onReplayOnboarding = { nav.navigate("onboarding") { popUpTo("settings") { inclusive = true } } },
                     )

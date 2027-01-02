@@ -1777,6 +1777,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setSpeed(v: Float) { ct.player.setSpeed(v) }
+    fun setKey(steps: Int) { ct.player.setKey(steps) }
     /**
      * Shuffles with artists spread out, then plays that order with the player's own shuffle off.
      * The queue shows exactly what will play, and play next / reorder keep working.

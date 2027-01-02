@@ -16,6 +16,7 @@ class AudioEffects {
             eqOn = s.eqEnabled, gains = s.eqGains, preamp = s.eqPreamp, bass = s.eqBass, treble = s.eqTreble,
             reverb = s.reverb, reverbAmount = s.reverbAmount,
             enhance = s.bassBoost, loudness = s.loudness, crossfeed = s.crossfeed, width = s.stereoWidth, balance = s.balance, tone = s.songTone.ordinal,
+            vocals = s.softVocals, even = s.evenLoudness,
             bypass = s.outputMode == OutputMode.BIT_PERFECT,
         )
     }
