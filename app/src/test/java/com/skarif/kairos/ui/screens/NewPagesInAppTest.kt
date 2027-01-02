@@ -12,13 +12,11 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
-import androidx.test.core.app.ActivityScenario
-import com.skarif.kairos.MainActivity
 import com.skarif.kairos.PlayerApp
 import com.skarif.kairos.data.AppTemplate
 import com.skarif.kairos.online.onlineSong
@@ -43,7 +41,7 @@ import java.net.URI
 @Config(sdk = [35], qualifiers = "w400dp-h860dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class NewPagesInAppTest {
-    @get:Rule val compose = createEmptyComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
     private fun shot(name: String) {
         File("build/looks").mkdirs()
@@ -62,7 +60,6 @@ class NewPagesInAppTest {
             override fun connectFailed(uri: URI?, sa: SocketAddress?, e: java.io.IOException?) = Unit
         })
         try {
-            org.robolectric.shadows.ShadowChoreographer.setPaused(true); org.robolectric.shadows.ShadowChoreographer.setFrameDelay(java.time.Duration.ofMillis(15))
             val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<PlayerApp>()
             shadowOf(app).declareActionUnbindable(androidx.media3.session.MediaSessionService.SERVICE_INTERFACE)
             shadowOf(app).declareActionUnbindable(androidx.media3.session.MediaLibraryService.SERVICE_INTERFACE)
@@ -72,8 +69,10 @@ class NewPagesInAppTest {
             runBlocking { app.container.db.songs().upsertAll(songs) }
             look(AppTemplate.KAIROS)
             compose.mainClock.autoAdvance = false
-            fun wait(ms: Long) { repeat((ms / 250).toInt()) { Snapshot.sendApplyNotifications(); compose.mainClock.advanceTimeBy(250); shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(45)); Thread.sleep(15) } }
-            ActivityScenario.launch(MainActivity::class.java).use {
+            fun wait(ms: Long) { repeat((ms / 250).toInt()) { Snapshot.sendApplyNotifications(); compose.mainClock.advanceTimeBy(250); Thread.sleep(15) } }
+            val vm = com.skarif.kairos.ui.MainViewModel(app)
+            compose.setContent { com.skarif.kairos.PlayerRoot("home", vm) }
+            run {
                 wait(6000)
                 fun on(what: String) = compose.onAllNodes(hasText(what) and hasClickAction()).fetchSemanticsNodes().any { n -> n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Selected) == true }
                 fun swipeLeft(share: Float = 0.7f, hold: Boolean = false) {
