@@ -295,7 +295,7 @@ private fun Activity.preferRefresh(calm: Boolean, video: Boolean = false) {
     // A full-screen video asks for a rate that fits its own pictures (24 a second doesn't go into 60).
     if (video && !calm) { window.attributes = window.attributes.also { it.preferredDisplayModeId = 0 }; return }
     @Suppress("DEPRECATION")
-    val d = (if (Build.VERSION.SDK_INT >= 30) display else windowManager.defaultDisplay) ?: return
+    val d = runCatching { if (Build.VERSION.SDK_INT >= 30) display else windowManager.defaultDisplay }.getOrNull() ?: return
     val now = d.mode
     val modes = d.supportedModes.filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
     val rate = refreshFor(modes.map { it.refreshRate }, calm)

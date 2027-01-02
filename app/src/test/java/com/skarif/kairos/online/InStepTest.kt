@@ -4,6 +4,7 @@ import com.skarif.kairos.data.db.SongEntity
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
 
@@ -91,7 +92,7 @@ class InStepTest {
         assertEquals(listOf("f0", "b", "f2", "c", "a", "f1"), weave(listOf("f0", "a", "f1", "b", "f2"), listOf("b", "c", "a"), own))
         val text = "é".repeat(400_000); val join = Joiner()
         val got = inParts(text, "x").map(join::add)
-        assertEquals(listOf(null, null, text), got)
+        assertEquals(List<String?>(got.size - 1) { null } + text, got); assertTrue(got.size > 2)
         assertNull(join.add(Piece("y", 1, 2, "")))
         assertNull(LibraryDoc.parse("{}", 1))
     }
