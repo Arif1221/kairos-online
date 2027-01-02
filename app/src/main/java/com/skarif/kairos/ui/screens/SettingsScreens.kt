@@ -963,14 +963,14 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onFolders: () -> Unit,
             if (tab == 2) Card(Modifier) {
                 SectionHeading("Transitions and devices")
                 val bitPerfect = s.outputMode == OutputMode.BIT_PERFECT
-                val fadeChoices = listOf(0, 2, 4, 6, 8)
+                val fadeChoices = listOf(0, 2, 4, 6, 8, 10, 12)
                 ChoiceRow(
-                    "Fade between songs", fadeChoices, fadeChoices.firstOrNull { it >= s.songFadeSeconds } ?: fadeChoices.last(),
+                    "Crossfade", fadeChoices, fadeChoices.firstOrNull { it >= s.songFadeSeconds } ?: fadeChoices.last(),
                     { if (it == 0) "Off" else "$it s" },
                 ) { sec -> vm.updateSettings { it.copy(songFadeSeconds = sec) } }
                 Text(
                     if (bitPerfect) "Not available in Bit-perfect, which never changes the sound."
-                    else "The end of a song fades out and the next one fades in. It is a dip, not an overlap, and songs of the same album are left alone.",
+                    else "The next song starts while this one fades. Songs of the same album, and videos, are left alone.",
                     style = T.small, color = c.muted,
                 )
                 ToggleRow(
