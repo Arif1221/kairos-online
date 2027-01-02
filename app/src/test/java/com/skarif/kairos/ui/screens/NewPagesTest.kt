@@ -3,6 +3,7 @@ package com.skarif.kairos.ui.screens
 import android.graphics.Bitmap
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,6 +34,7 @@ import com.skarif.kairos.online.RemoteView
 import com.skarif.kairos.online.TogetherInvite
 import com.skarif.kairos.online.onlineSong
 import com.skarif.kairos.ui.MainViewModel
+import com.skarif.kairos.ui.theme.P
 import com.skarif.kairos.ui.theme.PlayerTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -62,10 +64,7 @@ class NewPagesTest {
         val sizes = roots.fetchSemanticsNodes().map { it.size }
         check(sizes.any { it.width > 0 && it.height > 0 }) { "$name drew nothing: $sizes" }
         File("build/looks").mkdirs()
-        // A sheet is a window of its own, which the picture above leaves out.
-        val sheet = org.robolectric.shadows.ShadowDialog.getLatestDialog()?.takeIf { it.isShowing }?.window?.decorView
-        val whole = if (sheet != null && sheet.width > 0) Bitmap.createBitmap(sheet.width, sheet.height, Bitmap.Config.ARGB_8888).also { sheet.draw(android.graphics.Canvas(it)) }
-        else roots[0].captureToImage().asAndroidBitmap()
+        val whole = roots[0].captureToImage().asAndroidBitmap()
         val b = Bitmap.createScaledBitmap(whole, whole.width / 2, whole.height / 2, true)
         File("build/looks/$name.jpg").outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 82, it) }
     }
@@ -97,8 +96,11 @@ class NewPagesTest {
             page = { LaptopScreen(vm, {}, {}, {}, {}) }
             shot("laptop-$n")
             assertTrue(compose.onAllNodesWithText("Paper Boats").fetchSemanticsNodes().isNotEmpty())
-            tap("Up next on"); shot("queue-$n")
+            tap("Up next on"); compose.mainClock.advanceTimeBy(1500)
             assertTrue("the queue opened", compose.onAllNodesWithText("Save as playlist").fetchSemanticsNodes().isNotEmpty())
+            // The sheet's window can't be photographed here, what is on it can.
+            page = { androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(P.colors.sheet.copy(alpha = 1f))) { BothQueues(vm, vm.remote.view.value!!, {}, {}, {}) } }
+            shot("queue-$n")
             page = { DevicesScreen(vm, {}) }; shot("devices-$n")
             page = { ProfileScreen(vm, {}) }; shot("profile-$n")
             page = { TogetherScreen(vm, "", {}) }; shot("room-$n")
