@@ -1,6 +1,7 @@
 package com.skarif.kairos.ui.screens
 
 import android.graphics.Bitmap
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -134,6 +135,9 @@ class NewPagesInAppTest {
     }
 
     @Test fun theAppSwipes() {
+        // Stuck for two minutes: says where, instead of holding up the build.
+        val here = Thread.currentThread()
+        val watch = Thread { try { Thread.sleep(120_000); println("STUCK at\n" + here.stackTrace.joinToString("\n")); Runtime.getRuntime().halt(3) } catch (_: InterruptedException) { } }.apply { isDaemon = true; start() }
         val before = ProxySelector.getDefault()
         // Nothing here may reach YouTube.
         ProxySelector.setDefault(object : ProxySelector() {
@@ -150,7 +154,7 @@ class NewPagesInAppTest {
             runBlocking { app.container.db.songs().upsertAll(songs) }
             look(AppTemplate.KAIROS)
             compose.mainClock.autoAdvance = false
-            fun wait(ms: Long) { repeat((ms / 250).toInt()) { Snapshot.sendApplyNotifications(); compose.mainClock.advanceTimeBy(250); shadowOf(android.os.Looper.getMainLooper()).idle(); Thread.sleep(15) } }
+            fun wait(ms: Long) { repeat((ms / 250).toInt()) { Snapshot.sendApplyNotifications(); compose.mainClock.advanceTimeBy(250); for (i in 0 until 100) { if (shadowOf(android.os.Looper.getMainLooper()).nextScheduledTaskTime.toMillis() > SystemClock.uptimeMillis()) break; shadowOf(android.os.Looper.getMainLooper()).runOneTask() }; Thread.sleep(15) } }
             ActivityScenario.launch(MainActivity::class.java).use {
                 wait(6000)
                 fun on(what: String) = compose.onAllNodes(hasText(what) and hasClickAction()).fetchSemanticsNodes().any { n -> n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Selected) == true }
@@ -169,6 +173,6 @@ class NewPagesInAppTest {
                 shot("app-search"); assertTrue(on("Search"))
                 for (t in listOf(AppTemplate.STAGE, AppTemplate.LIME, AppTemplate.MIDNIGHT, AppTemplate.MONO)) { look(t); wait(2000); shot("app-${t.name.lowercase()}") }
             }
-        } finally { ProxySelector.setDefault(before) }
+        } finally { ProxySelector.setDefault(before); watch.interrupt() }
     }
 }
