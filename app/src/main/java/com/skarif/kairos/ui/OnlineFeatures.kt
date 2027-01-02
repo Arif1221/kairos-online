@@ -1225,7 +1225,7 @@ class OnlineFeatures(
         }
         val artists = safe {
             // Artists you liked first, then the ones you play most.
-            val liked = _likedArtists.value
+            val liked = likedArtists.value
             val names = topArtists.filter { n -> liked.none { it.name.equals(n, true) } }
                 .ifEmpty { if (liked.isEmpty()) listOf("Arijit Singh", "Taylor Swift", "Diljit Dosanjh", "The Weeknd") else emptyList() }
             val found = names.take(2).map { n -> async { runCatchingCancellable { source.search(n, OnlineKind.ARTISTS).items.firstOrNull() }.getOrNull() } }.awaitAll()
