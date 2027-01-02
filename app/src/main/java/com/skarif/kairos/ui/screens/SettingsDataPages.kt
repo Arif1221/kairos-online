@@ -339,7 +339,7 @@ fun AboutPage(vm: MainViewModel, tab: Int, onReplayOnboarding: () -> Unit, servi
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("Open source · GPL-3.0", "No ads", "No tracking", "No account").forEach { f ->
+            listOf("Open source · GPL-3.0", "No ads", "No account").forEach { f ->
                 Text(f, Modifier.clip(CircleShape).background(c.chip).padding(horizontal = 10.dp, vertical = 5.dp), style = T.smallStrong, color = c.text)
             }
         }

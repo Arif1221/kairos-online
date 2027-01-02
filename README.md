@@ -4,7 +4,7 @@
 
 # Kairos Music
 
-**Your music and YouTube Music in one player: the songs on your phone, streaming (audio, or video when a song has one), downloads and word-by-word synced lyrics. No account, no ads, no tracking.**
+**Your music and YouTube Music in one player: the songs on your phone, streaming (audio, or video when a song has one), downloads and word-by-word synced lyrics. No account and no ads.**
 
 [![Latest release](https://img.shields.io/github/v/release/Arif1221/kairos-online?label=release&color=8B6CFF)](https://github.com/Arif1221/kairos-online/releases)
 [![Build](https://img.shields.io/github/actions/workflow/status/Arif1221/kairos-online/build.yml?branch=main)](https://github.com/Arif1221/kairos-online/actions/workflows/build.yml)
@@ -17,7 +17,7 @@
 
 > **Kairos Music** used to be called **Kairos Online**; the repository, package (`com.skarif.kairos.online`) and `v*-online` release tags keep the old name, so updates install over it as before. The offline app (Play Store) is a separate project: [Arif1221/kairos](https://github.com/Arif1221/kairos).
 
-Kairos Music plays the music already on your phone (MP3, FLAC, M4A/AAC, OGG, Opus, WAV) and streams audio, or video for songs that have one, from YouTube Music and YouTube. No account, no ads, no tracking. It is built with Jetpack Compose and Media3 (ExoPlayer).
+Kairos Music plays the music already on your phone (MP3, FLAC, M4A/AAC, OGG, Opus, WAV) and streams audio, or video for songs that have one, from YouTube Music and YouTube. No account and no ads. It is built with Jetpack Compose and Media3 (ExoPlayer).
 
 <p align="center">
   <img src="docs/screenshots/home.webp" width="23%" alt="Home in light mode: the page takes its colours from the cover that is playing, with Quick picks and the floating dock" />
@@ -110,7 +110,7 @@ Found something else? [Open an issue](https://github.com/Arif1221/kairos-online/
 
 ## Privacy
 
-Kairos Music collects nothing and has no account. To stream, it talks to YouTube (search, stream URLs, audio; and, for Home, the titles and artists of the songs you play most) and to [LRCLIB](https://lrclib.net) (lyrics) and, unless you turn them off, NetEase, Kugou, lyrics.ovh, lrc.red and YouTube Music for lyrics; those services see your IP address and what you search or play, as with any client. Your library, playlists, history and the stream cache stay on your phone. Read the full [privacy policy](PRIVACY.md).
+Kairos Music collects nothing about you or your music and has no account. Once a day it opens a tiny page on its own site, so the site can count how many people use it; no ID goes along, and you can turn it off. To stream, it talks to YouTube (search, stream URLs, audio; and, for Home, the titles and artists of the songs you play most) and to [LRCLIB](https://lrclib.net) (lyrics) and, unless you turn them off, NetEase, Kugou, lyrics.ovh, lrc.red and YouTube Music for lyrics; those services see your IP address and what you search or play, as with any client. Your library, playlists, history and the stream cache stay on your phone. Read the full [privacy policy](PRIVACY.md).
 
 ## Online
 
