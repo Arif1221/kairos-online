@@ -57,7 +57,7 @@ class NewPagesTest {
         compose.mainClock.advanceTimeBy(1500)
         val roots = compose.onAllNodes(isRoot())
         val last = roots.fetchSemanticsNodes().size - 1 // a sheet is a window of its own, on top
-        val b = roots[last].captureToImage().asAndroidBitmap()
+        val b = roots[last].captureToImage().asAndroidBitmap().let { Bitmap.createScaledBitmap(it, it.width / 2, it.height / 2, true) }
         File("build/looks").mkdirs()
         File("build/looks/$name.jpg").outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 82, it) }
     }
